@@ -1429,8 +1429,20 @@ export const READER_BUDGET_BYTES = 39_000;
  * scripts) is stacked on it; the combined bundle measured 400,758 B, so the
  * budget is 400,900 B (measured + 142 B margin). No per-screen duplication was
  * found to recover; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1477** (website-engagement source management): +5,360 B
+ * (392,355 -> 397,715), measured 397,575 B on a clean build. The cost is the
+ * `/admin/website-engagement/sources` script (create, edit, pause, rotate and
+ * the one-time token panel; 5,968 B, up from the revoke-only script), the pure
+ * model `src/lib/ui/website-engagement-sources-model.ts` and the sentences the
+ * form needs. The lifecycle helpers stay in `admin-form-client.ts`. Margin 140 B,
+ * as above.
+ *
+ * Rebase note: `main` had moved to 400,900 B, so this branch's own raise
+ * (+5,360 B, written against 392,355 B) is stacked on it, giving
+ * 406,260 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 400_900;
+export const APP_BUDGET_BYTES = 406_260;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
