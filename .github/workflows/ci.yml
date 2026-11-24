@@ -188,9 +188,24 @@ jobs:
           CHANNEL_ACCOUNTS_ENABLED: "true"
           APP_URL: http://127.0.0.1:4321
           E2E_CHANNEL_ACCOUNTS: "1"
+          # Issue #1166. The crm_leads / crm_follow_up screens are off by
+          # default at the deployment level. Turn both on and tell
+          # `tests/e2e/auth.setup.ts` to seed one lead and one follow-up rule
+          # through the real API (before the read wave), so the nested dynamic
+          # routes have real ids. Key rings are generated at run time below.
+          CRM_LEADS_ENABLED: "true"
+          CRM_FOLLOW_UP_ENABLED: "true"
+          # The inbox listing answers "off" (and so links no conversation) unless
+          # its deployment switch is on; one conversation row is seeded with the
+          # CRM fixtures (see `seedConsumerOwnedRows`).
+          OMNICHANNEL_INBOX_ENABLED: "true"
+          E2E_CRM: "1"
         run: |
           CHANNEL_SECRETS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
           export CHANNEL_SECRETS_ENCRYPTION_KEYS
+          CRM_LEADS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
+          CRM_LEADS_HASH_KEYS="h1:$(openssl rand -base64 32)"
+          export CRM_LEADS_ENCRYPTION_KEYS CRM_LEADS_HASH_KEYS
           bun ./dist/standalone-entry.mjs &
           APP_PID=$!
           cleanup() { kill "$APP_PID" 2>/dev/null || true; }

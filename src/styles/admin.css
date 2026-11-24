@@ -1237,6 +1237,11 @@
  * should settle under the pointer, not lift.
  */
 .data-table-scroll {
+  /* The containing block for an absolutely-positioned `.visually-hidden` header
+     label: without it the span resolves against `.admin-layout` OUTSIDE this
+     clip and drags the page's scrollWidth with it (see `.admin-table-wrap`
+     below, and /admin/omnichannel-inbox/settings at 768px and 1024px). */
+  position: relative;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--color-border);

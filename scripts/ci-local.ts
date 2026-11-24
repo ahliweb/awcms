@@ -124,7 +124,13 @@ export const E2E_STATIC_ENV: Readonly<Record<string, string>> = {
   E2E_OFFICE_CODE: "HQ-E2E",
   E2E_CWV_LAB: "1",
   CHANNEL_ACCOUNTS_ENABLED: "true",
-  E2E_CHANNEL_ACCOUNTS: "1"
+  E2E_CHANNEL_ACCOUNTS: "1",
+  // Issue #1166: the CRM and inbox screens are off by default; `auth.setup.ts`
+  // seeds the rows their dynamic routes need when `E2E_CRM=1`.
+  CRM_LEADS_ENABLED: "true",
+  CRM_FOLLOW_UP_ENABLED: "true",
+  OMNICHANNEL_INBOX_ENABLED: "true",
+  E2E_CRM: "1"
 };
 
 /** The one neutral channel account the workflow seeds by `psql` (Issue #1154). */
@@ -1204,6 +1210,13 @@ const e2eServerStep: NativeStep = {
       APP_URL: baseUrl,
       // Generated at run time, as in the workflow: never a committed literal.
       CHANNEL_SECRETS_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      // Two DISTINCT rings (the module refuses a shared key), also run-time only.
+      CRM_LEADS_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      CRM_LEADS_HASH_KEYS: `h1:${Buffer.from(
         crypto.getRandomValues(new Uint8Array(32))
       ).toString("base64")}`
     };
