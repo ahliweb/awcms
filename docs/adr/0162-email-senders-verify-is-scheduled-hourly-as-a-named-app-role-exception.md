@@ -2,7 +2,7 @@
 
 # ADR-0162 — `email:senders:verify` is scheduled hourly as a named `awcms_app` exception, and app-role scheduled jobs are a recorded, two-way-tested list
 
-- **Status:** Accepted (the schedule and the exception mechanism); the choice of `awcms_app` as the job's role is provisional pending owner confirmation (O1)
+- **Status:** Accepted (the schedule and the exception mechanism); O1 RESOLVED on 24 November 2026 (K19.1, Issue #1479): the job no longer runs as `awcms_app` but as its own role `awcms_email_senders_verify` (`sql/460`)
 - **Date:** 2026-11-14
 - **Decision maker:** ahliweb (owner). The decision itself was taken on 11 November 2026 when ADR-0159 was accepted: "`email:senders:verify` is to be scheduled (follow-up PR)" ([`docs/PROJECT_STATE.md`](../PROJECT_STATE.md) §4). The owner decided THAT it is scheduled; the choice of the `awcms_app` login to run it as was made in the implementing PR, not by the owner, and is **provisional** until the owner confirms it (see O1 and the audit addendum). This ADR therefore does not claim to add no authority: it puts the app login and the secret key ring in one scheduled container for the first time. Update 2026-11-24: see the Decision note at the end.
 - **Resolves:** the schedule half of Issue #1160 (the job and the sender routing exist; the job was `manual`).
@@ -38,7 +38,7 @@ Two rules made it `manual`:
 
 ## Open decision
 
-**O1 (needs the owner).** Confirm `awcms_app` as this job's role, or move `email:senders:verify` to a dedicated database role `awcms_email_senders_verify` (pattern `awcms_social_dispatch`): a RESTRICTIVE `SELECT` on the `api_token` secret of Mailketing `esp_account` accounts only, `UPDATE` of the health and status columns only (values bounded by CHECK), and the runner withholding every shared login. That is a migration, a role, readiness pins and abuse tests, so it is its own issue. Until the owner decides, the exception stands, and these controls apply:
+**O1 (DECIDED by the owner on 24 November 2026, K19.1; implemented by Issue #1479, `sql/460` and `sql/461`).** The owner chose the dedicated role: `email:senders:verify` connects only through `EMAIL_SENDERS_VERIFY_DATABASE_URL` (no fallback), as `awcms_email_senders_verify`, and the exception for `awcms_app` was removed from `APP_ROLE_SCHEDULED_EXCEPTIONS`; `security:readiness` pins the role. The rest of this paragraph is the original question, kept as the record. Original question: confirm `awcms_app` as this job's role, or move `email:senders:verify` to a dedicated database role `awcms_email_senders_verify` (pattern `awcms_social_dispatch`): a RESTRICTIVE `SELECT` on the `api_token` secret of Mailketing `esp_account` accounts only, `UPDATE` of the health and status columns only (values bounded by CHECK), and the runner withholding every shared login. That is a migration, a role, readiness pins and abuse tests, so it is its own issue. Until the owner decides, the exception stands, and these controls apply:
 
 - the runner withholds `WORKER_DATABASE_URL` from this job (derived from its import closure, `appRoleTargetsWithoutWorkerClient`), so the container holds the app login and the key ring and no third credential;
 - the job exits non-zero when it cannot do its work at all (a failed tenant, an unavailable secret store, accounts present but none probed), so cron monitoring sees a missing or wrong ring instead of a silent hourly success;

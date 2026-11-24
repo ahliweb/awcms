@@ -207,6 +207,17 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "opt-in, domain events and deliveries) are expected to be REFUSED, never " +
       "succeed, and roll back with the rest."
   })),
+  {
+    table: "awcms_email_sender_dns_evidence",
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/lib/email-senders-verify-readiness.ts` (used by " +
+      "`security:readiness`, Issue #1479) assumes `awcms_email_senders_verify` " +
+      "INSIDE one transaction it ALWAYS rolls back (it throws a sentinel) and " +
+      "attempts the evidence writes the role must be refused (another domain, an " +
+      "ESP account) plus its one legitimate upsert. Nothing is committed: a " +
+      "behavioural probe of a row policy, not a second writer."
+  },
   ...[
     "awcms_channel_account_assignments",
     "awcms_profiles",

@@ -4,7 +4,7 @@
 
 # ADR-0162 — `email:senders:verify` dijadwalkan per jam sebagai pengecualian `awcms_app` bernama, dan job terjadwal berperan app adalah daftar tercatat yang diuji dua arah
 
-- **Status:** Diterima (jadwal dan mekanisme pengecualian); pilihan `awcms_app` sebagai role job ini bersifat sementara menunggu konfirmasi pemilik (O1)
+- **Status:** Diterima (jadwal dan mekanisme pengecualian); O1 TERJAWAB pada 24 November 2026 (K19.1, Isu #1479): job tidak lagi berjalan sebagai `awcms_app` melainkan sebagai role-nya sendiri `awcms_email_senders_verify` (`sql/460`)
 - **Tanggal:** 2026-11-14
 - **Pengambil keputusan:** ahliweb (pemilik). Keputusannya sendiri diambil 11 November 2026 saat ADR-0159 diterima: "`email:senders:verify` is to be scheduled (follow-up PR)" ([`docs/PROJECT_STATE.md`](../PROJECT_STATE.md) §4). Pemilik memutuskan BAHWA job ini dijadwalkan; pilihan login `awcms_app` sebagai role-nya dibuat di PR implementasi, bukan oleh pemilik, dan **sementara** sampai pemilik mengonfirmasi (lihat O1). ADR ini karena itu tidak mengklaim tanpa kewenangan baru: untuk pertama kalinya ia menaruh login app dan key ring rahasia dalam satu container terjadwal. Pembaruan 2026-11-24: lihat Catatan keputusan di akhir.
 - **Menyelesaikan:** separuh jadwal Issue #1160 (job dan routing pengirim sudah ada; job itu `manual`).
@@ -40,7 +40,7 @@ Dua aturan membuatnya `manual`:
 
 ## Keputusan terbuka
 
-**O1 (butuh pemilik).** Konfirmasi `awcms_app` sebagai role job ini, atau pindahkan `email:senders:verify` ke role database khusus `awcms_email_senders_verify` (pola `awcms_social_dispatch`): `SELECT` RESTRICTIVE hanya atas secret `api_token` akun Mailketing `esp_account`, `UPDATE` hanya kolom kesehatan dan status (nilai dibatasi CHECK), dan runner menahan semua login bersama. Itu migrasi, role, pin readiness, dan tes penyalahgunaan, jadi menjadi isu tersendiri. Sampai pemilik memutuskan, pengecualian berlaku, dengan kontrol berikut:
+**O1 (DIPUTUSKAN pemilik pada 24 November 2026, K19.1; diimplementasikan Isu #1479, `sql/460` dan `sql/461`).** Pemilik memilih role khusus: `email:senders:verify` terhubung hanya lewat `EMAIL_SENDERS_VERIFY_DATABASE_URL` (tanpa fallback), sebagai `awcms_email_senders_verify`, dan pengecualian `awcms_app` dihapus dari `APP_ROLE_SCHEDULED_EXCEPTIONS`; `security:readiness` mem-pin role itu. Sisa paragraf ini adalah pertanyaan aslinya, disimpan sebagai catatan. Pertanyaan asli: konfirmasi `awcms_app` sebagai role job ini, atau pindahkan `email:senders:verify` ke role database khusus `awcms_email_senders_verify` (pola `awcms_social_dispatch`): `SELECT` RESTRICTIVE hanya atas secret `api_token` akun Mailketing `esp_account`, `UPDATE` hanya kolom kesehatan dan status (nilai dibatasi CHECK), dan runner menahan semua login bersama. Itu migrasi, role, pin readiness, dan tes penyalahgunaan, jadi menjadi isu tersendiri. Sampai pemilik memutuskan, pengecualian berlaku, dengan kontrol berikut:
 
 - runner menahan `WORKER_DATABASE_URL` dari job ini (diturunkan dari import closure, `appRoleTargetsWithoutWorkerClient`), sehingga container memegang login app dan key ring tanpa kredensial ketiga;
 - job keluar non-nol saat tak bisa bekerja sama sekali (tenant gagal, secret store tak tersedia, ada akun tetapi tak satu pun diperiksa), sehingga pemantauan cron melihat ring yang hilang atau salah, bukan sukses senyap tiap jam;
