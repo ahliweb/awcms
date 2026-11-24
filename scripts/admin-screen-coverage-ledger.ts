@@ -54,10 +54,9 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "comments.settings.read",
   "comments.settings.update",
 
-  // email (6)
+  // email (4) — `email.message.read` and `.cancel` left this list in Issue
+  // #1162, when `/admin/email-queue` landed.
   "email.announcement.create",
-  "email.message.cancel",
-  "email.message.read",
   "email.template.delete",
   "email.template.restore",
   "email.template.update",
@@ -344,11 +343,4 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "telegram_engagement.contacts.read",
   "telegram_engagement.messages.create",
 
-  // email Mailketing webhook (3) — Issue #1161, ADR-0151 section 5. API-first:
-  // the callback URL management and the quarantine review queue ("provider-
-  // reported, unauthenticated") belong to the email admin UI of Issue #1162,
-  // which claims these keys and removes them from this ledger in that change.
-  "email.provider_events.approve",
-  "email.webhook.configure",
-  "email.webhook.read"
 ];
