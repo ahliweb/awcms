@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:113f29b5eb7baf311dd18a01791f5584b96a521ab941ea7e988211bac2cb1b01 -->
+<!-- i18n-source-hash: sha256:5141bed444109fdf4d01a5edce81cb985c750e5a8fca60a41ecce63ea518d0cb -->
 
 # Identity & Access
 
@@ -156,7 +156,7 @@ Detail lengkap (auth flow, referensi env, SOP recovery admin, threat model, mapp
 
 **Gerbang (A10) pada slice ini.**
 
-- **G1** — `tests/webauthn-vectors.test.ts` menegaskan Bun yang berjalan sama dengan pin CI (`1.4.4`) dan ketiga algoritma lulus round trip di sana.
+- **G1** — `tests/webauthn-vectors.test.ts` menegaskan Bun yang berjalan sama dengan pin CI (`1.4.5`) dan ketiga algoritma lulus round trip di sana.
 - **G2** — vektor W3C WebAuthn L3 §16 ujung ke ujung (masing-masing dengan hasil kebijakan yang diharapkan, kebenaran signature dibuktikan di bawahnya), dan Wycheproof 100%: ECDSA P-256/SHA-256 DER 484 (174 valid diterima, 310 invalid ditolak, termasuk r = s = 0), Ed25519 210, RSA PKCS#1 v1.5 2048/SHA-256 259. "100%" berarti setiap vektor di berkas itu terklasifikasi benar, bukan bahwa berkas itu mencakup semua kunci lemah: Wycheproof Ed25519 hanya memuat enkode small-order **kanonik**, sehingga identitas non-kanonik (`eeff…7f`) yang ditemukan G7 (H1) tidak pernah teruji di sana; kelas itu punya tesnya sendiri. Asal-usul dan pemeriksaan proyeksi: `tests/fixtures/webauthn/README.md`.
 - **G4** — matriks merah: 69 mutasi, masing-masing menghapus atau melemahkan satu cek, semuanya memerahkan minimal satu tes (daftar di PR untuk #1405).
 - **G5** — fuzz/property test ber-seed atas dekoder CBOR dan kedua seremoni: tak ada exception yang lolos, tak ada assertion termutasi yang diterima, biaya rata-rata jauh di bawah 1 ms per input (dicetak oleh tes).

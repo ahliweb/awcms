@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](bun-delivery-realtime-runtime.md)
 
-<!-- i18n-source-hash: sha256:349c44dba325c89f8d77095273db781e8be02dcf7f348bb0f133b2ef32ec8fcc -->
+<!-- i18n-source-hash: sha256:6dc76e8c31c903865bedc1fdf937f3e1ea6bb13dc37c3f2e0484c49fea16de2c -->
 
 # Standar runtime pengiriman dan real-time AWCMS — Bun-only (usulan)
 
@@ -8,7 +8,7 @@
 
 ## Otoritas, runtime dan transport
 
-[ADR-0002](../adr/0002-bun-only-runtime.id.md) **sudah Accepted**. `package.json` menetapkan `bun@1.4.4`. Seluruh HTTP service, dispatcher pengiriman, job terjadwal/outbox serta gateway event real-time yang **dimiliki AWCMS** **WAJIB memakai Bun versi repo**. Jangan menjalankan proses Node.js, server npm/pnpm/yarn, layanan `ws`/Socket.IO yang mensyaratkan Node, dispatcher bahasa lain atau sidecar broadcast baru tanpa ADR yang disetujui. Import `node:*` kompatibel Bun dan adapter `@astrojs/node` **yang dijalankan di Bun** tetap diperbolehkan.
+[ADR-0002](../adr/0002-bun-only-runtime.id.md) **sudah Accepted**. `package.json` menetapkan `bun@1.4.5`. Seluruh HTTP service, dispatcher pengiriman, job terjadwal/outbox serta gateway event real-time yang **dimiliki AWCMS** **WAJIB memakai Bun versi repo**. Jangan menjalankan proses Node.js, server npm/pnpm/yarn, layanan `ws`/Socket.IO yang mensyaratkan Node, dispatcher bahasa lain atau sidecar broadcast baru tanpa ADR yang disetujui. Import `node:*` kompatibel Bun dan adapter `@astrojs/node` **yang dijalankan di Bun** tetap diperbolehkan.
 
 **Bedakan transport:** email = antrean `email` → worker Bun `email:dispatch` → adapter Mailketing/transport yang diizinkan; WhatsApp = antrean `whatsapp_delivery` → worker Bun `whatsapp:dispatch` → API HTTPS Meta/Fonnte dan StarSender yang masih direncanakan; Web Push = antrean `push_delivery` → worker Bun `push:dispatch` → layanan push/FCM. Telegram saat ini untuk notifikasi staf; dukungan pelanggan/publikasi masih direncanakan. **WebSocket bukan cara mengirim email/WhatsApp ke provider.** Webhook provider yang diautentikasi masuk melalui HTTPS dan disimpan secara tahan lama sebelum diproyeksikan ke dashboard.
 

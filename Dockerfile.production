@@ -11,14 +11,15 @@
 # against a privileged connection before this container's first start
 # (docs/awcms/deployment-profiles.md §Model dua-peran basis data).
 
-FROM oven/bun:1.4.4 AS base
+FROM oven/bun:1.4.5 AS base
 
 # The perl-base CVE workaround (#833) below is KEPT. Re-checked against the
-# 1.4.4 image (2026-10-24, #1172): `docker run --rm --entrypoint dpkg
-# oven/bun:1.4.4 -s perl-base` reports 5.40.1-6+deb13u1 — i.e. the base image
-# ALREADY carries the Debian fix, so the three CVEs below are not present in
-# it (oven/bun:1.4.4 index digest sha256:1d22548f177f..., published
-# 2026-10-22; `bun --version` in the image prints 1.4.4). The step is
+# 1.4.5 image (2026-11-29): `dpkg -s perl-base` inside oven/bun:1.4.5 reports
+# 5.40.1-6+deb13u1 — i.e. the base image ALREADY carries the Debian fix, so
+# the three CVEs below are not present in it (oven/bun:1.4.5 index digest
+# sha256:3aa040e5445e..., published 2026-11-19; `bun --version` in the image
+# prints 1.4.5). The same check on 1.4.4 (2026-10-24, #1172) gave the same
+# perl-base version. The step is
 # `apt-get upgrade`: a no-op when the base is already patched, and it closes
 # any future fixable Debian CVE on the next rebuild without waiting for
 # oven/bun to republish the tag — so it is kept on purpose (one layer,
