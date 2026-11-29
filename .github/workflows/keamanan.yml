@@ -55,7 +55,7 @@ jobs:
         with:
           # Same pin as every other workflow (package.json `packageManager`);
           # the repo has no `.bun-version` file.
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Gitleaks (pinned version, verified checksum, commit range)
         env:
