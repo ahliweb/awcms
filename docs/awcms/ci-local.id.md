@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:a458cd0372b2605aa50dd03c6988cd27020750f366f34bfac2e2f1df55caaa29 -->
+<!-- i18n-source-hash: sha256:fc57ee0e54a4069c1ddd54ff04e66a89b2c1798255c58ccbcd42b33066eb8b4d -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -180,8 +180,10 @@ dimatikan).
 
 ## Tidak tercakup
 
-`codeql.yml` (CodeQL hanya jalan di GitHub), app GitGuardian, dan `release.yml`
-(dipicu tag) tidak punya padanan lokal. `ci:local` yang hijau itu perlu, bukan
+`keamanan.yml` (gitleaks + SAST OpenGrep, [ADR-0173](../adr/0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.id.md); pemindaian penuh melewati batas
+60 detik untuk CI di mesin kerja pemilik, jadi ia berjalan di runner GitHub-hosted),
+app GitGuardian, dan `release.yml` (dipicu tag) tidak punya padanan lokal di
+`ci:local`. `ci:local` yang hijau itu perlu, bukan
 cukup: required checks GitHub tetap yang menentukan merge.
 
 ## Lihat juga
