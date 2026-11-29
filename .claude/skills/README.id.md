@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:651a2c1677850e2c22587824a02c293408fa9ef90cbb6dfe5fa6e1b1002bd678 -->
+<!-- i18n-source-hash: sha256:1b7628d7ccc9ff15bc8a2b15a79683cdad84f481f39c29e512982acf613f4184 -->
 
 # AWCMS Project Skills
 
@@ -256,6 +256,7 @@ Selain skill, tersedia **subagent** untuk delegasi kerja penuh:
 | `awcms-reviewer`         | Review PR/diff terhadap DoD (read-only)             | Read-only | Sonnet / `high`   |
 | `awcms-security-auditor` | Audit keamanan modul, verdict go-live (read-only)   | Read-only | Opus / `high`     |
 | `pelaksana-sederhana`    | Sub-tugas sederhana, mekanis, risiko rendah         | Semua     | Haiku / `low`     |
+| `pelaksana-kritis`       | Sub-tugas kritis (hanya saat orchestrator Fable)    | Semua     | Opus / `high`     |
 
 Pola pakai: `awcms-coder` mengerjakan issue → `awcms-reviewer` mereview → modul sensitif diaudit `awcms-security-auditor`.
 
