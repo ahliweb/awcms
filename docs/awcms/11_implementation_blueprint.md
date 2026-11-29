@@ -71,7 +71,7 @@ awcms/
 
 ```json
 {
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "bun --bun astro dev",
     "build": "bun --bun astro build",

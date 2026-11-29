@@ -1,7 +1,7 @@
 /**
  * ADR-0168 S1 gates G1 and G2 for the passkey verifier.
  *
- * G1 — the runtime pinned by CI (`.github/workflows/ci.yml`, Bun 1.4.4) can
+ * G1 — the runtime pinned by CI (`.github/workflows/ci.yml`, Bun 1.4.5) can
  * verify all three advertised algorithms, by a real round trip.
  *
  * G2 — published vectors, vendored under `tests/fixtures/webauthn/` (provenance
