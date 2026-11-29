@@ -154,7 +154,7 @@ Full detail (auth flow, env reference, admin recovery SOP, threat model, OWASP A
 
 **Gates (A10) as of this slice.**
 
-- **G1** — `tests/webauthn-vectors.test.ts` asserts the running Bun equals the CI pin (`1.4.4`) and that all three algorithms round-trip on it.
+- **G1** — `tests/webauthn-vectors.test.ts` asserts the running Bun equals the CI pin (`1.4.5`) and that all three algorithms round-trip on it.
 - **G2** — W3C WebAuthn L3 §16 vectors end to end (each with its expected policy outcome, signature correctness proved underneath), and Wycheproof 100%: ECDSA P-256/SHA-256 DER 484 (174 valid accepted, 310 invalid refused, incl. r = s = 0), Ed25519 210, RSA PKCS#1 v1.5 2048/SHA-256 259. "100%" means every vector in those files is classified correctly, not that the files cover every weak key: Wycheproof Ed25519 carries only the **canonical** small-order encodings, so it never exercised the non-canonical identity (`eeff…7f`) that G7 found (H1); that class has its own tests. Provenance and the projection check: `tests/fixtures/webauthn/README.md`.
 - **G4** — red matrix: 69 mutations, each removing or weakening one check, every one turns at least one test red (list in the PR for #1405).
 - **G5** — seeded fuzz/property tests over the CBOR decoder and both ceremonies: no exception escapes, no mutated assertion is accepted, mean cost well under 1 ms per input (printed by the test).

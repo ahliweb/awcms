@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:9c1101444bc63d9ee38bded7555abc99a4f2074bbc1af43cf5aabe7ea52b3413 -->
+<!-- i18n-source-hash: sha256:75388ff8a11528f3269cdfcf5154766b904c6205ab6343fce75a3c55c9486488 -->
 
 # Manifes kontrak keluarga AWCMS
 
@@ -50,8 +50,8 @@ Nilai `declared` di manifest WAJIB sama dengan nilai nyata di sumber yang ditunj
 
 | Komponen         | Current    | Minimum-supported | Sumber                                                         |
 | ---------------- | ---------- | ----------------- | -------------------------------------------------------------- |
-| Bun (pin)        | `1.4.4`    | `>=1.3.0`         | `package.json` `packageManager` / `engines.bun`                |
-| Bun (CI current) | `1.4.4`    | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
+| Bun (pin)        | `1.4.5`    | `>=1.3.0`         | `package.json` `packageManager` / `engines.bun`                |
+| Bun (CI current) | `1.4.5`    | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
 | Bun (CI minimum) | —          | `1.3.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
 | Astro            | `^7.4.12`  | `^7.4.12`         | `package.json` `dependencies.astro`                            |
 | `@astrojs/node`  | `^11.1.13` | `^11.1.13`        | `package.json` `dependencies`                                  |
