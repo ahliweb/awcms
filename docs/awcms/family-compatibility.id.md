@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:9c1101444bc63d9ee38bded7555abc99a4f2074bbc1af43cf5aabe7ea52b3413 -->
+<!-- i18n-source-hash: sha256:75388ff8a11528f3269cdfcf5154766b904c6205ab6343fce75a3c55c9486488 -->
 
 # Manifes kontrak keluarga AWCMS
 

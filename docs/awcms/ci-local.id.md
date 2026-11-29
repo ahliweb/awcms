@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:23e0550a976b627675f578bd0949d281e3ebbf98591d7574f0f138b97162abb9 -->
+<!-- i18n-source-hash: sha256:a458cd0372b2605aa50dd03c6988cd27020750f366f34bfac2e2f1df55caaa29 -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 

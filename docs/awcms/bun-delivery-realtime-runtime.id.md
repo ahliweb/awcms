@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](bun-delivery-realtime-runtime.md)
 
-<!-- i18n-source-hash: sha256:349c44dba325c89f8d77095273db781e8be02dcf7f348bb0f133b2ef32ec8fcc -->
+<!-- i18n-source-hash: sha256:6dc76e8c31c903865bedc1fdf937f3e1ea6bb13dc37c3f2e0484c49fea16de2c -->
 
 # Standar runtime pengiriman dan real-time AWCMS — Bun-only (usulan)
 
