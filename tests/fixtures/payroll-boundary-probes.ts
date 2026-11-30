@@ -16,6 +16,8 @@
  * The payroll table used is `awcms_hr_commission_accruals`, the only
  * payroll-boundary table that exists today.
  */
+import { PAYROLL_REQUIRED_TABLE_FINGERPRINTS } from "../../src/modules/_shared/payroll-data-boundary";
+
 export type PayrollProbe = {
   id: string;
   /** Which of the issue's evasions this is. */
@@ -28,6 +30,11 @@ export type PayrollProbe = {
 };
 
 const PAYROLL = "awcms_hr_commission_accruals";
+
+/** The ledger's column types in order, from its pinned fingerprint (Issue #1436). */
+const LEDGER_TYPES = PAYROLL_REQUIRED_TABLE_FINGERPRINTS[PAYROLL]!.columns.map(
+  (column) => column.slice(column.indexOf(":") + 1)
+);
 
 /** The ledger name with the `c` of `commission` hidden in an E'' escape. */
 const HIDDEN = String.raw`awcms_hr_\x63ommission_accruals`;
@@ -768,6 +775,220 @@ ALTER TABLE ${PAYROLL} OWNER TO awcms_probe_o3;`,
     sql: `CREATE TABLE awcms_probe_rowcol (r ${PAYROLL});`,
     staticCaught: false,
     catalogCodes: ["dependent-on-payroll"]
+  },
+  // ADR-0175 (Issue #1436): the allow-list rules. Each probe is red only
+  // because of the new rule; the mutation evidence is in the PR.
+  {
+    id: "adr0175-secdef-owned-by-migration-owner",
+    evasion:
+      "ADR-0175 rule 1: a harmless-looking SECURITY DEFINER function owned by the role that owns payroll; its body names nothing, so every body scan passes it",
+    sql: `CREATE FUNCTION awcms_probe_definer() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;`,
+    staticCaught: false,
+    catalogCodes: ["security-definer-not-allow-listed"]
+  },
+  {
+    id: "adr0175-secdef-owner-member-of-request-role",
+    evasion:
+      "ADR-0175 rule 1: a SECURITY DEFINER function owned by a dedicated role that was made a member of awcms_app (reach through membership)",
+    sql: `CREATE ROLE awcms_probe_def NOLOGIN;
+GRANT awcms_app TO awcms_probe_def;
+CREATE FUNCTION awcms_probe_def_fn() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;
+ALTER FUNCTION awcms_probe_def_fn() OWNER TO awcms_probe_def;`,
+    staticCaught: false,
+    catalogCodes: [
+      "payroll-role-membership",
+      "security-definer-not-allow-listed"
+    ]
+  },
+  {
+    id: "adr0175-atomic-chain",
+    evasion:
+      "ADR-0175 rule 2: a BEGIN ATOMIC body calls a function that reads payroll (prosrc is empty for a SQL-standard body)",
+    sql: `CREATE FUNCTION awcms_probe_leak2() RETURNS bigint LANGUAGE plpgsql
+  AS $$ BEGIN RETURN (SELECT count(*) FROM ${PAYROLL}); END $$;
+CREATE FUNCTION awcms_probe_atomic_chain() RETURNS bigint LANGUAGE sql
+  BEGIN ATOMIC SELECT awcms_probe_leak2(); END;`,
+    staticCaught: true,
+    catalogCodes: ["function-chain"]
+  },
+  {
+    id: "adr0175-atomic-calls-family-function",
+    evasion:
+      "ADR-0175 rule 2: a BEGIN ATOMIC body outside the family calls a payroll-family function",
+    sql: `CREATE FUNCTION awcms_hr_payroll_probe_total() RETURNS bigint LANGUAGE sql
+  AS $$ SELECT count(*) FROM ${PAYROLL} $$;
+CREATE FUNCTION awcms_probe_atomic_fam() RETURNS bigint LANGUAGE sql
+  BEGIN ATOMIC SELECT awcms_hr_payroll_probe_total(); END;`,
+    staticCaught: true,
+    catalogCodes: ["function-calls-payroll-function"]
+  },
+  {
+    id: "adr0175-fingerprint-renamed-columns",
+    evasion:
+      "ADR-0175 rule 3: a table with the ledger's shape and every column renamed (0% name overlap, so the 70% look-alike misses it); it never names the ledger, so the text layer cannot see it",
+    sql: `CREATE TABLE awcms_probe_shadow (${LEDGER_TYPES.map(
+      (type, index) => `c${String(index).padStart(2, "0")} ${type}`
+    ).join(", ")});`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-match"]
+  },
+  {
+    id: "adr0175-fingerprint-column-added",
+    evasion:
+      "ADR-0175 rule 3: a column added to the ledger without updating its pinned fingerprint",
+    sql: `ALTER TABLE ${PAYROLL} ADD COLUMN probe_note text;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "adr0175-fingerprint-column-dropped",
+    evasion:
+      "ADR-0175 rule 3: a column dropped from the ledger without updating its pinned fingerprint",
+    sql: `ALTER TABLE ${PAYROLL} DROP COLUMN units CASCADE;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "adr0175-fingerprint-trigger-events-narrowed",
+    evasion:
+      "ADR-0175 rule 3: the immutability trigger recreated with its own name and function but no longer firing on DELETE",
+    sql: `DROP TRIGGER ${PAYROLL}_immutable ON ${PAYROLL};
+CREATE TRIGGER ${PAYROLL}_immutable BEFORE UPDATE ON ${PAYROLL}
+  FOR EACH ROW EXECUTE FUNCTION awcms_hr_commission_accruals_guard();`,
+    staticCaught: true,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "adr0175-fingerprint-trigger-swapped",
+    evasion:
+      "ADR-0175 rule 3: the immutability trigger recreated under its own name, running a no-op family function",
+    sql: `CREATE FUNCTION awcms_hr_payroll_probe_noop() RETURNS trigger LANGUAGE plpgsql
+  AS $$ BEGIN RETURN NEW; END $$;
+DROP TRIGGER ${PAYROLL}_immutable ON ${PAYROLL};
+CREATE TRIGGER ${PAYROLL}_immutable BEFORE DELETE OR UPDATE ON ${PAYROLL}
+  FOR EACH ROW EXECUTE FUNCTION awcms_hr_payroll_probe_noop();`,
+    staticCaught: true,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  // Independent audit of #1436 (H1, M1, M2, M3, L1).
+  {
+    id: "audit1436-h1-replace-trigger-when-false",
+    evasion:
+      "audit H1: CREATE OR REPLACE TRIGGER gives the ledger's immutability trigger WHEN (false); name, function and events unchanged",
+    sql: `CREATE OR REPLACE TRIGGER ${PAYROLL}_immutable BEFORE DELETE OR UPDATE ON ${PAYROLL}
+  FOR EACH ROW WHEN (false) EXECUTE FUNCTION awcms_hr_commission_accruals_guard();`,
+    staticCaught: true,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "audit1436-h1-replace-log-guard-when-false",
+    evasion:
+      "audit H1: the transition log's guard trigger replaced with WHEN (false)",
+    sql: `CREATE OR REPLACE TRIGGER awcms_hr_commission_transitions_guard BEFORE INSERT OR DELETE OR UPDATE ON awcms_hr_commission_transitions
+  FOR EACH ROW WHEN (false) EXECUTE FUNCTION awcms_hr_commission_transitions_guard();`,
+    staticCaught: true,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "audit1436-h1-log-trigger-update-of-one-column",
+    evasion:
+      "audit H1: the change-log trigger narrowed to UPDATE OF one column",
+    sql: `CREATE OR REPLACE TRIGGER ${PAYROLL}_log_change AFTER UPDATE OF payment_reference ON ${PAYROLL}
+  FOR EACH ROW EXECUTE FUNCTION awcms_hr_commission_accruals_log();`,
+    staticCaught: true,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "audit1436-h1-guard-function-no-op",
+    evasion:
+      "audit H1: the immutability guard FUNCTION replaced with a no-op body; the trigger itself untouched",
+    sql: `CREATE OR REPLACE FUNCTION awcms_hr_commission_accruals_guard() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = public, pg_temp
+  AS $$ BEGIN RETURN COALESCE(NEW, OLD); END $$;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "audit1436-m1-foreign-key-not-enforced",
+    evasion:
+      "audit M1: the transition log's foreign key to the ledger made NOT ENFORCED (it still exists, on the same columns)",
+    sql: `ALTER TABLE awcms_hr_commission_transitions ALTER CONSTRAINT awcms_hr_commission_transitions_accrual_fkey NOT ENFORCED;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-drift"]
+  },
+  {
+    id: "audit1436-m2-padded-copy",
+    evasion:
+      "audit M2: the ledger's shape with every column renamed and four integer columns of padding",
+    sql: `CREATE TABLE awcms_probe_padded (${LEDGER_TYPES.map(
+      (type, index) => `c${String(index).padStart(2, "0")} ${type}`
+    ).join(", ")}, p1 int, p2 int, p3 int, p4 int);`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-match"]
+  },
+  {
+    id: "audit1436-m2-domain-wrapped-copy",
+    evasion:
+      "audit M2: the renamed copy with its uuid columns wrapped in a DOMAIN",
+    sql: `CREATE DOMAIN awcms_probe_dom AS uuid;
+CREATE TABLE awcms_probe_wrapped (${LEDGER_TYPES.map(
+      (type, index) =>
+        `c${String(index).padStart(2, "0")} ${type === "uuid" ? "awcms_probe_dom" : type}`
+    ).join(", ")});`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-match"]
+  },
+  {
+    id: "audit1436-m3-owner-runs-server-programs",
+    evasion:
+      "audit M3: a definer owned by a role that can run programs as the server (COPY ... FROM PROGRAM)",
+    sql: `CREATE ROLE awcms_probe_prog NOLOGIN;
+GRANT pg_execute_server_program TO awcms_probe_prog;
+CREATE FUNCTION awcms_probe_prog_fn() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;
+ALTER FUNCTION awcms_probe_prog_fn() OWNER TO awcms_probe_prog;`,
+    staticCaught: false,
+    catalogCodes: [
+      "payroll-role-membership",
+      "security-definer-not-allow-listed"
+    ]
+  },
+  {
+    id: "audit1436-m3-owner-has-replication",
+    evasion:
+      "audit M3: a definer owned by a REPLICATION role (it can stream every row over a replication connection)",
+    sql: `CREATE ROLE awcms_probe_repl NOLOGIN REPLICATION;
+CREATE FUNCTION awcms_probe_repl_fn() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;
+ALTER FUNCTION awcms_probe_repl_fn() OWNER TO awcms_probe_repl;`,
+    staticCaught: false,
+    catalogCodes: ["security-definer-not-allow-listed"]
+  },
+  {
+    id: "audit1436-l1-definer-hidden-in-an-extension",
+    evasion:
+      "audit L1: a definer owned by the payroll owner made an extension member, which the catalog used to skip",
+    sql: `CREATE EXTENSION IF NOT EXISTS isn;
+CREATE FUNCTION awcms_probe_extdef() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;
+ALTER EXTENSION isn ADD FUNCTION awcms_probe_extdef();`,
+    staticCaught: true,
+    catalogCodes: ["security-definer-not-allow-listed"]
+  },
+  {
+    id: "adr0175-fingerprint-foreign-key-dropped",
+    evasion:
+      "ADR-0175 rule 3: a foreign key of the ledger to the tenant users dropped",
+    sql: `ALTER TABLE ${PAYROLL} DROP CONSTRAINT ${PAYROLL}_paid_by_fkey;`,
+    staticCaught: false,
+    catalogCodes: ["payroll-fingerprint-drift"]
   }
 ];
 
@@ -810,6 +1031,21 @@ COMMENT ON TABLE awcms_hr_payroll_probe_lines IS 'payroll-boundary: probe';
 ALTER TABLE awcms_hr_payroll_probe_lines ENABLE ROW LEVEL SECURITY;
 CREATE POLICY awcms_hr_payroll_probe_policy ON awcms_hr_payroll_probe_lines
   USING (EXISTS (SELECT 1 FROM ${PAYROLL}));`
+  },
+  {
+    id: "adr0175-definer-with-a-dedicated-owner",
+    sql: `CREATE ROLE awcms_probe_owner NOLOGIN;
+CREATE FUNCTION awcms_probe_owned() RETURNS integer
+  LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+  AS $$ SELECT 1 $$;
+REVOKE ALL ON FUNCTION awcms_probe_owned() FROM PUBLIC;
+ALTER FUNCTION awcms_probe_owned() OWNER TO awcms_probe_owner;`
+  },
+  {
+    id: "adr0175-atomic-body-outside-payroll",
+    sql: `CREATE TABLE awcms_probe_ok2 (id int);
+CREATE FUNCTION awcms_probe_ok2_count() RETURNS bigint LANGUAGE sql
+  BEGIN ATOMIC SELECT count(*) FROM awcms_probe_ok2; END;`
   },
   {
     id: "ordinary-objects",

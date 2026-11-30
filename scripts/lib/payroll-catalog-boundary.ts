@@ -45,6 +45,17 @@
  * | `payroll-foreign-table`         | `pg_foreign_table`                                | a foreign table wears a payroll name or its options name a payroll table                                       |
  * | `dependent-on-payroll`          | `pg_depend` over policies, constraints, defaults, indexes, statistics, columns of a row type | such an object sits on a non-family table and depends on a payroll relation, function or row type |
  *
+ * Issue #1436 (ADR-0175) moved three of them from deny-list scanning to
+ * allow-lists; a `PAYROLL_CATALOG_EXEMPTIONS` entry does not silence these:
+ *
+ * | Code                                | Source of truth                                  | Fails when                                                                                                   |
+ * | ----------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+ * | `security-definer-not-allow-listed` | `pg_proc.prosecdef` + owner reach                | a non-family SECURITY DEFINER function (extension members included) whose owner reaches payroll is not in `PAYROLL_SECURITY_DEFINER_ALLOWLIST` |
+ * | `security-definer-allowlist-drift`  | same + `functionDefinitionSha256` + `proacl`     | an allow-listed function's owner, definition (body, SET clauses, language, volatility...) or EXECUTE grantees are not the ones pinned |
+ * | `function-body-unreadable`          | `pg_proc.prosqlbody`                             | a SQL-standard (BEGIN ATOMIC) body came back empty (fail closed); otherwise its deparsed text and its `pg_depend` calls feed every body rule |
+ * | `payroll-fingerprint-drift`         | `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`            | a required table's columns, required triggers (function and its definition digest, tgtype, no WHEN / UPDATE OF / arguments / deferral) or foreign keys (columns, referenced columns, actions, enforced, validated) differ from the pin |
+ * | `payroll-fingerprint-match`         | same, column types only (domains as base types)  | a non-family relation lacks at most the fingerprint's name-free tolerance of its column types (extra columns not counted) |
+ *
  * Findings of the first four function codes are about objects that exist; the
  * check makes no judgement about intent. The fix is always the same: name the
  * object in the payroll family, or do not create it.
@@ -113,12 +124,16 @@ import {
   PAYROLL_PUBLICATION_EXEMPTIONS,
   PAYROLL_READABLE_LANGUAGES,
   PAYROLL_REQUIRED_FOREIGN_KEYS,
+  PAYROLL_REQUIRED_TABLE_FINGERPRINTS,
   PAYROLL_REQUIRED_TABLES,
   PAYROLL_REQUIRED_TRIGGERS,
+  PAYROLL_SECURITY_DEFINER_ALLOWLIST,
   PAYROLL_WORKER_EXECUTE_ALLOWLIST,
   PAYROLL_WORKER_ROLES,
   PAYROLL_WORKER_SCALAR_RETURN_TYPES,
-  isPayrollTable
+  isPayrollTable,
+  type PayrollSecurityDefinerAllowEntry,
+  type PayrollTableFingerprint
 } from "../../src/modules/_shared/payroll-data-boundary";
 
 /** `schema.name`, both unquoted and as stored (lower case unless quoted at creation). */
@@ -151,6 +166,22 @@ export type CatalogFunction = {
   /** Relations the function depends on in `pg_depend` (SQL-standard `BEGIN ATOMIC` bodies record them). */
   dependsOnRelations: Qualified[];
   executeGrantees: string[];
+  /** `pg_get_function_identity_arguments`, e.g. `p_tenant_id uuid` (Issue #1436). */
+  identity?: string;
+  /** A SQL-standard `BEGIN ATOMIC` body (`prosqlbody`); `source` is then its deparsed text (Issue #1436). */
+  atomicBody?: boolean;
+  /** Functions the function depends on in `pg_depend` (recorded for `BEGIN ATOMIC` bodies; Issue #1436). */
+  dependsOnFunctions?: Qualified[];
+  /** `proconfig` (`SET` clauses, e.g. `search_path=public, pg_temp`), in order (Issue #1436 audit, M4). */
+  config?: string[];
+  /** `prokind`: `f` function, `p` procedure, `w` window. */
+  kind?: string;
+  /** `provolatile`: `i`, `s` or `v`. */
+  volatility?: string;
+  strict?: boolean;
+  leakproof?: boolean;
+  /** An extension member (only read for SECURITY DEFINER, rule 1 of ADR-0175). */
+  extensionMember?: boolean;
 };
 
 export type CatalogTrigger = {
@@ -159,6 +190,17 @@ export type CatalogTrigger = {
   function: Qualified;
   /** `pg_trigger.tgenabled`: `O` fires, `D` disabled, `R` replica only, `A` always. */
   enabled?: string;
+  /** `pg_trigger.tgtype`: timing, level and events as a bitmask (Issue #1436 fingerprint). */
+  type?: number;
+  /** A `WHEN (...)` clause is present (`tgqual IS NOT NULL`; Issue #1436 audit, H1). */
+  hasWhen?: boolean;
+  /** `UPDATE OF` columns (`tgattr`), by name. */
+  updateOf?: string[];
+  /** `tgnargs`: arguments passed to the function. */
+  argumentCount?: number;
+  deferrable?: boolean;
+  /** A constraint trigger (`tgconstraint <> 0`). */
+  constraintTrigger?: boolean;
 };
 
 export type CatalogGrant = {
@@ -216,6 +258,8 @@ export type CatalogRole = {
   name: string;
   superuser: boolean;
   bypassRls: boolean;
+  /** `rolreplication`: can stream every row through a replication connection (Issue #1436 audit, M3). */
+  replication?: boolean;
 };
 
 /** An index, constraint or policy, with the relation it sits on (Issue #1077 audit, H1). */
@@ -226,10 +270,28 @@ export type CatalogNamedObject = {
 };
 
 /** The columns of a relation, `name:type`, in order (Issue #1077 audit, HIGH-1). */
-export type CatalogColumns = { relation: Qualified; columns: string[] };
+export type CatalogColumns = {
+  relation: Qualified;
+  columns: string[];
+  /** The same columns with every DOMAIN reduced to its base type (Issue #1436 audit, M2). */
+  baseColumns?: string[];
+};
 
-/** A foreign key between two relations. */
-export type CatalogForeignKey = { from: Qualified; to: Qualified };
+/** A foreign key between two relations, with its referencing columns in order (Issue #1436). */
+export type CatalogForeignKey = {
+  from: Qualified;
+  to: Qualified;
+  columns?: string[];
+  /** Referenced columns (`confkey`), in order (Issue #1436 audit, M1). */
+  refColumns?: string[];
+  /** `confupdtype` / `confdeltype`: `a` no action, `r` restrict, `c` cascade, `n` set null, `d` set default. */
+  onUpdate?: string;
+  onDelete?: string;
+  /** `conenforced` (PostgreSQL 18; true before) and `convalidated`. */
+  enforced?: boolean;
+  validated?: boolean;
+  deferrable?: boolean;
+};
 
 export type CatalogSnapshot = {
   columns: CatalogColumns[];
@@ -248,6 +310,8 @@ export type CatalogSnapshot = {
   publications: CatalogPublication[];
   foreignTables: CatalogForeignTable[];
   dependencies: CatalogDependency[];
+  /** SECURITY DEFINER functions that are extension members (Issue #1436 audit, L1). */
+  extensionDefiners?: CatalogFunction[];
 };
 
 export type CatalogFinding = {
@@ -316,7 +380,23 @@ export async function loadPayrollCatalogSnapshot(
            p.proretset AS returns_set,
            p.prorettype::regtype::text AS return_type,
            pg_get_userbyid(p.proowner)::text AS owner,
-           CASE WHEN l.lanname IN ('sql', 'plpgsql') THEN p.prosrc ELSE '' END AS source,
+           -- A SQL-standard body (BEGIN ATOMIC) is stored parsed, in prosqlbody,
+           -- and prosrc is empty: read its deparsed text instead (Issue #1436).
+           CASE
+             WHEN p.prosqlbody IS NOT NULL THEN COALESCE(pg_get_function_sqlbody(p.oid), '')
+             WHEN l.lanname IN ('sql', 'plpgsql') THEN p.prosrc
+             ELSE ''
+           END AS source,
+           (p.prosqlbody IS NOT NULL) AS atomic_body,
+           pg_get_function_identity_arguments(p.oid) AS identity,
+           COALESCE((
+             SELECT jsonb_agg(DISTINCT dn.nspname || '.' || dp.proname)
+             FROM pg_depend d
+             JOIN pg_proc dp ON dp.oid = d.refobjid
+             JOIN pg_namespace dn ON dn.oid = dp.pronamespace
+             WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+               AND d.refclassid = 'pg_proc'::regclass AND dp.oid <> p.oid
+           ), '[]'::jsonb) AS depends_on_functions,
            COALESCE((
              SELECT jsonb_agg(DISTINCT rn.nspname || '.' || rc.relname)
              FROM unnest(
@@ -341,17 +421,32 @@ export async function loadPayrollCatalogSnapshot(
              SELECT jsonb_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END)
              FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
              WHERE a.privilege_type = 'EXECUTE'
-           ), '[]'::jsonb) AS execute_grantees
+           ), '[]'::jsonb) AS execute_grantees,
+           COALESCE(p.proconfig, '{}'::text[]) AS config,
+           p.prokind::text AS kind,
+           p.provolatile::text AS volatility,
+           p.proisstrict AS strict,
+           p.proleakproof AS leakproof,
+           EXISTS (
+             SELECT 1 FROM pg_depend e
+             WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid
+               AND e.deptype = 'e'
+           ) AS extension_member
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     JOIN pg_language l ON l.oid = p.prolang
     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
       AND n.nspname !~ '^pg_(toast|temp)'
       AND p.prokind <> 'a'
-      AND NOT EXISTS (
-        SELECT 1 FROM pg_depend e
-        WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid
-          AND e.deptype = 'e'
+      -- Extension members are read only when SECURITY DEFINER: rule 1 of
+      -- ADR-0175 holds them to the allow-list too (Issue #1436 audit, L1).
+      AND (
+        p.prosecdef
+        OR NOT EXISTS (
+          SELECT 1 FROM pg_depend e
+          WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid
+            AND e.deptype = 'e'
+        )
       )
   `) as {
     name: string;
@@ -365,13 +460,33 @@ export async function loadPayrollCatalogSnapshot(
     row_type_relations: string[];
     depends_on_relations: string[];
     execute_grantees: string[];
+    atomic_body: boolean;
+    identity: string;
+    depends_on_functions: string[];
+    config: string[];
+    kind: string;
+    volatility: string;
+    strict: boolean;
+    leakproof: boolean;
+    extension_member: boolean;
   }[];
 
   const triggers = (await sql`
     SELECT cn.nspname || '.' || c.relname AS relation,
            t.tgname::text AS name,
            fn.nspname || '.' || p.proname AS function,
-           t.tgenabled::text AS enabled
+           t.tgenabled::text AS enabled,
+           t.tgtype::integer AS type,
+           (t.tgqual IS NOT NULL) AS has_when,
+           ARRAY(
+             SELECT a.attname::text
+             FROM unnest(t.tgattr::int2[]) WITH ORDINALITY AS k(attnum, ord)
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum = k.attnum
+             ORDER BY k.ord
+           ) AS update_of,
+           t.tgnargs::integer AS argument_count,
+           t.tgdeferrable AS deferrable,
+           (t.tgconstraint <> 0) AS constraint_trigger
     FROM pg_trigger t
     JOIN pg_class c ON c.oid = t.tgrelid
     JOIN pg_namespace cn ON cn.oid = c.relnamespace
@@ -384,6 +499,12 @@ export async function loadPayrollCatalogSnapshot(
     name: string;
     function: string;
     enabled: string;
+    type: number;
+    has_when: boolean;
+    update_of: string[];
+    argument_count: number;
+    deferrable: boolean;
+    constraint_trigger: boolean;
   }[];
 
   const grants = (await sql`
@@ -445,9 +566,15 @@ export async function loadPayrollCatalogSnapshot(
   }[];
 
   const roles = (await sql`
-    SELECT rolname::text AS name, rolsuper AS superuser, rolbypassrls AS bypass_rls
+    SELECT rolname::text AS name, rolsuper AS superuser, rolbypassrls AS bypass_rls,
+           rolreplication AS replication
     FROM pg_roles
-  `) as { name: string; superuser: boolean; bypass_rls: boolean }[];
+  `) as {
+    name: string;
+    superuser: boolean;
+    bypass_rls: boolean;
+    replication: boolean;
+  }[];
 
   const namedObjects = (await sql`
     SELECT 'index' AS kind, i.relname::text AS name, n.nspname || '.' || c.relname AS relation
@@ -467,29 +594,72 @@ export async function loadPayrollCatalogSnapshot(
     JOIN pg_namespace n ON n.oid = c.relnamespace
   `) as { kind: string; name: string; relation: string }[];
 
+  // A DOMAIN over a pinned type is the pinned type for name-free matching
+  // (Issue #1436 audit, M2): resolve domains over domains to the base type.
   const columns = (await sql`
+    WITH RECURSIVE dom AS (
+      SELECT t.oid AS domain, t.typbasetype AS base
+      FROM pg_type t WHERE t.typtype = 'd'
+      UNION ALL
+      SELECT dom.domain, t.typbasetype
+      FROM dom JOIN pg_type t ON t.oid = dom.base AND t.typtype = 'd'
+    ), base AS (
+      SELECT dom.domain, dom.base
+      FROM dom JOIN pg_type t ON t.oid = dom.base AND t.typtype <> 'd'
+    )
     SELECT n.nspname || '.' || c.relname AS relation,
            array_agg(a.attname::text || ':' || format_type(a.atttypid, NULL)
-                     ORDER BY a.attnum) AS columns
+                     ORDER BY a.attnum) AS columns,
+           array_agg(a.attname::text || ':' || format_type(COALESCE(b.base, a.atttypid), NULL)
+                     ORDER BY a.attnum) AS base_columns
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    LEFT JOIN base b ON b.domain = a.atttypid
     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
       AND n.nspname !~ '^pg_(toast|temp)'
     GROUP BY n.nspname, c.relname
-  `) as { relation: string; columns: string[] }[];
+  `) as { relation: string; columns: string[]; base_columns: string[] }[];
 
   const foreignKeys = (await sql`
     SELECT fn.nspname || '.' || f.relname AS "from",
-           tn.nspname || '.' || t.relname AS "to"
+           tn.nspname || '.' || t.relname AS "to",
+           ARRAY(
+             SELECT a.attname::text
+             FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+             ORDER BY k.ord
+           ) AS columns,
+           ARRAY(
+             SELECT a.attname::text
+             FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+             JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+             ORDER BY k.ord
+           ) AS ref_columns,
+           con.confupdtype::text AS on_update,
+           con.confdeltype::text AS on_delete,
+           -- conenforced exists from PostgreSQL 18; before it every FK is enforced.
+           COALESCE((to_jsonb(con) ->> 'conenforced')::boolean, true) AS enforced,
+           con.convalidated AS validated,
+           con.condeferrable AS deferrable
     FROM pg_constraint con
     JOIN pg_class f ON f.oid = con.conrelid
     JOIN pg_namespace fn ON fn.oid = f.relnamespace
     JOIN pg_class t ON t.oid = con.confrelid
     JOIN pg_namespace tn ON tn.oid = t.relnamespace
     WHERE con.contype = 'f'
-  `) as { from: string; to: string }[];
+  `) as {
+    from: string;
+    to: string;
+    columns: string[];
+    ref_columns: string[];
+    on_update: string;
+    on_delete: string;
+    enforced: boolean;
+    validated: boolean;
+    deferrable: boolean;
+  }[];
 
   const migrationOwnerRows = (await sql`
     SELECT pg_get_userbyid(c.relowner)::text AS owner
@@ -649,14 +819,53 @@ export async function loadPayrollCatalogSnapshot(
     referenced: string;
   }[];
 
+  const mappedFunctions: CatalogFunction[] = functions.map((row) => ({
+    name: row.name,
+    language: row.language,
+    securityDefiner: row.security_definer,
+    returnsTrigger: row.returns_trigger,
+    returnsSet: row.returns_set,
+    returnType: row.return_type,
+    owner: row.owner,
+    source: row.source,
+    rowTypeRelations: row.row_type_relations,
+    dependsOnRelations: row.depends_on_relations,
+    executeGrantees: row.execute_grantees,
+    identity: row.identity,
+    atomicBody: row.atomic_body,
+    dependsOnFunctions: row.depends_on_functions,
+    config: row.config,
+    kind: row.kind,
+    volatility: row.volatility,
+    strict: row.strict,
+    leakproof: row.leakproof,
+    extensionMember: row.extension_member
+  }));
+
   return {
-    columns,
-    foreignKeys,
+    columns: columns.map((row) => ({
+      relation: row.relation,
+      columns: row.columns,
+      baseColumns: row.base_columns
+    })),
+    foreignKeys: foreignKeys.map((row) => ({
+      from: row.from,
+      to: row.to,
+      columns: row.columns,
+      refColumns: row.ref_columns,
+      onUpdate: row.on_update,
+      onDelete: row.on_delete,
+      enforced: row.enforced,
+      validated: row.validated,
+      deferrable: row.deferrable
+    })),
+    extensionDefiners: mappedFunctions.filter((fn) => fn.extensionMember),
     migrationOwner: migrationOwnerRows[0]?.owner ?? null,
     roles: roles.map((row) => ({
       name: row.name,
       superuser: row.superuser,
-      bypassRls: row.bypass_rls
+      bypassRls: row.bypass_rls,
+      replication: row.replication
     })),
     namedObjects,
     relations,
@@ -679,20 +888,19 @@ export async function loadPayrollCatalogSnapshot(
       dependsOnRelations: row.depends_on_relations,
       dependsOnFunctions: row.depends_on_functions
     })),
-    functions: functions.map((row) => ({
+    functions: mappedFunctions.filter((fn) => !fn.extensionMember),
+    triggers: triggers.map((row) => ({
+      relation: row.relation,
       name: row.name,
-      language: row.language,
-      securityDefiner: row.security_definer,
-      returnsTrigger: row.returns_trigger,
-      returnsSet: row.returns_set,
-      returnType: row.return_type,
-      owner: row.owner,
-      source: row.source,
-      rowTypeRelations: row.row_type_relations,
-      dependsOnRelations: row.depends_on_relations,
-      executeGrantees: row.execute_grantees
+      function: row.function,
+      enabled: row.enabled,
+      type: row.type,
+      hasWhen: row.has_when,
+      updateOf: row.update_of,
+      argumentCount: row.argument_count,
+      deferrable: row.deferrable,
+      constraintTrigger: row.constraint_trigger
     })),
-    triggers,
     grants,
     inheritance
   };
@@ -764,7 +972,117 @@ export type AnalyseOptions = {
   expectedOwners?: readonly string[];
   privilegedRoles?: readonly string[];
   lookalikeExceptions?: Readonly<Record<string, string>>;
+  securityDefinerAllowlist?: Readonly<
+    Record<string, PayrollSecurityDefinerAllowEntry>
+  >;
+  fingerprints?: Readonly<Record<string, PayrollTableFingerprint>>;
 };
+
+/**
+ * Finding codes of the ADR-0175 allow-lists (Issue #1436). They are answered
+ * only by their own registries (`PAYROLL_SECURITY_DEFINER_ALLOWLIST`,
+ * `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`); a `PAYROLL_CATALOG_EXEMPTIONS` entry
+ * for the same object does not silence them.
+ */
+export const PAYROLL_ALLOWLIST_FINDING_CODES: readonly string[] = [
+  "security-definer-not-allow-listed",
+  "security-definer-allowlist-drift",
+  "payroll-fingerprint-drift",
+  "payroll-fingerprint-match",
+  "function-body-unreadable"
+];
+
+/** `schema.name(identity arguments)`: the allow-list key of a function. */
+export function functionSignature(fn: CatalogFunction): string {
+  return `${fn.name}(${fn.identity ?? ""})`;
+}
+
+/** Lower-case hex SHA-256 of a function body as the catalog returns it. */
+export function functionBodySha256(source: string): string {
+  return new Bun.CryptoHasher("sha256").update(source).digest("hex");
+}
+
+/**
+ * Lower-case hex SHA-256 of a function's whole definition, owner and ACL
+ * excluded (Issue #1436 audit, H1 and M4): the body as the catalog returns it
+ * plus language, kind, volatility, strictness, leakproofness, SECURITY
+ * DEFINER, return type, identity arguments and every `SET` clause. The owner
+ * and the EXECUTE grantees are pinned beside it, not in it.
+ */
+export function functionDefinitionSha256(fn: CatalogFunction): string {
+  return functionBodySha256(
+    JSON.stringify({
+      language: fn.language,
+      kind: fn.kind ?? null,
+      volatility: fn.volatility ?? null,
+      strict: fn.strict ?? null,
+      leakproof: fn.leakproof ?? null,
+      securityDefiner: fn.securityDefiner,
+      returnType: fn.returnType,
+      returnsSet: fn.returnsSet,
+      identity: fn.identity ?? "",
+      config: fn.config ?? null,
+      source: fn.source
+    })
+  );
+}
+
+/** Sorted, de-duplicated EXECUTE grantees (the ACL half of an allow-list pin). */
+function sortedGrantees(grantees: readonly string[]): string {
+  return [...new Set(grantees)].sort().join(",");
+}
+
+/** Column types of `name:type` entries (the name-free part of a fingerprint). */
+function columnTypes(columns: readonly string[]): string[] {
+  return columns.map((column) => column.slice(column.indexOf(":") + 1));
+}
+
+/** How many items of the multiset `pinned` are absent from `candidate`. */
+export function multisetMissing(
+  pinned: readonly string[],
+  candidate: readonly string[]
+): number {
+  const counts = new Map<string, number>();
+
+  for (const item of candidate) counts.set(item, (counts.get(item) ?? 0) + 1);
+
+  let missing = 0;
+
+  for (const item of pinned) {
+    const left = counts.get(item) ?? 0;
+
+    if (left > 0) {
+      counts.set(item, left - 1);
+    } else {
+      missing += 1;
+    }
+  }
+
+  return missing;
+}
+
+/** Size of the symmetric difference of two multisets. */
+export function multisetDistance(
+  a: readonly string[],
+  b: readonly string[]
+): number {
+  const counts = new Map<string, number>();
+
+  for (const item of a) counts.set(item, (counts.get(item) ?? 0) + 1);
+
+  let shared = 0;
+
+  for (const item of b) {
+    const left = counts.get(item) ?? 0;
+
+    if (left > 0) {
+      shared += 1;
+      counts.set(item, left - 1);
+    }
+  }
+
+  return a.length + b.length - 2 * shared;
+}
 
 export function analysePayrollCatalog(
   snapshot: CatalogSnapshot,
@@ -788,6 +1106,10 @@ export function analysePayrollCatalog(
     options.privilegedRoles ?? PAYROLL_PRIVILEGED_PREDEFINED_ROLES;
   const lookalikeExceptions =
     options.lookalikeExceptions ?? NON_PAYROLL_LOOKALIKE_EXCEPTIONS;
+  const definerAllowlist =
+    options.securityDefinerAllowlist ?? PAYROLL_SECURITY_DEFINER_ALLOWLIST;
+  const fingerprints =
+    options.fingerprints ?? PAYROLL_REQUIRED_TABLE_FINGERPRINTS;
   const findings: CatalogFinding[] = [];
   const add = (code: string, object: Qualified, message: string): void => {
     findings.push({ code, object, message });
@@ -827,8 +1149,14 @@ export function analysePayrollCatalog(
       flagged.add(fn.name);
     }
 
+    // A BEGIN ATOMIC body records the functions it calls in pg_depend; the
+    // deparsed text is read as well, like any other body (Issue #1436).
+    const dependsOnFunctions = fn.dependsOnFunctions ?? [];
     const through = familyFunctions
-      .filter((family) => calls(body, family.name))
+      .filter(
+        (family) =>
+          calls(body, family.name) || dependsOnFunctions.includes(family.name)
+      )
       .map((family) => family.name);
 
     if (through.length > 0) {
@@ -848,6 +1176,17 @@ export function analysePayrollCatalog(
         "function-dynamic-sql",
         fn.name,
         `${fn.name} runs dynamic SQL (EXECUTE) and is not a payroll function. The relation it touches is a string built at run time; no scan can hold it to the rule, so it may not exist outside the payroll family.`
+      );
+      flagged.add(fn.name);
+    }
+
+    // A BEGIN ATOMIC body that came back empty was not read at all: fail
+    // closed rather than pass a body no rule looked at (Issue #1436).
+    if (fn.atomicBody === true && fn.source.trim() === "") {
+      add(
+        "function-body-unreadable",
+        fn.name,
+        `${fn.name} has a SQL-standard (BEGIN ATOMIC) body that the catalog returned empty, so no rule of the payroll boundary read it.`
       );
       flagged.add(fn.name);
     }
@@ -885,8 +1224,11 @@ export function analysePayrollCatalog(
       if (flagged.has(fn.name)) continue;
 
       const body = normaliseBody(fn.source);
+      const dependsOnFunctions = fn.dependsOnFunctions ?? [];
       const callee = [...flagged].find(
-        (name) => name !== fn.name && calls(body, name)
+        (name) =>
+          name !== fn.name &&
+          (calls(body, name) || dependsOnFunctions.includes(name))
       );
 
       if (callee) {
@@ -1244,20 +1586,22 @@ export function analysePayrollCatalog(
     ...familyOwners,
     ...privilegedRoles,
     ...snapshot.roles
-      .filter((role) => role.superuser || role.bypassRls)
+      .filter(
+        (role) => role.superuser || role.bypassRls || role.replication === true
+      )
       .map((role) => role.name)
   ]);
 
   // A runtime role that skips row-level security reads every tenant's payroll.
   for (const role of snapshot.roles) {
     if (
-      (role.superuser || role.bypassRls) &&
+      (role.superuser || role.bypassRls || role.replication === true) &&
       (allowed.includes(role.name) || workers.includes(role.name))
     ) {
       add(
         "payroll-role-bypass",
         `role:${role.name}`,
-        `runtime role ${role.name} is ${role.superuser ? "a superuser" : "BYPASSRLS"}: it ignores every row-level policy and every grant on payroll.`
+        `runtime role ${role.name} is ${role.superuser ? "a superuser" : role.bypassRls ? "BYPASSRLS" : "REPLICATION (it can stream every row)"}: it ignores every row-level policy and every grant on payroll.`
       );
     }
   }
@@ -1340,9 +1684,241 @@ export function analysePayrollCatalog(
     }
   }
 
+  // ADR-0175 (Issue #1436), rule 1: a non-family SECURITY DEFINER function
+  // whose OWNER can reach payroll runs with payroll-reaching rights whatever its
+  // body says. It is a reviewed allow-list entry, pinned to its owner and body,
+  // or a finding. The scans above try to prove a body harmless; this rule does
+  // not depend on them.
+  const reachBase = new Set<string>([
+    ...holders,
+    ...(snapshot.migrationOwner === null ? [] : [snapshot.migrationOwner]),
+    ...expectedOwners,
+    ...snapshot.grants
+      .filter((grant) => isPayrollFamily(grant.relation))
+      .map((grant) => grant.grantee),
+    ...familyFunctions
+      .filter((fn) => fn.securityDefiner && !fn.returnsTrigger)
+      .flatMap((fn) => fn.executeGrantees)
+  ]);
+  const everyoneReaches = reachBase.has("PUBLIC");
+  const reach = new Set<string>(reachBase);
+
+  // Membership is inheritance (fail-closed: NOINHERIT is not modelled).
+  for (let grew = true; grew;) {
+    grew = false;
+
+    for (const edge of snapshot.memberships) {
+      if (reach.has(edge.role) && !reach.has(edge.member)) {
+        reach.add(edge.member);
+        grew = true;
+      }
+    }
+  }
+
+  // Extension members are held to the same rule (Issue #1436 audit, L1): an
+  // `ALTER EXTENSION ... ADD FUNCTION` must not take a definer out of view.
+  const definers = [
+    ...outside,
+    ...(snapshot.extensionDefiners ?? []).filter(
+      (fn) => !isPayrollFamily(fn.name)
+    )
+  ].filter((fn) => fn.securityDefiner);
+
+  for (const fn of definers) {
+    const signature = functionSignature(fn);
+    const entry = Object.hasOwn(definerAllowlist, signature)
+      ? definerAllowlist[signature]
+      : undefined;
+    const inReach = everyoneReaches || reach.has(fn.owner);
+
+    if (entry !== undefined) {
+      // Owner, whole definition (body, SET clauses, language, volatility...)
+      // and who may EXECUTE it: the object the review saw (audit, M4).
+      const digest = functionDefinitionSha256(fn);
+      const grantees = sortedGrantees(fn.executeGrantees);
+      const pinnedGrantees = sortedGrantees(entry.executeGrantees ?? []);
+
+      if (
+        entry.owner !== fn.owner ||
+        entry.definitionSha256 !== digest ||
+        pinnedGrantees !== grantees
+      ) {
+        add(
+          "security-definer-allowlist-drift",
+          signature,
+          `${signature} is in PAYROLL_SECURITY_DEFINER_ALLOWLIST (${entry.approvedIn}) but is no longer the object that was reviewed: owner ${fn.owner} (pinned ${entry.owner}), definition sha256 ${digest} (pinned ${entry.definitionSha256}), EXECUTE ${grantees} (pinned ${pinnedGrantees}). Review it again and update the entry in the same PR (ADR-0175).`
+        );
+      }
+
+      continue;
+    }
+
+    if (inReach) {
+      add(
+        "security-definer-not-allow-listed",
+        signature,
+        `${signature} is SECURITY DEFINER outside the payroll family and its owner ${fn.owner} can reach a payroll relation${everyoneReaches ? " (PUBLIC holds a payroll privilege)" : ""}, so it runs with payroll-reaching rights whatever its body says. Own it with a dedicated NOLOGIN role that holds no payroll privilege, or add a reviewed entry to PAYROLL_SECURITY_DEFINER_ALLOWLIST (ADR-0175).`
+      );
+    }
+  }
+
+  // ADR-0175 rule 3: each required payroll table is pinned by what it IS.
+  for (const [table, fingerprint] of Object.entries(fingerprints)) {
+    const qualified = `public.${table}`;
+
+    if (!snapshot.relations.some((relation) => relation.name === qualified)) {
+      continue; // payroll-table-missing already says so
+    }
+
+    const drift: string[] = [];
+    const actual = snapshot.columns.find(
+      (entry) => entry.relation === qualified
+    );
+    const pinned = new Set(fingerprint.columns);
+    const present = new Set(actual?.columns ?? []);
+    const missing = fingerprint.columns.filter(
+      (column) => !present.has(column)
+    );
+    const extra = [...present].filter((column) => !pinned.has(column));
+
+    if (missing.length > 0)
+      drift.push(`missing column(s) ${missing.join(", ")}`);
+    if (extra.length > 0) drift.push(`unpinned column(s) ${extra.join(", ")}`);
+
+    for (const pin of fingerprint.triggers) {
+      const trigger = snapshot.triggers.find(
+        (entry) => entry.relation === qualified && entry.name === pin.name
+      );
+
+      if (!trigger) continue; // payroll-trigger-missing already says so
+
+      if (trigger.function !== `public.${pin.function}`) {
+        drift.push(
+          `trigger ${pin.name} runs ${trigger.function}, pinned public.${pin.function}`
+        );
+      }
+      if (trigger.type !== pin.type) {
+        drift.push(
+          `trigger ${pin.name} has tgtype ${trigger.type ?? "unknown"}, pinned ${pin.type}`
+        );
+      }
+      // A WHEN clause, an UPDATE OF list, arguments, DEFERRABLE or a
+      // constraint trigger can each silence a guard without touching its
+      // name, function or events (audit, H1). Unknown is drift (fail closed).
+      if (trigger.hasWhen !== false) {
+        drift.push(`trigger ${pin.name} has a WHEN clause (or it is unknown)`);
+      }
+      if (trigger.updateOf === undefined || trigger.updateOf.length > 0) {
+        drift.push(
+          `trigger ${pin.name} fires only on UPDATE OF ${trigger.updateOf?.join(", ") ?? "unknown"}`
+        );
+      }
+      if (trigger.argumentCount !== 0) {
+        drift.push(
+          `trigger ${pin.name} passes ${trigger.argumentCount ?? "unknown"} argument(s)`
+        );
+      }
+      if (trigger.deferrable !== false || trigger.constraintTrigger !== false) {
+        drift.push(
+          `trigger ${pin.name} is deferrable or a constraint trigger (or it is unknown)`
+        );
+      }
+
+      // The trigger FUNCTION is part of what the trigger is: a guard whose
+      // body was replaced by a no-op still has its name (audit, H1).
+      const guard = snapshot.functions.find(
+        (fn) =>
+          fn.name === `public.${pin.function}` &&
+          fn.returnsTrigger &&
+          (fn.identity ?? "") === ""
+      );
+      const digest = guard ? functionDefinitionSha256(guard) : "absent";
+
+      if (digest !== pin.functionSha256) {
+        drift.push(
+          `trigger function public.${pin.function} has definition sha256 ${digest}, pinned ${pin.functionSha256}`
+        );
+      }
+    }
+
+    for (const pin of fingerprint.foreignKeys) {
+      // Same edge, same referenced columns and actions, and still a real
+      // constraint: enforced, validated, not deferrable (audit, M1).
+      const found = snapshot.foreignKeys.some(
+        (fk) =>
+          fk.from === qualified &&
+          fk.to === `public.${pin.to}` &&
+          fk.columns !== undefined &&
+          fk.columns.join(",") === pin.columns.join(",") &&
+          (fk.refColumns ?? []).join(",") === pin.refColumns.join(",") &&
+          fk.onUpdate === pin.onUpdate &&
+          fk.onDelete === pin.onDelete &&
+          fk.enforced === true &&
+          fk.validated === true &&
+          fk.deferrable === false
+      );
+
+      if (!found) {
+        drift.push(
+          `no enforced, validated foreign key (${pin.columns.join(", ")}) -> public.${pin.to} (${pin.refColumns.join(", ")}) ON UPDATE ${pin.onUpdate} ON DELETE ${pin.onDelete}`
+        );
+      }
+    }
+
+    if (drift.length > 0) {
+      add(
+        "payroll-fingerprint-drift",
+        qualified,
+        `${qualified} no longer matches its pinned fingerprint (PAYROLL_REQUIRED_TABLE_FINGERPRINTS): ${drift.join("; ")}. A schema change to a required payroll table updates the fingerprint in the same PR; anything else is the table rebuilt or replaced (ADR-0175).`
+      );
+    }
+
+    if (fingerprint.nameFreeTolerance === null) continue;
+
+    const pinnedTypes = columnTypes(fingerprint.columns);
+
+    for (const entry of snapshot.columns) {
+      if (isPayrollFamily(entry.relation)) continue;
+
+      // One-sided (audit, M2): how many of the pinned types the candidate
+      // LACKS. Extra columns do not count, so padding a copy does not hide it;
+      // a DOMAIN counts as its base type.
+      const missingTypes = multisetMissing(
+        pinnedTypes,
+        columnTypes(entry.baseColumns ?? entry.columns)
+      );
+
+      if (missingTypes <= fingerprint.nameFreeTolerance) {
+        add(
+          "payroll-fingerprint-match",
+          entry.relation,
+          `${entry.relation} is not in the payroll family but lacks only ${missingTypes} of the ${pinnedTypes.length} column types of ${qualified} (tolerance ${fingerprint.nameFreeTolerance}, names ignored, extra columns not counted, domains as their base type): it is that table under another name (ADR-0175).`
+        );
+      }
+    }
+  }
+
   return findings.filter(
-    (finding) => !Object.hasOwn(exemptions, finding.object)
+    (finding) =>
+      PAYROLL_ALLOWLIST_FINDING_CODES.includes(finding.code) ||
+      !Object.hasOwn(exemptions, finding.object)
   );
+}
+
+/** `PAYROLL_SECURITY_DEFINER_ALLOWLIST` keys naming a function the catalog no longer has (Issue #1436). */
+export function staleSecurityDefinerAllowlist(
+  snapshot: CatalogSnapshot,
+  allowlist: Readonly<
+    Record<string, PayrollSecurityDefinerAllowEntry>
+  > = PAYROLL_SECURITY_DEFINER_ALLOWLIST
+): string[] {
+  const known = new Set(
+    [...snapshot.functions, ...(snapshot.extensionDefiners ?? [])]
+      .filter((fn) => fn.securityDefiner)
+      .map((fn) => functionSignature(fn))
+  );
+
+  return Object.keys(allowlist).filter((key) => !known.has(key));
 }
 
 /** Exemptions naming an object the catalog no longer has. */

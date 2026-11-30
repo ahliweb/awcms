@@ -15,12 +15,21 @@ import {
   analysePayrollCatalog,
   loadPayrollCatalogSnapshot,
   staleCatalogExemptions,
+  staleSecurityDefinerAllowlist,
+  type AnalyseOptions,
   type CatalogSnapshot
 } from "./payroll-catalog-boundary";
 
 export type PayrollCatalogRunOptions = {
   /** Fail loudly (with its own message) when owners cannot be accounted for and `PAYROLL_EXPECTED_OWNERS` is empty. */
   requireOwnersOnSplitRole?: boolean;
+  /**
+   * The ADR-0175 registries, defaulting to the registered ones. A parameter so
+   * a test can prove the stale-entry verdict without registering a function
+   * (Issue #1436 audit, L2).
+   */
+  securityDefinerAllowlist?: AnalyseOptions["securityDefinerAllowlist"];
+  fingerprints?: AnalyseOptions["fingerprints"];
 };
 
 export type PayrollCatalogRunResult = {
@@ -56,11 +65,29 @@ export function evaluatePayrollCatalog(
   // migration ledger (docs/awcms/hr-payroll.md section 13.3).
   const configuredOwners = parseExpectedOwners(env.PAYROLL_EXPECTED_OWNERS);
   const findings = analysePayrollCatalog(snapshot, {
-    expectedOwners: [...PAYROLL_EXPECTED_OWNERS, ...configuredOwners]
+    expectedOwners: [...PAYROLL_EXPECTED_OWNERS, ...configuredOwners],
+    ...(options.securityDefinerAllowlist === undefined
+      ? {}
+      : { securityDefinerAllowlist: options.securityDefinerAllowlist }),
+    ...(options.fingerprints === undefined
+      ? {}
+      : { fingerprints: options.fingerprints })
   });
   const stale = staleCatalogExemptions(snapshot);
+  // ADR-0175: an allow-list entry for a function that is gone is stale too.
+  const staleDefiners =
+    options.securityDefinerAllowlist === undefined
+      ? staleSecurityDefinerAllowlist(snapshot)
+      : staleSecurityDefinerAllowlist(
+          snapshot,
+          options.securityDefinerAllowlist
+        );
 
-  if (findings.length === 0 && stale.length === 0) {
+  if (
+    findings.length === 0 &&
+    stale.length === 0 &&
+    staleDefiners.length === 0
+  ) {
     return {
       ok: true,
       findingCodes: [],
@@ -106,6 +133,12 @@ export function evaluatePayrollCatalog(
     );
   }
 
+  for (const signature of staleDefiners) {
+    lines.push(
+      `  - stale PAYROLL_SECURITY_DEFINER_ALLOWLIST entry: ${signature} is no longer a SECURITY DEFINER function.`
+    );
+  }
+
   return {
     ok: false,
     lines,
@@ -115,7 +148,7 @@ export function evaluatePayrollCatalog(
       object: finding.object,
       message: finding.message
     })),
-    staleExemptions: stale,
+    staleExemptions: [...stale, ...staleDefiners],
     expectedOwnersMissing
   };
 }
