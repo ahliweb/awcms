@@ -67,6 +67,7 @@ import {
   type PostingCore
 } from "../../src/modules/hr-commission/application/hr-commission-intake-poster";
 import { runIntakePosterJob } from "../../src/modules/hr-commission/application/hr-commission-intake-job";
+import { auditAttributesPrivacyViolations } from "../support/audit-attributes-privacy";
 import { INTAKE_MAX_ATTEMPTS } from "../../src/modules/hr-commission/domain/hr-commission-intake";
 import {
   accrueCommission,
@@ -1150,7 +1151,23 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       expect(audit).toHaveLength(1);
       expect(audit[0]!.severity).toBe("warning");
       expect(audit[0]!.attributes).toContain("period_closed");
-      expect(audit[0]!.attributes).not.toContain("1000");
+      // Structural, not substring: fixture UUIDs and the fingerprint may
+      // legitimately contain "1000" (#1547). Exact key set; no nominal/base/
+      // rule/error field; no nominal value under any key.
+      expect(
+        auditAttributesPrivacyViolations(
+          audit[0]!.attributes,
+          [
+            "kind",
+            "claimedBy",
+            "sourceType",
+            "outcomeCode",
+            "employmentId",
+            "sourceRefFingerprint"
+          ],
+          ["1000.10", "1000.1", "25.00", "25.0025", "ORD-1"]
+        )
+      ).toEqual([]);
     });
 
     test("a void posts the same audit row and event as the synchronous path", async () => {
