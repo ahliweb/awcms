@@ -1,6 +1,6 @@
 {
   "packVersion": 1,
-  "contractSha256": "8c6127687c364f51687b124083f679fc9a03a343759728ce0e2ad8cb88cb911d",
+  "contractSha256": "c5e8c923c50b80ff3e6e0b2fa134a447f7eefa832ae3b1f5a7c4c7d04347f276",
   "summary": {
     "operations": 744,
     "fixtures": 1787,
@@ -12397,7 +12397,8 @@
                 "version": 1,
                 "accessMode": "assigned"
               },
-              "credentialErased": true
+              "credentialErased": true,
+              "connectionRevoked": true
             },
             "meta": {}
           }
