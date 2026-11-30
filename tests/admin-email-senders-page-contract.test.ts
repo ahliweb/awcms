@@ -10,11 +10,13 @@
  * - every permission the screen names is DECLARED, SEEDED and ENFORCED by the
  *   endpoint behind the control, and the sidebar entry opens a page that exists;
  * - NO credential, secret reference or token is ever rendered, fetched or kept;
- * - what the screen cannot do safely (test send, lists and campaigns) is shown
- *   DISABLED and explained, never a working-looking button, and rotation and
- *   disconnect are LINKS to the connection manager, not a duplicate control;
- * - the one control (make default) sends an `Idempotency-Key` and only error
- *   codes the endpoint really emits.
+ * - what the screen cannot do safely (lists and campaigns, and a test send the
+ *   caller may not make) is shown DISABLED and explained, never a
+ *   working-looking button, and rotation and disconnect are LINKS to the
+ *   connection manager, not a duplicate control;
+ * - "make default" and "send a test email" (Issue #1521) each send an
+ *   `Idempotency-Key` and only error codes their endpoint really emits; the
+ *   test send is confirmed first and names the masked recipient.
  *
  * Pure: no database, no network.
  */
@@ -26,7 +28,8 @@ import { listModules } from "../src/modules";
 import { stripComments } from "../scripts/lib/source-text";
 import {
   EMAIL_SENDERS_READ_GUARD,
-  EMAIL_SENDER_POLICY_GUARD
+  EMAIL_SENDER_POLICY_GUARD,
+  EMAIL_SENDER_TEST_GUARD
 } from "../src/modules/email/application/email-senders-screen";
 
 const PAGE = "src/pages/admin/email-senders.astro";
@@ -49,6 +52,7 @@ describe("the screen gates on keys that really exist", () => {
     expect(literalGuard(page, "POLICY_GUARD")).toEqual(
       EMAIL_SENDER_POLICY_GUARD
     );
+    expect(literalGuard(page, "TEST_GUARD")).toEqual(EMAIL_SENDER_TEST_GUARD);
   });
 
   test("every key is DECLARED by the email module and SEEDED by a migration", () => {
@@ -60,12 +64,15 @@ describe("the screen gates on keys that really exist", () => {
     );
     const seed = read("sql/347_awcms_email_sender_routing_permissions.sql");
 
-    for (const [activity, action] of [
-      ["senders", "read"],
-      ["sender_policy", "configure"]
-    ]) {
+    const testSeed = read("sql/468_awcms_email_test_send.sql");
+
+    for (const [activity, action, file] of [
+      ["senders", "read", seed],
+      ["sender_policy", "configure", seed],
+      ["senders", "test", testSeed]
+    ] as const) {
       expect(declared.has(`${activity}.${action}`)).toBe(true);
-      expect(seed).toContain(`'email', '${activity}', '${action}'`);
+      expect(file).toContain(`'email', '${activity}', '${action}'`);
     }
   });
 
@@ -77,6 +84,14 @@ describe("the screen gates on keys that really exist", () => {
 
     expect(policy).toContain('activityCode: "sender_policy"');
     expect(policy).toContain('action: "configure"');
+
+    const testSend = read(
+      "src/pages/api/v1/email/senders/[accountId]/test-send.ts"
+    );
+
+    expect(testSend).toContain('activityCode: "senders"');
+    expect(testSend).toContain('action: "test"');
+    expect(testSend).toContain("authorize: GUARD");
   });
 
   test("the sidebar entry opens this page on the key the page accepts", () => {
@@ -162,7 +177,7 @@ describe("no credential is rendered, fetched or kept", () => {
 });
 
 describe("what is not safe to offer is shown disabled, and links go to the owner of the action", () => {
-  test("test send and remote list/campaign management are disabled buttons with a stated reason", () => {
+  test("remote list/campaign management and a withheld test send are disabled buttons with a stated reason", () => {
     for (const reason of ["email-test-send-why", "email-lists-why"]) {
       expect(page).toContain(`aria-describedby="${reason}"`);
       expect(page).toContain(`id="${reason}"`);
@@ -191,19 +206,20 @@ describe("what is not safe to offer is shown disabled, and links go to the owner
   });
 });
 
-describe("the one mutation is safe", () => {
+describe("the mutations are safe", () => {
   const script = page.slice(page.lastIndexOf("<script>"));
 
-  test("it is the audited, idempotent sender-policy endpoint with an Idempotency-Key", () => {
+  test("the policy controls use the audited, idempotent sender-policy endpoint with an Idempotency-Key", () => {
     expect(script).toContain('"/api/v1/email/sender-policy"');
     expect(script).toContain('"PUT"');
     expect(script).toContain('"Idempotency-Key"');
     expect(script).toContain("createIdempotencyKeySource");
-    // It is the ONLY mutation the script can send, from two controls: "make
-    // default" (a named sender) and "use the deployment sender" (an explicit
-    // `null`), one endpoint, one key source.
-    expect(script.match(/sendJson\(/g)?.length).toBe(2);
-    expect(script.match(/PUT/g)?.length).toBeGreaterThanOrEqual(2);
+    // Three mutations in all: "make default" (a named sender) and "use the
+    // deployment sender" (an explicit `null`) on the policy endpoint, and the
+    // test send (Issue #1521). One key source serves all of them.
+    expect(script.match(/sendJson\(/g)?.length).toBe(3);
+    expect(script.match(/sendJson\("PUT"/g)?.length).toBe(2);
+    expect(script.match(/createIdempotencyKeySource\(\)/g)?.length).toBe(1);
   });
 
   test("using the deployment sender is an explicit tenant-wide null, offered only when it is not already the default", () => {
@@ -222,9 +238,13 @@ describe("the one mutation is safe", () => {
     );
   });
 
-  test("every error code the script maps is one the endpoint really emits", () => {
+  test("every error code the policy script maps is one the endpoint really emits", () => {
     const route = read("src/pages/api/v1/email/sender-policy.ts");
-    const handled = [...script.matchAll(/case "([A-Z_]+)":/g)].map(
+    const policyMapper = script.slice(
+      script.indexOf("function messageFor("),
+      script.indexOf("function testMessageFor(")
+    );
+    const handled = [...policyMapper.matchAll(/case "([A-Z_]+)":/g)].map(
       (match) => match[1]!
     );
 
@@ -241,6 +261,66 @@ describe("the one mutation is safe", () => {
 
   test("the notice after a change is an allow-list, never echoed text", () => {
     expect(page).toContain("Object.hasOwn(NOTICES, noticeKey)");
+  });
+});
+
+describe("the test send (Issue #1521)", () => {
+  const script = page.slice(page.lastIndexOf("<script>"));
+  const route = read("src/pages/api/v1/email/senders/[accountId]/test-send.ts");
+
+  test("it is live only for a caller holding the key, only for a ready sender", () => {
+    expect(page).toContain("data.canTestSend");
+    expect(page).toContain("sender.readyToSend");
+    expect(page).toContain('id="email-test-send-form"');
+    expect(page).toContain("canTestSend");
+    expect(
+      read("src/modules/email/application/email-senders-screen.ts")
+    ).toContain("routingEnabled && (await can(");
+  });
+
+  test("it is confirmed first, naming the sender and the masked recipient, and the body says so", () => {
+    const confirmAt = script.indexOf("await confirmAction(");
+    const sendAt = script.indexOf('sendJson("POST"');
+
+    expect(confirmAt).toBeGreaterThan(-1);
+    expect(sendAt).toBeGreaterThan(confirmAt);
+    expect(script).toContain("maskRecipient(recipient.toLowerCase())");
+    expect(script).toContain('.replace("{sender}", label)');
+    expect(script).toContain("{ recipient, confirm: true }");
+    expect(script).toContain("/test-send");
+  });
+
+  test("every error code the script maps is one the endpoint really emits", () => {
+    const mapper = script.slice(script.indexOf("function testMessageFor("));
+    const handled = [...mapper.matchAll(/case "([A-Z_]+)":/g)].map(
+      (match) => match[1]!
+    );
+    const shared = ["RATE_LIMITED", "IDEMPOTENCY_CONFLICT", "ACCESS_DENIED"];
+
+    expect(handled.length).toBeGreaterThan(0);
+
+    for (const code of handled) {
+      const emitted =
+        route.includes(`"${code}"`) ||
+        read("src/modules/email/application/webhook-route-support.ts").includes(
+          `"${code}"`
+        );
+
+      expect(emitted || shared.includes(code)).toBe(true);
+    }
+  });
+
+  test("the endpoint enforces what the control only offers", () => {
+    // Person only, confirmation, idempotency, rate limit and audit are the
+    // endpoint's own; the dialog is a convenience, never the control.
+    expect(route).toContain("personOnlyRefusal(auth)");
+    expect(route).toContain("readIdempotencyKey(request)");
+    expect(route).toContain("validateEmailTestSendInput(");
+    expect(route).toContain("checkEmailTestSendRate(");
+    expect(route).toContain('severity: "warning"');
+    expect(read("src/modules/email/domain/email-test-send.ts")).toContain(
+      "record.confirm !== true"
+    );
   });
 });
 

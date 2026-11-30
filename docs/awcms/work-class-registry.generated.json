@@ -977,6 +977,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/email/senders/[accountId]/test-send.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/email/suppressions/[id].ts",
       "workClass": "interactive",
       "source": "default"

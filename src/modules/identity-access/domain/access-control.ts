@@ -249,7 +249,12 @@ export type AccessAction =
   // `release`/`cancel` for accruals reuse existing members; `cancel` is the
   // design's void.)
   | "pay"
-  | "accrue";
+  | "accrue"
+  // Email test send (`email`, Issue #1521, `sql/468`): `test` makes the provider
+  // send one fixed message AS a tenant sender, which spends the tenant's credit
+  // and speaks as its brand. HIGH-RISK below (the action-time SoD check becomes
+  // available), and a different power from `senders.use` (choosing a sender).
+  | "test";
 
 export type AccessRequest = {
   moduleKey: string;
@@ -420,7 +425,9 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "override",
   // HR commission (ADR-0132): recording a payment is a financial posting.
   "pay",
-  "accrue"
+  "accrue",
+  // Email (Issue #1521): a real provider send as the tenant's brand.
+  "test"
 ]);
 
 export function isHighRiskAction(action: AccessAction): boolean {

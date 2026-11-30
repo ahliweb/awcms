@@ -77,6 +77,12 @@ export const EMAIL_SENDER_POLICY_GUARD: EmailSenderAccessGuard = {
   action: "configure"
 };
 
+export const EMAIL_SENDER_TEST_GUARD: EmailSenderAccessGuard = {
+  moduleKey: "email",
+  activityCode: "senders",
+  action: "test"
+};
+
 /** How many Mailketing accounts (logins and sender identities together) the screen loads. */
 export const EMAIL_SENDERS_ACCOUNT_LIMIT = 100;
 
@@ -154,6 +160,12 @@ export type EmailSendersScreen = {
   /** More Mailketing accounts exist than the screen loads. */
   truncated: boolean;
   canConfigurePolicy: boolean;
+  /**
+   * The caller holds `email.senders.test` and tenant senders are on: the test
+   * send control is live (for a ready sender only). `false` is not "may not
+   * ever", it is "not offered to this caller now".
+   */
+  canTestSend: boolean;
   confined: boolean;
   /** The deployment sender's lane, for a caller who may see it (not scope-confined). */
   deploymentLane: EmailSenderLane | null;
@@ -239,6 +251,8 @@ export async function resolveEmailSendersScreen(
     senderPort?: ChannelEmailSenderPort | null;
     /** The page spells the guard out as a literal (coverage gate); a test holds it equal to the default. */
     policyGuard?: EmailSenderAccessGuard;
+    /** Same, for the test-send guard. */
+    testGuard?: EmailSenderAccessGuard;
   } = {}
 ): Promise<EmailSendersScreen> {
   const env = options.env ?? process.env;
@@ -263,6 +277,7 @@ export async function resolveEmailSendersScreen(
     senders: [],
     truncated: false,
     canConfigurePolicy: false,
+    canTestSend: false,
     confined: true,
     deploymentLane: null,
     deploymentIsDefault: null
@@ -280,6 +295,8 @@ export async function resolveEmailSendersScreen(
       : options.senderPort;
   const policyGuard = options.policyGuard ?? EMAIL_SENDER_POLICY_GUARD;
   const canConfigurePolicy = await can(policyGuard);
+  const canTestSend =
+    routingEnabled && (await can(options.testGuard ?? EMAIL_SENDER_TEST_GUARD));
   const listed = await lister.list(
     context,
     EMAIL_SENDERS_READ_GUARD,
@@ -492,6 +509,7 @@ export async function resolveEmailSendersScreen(
     senders,
     truncated: listed.more,
     canConfigurePolicy,
+    canTestSend,
     confined: visible.confined,
     deploymentLane: visible.confined ? null : laneOf(lanes.get(null)),
     deploymentIsDefault:

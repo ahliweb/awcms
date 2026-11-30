@@ -10027,9 +10027,6 @@ msgstr ""
 msgid "The default sender is not shown to you; the deployment sender is used where a message asks for it."
 msgstr ""
 
-msgid "A test send needs an allow-listed address and a confirmation step that do not exist yet."
-msgstr ""
-
 msgid "{balance} credits"
 msgstr ""
 
@@ -12054,4 +12051,40 @@ msgid "Awaiting review"
 msgstr ""
 
 msgid "Dismissed"
+msgstr ""
+
+msgid "The test email was queued. Its result appears on the email queue once the dispatcher has sent it."
+msgstr ""
+
+msgid "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
+msgstr ""
+
+msgid "You do not have permission to send a test email."
+msgstr ""
+
+msgid "No sender is ready to send right now."
+msgstr ""
+
+msgid "Send the test to"
+msgstr ""
+
+msgid "Your own login address, or an address on this tenant's test-recipient list."
+msgstr ""
+
+msgid "Send one test email as {sender} to {recipient}? It uses this sender's credit and goes out through the queue."
+msgstr ""
+
+msgid "The test email could not be queued. Please try again."
+msgstr ""
+
+msgid "That sender cannot send a test now: it must be a verified sender that you operate and that is ready to send."
+msgstr ""
+
+msgid "A test email can go only to your own login address or to an address on this tenant's test-recipient list."
+msgstr ""
+
+msgid "Enter a valid email address."
+msgstr ""
+
+msgid "Too many test emails were sent recently. Try again later."
 msgstr ""

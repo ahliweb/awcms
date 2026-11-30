@@ -139,6 +139,125 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/email/senders/{accountId}/test-send:
+    post:
+      tags:
+        - Email
+      operationId: emailTestSendSender
+      summary: Queue one fixed test email through a ready tenant sender (confirmed, rate-limited, high-risk).
+      description: >-
+        Issue #1521 (follow-up of #1162). Queues ONE fixed test message
+        (category `system.test_send`, content fixed in code) as the named sender
+        through the ordinary outbox: no provider call happens in the request, and
+        `email:dispatch` sends it later with the same suppression re-check and
+        sender-health freshness gate as any message. Its outcome is visible on the
+        queue (`/admin/email-queue`). The sender must be a connected, verified
+        Mailketing sender identity of THIS tenant that the caller operates under
+        the channel-account rules and that is ready to send now; an unknown id,
+        another tenant's id, an unoperable sender and one that is not ready are
+        one `422 SENDER_UNAVAILABLE`. The recipient must be the caller's own
+        login address or an address on the tenant's test-recipient list; anything
+        else is one `422 RECIPIENT_NOT_ALLOWED`. `confirm` must be `true` (`400`
+        otherwise). Signed-in person only (a machine credential is `403
+        INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay
+        answers the stored response and sends nothing more. At most 3 tests per
+        sender and 10 per tenant per hour (`429 RATE_LIMITED`). Audited at
+        `warning` with ids and codes only; the recipient appears only masked.
+        Requires `email.senders.test`.
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - recipient
+                - confirm
+              properties:
+                recipient:
+                  type: string
+                  format: email
+                  maxLength: 254
+                confirm:
+                  type: boolean
+                  enum:
+                    - true
+      responses:
+        "202":
+          description: The test message was queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      messageId:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - queued
+                      senderAccountId:
+                        type: string
+                        format: uuid
+                      recipientMasked:
+                        type: string
+                      recipientSource:
+                        type: string
+                        enum:
+                          - own_login
+                          - allowlist
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          description: Body too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: RATE_LIMITED (per sender or per tenant, last hour).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/sender-policy:
     put:
       tags:

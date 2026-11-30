@@ -1506,8 +1506,24 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 410,845 B, so this branch's own raise
  * (+2,375 B, written against 406,995 B) is stacked on it, giving
  * 413,220 B; the gate re-measures the combined bundle.
+ *
+ * **Raised again for Issue #1521** (the email test send): +1,440 B (396,550 ->
+ * 397,990), measured 397,912 locally. One form handler in the existing
+ * `/admin/email-senders` script (the masked-recipient label, the confirmation
+ * and the error mapping); nothing is duplicated, the confirmation, the key
+ * source and the request are the shared client modules. 78 B of margin for the
+ * local/CI build difference. Stacked on #1162 (PR #1523): rebase onto `main`
+ * once that lands and re-measure.
+ *
+ * Rebase note: `main` had moved to 410,845 B, so this branch's own raise
+ * (+1,440 B, written against 396,550 B) is stacked on it, giving
+ * 412,285 B; the gate re-measures the combined bundle.
+ *
+ * Rebase note: `main` had moved to 413,220 B, so this branch's own raise
+ * (+1,440 B, written against 410,845 B) is stacked on it, giving
+ * 414,660 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 413_220;
+export const APP_BUDGET_BYTES = 414_660;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

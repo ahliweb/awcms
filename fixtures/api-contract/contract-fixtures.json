@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "cfc2165c42e3d3ae7501d05b696faca0aa91ff20da1055c66b0ae2a291a04117",
-  "contentSha256": "92f20b48fa251a001aa6d12e22ab63adaeafe51997aba3adec586f7c410ea5dc",
+  "contractSha256": "dd65901ddff2355a2ab76271246c471ad1c49de37f4fafefc1a0714b29635bdc",
+  "contentSha256": "bb362e37606d7f38497a62bd31a4293e25ce6e12828847b493f51c229f603f3a",
   "summary": {
-    "operations": 744,
-    "fixtures": 1787,
+    "operations": 745,
+    "fixtures": 1793,
     "declared": 21,
-    "generated": 1766,
+    "generated": 1772,
     "skipped": 4
   },
   "sharedResponses": {
@@ -18568,6 +18568,103 @@
         }
       },
       "operationId": "emailListSenders"
+    },
+    "POST /api/v1/email/senders/{accountId}/test-send": {
+      "responses": {
+        "202": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "messageId": "00000000-0000-4000-8000-000000000000",
+              "status": "queued",
+              "senderAccountId": "00000000-0000-4000-8000-000000000000",
+              "recipientMasked": "example",
+              "recipientSource": "own_login"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "emailTestSendSender",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "recipient": "user@example.test",
+          "confirm": true
+        }
+      }
     },
     "GET /api/v1/email/suppressions": {
       "responses": {

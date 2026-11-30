@@ -1,0 +1,199 @@
+/**
+ * The "send a test email" workflow of `email` (Issue #1521, follow-up of #1162).
+ * Everything here runs inside the caller's tenant transaction on `tx`, one
+ * statement at a time, and never calls a provider: the message is an ordinary
+ * outbox row (`awcms_email_messages`) that `email:dispatch` sends later, outside
+ * every transaction, through the same suppression re-check and sender-health
+ * freshness gate as any other message (ADR-0006, ADR-0151 sections 4 and 6).
+ *
+ * ## Who may receive a test
+ *
+ * Exactly two kinds of address, and nothing else:
+ *
+ * - the caller's OWN login address (their active identity's `login_identifier`,
+ *   when it is an email address), or
+ * - an address on the tenant's test-recipient allowlist
+ *   (`awcms_email_test_recipients`, `sql/468`), looked up by hash.
+ *
+ * Whichever way it fails, the answer is one: `allowed: false`. The route cannot
+ * tell the caller whether the address is somebody else's, unknown or merely not
+ * listed, so the endpoint is not a way to probe the allowlist or the user list.
+ *
+ * ## What is never stored or logged
+ *
+ * The allowlist keeps a hash and a masked form. The queue row necessarily
+ * carries the address (the dispatcher needs it, and every message does); the
+ * audit row, the logs, the idempotency record and the response carry the masked
+ * form and ids only.
+ */
+import {
+  hashIdentifierValue,
+  maskIdentifierValue,
+  normalizeIdentifierValue
+} from "../../profile-identity/domain/identifier";
+import {
+  EMAIL_TEST_SEND_CATEGORY,
+  EMAIL_TEST_SEND_LIMIT_PER_SENDER_PER_HOUR,
+  EMAIL_TEST_SEND_LIMIT_PER_TENANT_PER_HOUR,
+  EMAIL_TEST_SEND_TEMPLATE,
+  EMAIL_TEST_SEND_WINDOW_SECONDS
+} from "../domain/email-test-send";
+import { resolveLocaleVariant } from "../domain/email-template-render";
+import type { EmailSenderSnapshot } from "./email-sender-directory";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export type EmailTestRecipientSource = "own_login" | "allowlist";
+
+export type EmailTestRecipient = {
+  /** Trimmed and lower-cased: what the queue row and the suppression list use. */
+  normalized: string;
+  hash: string;
+  masked: string;
+  source: EmailTestRecipientSource;
+};
+
+export type EmailTestRecipientDecision =
+  { allowed: true; recipient: EmailTestRecipient } | { allowed: false };
+
+/**
+ * The address is allowed when it is the caller's own login address or is on the
+ * tenant's allowlist; otherwise `{ allowed: false }`, with no reason.
+ */
+export async function decideEmailTestRecipient(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  rawRecipient: string
+): Promise<EmailTestRecipientDecision> {
+  const normalized = normalizeIdentifierValue("email", rawRecipient);
+  const hash = hashIdentifierValue(normalized);
+  const masked = maskIdentifierValue(normalized, "email");
+  const own = (await tx`
+    SELECT i.login_identifier
+    FROM awcms_tenant_users tu
+    JOIN awcms_identities i
+      ON i.id = tu.identity_id AND i.tenant_id = tu.tenant_id
+    WHERE tu.tenant_id = ${tenantId} AND tu.id = ${actorTenantUserId}
+      AND tu.status = 'active' AND i.status = 'active'
+  `) as { login_identifier: string }[];
+  const ownLogin = own[0]
+    ? normalizeIdentifierValue("email", own[0].login_identifier)
+    : null;
+
+  if (
+    ownLogin !== null &&
+    EMAIL_PATTERN.test(ownLogin) &&
+    ownLogin === normalized
+  ) {
+    return {
+      allowed: true,
+      recipient: { normalized, hash, masked, source: "own_login" }
+    };
+  }
+
+  const listed = (await tx`
+    SELECT 1 AS found
+    FROM awcms_email_test_recipients
+    WHERE tenant_id = ${tenantId} AND recipient_hash = ${hash}
+    LIMIT 1
+  `) as unknown[];
+
+  return listed.length > 0
+    ? {
+        allowed: true,
+        recipient: { normalized, hash, masked, source: "allowlist" }
+      }
+    : { allowed: false };
+}
+
+export type EmailTestSendRateDecision =
+  { allowed: true } | { allowed: false; scope: "tenant" | "sender" };
+
+/**
+ * The rate limit, counted from the queue itself over the last hour (so it cannot
+ * drift from what was enqueued, and a cancelled message still counts). The
+ * per-tenant advisory lock is held to the end of the transaction, which also
+ * covers the INSERT that follows: two parallel requests cannot both read "one
+ * left" and both enqueue. A replay of an idempotent request never reaches here.
+ */
+export async function checkEmailTestSendRate(
+  tx: Bun.SQL,
+  tenantId: string,
+  senderAccountId: string
+): Promise<EmailTestSendRateDecision> {
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`email_test_send:${tenantId}`}, 0))
+  `;
+
+  const rows = (await tx`
+    SELECT count(*)::int AS tenant_count,
+           (count(*) FILTER (WHERE sender_account_id = ${senderAccountId}::uuid))::int
+             AS sender_count
+    FROM awcms_email_messages
+    WHERE tenant_id = ${tenantId}
+      AND category = ${EMAIL_TEST_SEND_CATEGORY}
+      AND created_at > now() - make_interval(secs => ${EMAIL_TEST_SEND_WINDOW_SECONDS})
+  `) as { tenant_count: number; sender_count: number }[];
+  const counts = rows[0] ?? { tenant_count: 0, sender_count: 0 };
+
+  if (counts.tenant_count >= EMAIL_TEST_SEND_LIMIT_PER_TENANT_PER_HOUR) {
+    return { allowed: false, scope: "tenant" };
+  }
+
+  if (counts.sender_count >= EMAIL_TEST_SEND_LIMIT_PER_SENDER_PER_HOUR) {
+    return { allowed: false, scope: "sender" };
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * Enqueues the one fixed test message as the given (already authorised,
+ * verified) sender. The sender comes from `resolveEmailSender`, never from the
+ * request; the database's own guard (`sql/346`) refuses a sender that is not a
+ * connected Mailketing identity of this tenant, or one used outside its scope.
+ */
+export async function enqueueEmailTestSend(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    actorTenantUserId: string;
+    correlationId: string;
+    recipient: EmailTestRecipient;
+    sender: EmailSenderSnapshot;
+  }
+): Promise<{ messageId: string }> {
+  const { tenantId, recipient, sender } = input;
+  // The subject line is stored on the row (the dispatcher prefers it), in the
+  // tenant's default locale like the body the dispatcher renders for it.
+  // `awcms_tenants` has no RLS; a missing row falls back to English.
+  const localeRows = (await tx`
+    SELECT default_locale FROM awcms_tenants WHERE id = ${tenantId}
+  `) as { default_locale: string }[];
+  const subject =
+    resolveLocaleVariant(
+      EMAIL_TEST_SEND_TEMPLATE.subjectTemplate,
+      localeRows[0]?.default_locale ?? "en"
+    ) ?? "Test email";
+  const rows = (await tx`
+    INSERT INTO awcms_email_messages
+      (tenant_id, correlation_id, category, template_key, to_address,
+       to_address_hash, to_address_masked, subject, variables, priority,
+       purpose, sender_account_id, sender_selection, sender_policy_version,
+       sender_address, sender_name, business_scope_type, business_scope_id,
+       created_by)
+    VALUES
+      (${tenantId}, ${input.correlationId}, ${EMAIL_TEST_SEND_CATEGORY},
+       ${EMAIL_TEST_SEND_CATEGORY}, ${recipient.normalized}, ${recipient.hash},
+       ${recipient.masked}, ${subject}, '{}'::jsonb, 'normal', 'transactional',
+       ${sender.senderAccountId}::uuid, 'explicit', NULL,
+       ${sender.senderAddress}::text, ${sender.senderName}::text,
+       ${sender.businessScope?.type ?? null}::text,
+       ${sender.businessScope?.id ?? null}::uuid,
+       ${input.actorTenantUserId}::uuid)
+    RETURNING id
+  `) as { id: string }[];
+
+  return { messageId: rows[0]!.id };
+}

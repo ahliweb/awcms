@@ -39,6 +39,10 @@ import type {
   ChannelEmailCredentialPort,
   ChannelEmailSenderPort
 } from "../../_shared/ports/channel-account-port";
+import {
+  EMAIL_TEST_SEND_CATEGORY,
+  EMAIL_TEST_SEND_TEMPLATE
+} from "../domain/email-test-send";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
 import {
   emailSenderAllowance,
@@ -658,6 +662,15 @@ function createTemplateLoader(
 
     if (cached !== undefined) {
       return cached;
+    }
+
+    // Issue #1521: the test message is fixed content owned by the code, not a
+    // tenant row. It is never looked up, so it cannot be edited, shadowed or
+    // deleted into a different message.
+    if (templateKey === EMAIL_TEST_SEND_CATEGORY) {
+      cache.set(templateKey, EMAIL_TEST_SEND_TEMPLATE);
+
+      return EMAIL_TEST_SEND_TEMPLATE;
     }
 
     const template = await withTenantOrThrow(
