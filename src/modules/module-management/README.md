@@ -131,6 +131,20 @@ Ported and adapted from the awcms-mini module-management module.
   No module declares one yet; the existing challenge hook moved into the same
   runner unchanged. Nothing declared means only the central hook runs.
 
+  **Migration settings on the descriptor (Issue #1470, contract 4.18.0).** A module
+  whose own migrations read a non-tenant session setting with `current_setting(...)`
+  declares `migrationSettings: [{ name, reason }]` instead of editing the
+  allow-list in `tests/migration-tenant-guc-consistency.test.ts`. The gate (that
+  test) allows the central list plus every valid declaration. The central ceiling,
+  `scripts/lib/module-migration-settings.ts`: the name must be
+  `awcms.<this_module_key>.<setting>` (one lowercase segment, so a module can only
+  add settings bound to itself), never the tenant GUC, `app.*` or a `tenant`
+  look-alike; a migration in `sql/` must really read it (a stale declaration
+  fails); no repeat of a central entry; a real reason. The tenant GUC and the
+  central entries (`transaction_isolation`, `awcms.realtime_wake`, which is not
+  module-bound) stay central. No module declares one yet. Nothing declared means
+  the central list alone.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

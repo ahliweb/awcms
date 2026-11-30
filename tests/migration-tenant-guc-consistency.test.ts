@@ -32,9 +32,12 @@ import path from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { compareMigrationNames } from "../scripts/lib/migrations";
-
-/** The one GUC `withTenant()` sets. Anything else in a policy is a typo with teeth. */
-const TENANT_GUC = "app.current_tenant_id";
+import {
+  effectiveAllowedGucs,
+  TENANT_GUC,
+  validateModuleMigrationSettings
+} from "../scripts/lib/module-migration-settings";
+import { listModules } from "../src/modules";
 
 /**
  * `current_setting('<name>'` inside any policy body. Deliberately matches the
@@ -43,22 +46,6 @@ const TENANT_GUC = "app.current_tenant_id";
  * miss one by failing to model SQL syntax.
  */
 const CURRENT_SETTING = /current_setting\(\s*'([^']+)'/g;
-
-/**
- * Names that are legitimately not the tenant GUC. Empty today, and an addition
- * here should be rare enough to argue for in review.
- */
-const ALLOWED_OTHER_GUCS = new Set<string>([
-  // A built-in PostgreSQL parameter, not an application GUC: the shift overlap
-  // guard (sql/184, Issue #946) refuses to run outside READ COMMITTED because
-  // its advisory-lock argument depends on re-reading committed rows.
-  "transaction_isolation",
-  // The writer-side switch of the realtime wake-up hint (sql/418, Issue #1171):
-  // a database/role-level setting an operator flips with `ALTER DATABASE ... SET`,
-  // read by the NOTIFY triggers. It is a feature switch, not a tenant scope, and
-  // it carries no authorization decision.
-  "awcms.realtime_wake"
-]);
 
 /**
  * Strip `--` line comments and `/* *\/` block comments.
@@ -86,16 +73,41 @@ async function readMigrations(): Promise<{ name: string; sql: string }[]> {
   );
 }
 
+/**
+ * The settings a migration really reads, comments stripped (so a migration that
+ * documents a wrong name does not count as reading it).
+ */
+function readSettings(
+  migrations: readonly { name: string; sql: string }[]
+): Set<string> {
+  const reads = new Set<string>();
+
+  for (const migration of migrations) {
+    for (const match of migration.sql.matchAll(CURRENT_SETTING)) {
+      if (match[1]) reads.add(match[1]);
+    }
+  }
+
+  return reads;
+}
+
 describe("migrations read the tenant GUC the application sets", () => {
   test("no migration reads a GUC other than app.current_tenant_id", async () => {
     const migrations = await readMigrations();
     const offenders: string[] = [];
+    // Central allow-list (`scripts/lib/module-migration-settings.ts`) plus the
+    // settings modules declare on `ModuleDescriptor.migrationSettings` (Issue
+    // #1470), validated under a central ceiling in the test below.
+    const { allowed } = effectiveAllowedGucs(
+      listModules(),
+      readSettings(migrations)
+    );
 
     for (const migration of migrations) {
       for (const match of migration.sql.matchAll(CURRENT_SETTING)) {
         const guc = match[1];
 
-        if (!guc || guc === TENANT_GUC || ALLOWED_OTHER_GUCS.has(guc)) {
+        if (!guc || guc === TENANT_GUC || allowed.has(guc)) {
           continue;
         }
 
@@ -111,6 +123,15 @@ describe("migrations read the tenant GUC the application sets", () => {
     );
 
     expect(unexpected).toEqual([]);
+  });
+
+  test("every setting a module declares passes the central ceiling", async () => {
+    const { problems } = validateModuleMigrationSettings(
+      listModules(),
+      readSettings(await readMigrations())
+    );
+
+    expect(problems).toEqual([]);
   });
 
   test("the last policy on the purge queue uses the right GUC", async () => {
