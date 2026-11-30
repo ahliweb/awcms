@@ -411,6 +411,15 @@ export type ModuleDescriptor = {
    * changes nothing.
    */
   screensPending?: ModuleScreenPending[];
+  /**
+   * Key of the module this one follows in the registry (`4.14.0`, Issue #1465).
+   * Replaces "where the module sits in the `src/modules/index.ts` array" with a
+   * statement on the descriptor; resolved by `orderByRegisterAfter`
+   * (`_shared/module-registry-order.ts`) and checked by `modules:dag:check`:
+   * the anchor must be a registered module, never the module itself, and the
+   * chain must not cycle. Omitting it keeps the positional order.
+   */
+  registerAfter?: string;
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1558,6 +1567,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.14.0` (Issue #1465) — added the optional `ModuleDescriptor.registerAfter`
+ * (the key of the module this one follows in the registry). MINOR: purely
+ * additive; omitting it means "positional order in `index.ts`", which every
+ * existing module meant.
+ *
  * `4.13.0` (Issue #1463) — added the optional `ModuleDescriptor.screensPending`
  * (`{ permission, reason }[]`), the descriptor-side half of the admin
  * screen-coverage ledger. MINOR: purely additive; omitting it means "the central
@@ -1620,7 +1634,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.13.0";
+export const MODULE_CONTRACT_VERSION = "4.14.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

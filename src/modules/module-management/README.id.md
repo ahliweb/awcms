@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2841defce55ef3cf902d688abae320a035c0fd49c836fe33db4ede4deb3e4251 -->
+<!-- i18n-source-hash: sha256:173542db6f4eafec502b1ca86d6c3bdd8eb80d896a6aeedee3a1fe420be688ab -->
 
 # Module Management
 
@@ -66,6 +66,18 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   duplikat, tanpa tumpang tindih dengan ledger pusat, dan tidak pernah sebuah
   keputusan `DELIBERATELY_UNSCREENED`. Sudah dipindah: `comments` (3) dan
   `form_drafts` (2).
+
+  **Urutan registry di deskriptor (Issue #1465, kontrak 4.14.0).** Modul boleh
+  mendeklarasikan `registerAfter: "<kunci modul>"` alih-alih bergantung pada
+  posisinya di `src/modules/index.ts`. Registry dasar = `positionalModules` +
+  `anchoredModules` (urutan array tak berarti, dijaga alfabetis), diselesaikan
+  `orderByRegisterAfter` di `_shared/module-registry-order.ts`: pengikut
+  mendarat tepat setelah blok jangkarnya, jangkar boleh berjangkar, dan
+  deklarasi yang tak terselesaikan ditaruh paling akhir tanpa melempar (load
+  modul tidak pernah memvalidasi). `modules:dag:check` gagal pada jangkar tak
+  dikenal, diri sendiri, atau kosong, dan pada siklus. Sudah dipindah:
+  `telegram_engagement`, `crm_follow_up`, `omnichannel_inbox`; urutan hasilnya
+  tidak berubah.
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan

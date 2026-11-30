@@ -1,3 +1,4 @@
+import { orderByRegisterAfter } from "./_shared/module-registry-order";
 import type { ModuleDescriptor } from "./_shared/module-contract";
 import { loggingModule } from "./logging/module";
 import { tenantAdminModule } from "./tenant-admin/module";
@@ -43,7 +44,7 @@ import { omnichannelInboxModule } from "./omnichannel-inbox/module";
 /**
  * The reviewed BASE registry. Every module below is reviewed, in-repo code.
  */
-const baseModules: ModuleDescriptor[] = [
+const positionalModules: ModuleDescriptor[] = [
   loggingModule,
   tenantAdminModule,
   profileIdentityModule,
@@ -275,17 +276,17 @@ const baseModules: ModuleDescriptor[] = [
   // tenant_admin/identity_access/logging/module_management/domain_event_runtime/
   // profile_identity (all above); nothing depends on it. See
   // src/modules/crm-leads/module.ts's `description`.
-  crmLeadsModule,
-  // Admitted by ADR-0152 (Issue #1156): CUSTOMER Telegram conversations through
-  // a tenant's own bots, a context separate from the staff-only
-  // `telegram_delivery` (unchanged; nothing is shared). Per-bot verified
-  // webhooks, account-scoped contacts, append-only consent evidence and its own
-  // outbound queue. Depends on tenant_admin/identity_access/logging/
-  // module_management/domain_event_runtime/channel_accounts (all above), so the
-  // DAG stays acyclic; nothing depends on it. `experimental` and OFF by default
-  // (TELEGRAM_ENGAGEMENT_ENABLED). See
-  // src/modules/telegram-engagement/module.ts's `description`.
-  telegramEngagementModule,
+  crmLeadsModule
+];
+
+/**
+ * Modules whose registry position is DECLARED on their own descriptor
+ * (`registerAfter`, Issue #1465) rather than by where they sit here. The order
+ * of this array does not matter: keep it alphabetical by identifier so two
+ * additions rarely touch the same line. `orderByRegisterAfter` resolves it.
+ * The comments are the admission notes that used to sit in the positional list.
+ */
+const anchoredModules: ModuleDescriptor[] = [
   // Admission PROPOSED by ADR-0159 (Issue #1165): rule-versioned STAFF
   // follow-up tasks keyed by crm_leads events, with stop signals that win every
   // race. `experimental` and OFF at three levels (CRM_FOLLOW_UP_ENABLED, Module
@@ -299,8 +300,28 @@ const baseModules: ModuleDescriptor[] = [
   // domain_event_runtime/channel_accounts (all above); it imports nothing from
   // the channel modules (it reads their published events). Ships INERT:
   // OMNICHANNEL_INBOX_ENABLED is off by default.
-  omnichannelInboxModule
+  omnichannelInboxModule,
+  // Admitted by ADR-0152 (Issue #1156): CUSTOMER Telegram conversations through
+  // a tenant's own bots, a context separate from the staff-only
+  // `telegram_delivery` (unchanged; nothing is shared). Per-bot verified
+  // webhooks, account-scoped contacts, append-only consent evidence and its own
+  // outbound queue. Depends on tenant_admin/identity_access/logging/
+  // module_management/domain_event_runtime/channel_accounts (all above), so the
+  // DAG stays acyclic; nothing depends on it. `experimental` and OFF by default
+  // (TELEGRAM_ENGAGEMENT_ENABLED). See
+  // src/modules/telegram-engagement/module.ts's `description`.
+  telegramEngagementModule
 ];
+
+/**
+ * The effective BASE order: positional entries keep their place, anchored
+ * entries follow the module they name (`orderByRegisterAfter`, which never
+ * throws — `modules:dag:check` reports an unresolvable declaration).
+ */
+const baseModules: ModuleDescriptor[] = orderByRegisterAfter([
+  ...positionalModules,
+  ...anchoredModules
+]);
 
 /**
  * Base registry accessor. Retained as a distinct name from `listModules()`
