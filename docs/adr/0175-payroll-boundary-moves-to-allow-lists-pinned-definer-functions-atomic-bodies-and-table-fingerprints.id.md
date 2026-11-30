@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md)
 
-<!-- i18n-source-hash: sha256:1226b8303f263c9a41721218a3bbdeb89136b87512c149bec04d7cae88082ef4 -->
+<!-- i18n-source-hash: sha256:b544518fc2a16efb2ba9efe50ae0fc7c56a9772c582abdbf1873014f5b6d0158 -->
 
 # ADR-0175 — Batas payroll pindah ke allow-list: fungsi SECURITY DEFINER yang dipatok, badan atomik yang dibaca, tabel bersidik jari
 
