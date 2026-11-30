@@ -65,7 +65,7 @@ const TABLES = [
 ];
 
 describe("the descriptor", () => {
-  test("is a registered, experimental, system module with no navigation entry", () => {
+  test("is a registered, experimental, system module whose navigation entries are exactly its three screens", () => {
     const registered = listModules().find(
       (module) => module.key === SOCIAL_PUBLISHING_MODULE_KEY
     );
@@ -73,8 +73,14 @@ describe("the descriptor", () => {
     expect(registered).toBeDefined();
     expect(registered!.type).toBe("system");
     expect(registered!.status).toBe("experimental");
-    // A navigation entry without a page is a permanent 404.
-    expect(registered!.navigation ?? []).toEqual([]);
+    // Stays experimental after the operator screens landed (#1634); a
+    // navigation entry without a page is a permanent 404, so each entry here is
+    // a page that exists (admin-navigation-registry.test.ts pins that).
+    expect((registered!.navigation ?? []).map((entry) => entry.path)).toEqual([
+      "/admin/social-publishing",
+      "/admin/social-publishing/rules",
+      "/admin/social-publishing/new"
+    ]);
     expect(registered!.capabilities?.provides).toEqual(["social_publishing"]);
   });
 

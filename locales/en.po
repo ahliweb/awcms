@@ -12379,6 +12379,44 @@ msgid "That pipeline no longer exists."
 msgstr ""
 
 msgid "The deleted leads could not be loaded right now. Please try again later."
+
+msgid "One or more chosen accounts cannot be used by you for publishing."
+msgstr ""
+
+msgid "None of the chosen accounts can publish this right now. Check each account's status, its publish capability and the provider's limits."
+msgstr ""
+
+msgid "That image cannot be used. It must be a verified JPEG, PNG or WebP of this organisation, at most 10 MB, with a known rights status."
+msgstr ""
+
+msgid "The link must be a plain https address on a named host."
+msgstr ""
+
+msgid "Please check the form: a title, a caption and at least one account are required, and a time must be in the future."
+msgstr ""
+
+msgid "Social publishing is switched off on this deployment."
+msgstr ""
+
+msgid "You may not publish."
+msgstr ""
+
+msgid "Choose at least one account."
+msgstr ""
+
+msgid "Could not save the publication. Please try again."
+msgstr ""
+
+msgid "New publication"
+msgstr ""
+
+msgid "Write one piece of content and choose the connected accounts it is published to."
+msgstr ""
+
+msgid "Back to the publications"
+msgstr ""
+
+msgid "You do not have permission to publish to social accounts."
 msgstr ""
 
 msgid "The form could not be loaded right now. Please try again later."
@@ -12484,4 +12522,393 @@ msgid "You do not have permission to review merges."
 msgstr ""
 
 msgid "You may read this lead's conversions but not record or reverse one."
+msgstr ""
+
+msgid "Social publishing is switched off on this deployment, so nothing can be published."
+msgstr ""
+
+msgid "Content and accounts"
+msgstr ""
+
+msgid "This organisation requires approval. The publication waits until someone other than you approves it."
+msgstr ""
+
+msgid "This organisation does not require approval. The publication is released as soon as it is saved, at the time you choose."
+msgstr ""
+
+msgid "At most {max} characters. It is never shortened to fit a provider; an account whose provider cannot carry it is refused."
+msgstr ""
+
+msgid "Link (optional)"
+msgstr ""
+
+msgid "Image id from the media library (optional)"
+msgstr ""
+
+msgid "The id of a verified image of this organisation (JPEG, PNG or WebP, at most 10 MB, rights status known). Its alt text and credit are copied with it."
+msgstr ""
+
+msgid "Publish to"
+msgstr ""
+
+msgid "There is no connected account you may use. Connect one under Channel accounts first."
+msgstr ""
+
+msgid "Not available: the account is {status}."
+msgstr ""
+
+msgid "Not available: there is no publishing connector for this provider on this deployment."
+msgstr ""
+
+msgid "More accounts exist than this form lists. Channel accounts shows all of them."
+msgstr ""
+
+msgid "Not before (optional)"
+msgstr ""
+
+msgid "Your local time. It must be in the future and within a year. Nothing goes out before it, and nothing before the publication is approved."
+msgstr ""
+
+msgid "Save publication"
+msgstr ""
+
+msgid "You cannot approve a publication you created."
+msgstr ""
+
+msgid "This publication is no longer in a state that allows that. Reload the page."
+msgstr ""
+
+msgid "An account has already been tried, so the time can no longer change."
+msgstr ""
+
+msgid "That account has already published; it cannot be retried."
+msgstr ""
+
+msgid "That account is not in a state that can be retried."
+msgstr ""
+
+msgid "Confirm that you checked the account before retrying an unknown outcome."
+msgstr ""
+
+msgid "That account has used all its attempts."
+msgstr ""
+
+msgid "That request was already used for a different change. Reload the page."
+msgstr ""
+
+msgid "That publication or account is no longer available."
+msgstr ""
+
+msgid "Please check the value: a time must be in the future and within a year."
+msgstr ""
+
+msgid "You may not do that."
+msgstr ""
+
+msgid "Approve this publication? Its content is final, and it goes out to every chosen account as soon as its time arrives."
+msgstr ""
+
+msgid "Cancel this publication? Accounts that have not published stop. Accounts that already published keep their post: it is not recalled."
+msgstr ""
+
+msgid "Retry this account now?"
+msgstr ""
+
+msgid "The outcome for this account is unknown, so the post may already exist. Retry only if you checked the account and it is not there. Retry anyway?"
+msgstr ""
+
+msgid "Remove the time? The publication may then go out as soon as it is approved."
+msgstr ""
+
+msgid "Choose a time first."
+msgstr ""
+
+msgid "Social publication"
+msgstr ""
+
+msgid "The content, the per-account results and the actions of one social publication."
+msgstr ""
+
+msgid "You do not have permission to view social publications."
+msgstr ""
+
+msgid "The publication could not be loaded right now. Please try again later."
+msgstr ""
+
+msgid "That publication was not found."
+msgstr ""
+
+msgid "approval was not required"
+msgstr ""
+
+msgid "Started when: {trigger}"
+msgstr ""
+
+msgid "Scheduled for"
+msgstr ""
+
+msgid "As soon as approved"
+msgstr ""
+
+msgid "Refused because"
+msgstr ""
+
+msgid "Content to review"
+msgstr ""
+
+msgid "This is the content as it will be published. It is a snapshot and cannot be edited. To change it, cancel this publication and write a new one."
+msgstr ""
+
+msgid "No link"
+msgstr ""
+
+msgid "Image"
+msgstr ""
+
+msgid "No image"
+msgstr ""
+
+msgid "Open the image"
+msgstr ""
+
+msgid "Image address not shown"
+msgstr ""
+
+msgid "{kb} KB"
+msgstr ""
+
+msgid "Alt text"
+msgstr ""
+
+msgid "No alt text recorded"
+msgstr ""
+
+msgid "Not available: you created this publication, so someone else must approve it."
+msgstr ""
+
+msgid "Not before"
+msgstr ""
+
+msgid "Your local time, in the future and within a year. Nothing goes out before it."
+msgstr ""
+
+msgid "Set time"
+msgstr ""
+
+msgid "Remove time"
+msgstr ""
+
+msgid "Reason for cancelling (optional)"
+msgstr ""
+
+msgid "Cancel publication"
+msgstr ""
+
+msgid "One row per account. A failed account never changes one that already published."
+msgstr ""
+
+msgid "Result"
+msgstr ""
+
+msgid "This publication has no account jobs."
+msgstr ""
+
+msgid "{used} of {max}"
+msgstr ""
+
+msgid "held {count} times"
+msgstr ""
+
+msgid "Open the post"
+msgstr ""
+
+msgid "That account cannot be used for publishing by you, or its provider cannot publish."
+msgstr ""
+
+msgid "This organisation already has the maximum number of publish rules."
+msgstr ""
+
+msgid "Please check the values and try again."
+msgstr ""
+
+msgid "You may not change this."
+msgstr ""
+
+msgid "Switch automatic publishing on? Articles that match an enabled rule will be shared to the connected accounts without a person writing each post."
+msgstr ""
+
+msgid "Switch automatic publishing off? No article is shared by itself until it is switched on again."
+msgstr ""
+
+msgid "Require approval? New publications wait for someone other than their creator to approve them."
+msgstr ""
+
+msgid "Stop requiring approval? New publications are released without a second person. Publications already waiting stay waiting."
+msgstr ""
+
+msgid "Disable this rule? Future article events stop queueing for that account. Publications already queued are not touched; cancel them separately."
+msgstr ""
+
+msgid "Choose an account."
+msgstr ""
+
+msgid "Social publishing rules"
+msgstr ""
+
+msgid "Which connected accounts an article event is shared to, and the organisation's two publishing switches."
+msgstr ""
+
+msgid "You do not have permission to view the publishing rules."
+msgstr ""
+
+msgid "Switches"
+msgstr ""
+
+msgid "Automatic publishing"
+msgstr ""
+
+msgid "Switch off"
+msgstr ""
+
+msgid "Switch on"
+msgstr ""
+
+msgid "When on, an article that matches an enabled rule is shared to those accounts. When off, only a publication written by a person is shared."
+msgstr ""
+
+msgid "Required"
+msgstr ""
+
+msgid "Stop requiring"
+msgstr ""
+
+msgid "Require approval"
+msgstr ""
+
+msgid "When required, a new publication waits for someone other than its creator to approve it. Changing this does not release a publication that is already waiting."
+msgstr ""
+
+msgid "A rule points an article event at one account. It never grants anything: the account's own publish capability is checked again every time."
+msgstr ""
+
+msgid "Changed"
+msgstr ""
+
+msgid "No rule yet. Without a rule, an article is never shared by itself."
+msgstr ""
+
+msgid "Add a rule"
+msgstr ""
+
+msgid "Choose an account"
+msgstr ""
+
+msgid "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
+msgstr ""
+
+msgid "Approval: {value}"
+msgstr ""
+
+msgid "Social publishing"
+msgstr ""
+
+msgid "What was shared to connected social accounts, how each account went, and what is waiting for approval."
+msgstr ""
+
+msgid "The publications could not be loaded right now. Please try again later."
+msgstr ""
+
+msgid "Social publishing is switched off on this deployment, so nothing is queued or published."
+msgstr ""
+
+msgid "Publications"
+msgstr ""
+
+msgid "Newest first. Open a publication to review its content, approve it, change when it goes out, or retry an account that failed."
+msgstr ""
+
+msgid "There are more publications than this screen loads. Showing the {count} newest. The approval filter covers every publication; search covers only these. The API lists the rest."
+msgstr ""
+
+msgid "Search publications"
+msgstr ""
+
+msgid "Any approval state"
+msgstr ""
+
+msgid "Publication"
+msgstr ""
+
+msgid "No publications"
+msgstr ""
+
+msgid "A publication appears here when an article is published to a connected account, or when someone writes one by hand."
+msgstr ""
+
+msgid "{published} of {total} published"
+msgstr ""
+
+msgid "Refused"
+msgstr ""
+
+msgid "Needs a check"
+msgstr ""
+
+msgid "Publishing"
+msgstr ""
+
+msgid "Partly published"
+msgstr ""
+
+msgid "Outcome unknown"
+msgstr ""
+
+msgid "An article is published"
+msgstr ""
+
+msgid "A scheduled article goes live"
+msgstr ""
+
+msgid "An editor chooses to share it"
+msgstr ""
+
+msgid "An article"
+msgstr ""
+
+msgid "Written by hand"
+msgstr ""
+
+msgid "Text"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Short video"
+msgstr ""
+
+msgid "Story"
+msgstr ""
+
+msgid "Up to {count} account per publication."
+msgid_plural "Up to {count} accounts per publication."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "The publication was saved, but {count} chosen account was refused and has no job. Nothing was sent to another account."
+msgid_plural "The publication was saved, but {count} chosen accounts were refused and have no job. Nothing was sent to another account."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} publication matches your search and filters"
+msgid_plural "{count} publications match your search and filters"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} publication"
+msgid_plural "{count} publications"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Publishing rules"
 msgstr ""
