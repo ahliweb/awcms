@@ -14,6 +14,11 @@
  */
 import { readFile } from "node:fs/promises";
 
+import {
+  currentVcpuCount,
+  describeAppProcessCountProblem,
+  parseAppProcessCount
+} from "../src/lib/server/app-process-count";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -134,6 +139,10 @@ const RULES: readonly Rule[] = [
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },
+  // Processes per node inside one container (#1502, ADR-0172). The shape and the
+  // vCPU cap are checked by the cross-rule below via `parseAppProcessCount`, the
+  // same function the entrypoint calls at boot, so the two cannot disagree.
+  { name: "APP_PROCESS_COUNT", required: false, type: "string" },
   { name: "TRUSTED_PROXY_ENABLED", required: false, type: "bool" },
   { name: "TRUSTED_PROXY_HOP_COUNT", required: false, type: "int", min: 1 },
   {
@@ -1277,7 +1286,11 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   return warnings;
 }
 
-export function validateEnv(env: EnvBag): string[] {
+export function validateEnv(
+  env: EnvBag,
+  /** Injected only by tests; production reads the node's own vCPU count. */
+  vcpus: number = currentVcpuCount()
+): string[] {
   const problems: string[] = [];
   const isProduction = env.APP_ENV === "production";
 
@@ -1910,6 +1923,19 @@ export function validateEnv(env: EnvBag): string[] {
     problems.push(
       `AUTH_SOURCE_RATE_LIMIT_MAX (${sourceMax}) lebih kecil dari AUTH_LOGIN_RATE_LIMIT_MAX (${loginMax}): plafon per-sumber akan mengikat lebih dulu bahkan pada satu tenant, sehingga login sah tertolak sebelum plafon per-tenant tercapai.`
     );
+  }
+
+  // `APP_PROCESS_COUNT` (#1502, ADR-0172): bilangan bulat positif desimal dan
+  // tidak melebihi jumlah vCPU node. Nilai tak sah DITOLAK, bukan dibulatkan ke 1.
+  {
+    const rawProcessCount = env.APP_PROCESS_COUNT;
+    const processCount = parseAppProcessCount(rawProcessCount, vcpus);
+
+    if (!processCount.ok) {
+      problems.push(
+        describeAppProcessCountProblem(rawProcessCount, processCount)
+      );
+    }
   }
 
   // Multi-instance wajib punya rate limiter bersama (#1285, ADR-0066): tanpa
