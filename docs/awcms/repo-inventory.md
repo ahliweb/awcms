@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 298   |
+| Migrations                          | 299   |
 | `awcms_*` tables                    | 279   |
 | Tables with `FORCE` RLS             | 260   |
 | RLS-free tables (global, by design) | 19    |
@@ -363,6 +363,7 @@
 | 296 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
 | 297 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
 | 298 | `sql/443_awcms_session_step_up_method.sql`                             |
+| 299 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
 
 ### Tables & Row-Level Security
 
