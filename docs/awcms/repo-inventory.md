@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 300   |
+| Migrations                          | 301   |
 | `awcms_*` tables                    | 280   |
 | Tables with `FORCE` RLS             | 261   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 953   |
-| Route files                         | 703   |
+| Test files                          | 955   |
+| Route files                         | 708   |
 | ADR                                 | 350   |
 
 ### Modules
@@ -360,11 +360,12 @@
 | 293 | `sql/426_awcms_social_dispatch_credential_report_function.sql`         |
 | 294 | `sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql`       |
 | 295 | `sql/428_awcms_social_dispatch_session_timeouts.sql`                   |
-| 296 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
-| 297 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
-| 298 | `sql/443_awcms_session_step_up_method.sql`                             |
-| 299 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
-| 300 | `sql/468_awcms_email_test_send.sql`                                    |
+| 296 | `sql/430_awcms_crm_leads_deleted_list_index.sql`                       |
+| 297 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
+| 298 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
+| 299 | `sql/443_awcms_session_step_up_method.sql`                             |
+| 300 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
+| 301 | `sql/468_awcms_email_test_send.sql`                                    |
 
 ### Tables & Row-Level Security
 
@@ -655,9 +656,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 701        |
+| `(root)`      | 702        |
 | `e2e`         | 34         |
-| `integration` | 216        |
+| `integration` | 217        |
 | `unit`        | 2          |
 
 ### Routes
@@ -665,7 +666,7 @@
 | Surface         | Files |
 | --------------- | ----- |
 | `/api/v1/**`    | 573   |
-| `/admin/**`     | 99    |
+| `/admin/**`     | 104   |
 | publik / anonim | 31    |
 
 <!-- END GENERATED: repo-inventory -->

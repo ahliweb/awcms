@@ -431,6 +431,8 @@ describe("ci:local ↔ the e2e-smoke start/seed script it reimplements", () => {
     expect(script).toContain(
       'CHANNEL_SECRETS_ENCRYPTION_KEYS="k1:$(openssl rand'
     );
+    expect(script).toContain('CRM_LEADS_ENCRYPTION_KEYS="k1:$(openssl rand');
+    expect(script).toContain('CRM_LEADS_HASH_KEYS="h1:$(openssl rand');
   });
 
   test("the seed body is the JSON the workflow posts", () => {

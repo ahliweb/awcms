@@ -26,6 +26,7 @@
  * anything.
  */
 import { test as setup, expect } from "@playwright/test";
+import { SQL } from "bun";
 import path from "node:path";
 
 import { provideTenant } from "./support/e2e-auth";
@@ -58,4 +59,168 @@ setup("authenticate as the seeded owner", async ({ page }) => {
   await expect(page.locator(".admin-shell")).toBeAttached();
 
   await page.context().storageState({ path: OWNER_STORAGE_STATE });
+
+  // Issue #1166. The dynamic-route sweep in `admin-screens-render.e2e.ts`
+  // derives a real id for `/admin/crm-leads/[id]*` and `/admin/crm-follow-up/
+  // rules/[id]*` from the section listing, so the tenant must HOLD a lead and a
+  // follow-up rule BEFORE the read wave starts. Seeding happens here, in the
+  // setup project, through the real API as the owner (the read wave itself may
+  // not mutate — see `support/e2e-waves.ts`). CI turns the deployment switches
+  // on and sets `E2E_CRM=1`; without it nothing is seeded and the sweep fails
+  // loudly rather than skipping.
+  if (process.env.E2E_CRM === "1") await seedCrm(page);
+
+  // Three more sections list rows that only a background consumer or the public
+  // internet can create (a follow-up task from a domain event, an inbox
+  // conversation from a projection, a website submission from the public
+  // intake), none of which runs in this smoke job. The sweep still owes each of
+  // them a real id, so those rows are written straight to the database, as
+  // `support/e2e-restricted-user.ts` does for its user. CI connects as the
+  // job's superuser; the rows carry the tenant explicitly.
+  if (process.env.E2E_CRM === "1" && process.env.DATABASE_URL) {
+    await seedConsumerOwnedRows(tenantId!);
+  }
 });
+
+/**
+ * One follow-up task, one inbox conversation, one website submission. Inert
+ * placeholders: no contact detail, no credential (the source's token hash is a
+ * well-formed value nothing can present).
+ */
+async function seedConsumerOwnedRows(tenant: string): Promise<void> {
+  const sql = new SQL(process.env.DATABASE_URL!);
+
+  try {
+    const rules = (await sql`
+      SELECT r.id AS rule_id, v.id AS revision_id
+      FROM awcms_crm_follow_up_rules r
+      JOIN awcms_crm_follow_up_rule_revisions v
+        ON v.tenant_id = r.tenant_id AND v.rule_id = r.id
+      WHERE r.tenant_id = ${tenant} AND r.code = 'e2e-qualified-callback'
+      LIMIT 1
+    `) as { rule_id: string; revision_id: string }[];
+    const leads = (await sql`
+      SELECT id FROM awcms_crm_leads WHERE tenant_id = ${tenant} LIMIT 1
+    `) as { id: string }[];
+
+    expect(rules[0], "the seeded follow-up rule is missing").toBeTruthy();
+    expect(leads[0], "the seeded lead is missing").toBeTruthy();
+
+    await sql`
+      INSERT INTO awcms_crm_follow_up_tasks
+        (tenant_id, lead_id, rule_id, rule_revision_id, source_event_id,
+         trigger_kind, title, assignee_mode, due_at)
+      VALUES (${tenant}, ${leads[0]!.id}, ${rules[0]!.rule_id},
+              ${rules[0]!.revision_id}, gen_random_uuid(), 'stage_entered',
+              'E2E seed task', 'lead_owner', now() + interval '1 day')
+    `;
+
+    await sql`
+      INSERT INTO awcms_inbox_conversations
+        (tenant_id, source_kind, source_ref, first_inbound_at, last_inbound_at)
+      VALUES (${tenant}, 'website', gen_random_uuid(), now(), now())
+    `;
+
+    const source = (await sql`
+      INSERT INTO awcms_engagement_sources
+        (tenant_id, code, name, consent_copy_version, challenge_mode,
+         token_hash, token_prefix)
+      VALUES (${tenant}, 'e2e-seed', 'E2E seed source', 'v1', 'none',
+              ${"h1:" + "0".repeat(64)}, 'e2eSd0')
+      RETURNING id
+    `) as { id: string }[];
+
+    await sql`
+      INSERT INTO awcms_engagement_submissions
+        (tenant_id, source_id, event_id, kind, interaction_type, privacy_class,
+         occurred_at, origin_host, origin_via, challenge_outcome)
+      VALUES (${tenant}, ${source[0]!.id}, 'e2e-seed-event-0001', 'interaction',
+              'cta_click', 'anonymous', now(), 'e2e.example.test', 'origin',
+              'source_none')
+    `;
+  } finally {
+    await sql.close();
+  }
+}
+
+type ApiPage = import("@playwright/test").Page;
+
+async function postJson(
+  page: ApiPage,
+  method: "POST" | "PATCH",
+  url: string,
+  body: unknown
+): Promise<{ id?: string }> {
+  const response = await page.request.fetch(url, {
+    method,
+    data: body,
+    headers: { "Idempotency-Key": crypto.randomUUID() }
+  });
+  const text = await response.text();
+
+  expect(
+    response.ok(),
+    `${method} ${url} -> ${response.status()}: ${text}`
+  ).toBe(true);
+
+  return (JSON.parse(text) as { data?: { id?: string } }).data ?? {};
+}
+
+/** A neutral example catalog (no product vocabulary), as the API suites use. */
+async function seedCrm(page: ApiPage): Promise<void> {
+  await postJson(page, "PATCH", "/api/v1/crm-leads/settings", {
+    enabled: true
+  });
+  await postJson(page, "PATCH", "/api/v1/crm-follow-up/settings", {
+    enabled: true
+  });
+
+  const pipeline = await postJson(page, "POST", "/api/v1/crm-leads/pipelines", {
+    code: "e2e-sales",
+    name: "E2E sales",
+    timeZone: "Asia/Jakarta",
+    definition: {
+      initialStageKey: "new",
+      stages: [
+        { key: "new", name: "New", category: "new" },
+        { key: "contacted", name: "Contacted", category: "working" },
+        { key: "qualified", name: "Qualified", category: "qualified" },
+        { key: "won", name: "Won", category: "converted" },
+        { key: "lost", name: "Lost", category: "lost" }
+      ],
+      transitions: [
+        { from: "new", to: "contacted" },
+        { from: "contacted", to: "qualified" },
+        { from: "qualified", to: "won" },
+        { from: "new", to: "lost", guards: ["reason_required"] },
+        { from: "contacted", to: "lost" }
+      ]
+    }
+  });
+
+  await postJson(page, "POST", "/api/v1/crm-leads/leads", {
+    pipelineId: pipeline.id,
+    displayName: "E2E seed lead",
+    contactPoints: [{ kind: "email", value: "e2e-seed-lead@example.com" }],
+    source: { kind: "manual" }
+  });
+
+  await postJson(page, "POST", "/api/v1/crm-follow-up/rules", {
+    code: "e2e-qualified-callback",
+    name: "E2E qualified call-back",
+    definition: {
+      trigger: { kind: "stage_entered", stageCategory: "qualified" },
+      taskTitle: "Call the qualified lead",
+      dueAfterMinutes: 60,
+      assignee: { mode: "lead_owner" },
+      notify: { onAssign: true, onDue: true },
+      calendar: {
+        timeZone: "Asia/Jakarta",
+        workingDays: [1, 2, 3, 4, 5],
+        workStartMinute: 540,
+        workEndMinute: 1020,
+        holidays: []
+      }
+    }
+  });
+}
