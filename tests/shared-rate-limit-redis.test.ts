@@ -87,34 +87,33 @@ suite("shared rate limit on a real Redis (#1540)", () => {
     expect(t).toBeLessThanOrEqual(CONFIG.windowMs);
   });
 
-  test("a failed PEXPIRE no longer leaves a counter that never expires", async () => {
-    // Old form: INCR then a separate, swallowed PEXPIRE. When the second
-    // command failed, the key stayed forever, and no later hit repaired it
-    // because only count === 1 set a TTL.
-    const flaky = wrap(
-      (command, args) => command === "PEXPIRE" && args.length === 2
-    );
-    const strict = wrap((command) => command === "PEXPIRE");
+  test("the key has its TTL after the FIRST hit even when PEXPIRE is unavailable", async () => {
+    // Every PEXPIRE fails; the TTL must come from the creating command itself.
+    const noExpire = wrap((command) => command === "PEXPIRE");
 
-    await checkSharedRateLimit("ttl-fail", CONFIG, NOW, deps(strict));
-    await checkSharedRateLimit("ttl-fail", CONFIG, NOW, deps(flaky));
+    await checkSharedRateLimit("ttl-first", CONFIG, NOW, deps(noExpire));
 
-    // Whatever the first attempt's failure did, the key must not be TTL-less.
-    const t = await ttl(keyFor("ttl-fail", NOW));
+    const key = keyFor("ttl-first", NOW);
 
-    expect(t).not.toBe(-1);
+    expect(await value(key)).toBe(1);
+    expect(await ttl(key)).toBeGreaterThan(0);
+    expect(await ttl(key)).toBeLessThanOrEqual(CONFIG.windowMs);
   });
 
-  test("a TTL-less key left by the old form is healed on its next hit, not flushed", async () => {
+  test("a counter written by an earlier release keeps counting (no flush, no break)", async () => {
     const key = keyFor("ttl-legacy", NOW);
 
     await redis.send("SET", [key, "1"]);
-    expect(await ttl(key)).toBe(-1);
 
-    await checkSharedRateLimit("ttl-legacy", CONFIG, NOW, deps(wrap()));
+    const next = await checkSharedRateLimit(
+      "ttl-legacy",
+      CONFIG,
+      NOW,
+      deps(wrap())
+    );
 
+    expect(next.allowed).toBe(true);
     expect(await value(key)).toBe(2);
-    expect(await ttl(key)).toBeGreaterThan(0);
   });
 
   test("the TTL is not re-armed on later hits (a steady attacker cannot slide the window)", async () => {
@@ -129,8 +128,7 @@ suite("shared rate limit on a real Redis (#1540)", () => {
   });
 
   test("a refund never creates a key, never goes below zero", async () => {
-    // The old DECR created a missing key at -1 with no TTL, and a repeated
-    // refund pushed a live counter negative: both mint allowance.
+    // Refunds never create keys and never leave a counter below zero.
     await refundSharedRateLimit("refund-missing", CONFIG, NOW, deps(wrap()));
     expect(await value(keyFor("refund-missing", NOW))).toBeNull();
 

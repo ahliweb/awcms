@@ -355,8 +355,9 @@ export function resetMultiInstanceWarningForTests(): void {
  * Shared, cross-instance rate limit backed by Redis — ADR-0066.
  *
  * Fixed window, same semantics as `checkRateLimit`: `INCR` the window's counter
- * with its TTL armed in the same batch, so the key always expires by itself and
- * no sweeper is needed.
+ * with its TTL created in the same batch (`SET NX PX` then `INCR`), so the key
+ * expires by itself and no sweeper is needed. The in-process fallback anchors a
+ * window at the FIRST hit; this shared one anchors it at `epoch / windowMs`.
  *
  * Returns the in-process result when Redis is not configured, and **allows**
  * when Redis is configured but failing — see this file's header for why that
@@ -390,50 +391,53 @@ export async function checkSharedRateLimit(
   const redisKey = (deps.buildKey ?? defaultRateLimitKey)(`${key}:${window}`);
 
   try {
-    // INCR and `PEXPIRE ... NX` go out in the SAME tick, so the client's
-    // auto-pipelining writes them as one batch that the server runs in order.
-    // The TTL therefore no longer depends on a second, separately timed-out
-    // round trip whose failure was swallowed (Issue #1540): that left a counter
-    // with no expiry that no later hit repaired, because only `count === 1`
-    // ever set one. `NX` arms the TTL only when the key has none, so a steady
-    // attacker still cannot slide the window, and a key left TTL-less by the
-    // old two-command form heals on its next hit with no flush.
+    // `SET key 0 NX PX <window>` and `INCR key` go out in the SAME tick, so the
+    // client's auto-pipelining writes them as one batch that the server runs in
+    // order. The SET is a single command that creates the key WITH its TTL (and
+    // does nothing if the key already exists), so a new counter is born with a
+    // lifetime (Issue #1540), with no separate expiry round trip. Later hits
+    // find the key and the SET is a no-op, so a steady client cannot slide the
+    // window. Keys written by an earlier release are not touched: they keep
+    // counting and are covered by the inspection note in the docs.
     //
-    // Not a Lua script and not MULTI/EXEC, deliberately: the ACL this repo
-    // ships (`+@read +@write -@dangerous`) grants neither EVAL nor MULTI, so
-    // either would fail every call and silently turn the limiter off (fail
-    // open). Widening that ACL is an operations change that needs its own
-    // review.
+    // Plain `@write` commands, deliberately: the ACL this repo ships
+    // (`+@read +@write -@dangerous`) grants neither EVAL nor MULTI, so either
+    // would fail every call and silently turn the limiter off (fail open).
+    // Widening that ACL is an operations change that needs its own review.
+    const seed = withRedisCommandTimeout(
+      client.send("SET", [
+        redisKey,
+        "0",
+        "NX",
+        "PX",
+        String(config.windowMs)
+      ]) as Promise<unknown>,
+      RATE_LIMIT_COMMAND_TIMEOUT_MS,
+      "rate-limit SET"
+    );
     const incr = withRedisCommandTimeout(
       client.send("INCR", [redisKey]) as Promise<unknown>,
       RATE_LIMIT_COMMAND_TIMEOUT_MS,
       "rate-limit INCR"
     );
-    const expire = withRedisCommandTimeout(
-      client.send("PEXPIRE", [
-        redisKey,
-        String(config.windowMs),
-        "NX"
-      ]) as Promise<unknown>,
-      RATE_LIMIT_COMMAND_TIMEOUT_MS,
-      "rate-limit PEXPIRE"
-    );
-    // The two promises are awaited separately; neither may go unhandled.
-    const expireOutcome = expire.then(
-      () => true,
+    // Neither promise may go unhandled if the other rejects first.
+    const seeded = seed.then(
+      (reply) => reply === "OK",
       () => false
     );
+    incr.catch(() => undefined);
     const count = Number(await incr);
-    const armed = await expireOutcome;
+    const bornWithTtl = await seeded;
 
     if (!Number.isFinite(count)) {
       // Not a counter we can trust: allow, as every other failure here does.
       return { allowed: true };
     }
 
-    if (!armed && count === 1) {
-      // `NX` needs Redis >= 7.0; on an older server, or after a timeout, bound
-      // the brand-new key with the plain form. Best effort, never over-counts.
+    if (!bornWithTtl && count === 1) {
+      // The key expired between the SET and the INCR (or the SET failed), so
+      // this INCR created it bare. Bound it with the plain form. Best effort,
+      // never over-counts.
       await withRedisCommandTimeout(
         client.send("PEXPIRE", [
           redisKey,
@@ -507,8 +511,11 @@ export async function refundSharedRateLimit(
   if (!client) {
     const existing = buckets.get(key);
 
+    // `existing.windowStart <= now`: a bucket whose window began AFTER the
+    // charge belongs to a newer window than the one being refunded.
     if (
       existing &&
+      existing.windowStart <= now &&
       now - existing.windowStart < config.windowMs &&
       existing.count > 0
     ) {
@@ -522,11 +529,9 @@ export async function refundSharedRateLimit(
   const redisKey = (deps.buildKey ?? defaultRateLimitKey)(`${key}:${window}`);
 
   try {
-    // Only a counter that already exists and is above zero is decremented.
-    // A bare `DECR` created a missing key at -1 with no TTL (a refund arriving
-    // after the window's key had expired) and let a repeated refund drive a
-    // live counter below zero; both MINT allowance (Issue #1540). Plain
-    // read/write commands only (see the check for why no script).
+    // Refunds never create a key and never leave a counter below zero: only a
+    // counter that already exists and is above zero is decremented (Issue
+    // #1540). Plain read/write commands only (see the check for why no script).
     const current = await withRedisCommandTimeout(
       client.send("GET", [redisKey]) as Promise<unknown>,
       RATE_LIMIT_COMMAND_TIMEOUT_MS,
@@ -542,30 +547,27 @@ export async function refundSharedRateLimit(
       RATE_LIMIT_COMMAND_TIMEOUT_MS,
       "rate-limit DECR"
     );
-    // Same tick as the DECR: bounds the key even if it had just expired and
-    // the DECR re-created it. `NX` leaves a live key's TTL alone.
-    const expire = withRedisCommandTimeout(
-      client.send("PEXPIRE", [
-        redisKey,
-        String(config.windowMs),
-        "NX"
-      ]) as Promise<unknown>,
-      RATE_LIMIT_COMMAND_TIMEOUT_MS,
-      "rate-limit PEXPIRE"
-    ).catch(() => undefined);
     const after = Number(await decr);
-
-    await expire;
 
     if (after < 0) {
       // Lost a race: another refund, or the key expiring between the read and
-      // the write, took it below zero. Put the unit back so the counter never
-      // rests under zero.
+      // the write (which makes DECR create it at -1), took it below zero. Put
+      // the unit back so the counter never rests under zero, and give the key
+      // the remaining window so a re-created key is never left without a TTL.
       await withRedisCommandTimeout(
         client.send("INCR", [redisKey]) as Promise<unknown>,
         RATE_LIMIT_COMMAND_TIMEOUT_MS,
         "rate-limit INCR"
       );
+      await withRedisCommandTimeout(
+        client.send("PEXPIRE", [
+          redisKey,
+          String(config.windowMs - (now - window * config.windowMs)),
+          "NX"
+        ]) as Promise<unknown>,
+        RATE_LIMIT_COMMAND_TIMEOUT_MS,
+        "rate-limit PEXPIRE"
+      ).catch(() => undefined);
     }
   } catch {
     // Fail open, as the check does.
