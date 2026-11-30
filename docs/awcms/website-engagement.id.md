@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:57211217cc7215cd1f34280ac4c35ae6460c548ec39f30c5d9b1cf611ece0714 -->
+<!-- i18n-source-hash: sha256:2383ba14138aac786ad43f234d5f33045457c0561940d5dbb1469e4c1ca69bf1 -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
