@@ -1,11 +1,11 @@
 {
   "packVersion": 1,
-  "contractSha256": "c5e8c923c50b80ff3e6e0b2fa134a447f7eefa832ae3b1f5a7c4c7d04347f276",
+  "contractSha256": "0bb44cf404a16c24ac458863f978c1390d699d8bba62a7c4ae62f8cade4f34f3",
   "summary": {
     "operations": 744,
     "fixtures": 1787,
-    "declared": 13,
-    "generated": 1774,
+    "declared": 21,
+    "generated": 1766,
     "skipped": 4
   },
   "sharedResponses": {
@@ -3858,10 +3858,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
-            "data": {}
+            "data": {
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
+            }
           }
         },
         "400": {
@@ -4117,11 +4120,11 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
               "deleted": true
             }
           }
@@ -4466,10 +4469,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
-            "data": {}
+            "data": {
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
+            }
           }
         },
         "400": {
@@ -5098,77 +5104,12 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "tenantId": "00000000-0000-4000-8000-000000000000",
-              "authorTenantUserId": "00000000-0000-4000-8000-000000000000",
-              "title": "example",
-              "slug": "example",
-              "excerpt": "example",
-              "contentJson": {
-                "blocks": [
-                  {
-                    "type": "paragraph",
-                    "text": "example"
-                  }
-                ]
-              },
-              "contentText": "example",
-              "bodyPortableText": [
-                {
-                  "_type": "block",
-                  "_key": "example",
-                  "style": "normal",
-                  "listItem": "bullet",
-                  "level": 1,
-                  "children": [
-                    {
-                      "_type": "span",
-                      "_key": "example",
-                      "text": "example",
-                      "marks": [
-                        "example"
-                      ]
-                    }
-                  ],
-                  "markDefs": [
-                    {
-                      "_type": "link",
-                      "_key": "example",
-                      "href": "example"
-                    }
-                  ],
-                  "items": [
-                    {}
-                  ],
-                  "provider": "example",
-                  "videoId": "example"
-                }
-              ],
-              "status": "draft",
-              "visibility": "public",
-              "featuredMediaId": "00000000-0000-4000-8000-000000000000",
-              "seoTitle": "example",
-              "metaDescription": "example",
-              "canonicalUrl": "example",
-              "locale": "example",
-              "pageType": "standard",
-              "parentPageId": "00000000-0000-4000-8000-000000000000",
-              "menuOrder": 1,
-              "publishedAt": "2026-01-01T00:00:00Z",
-              "scheduledAt": "2026-01-01T00:00:00Z",
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z",
-              "version": 1,
-              "redirectCapture": {
-                "outcome": "created",
-                "redirectId": "00000000-0000-4000-8000-000000000000",
-                "code": "SOURCE_CONFLICT",
-                "message": "example"
-              }
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
             }
           }
         },
@@ -5969,86 +5910,12 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "tenantId": "00000000-0000-4000-8000-000000000000",
-              "authorTenantUserId": "00000000-0000-4000-8000-000000000000",
-              "title": "example",
-              "slug": "example",
-              "excerpt": "example",
-              "contentJson": {
-                "blocks": [
-                  {
-                    "type": "paragraph",
-                    "text": "example"
-                  }
-                ]
-              },
-              "contentText": "example",
-              "bodyPortableText": [
-                {
-                  "_type": "block",
-                  "_key": "example",
-                  "style": "normal",
-                  "listItem": "bullet",
-                  "level": 1,
-                  "children": [
-                    {
-                      "_type": "span",
-                      "_key": "example",
-                      "text": "example",
-                      "marks": [
-                        "example"
-                      ]
-                    }
-                  ],
-                  "markDefs": [
-                    {
-                      "_type": "link",
-                      "_key": "example",
-                      "href": "example"
-                    }
-                  ],
-                  "items": [
-                    {}
-                  ],
-                  "provider": "example",
-                  "videoId": "example"
-                }
-              ],
-              "status": "draft",
-              "visibility": "public",
-              "featuredMediaId": "00000000-0000-4000-8000-000000000000",
-              "seoImageMediaId": "00000000-0000-4000-8000-000000000000",
-              "seoTitle": "example",
-              "metaDescription": "example",
-              "canonicalUrl": "example",
-              "locale": "example",
-              "translationGroupId": "00000000-0000-4000-8000-000000000000",
-              "autoInternalTagLinksDisabled": true,
-              "publishedAt": "2026-01-01T00:00:00Z",
-              "scheduledAt": "2026-01-01T00:00:00Z",
-              "unpublishAt": "2026-01-01T00:00:00Z",
-              "createdAt": "2026-01-01T00:00:00Z",
-              "updatedAt": "2026-01-01T00:00:00Z",
-              "version": 1,
-              "termIds": [
-                "00000000-0000-4000-8000-000000000000"
-              ],
-              "institutionIds": [
-                "00000000-0000-4000-8000-000000000000"
-              ],
-              "regionCode": "example",
-              "authorByline": "example",
-              "redirectCapture": {
-                "outcome": "created",
-                "redirectId": "00000000-0000-4000-8000-000000000000",
-                "code": "SOURCE_CONFLICT",
-                "message": "example"
-              }
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
             }
           }
         },
@@ -7165,10 +7032,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
-            "data": {}
+            "data": {
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
+            }
           }
         },
         "400": {
@@ -7325,17 +7195,12 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "tenantId": "00000000-0000-4000-8000-000000000000",
-              "taxonomyType": "category",
-              "parentId": "00000000-0000-4000-8000-000000000000",
-              "name": "example",
-              "slug": "example",
-              "description": "example"
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
             }
           }
         },
@@ -7518,10 +7383,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
-            "data": {}
+            "data": {
+              "id": "3f6c1a52-8d0e-4b7a-9a41-2c5e7b9d1f03",
+              "deleted": true
+            }
           }
         },
         "400": {
