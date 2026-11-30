@@ -17,6 +17,7 @@ export const MERGES_ACTIVITY_CODE = "merges";
 export const PIPELINES_ACTIVITY_CODE = "pipelines";
 export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
+export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
 
 /**
  * The route guards. ADR-0153's working permission names map onto the shared,
@@ -78,6 +79,21 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: MANUAL_CONVERSIONS_ACTIVITY_CODE,
     action: "create" as const
+  },
+  readContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  revokeContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "revoke" as const
   }
 } as const;
 

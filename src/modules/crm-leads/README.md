@@ -32,8 +32,22 @@ The reusable **lead/prospect pipeline** (Issue #1166, [ADR-0153](../../../docs/a
 | `pipeline.configure`   | `crm_leads.pipelines.configure` (also the tenant switch) |
 | `conversion.confirm`   | `crm_leads.conversions.approve`                          |
 | `conversion.manual`    | `crm_leads.manual_conversions.create`                    |
+| (contact links, #1500) | `crm_leads.contact_links.read` / `.create` / `.revoke`   |
 | `leads.export`         | not seeded: export is deferred (no route would check it) |
 | `milestones.configure` | not seeded: milestones are deferred                      |
+
+## Contact link evidence (Issue #1500, ADR-0148 section 6, I7)
+
+`awcms_contact_link_evidence` (`sql/464`, permissions `sql/465`) is the **one audited path** by which a platform contact (a chat id, a page-scoped user id, a number on one channel account) is linked to a CRM person (a lead). No link may exist without a row here; every channel adapter calls this path instead of joining ids itself.
+
+- **Closed method list.** `first_party_form` (the customer typed the identifier on a first-party form) and `reply_to_addressed_message` (the customer replied to a message addressed to a number they gave). Enforced by the validator and by a `CHECK` in the database; `tests/contact-link-evidence-contract.test.ts` pins the exact list, so a third method fails the build until ADR-0148 section 6 is amended. Fuzzy, probabilistic, cross-platform or enrichment matching is not admitted, and a username, a display name, a forward or a follow is never evidence.
+- **Opaque references only.** `channelAccountId` (the same opaque reference a source touch keeps), `contactRef` (the adapter hands over its own contact row id, never a raw provider id, number or e-mail) and `provenanceRef` (the form submission or the message the customer answered). No free text, no message content, no name. Mutation responses, audit rows and the stored idempotency body never carry `contactRef`.
+- **API** (`/api/v1/crm-leads/contact-link-evidence`): `GET` list (keyset cursor, `status=live|revoked|all`, `leadId`), `GET /{id}`, `POST` record, `POST /{id}/revoke`. Permissions `crm_leads.contact_links.read`, `.create`, `.revoke`. Recording and revoking are high-risk: `Idempotency-Key`, a signed-in person only, audited at warning with ids and codes. Recording honours the tenant switch (`409 CRM_LEADS_TENANT_DISABLED`); revoking does not (revoking is the safe direction).
+- **Uniform refusal.** A lead that does not exist in the tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the same `404`. A contact already live on another lead is `409 CONTACT_ALREADY_LINKED` (one live link per contact per channel account, partial unique index); re-pointing is a revoke then a new link, which keeps both facts.
+- **Revoke, never delete.** A link is revoked in place with a closed reason code (`wrong_person`, `customer_request`, `no_longer_valid`; `lead_anonymized` is written only by the erasure). No role may `DELETE` and a trigger also binds the table owner; after insert only the revocation stamp (once) and the erasure of `contact_ref` may change.
+- **Erasure.** The anonymising erasure of a lead revokes its links and nulls `contact_ref` in the same transaction. The row stays as proof that a link existed and by which method; it no longer names the contact. `subjectData` declares `contact_ref` as redacted.
+- **Retention.** `dataLifecycle` descriptor `crm_leads.contact_link_evidence` (retained, 2555 to 3650 days, delegated, no age-based purge): it is proof of why an identity linkage was justified, written only by deliberate audited acts, so the ceiling is the number of links people record.
+- **Not built:** per-channel adapters (each channel issue calls this path); an operator screen (the three permissions stay in `NOT_YET_SCREENED`); evidence for merged leads is not re-pointed (a link to an absorbed lead stays with it).
 
 ## Deferred (recorded, not built in this slice)
 
@@ -58,3 +72,4 @@ The reusable **lead/prospect pipeline** (Issue #1166, [ADR-0153](../../../docs/a
 - A merge is allowed only inside one pipeline (stricter than "the same business scope").
 - A converted lead cannot be absorbed by a merge; reversal does not need an allowed edge (it is a correction), and an anonymised or merged lead keeps its stage on reversal.
 - No decrypt/reveal endpoint: staff see masked contact points only until the maintainer admits one with its own permission.
+- Contact link evidence (#1500): a link may only be recorded against an open, live lead and a live channel account of the same tenant; the actor is always a signed-in person (an adapter that records a link with no person, for example after a customer-authenticated code handshake, needs a decision on the actor model and a migration relaxing `recorded_by`). A purge window for revoked evidence past the proof horizon is a controller decision, recorded as open; until then nothing purges it.

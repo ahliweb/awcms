@@ -772,6 +772,21 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/[id]/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/[id]/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/conversions/[id]/reverse.ts",
       "workClass": "interactive",
       "source": "factory"
