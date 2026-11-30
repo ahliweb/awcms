@@ -162,6 +162,34 @@ export async function probeSocialTokenRole(
 
       await connection(tenantB, "facebook", "active", { access: otherAccess });
 
+      // sql/482 (slice S2) fixtures: Page connections for the unclaimed
+      // sweep, one claimed by an account, one too young, one old and free.
+      const page = async (createdAt: string, subject: string) => {
+        const access = await secret(tenantA, "provider_access_token");
+        const rows = (await tx`
+          INSERT INTO awcms_channel_provider_connections
+            (tenant_id, provider, auth_mode, grant_state, access_secret_id,
+             external_subject_id, created_at)
+          VALUES (${tenantA}, 'facebook', 'oauth2', 'active', ${access},
+                  ${subject}, now() - ${createdAt}::interval)
+          RETURNING id
+        `) as { id: string }[];
+
+        return { id: rows[0]!.id, access };
+      };
+      const youngPage = await page("1 hour", "9001");
+      const claimedPage = await page("3 days", "9002");
+      const freePage = await page("3 days", "9003");
+
+      await tx`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, connection_id)
+        VALUES (${tenantA}, 'facebook', 'page',
+                ${`probe-${crypto.randomUUID()}`}, 'probe', 'oauth2',
+                'connected', ${claimedPage.id})
+      `;
+
       await tx.unsafe(`SET LOCAL ROLE ${PROBED_ROLE}`);
       await tx`SELECT set_config('app.current_tenant_id', ${tenantA}, true)`;
 
@@ -436,6 +464,146 @@ export async function probeSocialTokenRole(
         "read the account list",
         (sp) => sp`SELECT id FROM awcms_channel_accounts LIMIT 1`
       );
+
+      // sql/482 (ADR-0174 slice S2): the per-Page INSERT, the two closing
+      // transitions, the audit rows and the orphan bound.
+      await refused("insert a WhatsApp connection", async (sp) => {
+        await sp`
+          INSERT INTO awcms_channel_provider_connections
+            (tenant_id, provider, auth_mode, grant_state, external_subject_id,
+             oauth_state_id)
+          VALUES (${tenantA}, 'whatsapp_cloud', 'oauth2', 'active', '1',
+                  ${crypto.randomUUID()})
+        `;
+
+        return ["inserted"];
+      });
+      await refused(
+        "derive a Page connection without a claimed hand-off",
+        async (sp) => {
+          const fresh = (
+            (await sp`
+              INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+              VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
+              RETURNING id
+            `) as { id: string }[]
+          )[0]!.id;
+
+          await sp`
+            INSERT INTO awcms_channel_provider_connections
+              (tenant_id, provider, auth_mode, grant_state, issued_at,
+               access_secret_id, oauth_state_id, external_subject_id,
+               scope_list_hash)
+            VALUES (${tenantA}, 'facebook', 'oauth2', 'active', now(), ${fresh},
+                    ${crypto.randomUUID()}, '9100',
+                    'sha256:' || encode(sha256(''::bytea), 'hex'))
+          `;
+
+          return ["inserted"];
+        }
+      );
+
+      const revokeUnclaimed = (sp: Bun.SQL, id: string) => sp`
+        WITH erased AS (
+          DELETE FROM awcms_channel_secrets
+          WHERE id IN (SELECT access_secret_id FROM awcms_channel_provider_connections
+                       WHERE id = ${id})
+          RETURNING id
+        )
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'revoked', revoked_at = now(), access_secret_id = NULL,
+            refresh_secret_id = NULL, version = version + 1, updated_at = now()
+        WHERE id = ${id}
+        RETURNING id
+      `;
+
+      await refused("revoke a Page connection younger than 24 hours", (sp) =>
+        revokeUnclaimed(sp, youngPage.id)
+      );
+      await refused("revoke a Page connection an account claims", (sp) =>
+        revokeUnclaimed(sp, claimedPage.id)
+      );
+      await refused(
+        "write an audit row outside its three actions",
+        async (sp) => {
+          await sp`
+          INSERT INTO awcms_audit_events
+            (tenant_id, module_key, action, resource_type, resource_id,
+             severity, message, attributes)
+          VALUES (${tenantA}, 'channel_accounts', 'channel_accounts.account.delete',
+                  'channel_provider_connection', ${crypto.randomUUID()}, 'info',
+                  'A provider connection hand-off was exchanged and its tokens stored.',
+                  '{}'::jsonb)
+        `;
+
+          return ["inserted"];
+        }
+      );
+      await refused("write a token into an audit row", async (sp) => {
+        await sp`
+          INSERT INTO awcms_audit_events
+            (tenant_id, module_key, action, resource_type, resource_id,
+             severity, message, attributes)
+          VALUES (${tenantA}, 'channel_accounts',
+                  'channel_accounts.connection.exchange_failed',
+                  'channel_provider_connection', ${crypto.randomUUID()}, 'warning',
+                  'A provider connection hand-off could not be exchanged; the person must authorise again.',
+                  ${{ code: "EAAGtokenvalue" }}::jsonb)
+        `;
+
+        return ["inserted"];
+      });
+      await refused(
+        "leave a token it stored without a connection",
+        async (sp) => {
+          await sp`
+          INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+          VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
+        `;
+
+          // Fires the deferred check now instead of at commit.
+          await sp`SET CONSTRAINTS awcms_channel_secrets_social_token_referenced IMMEDIATE`;
+
+          return ["left an orphan"];
+        }
+      );
+      await tx`SET CONSTRAINTS awcms_channel_secrets_social_token_referenced DEFERRED`;
+
+      const claimColumns = (await tx`
+        SELECT connection_id FROM awcms_channel_accounts
+        WHERE connection_id = ${claimedPage.id}
+      `) as unknown[];
+
+      if (claimColumns.length !== 1) {
+        findings.push(
+          "the token role cannot see that an account claims a connection (positive control)"
+        );
+      }
+
+      try {
+        await tx.savepoint(async (sp) => {
+          const revoked = (await revokeUnclaimed(sp, freePage.id)) as unknown[];
+          const left = (await sp`
+            SELECT id FROM awcms_channel_secrets WHERE id = ${freePage.access}
+          `) as unknown[];
+
+          if (revoked.length !== 1 || left.length !== 0) {
+            throw new Error("unclaimed revoke left its token");
+          }
+
+          const state = (await sp`
+            SELECT grant_state FROM awcms_channel_provider_connections WHERE id = ${freePage.id}
+          `) as { grant_state: string }[];
+
+          if (state[0]?.grant_state !== "revoked") {
+            throw new Error("unclaimed revoke did not revoke");
+          }
+        });
+      } catch (error) {
+        findings.push(
+          `the token role cannot revoke an unclaimed Page connection with its token (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
+        );
+      }
 
       // Positive write controls: the legitimate statements still succeed.
       try {

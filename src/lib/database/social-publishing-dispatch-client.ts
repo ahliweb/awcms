@@ -57,6 +57,41 @@ export function assertNoSharedLogins(
   }
 }
 
+/**
+ * ADR-0174 sections 1 and 3 (slice S2): the dispatcher never holds minting
+ * authority. It refuses to start when the Meta app secret (any
+ * `SOCIAL_META_APP_SECRET...` name, a rotation's `_NEXT` included) or the token
+ * job's login is in its environment: with the key ring it holds, either would
+ * put token minting and publish-time decryption in one process (owner
+ * decisions Q5 and Q6). Matched by name, so the value is never read.
+ */
+/**
+ * Spelled by construction, like {@link SHARED_LOGIN_ENV_NAMES}: the job-env
+ * tracer reads a quoted literal of a scoped secret's name as "this job reads
+ * it" and would then demand that the dispatcher be GRANTED the very secret this
+ * file exists to refuse.
+ */
+const APP_SECRET_PREFIX = ["SOCIAL", "META", "APP", "SECRET"].join("_");
+const TOKEN_LOGIN_NAME = ["SOCIAL", "TOKEN", "DATABASE", "URL"].join("_");
+
+export function assertNoMintingAuthority(
+  env: Record<string, string | undefined> = process.env
+): void {
+  const present = Object.keys(env)
+    .filter(
+      (name) =>
+        (name.startsWith(APP_SECRET_PREFIX) || name === TOKEN_LOGIN_NAME) &&
+        (env[name] ?? "").trim() !== ""
+    )
+    .sort();
+
+  if (present.length > 0) {
+    throw new Error(
+      `social-publishing:dispatch refuses to run with token-minting authority in its environment (${present.join(", ")}): the dispatcher reads a token to publish and never mints one (ADR-0174).`
+    );
+  }
+}
+
 export function getSocialPublishingDispatchDatabaseClient(): Bun.SQL {
   if (client) return client;
 

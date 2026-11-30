@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7e50039928c132c7794da47e62f79f73d747aac271e989301df7b58cf236ec49 -->
+<!-- i18n-source-hash: sha256:60a24bda822b0749f97553f8daafff5fc7b4e08aa1468bd9b1a447d67ba49b70 -->
 
 # `social_publishing`
 
@@ -87,6 +87,10 @@ Izin-izin itu memerlukan **Meta App Review**: langkah bisnis, bukan kode. Tidak 
 | URL media diperiksa ulang (https, host bernama, tipe, ukuran) sebelum Facebook disuruh mengambilnya                                                                                       | Adapter tidak pernah mengambilnya sendiri; SSRF di sisi Meta di luar jangkauan kita, jadi hanya URL https publik yang diserahkan                                                                              |
 
 **Engagement TIDAK ada di irisan ini.** Reply, comments, DM, dan inbound adalah sel `candidate` di matriks, tetapi ADR-0157 bagian 8 menjaga penyerapan komentar, reply, dan DM di luar `social_publishing`, dan batas inbound (#1144) memutuskan penyimpanannya sebelum event konten apa pun diterima (komentar Issue #1146 tanggal 2026-11-10). Itu tindak lanjut: webhook bertanda tangan (ADR-0150, `X-Hub-Signature-256`) di `SESSION_FREE_BODY_ENDPOINTS` dengan batas pra-verifikasi per IP, dan panggilan reply/comment lewat jalur kredensial yang sama. `appsecret_proof` (wajib bila aplikasi Meta mengaktifkan "Require App Secret") memerlukan app secret di job dan tidak dikirim; biarkan pengaturan aplikasi itu mati sampai ditambahkan.
+
+## Job pertukaran token (ADR-0174 slice S2, Issue #1473)
+
+`scripts/social-publishing-token-exchange.ts` (`social-publishing:token-exchange`, tiap menit) menyelesaikan hand-off OAuth sebagai role token `awcms_social_token` (`SOCIAL_TOKEN_DATABASE_URL`, tanpa fallback, job dedicated-role). Modul ini hanya memiliki I/O penyedia (keputusan pemilik Q8 (a)): `infrastructure/facebook-token-exchange.ts` menukar kode menjadi satu token Page per Page yang dapat diterbitkan lewat `ssrfSafeFetch` (tanpa redirect, anggaran 15 dtk, batas 1 MB), menyimpan token pengguna hanya di variabelnya sendiri lalu membuangnya (Q2), mengirim app secret hanya di badan form dan tidak pernah `appsecret_proof` (Q6). Mesin status, grant dan baris audit ada di `channel_accounts` (README-nya, "Job pertukaran token"). Mati secara bawaan di balik `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED`, ditolak di produksi sampai Meta app review dan business verification (Q10); setiap panggilan penyedianya ditandai **needs verification** di ADR-0174. Dispatcher penerbitan kini menolak mulai bila app secret atau login job token ada di lingkungannya.
 
 ## Composition root
 

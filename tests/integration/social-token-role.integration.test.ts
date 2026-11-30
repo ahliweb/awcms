@@ -63,6 +63,9 @@ const ACTOR = "a1473c00-0000-4000-8000-0000000000ff";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473-fixture-password";
 const ROLE_FILE = "sql/479_awcms_social_token_role.sql";
+// sql/482 (slice S2) re-creates the connection read and update policies and
+// the transition guard; their current definitions live there.
+const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>
@@ -202,9 +205,12 @@ async function seedLive(
   return { connectionId: rows[0]!.id, accessId, refreshId };
 }
 
-/** The `CREATE POLICY <name> ... );` statement of `name` in `file`. */
+/** The `CREATE POLICY <name> ... );` statement of `name`: from sql/482 when it re-creates it, else from `file`. */
 async function policyStatement(file: string, name: string): Promise<string> {
-  const text = await Bun.file(file).text();
+  const latest = await Bun.file(S2_FILE).text();
+  const text = latest.includes(`CREATE POLICY ${name}\n`)
+    ? latest
+    : await Bun.file(file).text();
   const from = text.indexOf(`CREATE POLICY ${name}\n`);
   const to = text.indexOf("\n  );", from);
 
@@ -489,8 +495,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
       "provider = 'instagram'",
       "business_scope_type = NULL",
       "connected_by = NULL",
-      "external_subject_id = '1'",
-      "revoked_at = now()"
+      "external_subject_id = '1'"
     ]) {
       expect(
         await sqlState(() =>
@@ -548,6 +553,13 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         "a live grant's scopes",
         live.connectionId,
         "granted_scopes = ARRAY['ads_management']"
+      ],
+      [
+        // sql/482 grants UPDATE (revoked_at) for the two closing transitions
+        // only; the guard refuses the stamp anywhere else.
+        "a revocation stamp without revoking (sql/482)",
+        live.connectionId,
+        "revoked_at = now()"
       ]
     ] as const) {
       // Each carries a legitimate version step and clock, so the refusal is
@@ -732,19 +744,24 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
 
       // Stored in an EARLIER transaction: no longer a valid target.
       const stale = await putSecret(TENANT_A, "provider_access_token", "x");
-      const late = await asRole(TENANT_A, async (tx) => {
-        const stored = await store.put(tx, {
-          tenantId: TENANT_A,
-          purpose: "provider_access_token",
-          plaintext: "EAAG-late",
-          createdBy: null
-        });
-
-        return stored.secretId;
-      });
+      // A token the role stores and leaves unreferenced cannot even be
+      // committed since sql/482 (S1 audit L7), so the role can never hold one
+      // in reserve for a later pointer.
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            store.put(tx, {
+              tenantId: TENANT_A,
+              purpose: "provider_access_token",
+              plaintext: "EAAG-late",
+              createdBy: null
+            })
+          )
+        )
+      ).toBe("23514");
 
       expect(fresh).toBeTruthy();
-      for (const id of [stale, late]) {
+      for (const id of [stale]) {
         expect(
           await sqlState(() =>
             asRole(
@@ -898,7 +915,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
           "awcms_channel_provider_connections_social_token_update",
           (text) =>
             text.replace(
-              "WITH CHECK (\n    provider IN (\n      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin'\n    )\n    AND grant_state IN ('pending', 'active', 'expired', 'failed')",
+              "WITH CHECK (\n    provider IN (\n      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin'\n    )\n    AND grant_state IN ('pending', 'active', 'expired', 'failed', 'revoked')",
               "WITH CHECK (\n    provider IN (\n      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin', 'whatsapp_cloud'\n    )\n    AND grant_state IN ('pending', 'active', 'expired', 'failed', 'revoked')"
             )
         ],
@@ -969,8 +986,10 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
       ],
       [
         "a connection INSERT granted to the role",
-        `GRANT INSERT (tenant_id, provider, auth_mode) ON awcms_channel_provider_connections TO ${ROLE}`,
-        `REVOKE INSERT (tenant_id, provider, auth_mode) ON awcms_channel_provider_connections FROM ${ROLE}`
+        // sql/482 grants a bounded column list for the per-Page rows; a
+        // column outside it (the label) is the widening.
+        `GRANT INSERT (label) ON awcms_channel_provider_connections TO ${ROLE}`,
+        `REVOKE INSERT (label) ON awcms_channel_provider_connections FROM ${ROLE}`
       ],
       [
         "a ciphertext UPDATE granted to the role",
@@ -1029,7 +1048,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     }
 
     test("WITHOUT the M1 fix (no pointer checks, no unique indexes) the probe's M1 canaries go red", async () => {
-      const original = await Bun.file(ROLE_FILE).text();
+      const original = await Bun.file(S2_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );
@@ -1063,7 +1082,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     });
 
     test("a hollowed transition guard FAILS readiness, by the pin and by the probe", async () => {
-      const original = await Bun.file(ROLE_FILE).text();
+      const original = await Bun.file(S2_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );
