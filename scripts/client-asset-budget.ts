@@ -1441,8 +1441,22 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 400,900 B, so this branch's own raise
  * (+5,360 B, written against 392,355 B) is stacked on it, giving
  * 406,260 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1164** (the inbox live work-counts panel and the SLA
+ * policy scope picker): +735 B (392,355 -> 393,090), measured 392,946 B on a
+ * clean build (+731 B over the 392,215 B of `main`). The list screen gains a
+ * small page script that mounts the EXISTING `delivery-progress-client.ts`
+ * (stream, polling fallback, refresh, text connection state, rate-limited
+ * announcements: nothing is copied), which gains a `data-count-keys` option so
+ * the same module serves another topic's counters, plus two pure helpers
+ * (`parsePolicyScope`, `policyScopeValue`) the settings script reuses for the
+ * picker. Margin 144 B, as above.
+ *
+ * Rebase note: `main` had moved to 406,260 B, so this branch's own raise
+ * (+735 B, written against 392,355 B) is stacked on it, giving
+ * 406,995 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 406_260;
+export const APP_BUDGET_BYTES = 406_995;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
