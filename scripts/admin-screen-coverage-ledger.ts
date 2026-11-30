@@ -341,6 +341,5 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "telegram_engagement.bots.read",
   "telegram_engagement.contacts.delete",
   "telegram_engagement.contacts.read",
-  "telegram_engagement.messages.create",
-
+  "telegram_engagement.messages.create"
 ];
