@@ -32,12 +32,12 @@ the definition, not growth.
 
 ## Needs coordination today (four rows)
 
-| Singleton                                  | Effect with N processes                                                       | Follow-up                                                 |
-| ------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `rate-limit.ts#buckets`                    | Every limit multiplied by N without Redis                                     | ADR-0066 and #1503: Redis required above one process      |
-| `public-form-challenge.ts#burned`          | One challenge token can be redeemed once per process                          | PENDING: new issue (shared burn store)                    |
-| `client-fingerprint.ts#ephemeralIpHashKey` | Without `AUTH_IP_HASH_SECRET` the same address hashes differently per process | PENDING: new issue (require the secret above one process) |
-| `timing-token.ts#ephemeralTimingSecret`    | Without the timing secret a token issued by one process fails on another      | PENDING: new issue (require the secret above one process) |
+| Singleton                                  | Effect with N processes                                                       | Follow-up                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `rate-limit.ts#buckets`                    | Every limit multiplied by N without Redis                                     | ADR-0066 and #1503: Redis required above one process |
+| `public-form-challenge.ts#burned`          | One challenge token can be redeemed once per process                          | #1524                                                |
+| `client-fingerprint.ts#ephemeralIpHashKey` | Without `AUTH_IP_HASH_SECRET` the same address hashes differently per process | #1577                                                |
+| `timing-token.ts#ephemeralTimingSecret`    | Without the timing secret a token issued by one process fails on another      | #1578                                                |
 
 ## What the gate sees
 

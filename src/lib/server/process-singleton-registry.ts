@@ -143,7 +143,7 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/security/client-fingerprint.ts#ephemeralIpHashKey": coord(
     "Without AUTH_IP_HASH_SECRET each process generates its own random key, so the same address hashes differently per process and ipHash values are not comparable across processes.",
     "Tanpa AUTH_IP_HASH_SECRET tiap proses membuat kunci acak sendiri, sehingga alamat yang sama di-hash berbeda per proses dan nilai ipHash tidak dapat dibandingkan antarproses.",
-    "PENDING: new issue (require the secret when APP_PROCESS_COUNT > 1, as config:validate does for Redis)"
+    "#1577 (require the secret when APP_PROCESS_COUNT > 1)"
   ),
   "src/lib/security/env-thresholds.ts#warnedValues": pure(
     "Warn-once memo of bad env values; the effect is one notice per process.",
@@ -156,7 +156,7 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/security/public-form-challenge.ts#burned": coord(
     "Replay set of redeemed challenge tokens is per process, so one token can be redeemed once per process (N times) inside its TTL.",
     "Himpunan replay token tantangan yang ditebus bersifat per proses, sehingga satu token dapat ditebus sekali per proses (N kali) dalam TTL-nya.",
-    "PENDING: new issue (shared burn store in PostgreSQL or Redis)"
+    "#1524 (shared DB-backed burn ledger)"
   ),
   "src/lib/security/public-form-challenge.ts#testSolvers": pure(
     "Test seam for a provider solver; empty in production.",
@@ -276,7 +276,7 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/modules/comments/domain/timing-token.ts#ephemeralTimingSecret": coord(
     "Without the timing secret each process signs with its own random key, so a token issued by one process fails verification on another and the visitor must resubmit.",
     "Tanpa secret timing tiap proses menandatangani dengan kunci acaknya sendiri, sehingga token yang diterbitkan satu proses gagal diverifikasi di proses lain dan pengunjung harus mengirim ulang.",
-    "PENDING: new issue (require the secret when APP_PROCESS_COUNT > 1)"
+    "#1578 (require the secret when APP_PROCESS_COUNT > 1)"
   ),
   "src/modules/data-lifecycle/application/archive-purge-job.ts#primaryKeyColumnsCache":
     pure(
