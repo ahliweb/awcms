@@ -12,8 +12,8 @@
 | `awcms_*` tables                    | 279   |
 | Tables with `FORCE` RLS             | 260   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 946   |
-| Route files                         | 699   |
+| Test files                          | 950   |
+| Route files                         | 701   |
 | ADR                                 | 350   |
 
 ### Modules
@@ -653,9 +653,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 697        |
-| `e2e`         | 33         |
-| `integration` | 214        |
+| `(root)`      | 699        |
+| `e2e`         | 34         |
+| `integration` | 215        |
 | `unit`        | 2          |
 
 ### Routes
@@ -663,7 +663,7 @@
 | Surface         | Files |
 | --------------- | ----- |
 | `/api/v1/**`    | 572   |
-| `/admin/**`     | 96    |
+| `/admin/**`     | 98    |
 | publik / anonim | 31    |
 
 <!-- END GENERATED: repo-inventory -->
