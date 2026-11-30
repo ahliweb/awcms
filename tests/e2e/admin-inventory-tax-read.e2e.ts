@@ -1,3 +1,4 @@
+// @e2e-wave: read
 /**
  * `/admin/inventory` and `/admin/tax` — the read half (Issue #894).
  *
