@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "0bb44cf404a16c24ac458863f978c1390d699d8bba62a7c4ae62f8cade4f34f3",
-  "contentSha256": "b07956016e526bd77ff893f5c9ecfa9d354c05652405c7407965dde15d1ed4b6",
+  "contractSha256": "6c04802923629963a66ed05624444d81d1e6cba98799706acac109de0f225e40",
+  "contentSha256": "1521ab4e35a32c96eada460a9395f55622e5adf4b551839d9a1dabaea8edd09e",
   "summary": {
     "operations": 744,
     "fixtures": 1787,
@@ -4548,7 +4548,12 @@
                         {}
                       ],
                       "provider": "example",
-                      "videoId": "example"
+                      "videoId": "example",
+                      "title": "example",
+                      "caption": "example",
+                      "thumbnailMediaObjectId": "example",
+                      "durationSeconds": 1,
+                      "sourceLabel": "example"
                     }
                   ],
                   "status": "draft",
@@ -4640,7 +4645,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -4751,7 +4761,12 @@
                 {}
               ],
               "provider": "example",
-              "videoId": "example"
+              "videoId": "example",
+              "title": "example",
+              "caption": "example",
+              "thumbnailMediaObjectId": "example",
+              "durationSeconds": 1,
+              "sourceLabel": "example"
             }
           ],
           "locale": "example",
@@ -4895,7 +4910,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -4988,7 +5008,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -5087,7 +5112,12 @@
                 {}
               ],
               "provider": "example",
-              "videoId": "example"
+              "videoId": "example",
+              "title": "example",
+              "caption": "example",
+              "thumbnailMediaObjectId": "example",
+              "durationSeconds": 1,
+              "sourceLabel": "example"
             }
           ],
           "locale": "example",
@@ -5485,7 +5515,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -5605,7 +5640,12 @@
                 {}
               ],
               "provider": "example",
-              "videoId": "example"
+              "videoId": "example",
+              "title": "example",
+              "caption": "example",
+              "thumbnailMediaObjectId": "example",
+              "durationSeconds": 1,
+              "sourceLabel": "example"
             }
           ],
           "locale": "example",
@@ -5677,7 +5717,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -5779,7 +5824,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -5887,7 +5937,12 @@
                 {}
               ],
               "provider": "example",
-              "videoId": "example"
+              "videoId": "example",
+              "title": "example",
+              "caption": "example",
+              "thumbnailMediaObjectId": "example",
+              "durationSeconds": 1,
+              "sourceLabel": "example"
             }
           ],
           "locale": "example",
@@ -5987,7 +6042,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -6279,7 +6339,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -6398,7 +6463,12 @@
                         {}
                       ],
                       "provider": "example",
-                      "videoId": "example"
+                      "videoId": "example",
+                      "title": "example",
+                      "caption": "example",
+                      "thumbnailMediaObjectId": "example",
+                      "durationSeconds": 1,
+                      "sourceLabel": "example"
                     }
                   ],
                   "excerpt": "example",
@@ -6480,7 +6550,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "excerpt": "example",
@@ -6560,7 +6635,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
@@ -6755,7 +6835,12 @@
                     {}
                   ],
                   "provider": "example",
-                  "videoId": "example"
+                  "videoId": "example",
+                  "title": "example",
+                  "caption": "example",
+                  "thumbnailMediaObjectId": "example",
+                  "durationSeconds": 1,
+                  "sourceLabel": "example"
                 }
               ],
               "status": "draft",
