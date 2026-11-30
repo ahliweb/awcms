@@ -267,7 +267,12 @@ export const emailModule = defineModule({
       // (EMAIL_SENDERS_VERIFY_DATABASE_URL) stays central: it is a
       // dedicated-role login.
       { name: "EMAIL_SENDER_DNS_EVIDENCE_ENABLED", type: "bool" },
-      { name: "EMAIL_SENDER_DKIM_SELECTORS", type: "string" }
+      { name: "EMAIL_SENDER_DKIM_SELECTORS", type: "string" },
+      // Opt-in Mailketing v1 deprecation notice (Issue #1159, ADR-0151 §1);
+      // moved from the central RULES by the #1466 rebase. Read by
+      // domain/mailketing-v2-contract.ts; the warning itself stays in
+      // validate-env.ts (collectEnvWarnings).
+      { name: "EMAIL_MAILKETING_V1_DEPRECATION_NOTICE", type: "bool" }
     ]
   },
   jobs: [

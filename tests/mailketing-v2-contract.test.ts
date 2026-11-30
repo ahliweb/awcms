@@ -8,6 +8,8 @@ import {
   MAILKETING_V2_MAX_RETRY_AFTER_MS,
   MAILKETING_V2_MIN_RETRY_AFTER_MS,
   MAILKETING_V2_UNVERIFIED_WARNING,
+  MAILKETING_V1_DEPRECATION_WARNING,
+  mailketingV1DeprecationNotice,
   buildMailketingV2Headers,
   isMailketingTokenHeaderSafe,
   isMailketingV2Verified,
@@ -303,4 +305,52 @@ describe("resolveMailketingV2AuthScheme (fail-closed switch, Issue #1159 / Q12)"
       expect(JSON.stringify(result)).not.toContain(value);
     }
   );
+});
+
+describe("mailketingV1DeprecationNotice (#1159)", () => {
+  const on = {
+    EMAIL_PROVIDER: "mailketing",
+    EMAIL_MAILKETING_V1_DEPRECATION_NOTICE: "true"
+  } as NodeJS.ProcessEnv;
+
+  test("fires only for flag=true + mailketing + resolved v1 (unset or explicit)", () => {
+    expect(mailketingV1DeprecationNotice(on)).toBe(
+      MAILKETING_V1_DEPRECATION_WARNING
+    );
+    expect(
+      mailketingV1DeprecationNotice({
+        ...on,
+        EMAIL_MAILKETING_API_VERSION: "v1"
+      })
+    ).toBe(MAILKETING_V1_DEPRECATION_WARNING);
+  });
+
+  test("silent when the flag is off, the provider differs, or v2/unknown is selected", () => {
+    expect(
+      mailketingV1DeprecationNotice({
+        EMAIL_PROVIDER: "mailketing"
+      } as NodeJS.ProcessEnv)
+    ).toBeNull();
+    expect(
+      mailketingV1DeprecationNotice({
+        ...on,
+        EMAIL_MAILKETING_V1_DEPRECATION_NOTICE: "1"
+      })
+    ).toBeNull();
+    expect(
+      mailketingV1DeprecationNotice({ ...on, EMAIL_PROVIDER: "noop" })
+    ).toBeNull();
+    expect(
+      mailketingV1DeprecationNotice({
+        ...on,
+        EMAIL_MAILKETING_API_VERSION: "v2"
+      })
+    ).toBeNull();
+    expect(
+      mailketingV1DeprecationNotice({
+        ...on,
+        EMAIL_MAILKETING_API_VERSION: "v9"
+      })
+    ).toBeNull();
+  });
 });

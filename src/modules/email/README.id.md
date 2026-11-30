@@ -209,19 +209,20 @@ sebagai `WORKER_COLUMN_GRANTS`).
 
 ## Konfigurasi
 
-| Var                             | Wajib           | Bawaan  | Fungsi                              |
-| ------------------------------- | --------------- | ------- | ----------------------------------- |
-| `EMAIL_ENABLED`                 | –               | `false` | Mengaktifkan modul email            |
-| `EMAIL_PROVIDER`                | saat aktif      | –       | `"mailketing"` atau `"log"`         |
-| `EMAIL_FROM_ADDRESS`            | saat aktif      | –       | Alamat pengirim bawaan              |
-| `EMAIL_FROM_NAME`               | –               | `AWCMS` | Nama pengirim bawaan                |
-| `EMAIL_SEND_TIMEOUT_MS`         | –               | `10000` | Timeout kirim per percobaan         |
-| `EMAIL_SEND_MAX_RETRIES`        | –               | `5`     | Batas coba ulang sebelum `failed`   |
-| `EMAIL_MAILKETING_ACCOUNT_ID`   | saat mailketing | –       | Label operator (tak pernah dikirim) |
-| `EMAIL_MAILKETING_API_TOKEN`    | saat mailketing | –       | Token API Mailketing (rahasia)      |
-| `EMAIL_MAILKETING_API_BASE_URL` | saat mailketing | –       | URL basis API Mailketing            |
-| `EMAIL_MAILKETING_API_VERSION`  | –               | `v1`    | `v1` (bawaan) atau `v2`             |
-| `EMAIL_MAILKETING_V2_VERIFIED`  | –               | kosong  | Flag pengakuan tahap 2              |
+| Var                                      | Wajib           | Bawaan  | Fungsi                              |
+| ---------------------------------------- | --------------- | ------- | ----------------------------------- |
+| `EMAIL_ENABLED`                          | –               | `false` | Mengaktifkan modul email            |
+| `EMAIL_PROVIDER`                         | saat aktif      | –       | `"mailketing"` atau `"log"`         |
+| `EMAIL_FROM_ADDRESS`                     | saat aktif      | –       | Alamat pengirim bawaan              |
+| `EMAIL_FROM_NAME`                        | –               | `AWCMS` | Nama pengirim bawaan                |
+| `EMAIL_SEND_TIMEOUT_MS`                  | –               | `10000` | Timeout kirim per percobaan         |
+| `EMAIL_SEND_MAX_RETRIES`                 | –               | `5`     | Batas coba ulang sebelum `failed`   |
+| `EMAIL_MAILKETING_ACCOUNT_ID`            | saat mailketing | –       | Label operator (tak pernah dikirim) |
+| `EMAIL_MAILKETING_API_TOKEN`             | saat mailketing | –       | Token API Mailketing (rahasia)      |
+| `EMAIL_MAILKETING_API_BASE_URL`          | saat mailketing | –       | URL basis API Mailketing            |
+| `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (bawaan) atau `v2`             |
+| `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | kosong  | Peringatan usang v1 (opt-in)        |
+| `EMAIL_MAILKETING_V2_VERIFIED`           | –               | kosong  | Flag pengakuan tahap 2              |
 
 **v2 produksi BELUM disetujui** sampai pemeriksaan live tahap 2 (nama field body
 kirim, skema auth, bentuk `/credits`) selesai. Selama
@@ -230,7 +231,16 @@ kirim, skema auth, bentuk `/credits`) selesai. Selama
 mencatat "Mailketing v2 contract UNVERIFIED". Flag itu hanya membungkam
 peringatan; tidak mengubah perilaku.
 
-**Kesalahan konfigurasi tidak pernah menggagalkan pesan.** Token hilang, versi
+**Pemberitahuan usang v1 (opt-in).** `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE=true`
+membuat `config:validate`, `email:dispatch`, dan tiap putaran dispatch memperingatkan
+"Mailketing v1 is DEPRECATED" selama `EMAIL_PROVIDER=mailketing` berjalan di v1
+(kosong atau eksplisit). Hanya peringatan: v1 tetap default, tidak ada peralihan
+diam-diam, tidak ada pesan terdampak. Senyap untuk v2, provider lain, dan versi
+tak dikenal. Mengganti default ke v2 dan menghapus v1 tetap keputusan pemilik
+(ADR-0151 tahap 3-4) setelah pemeriksaan live tahap 2.
+
+### Token hilang, versi
+
 tak dikenal, base URL buruk, atau token yang tak bisa jadi nilai header membuat
 resolver mengembalikan provider yang pengirimannya _ditunda_ (`skipped`): claim
 dibatalkan, baris tetap `queued` (ditahan 5 menit), tanpa baris attempt dan
