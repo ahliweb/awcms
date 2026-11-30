@@ -197,6 +197,14 @@ export const emailModule = defineModule({
       description:
         "Send email as a tenant-owned Mailketing sender identity (explicit sender or business scope on an announcement)"
     },
+    // Issue #1521 (`sql/468`). Enforced by POST
+    // /email/senders/{accountId}/test-send, added in the same change.
+    {
+      activityCode: "senders",
+      action: "test",
+      description:
+        "Send one fixed test email through a ready tenant-owned Mailketing sender identity to the caller's own login address or an allow-listed test recipient (high-risk, confirmed, rate-limited, audited at warning)"
+    },
     {
       activityCode: "sender_policy",
       action: "configure",
@@ -411,6 +419,18 @@ export const emailModule = defineModule({
       erasure: "severed_with_subject_row",
       rationale:
         "The tenant's default email sender per business scope. Holds no recipient and no address of a person; the only person referenced is the operator who last changed it."
+    },
+    {
+      // Issue #1521 (`sql/468`). The test-send allowlist: a hash and a masked
+      // form of an address, plus who entered it. No address is stored.
+      key: "email.email_test_recipients",
+      tableName: "awcms_email_test_recipients",
+      ownerModuleKey: "email",
+      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "severed_with_subject_row",
+      rationale:
+        "Addresses a test email may be sent to, per tenant, and who entered each. The row is a HASH and a masked display form of an address, never the address; the only person reached by account is the operator who entered it. The request role holds SELECT only (sql/468), so nothing here is written or erased at runtime; an operator removes a row with a reviewed statement."
     },
     {
       // Issue #1161 (`sql/379`). Keyed by a recipient HASH bound to our own

@@ -538,13 +538,13 @@ where that endpoint would accept it, and otherwise rendered **disabled with its
 reason** (not permitted, routing off, not connected, not ready, not assigned as
 operator, brand scope not held). It applies to later messages only.
 
-**Shown as not available yet, disabled and explained:** a test send (needs an
-allow-listed address and a confirmation step that do not exist) and remote
-list/campaign management (Mailketing has no documented API for it). Mailketing
-is outbound only; the page says there is no inbox.
+**Shown as not available yet, disabled and explained:** remote list/campaign
+management (Mailketing has no documented API for it). Mailketing is outbound
+only; the page says there is no inbox. The test send (#1521) is its own section
+below.
 
 Not here (recorded follow-ups of #1162): a connect wizard (`channel_accounts`
-#1154), a constrained test send (#1521) and an approval flow for disconnect or
+#1154) and an approval flow for disconnect or
 rotation (the endpoints exist under `channel_accounts` with step-up and audit).
 The webhook callbacks, the quarantine, the message queue and "use the
 deployment sender" are below.
@@ -612,7 +612,62 @@ offered; the endpoint supports it, the page does not.
 
 Open decision: whether operators may see the full sender address. It stays
 **masked** on every screen (fail-closed; the API never returns it) until a
-maintainer decides. A constrained test send is #1521.
+maintainer decides. The constrained test send is the next section.
+
+## Test send (Issue #1521, follow-up of #1162)
+
+`POST /api/v1/email/senders/{accountId}/test-send` queues ONE fixed message as a
+ready tenant-owned Mailketing sender, and **Send a test email** on
+`/admin/email-senders` drives it. It exists so an operator can prove "this sender
+delivers" without composing mail, and it is shaped so it cannot be used for
+anything else:
+
+- **Permission:** a NEW key, `email.senders.test` (`sql/468`, declared in
+  `module.ts`, enforced by the route; `test` is a high-risk action). It is not
+  `email.senders.use`: choosing the sender of an announcement does not allow
+  firing probe mail. Existing tenants need
+  `bun run identity-access:permissions:backfill` before their roles hold it.
+- **Who may be mailed:** the caller's OWN login address (their active identity's
+  `login_identifier`), or an address on the tenant's allowlist
+  (`awcms_email_test_recipients`, a hash plus a masked form, never the address,
+  tenant-scoped under FORCE RLS). Anything else is one
+  `422 RECIPIENT_NOT_ALLOWED`, which does not say whether the address was
+  somebody else's, unknown or merely unlisted.
+- **Which sender:** a connected, verified sender identity of THIS tenant that the
+  caller operates under the `channel_accounts` rules, passing the same
+  verdict (`resolveEmailSender`) and freshness gate
+  (`evaluateEmailSenderHealth`) the dispatcher applies. An unknown id, another
+  tenant's id, an unoperable sender and one that is not ready are one
+  `422 SENDER_UNAVAILABLE`.
+- **How:** an ordinary outbox row (`category = template_key = system.test_send`,
+  `purpose = transactional`, `sender_selection = explicit`) with content owned by
+  the code (`domain/email-test-send.ts`), never a tenant template, no variable.
+  No provider call happens in the request. `email:dispatch` sends it later,
+  applying the suppression re-check and the sender-health gate like any message,
+  and the outcome shows on `/admin/email-queue`. Suppression is deliberately NOT
+  decided at enqueue, so the endpoint is not an oracle for the suppression list:
+  a suppressed recipient is queued and then marked `suppressed`.
+- **Safeguards:** `confirm: true` in the body (`400` otherwise; the UI's dialog
+  names the sender and the masked recipient, but the endpoint is the control),
+  a mandatory `Idempotency-Key` (a replay answers the stored response and sends
+  nothing more; the request hash carries the recipient's hash, never the
+  address), a signed-in person (a machine credential is refused), at most 3 tests
+  per sender and 10 per tenant per hour counted from the queue under a
+  per-tenant advisory lock (`429 RATE_LIMITED`; a cancelled test still counts),
+  and an audit row at `warning` with ids and codes only. The raw recipient is in
+  the queue row (the dispatcher needs it) and nowhere else; the response and the
+  audit row carry the masked form or nothing.
+- **Screen:** the control is live only for a caller holding the key, with tenant
+  senders on, and for a sender that is ready now; otherwise it is disabled with
+  the reason.
+
+Open decisions: (1) the allowlist has no management route yet: the request role
+holds SELECT only on it and an operator adds a row with a reviewed statement; the
+change that adds the route adds the grant, its own permission and its tests.
+(2) The system has no separate "verified login address" flag, so "own verified
+login address" means the caller's active login identifier when it is an email
+address. (3) The subject line is stored in the tenant's default locale at
+enqueue; the body is rendered in the same locale at dispatch.
 
 ## Disabled / offline-LAN behavior
 

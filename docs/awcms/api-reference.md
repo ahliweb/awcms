@@ -4400,6 +4400,35 @@ Issue #1160 (ADR-0151 section 2). One entry per sender with a queue row in the l
 | 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/email/senders/{accountId}/test-send` — Queue one fixed test email through a ready tenant sender (confirmed, rate-limited, high-risk).
+
+- **operationId**: `emailTestSendSender`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `system.test_send`, content fixed in code) as the named sender through the ordinary outbox: no provider call happens in the request, and `email:dispatch` sends it later with the same suppression re-check and sender-health freshness gate as any message. Its outcome is visible on the queue (`/admin/email-queue`). The sender must be a connected, verified Mailketing sender identity of THIS tenant that the caller operates under the channel-account rules and that is ready to send now; an unknown id, another tenant's id, an unoperable sender and one that is not ready are one `422 SENDER_UNAVAILABLE`. The recipient must be the caller's own login address or an address on the tenant's test-recipient list; anything else is one `422 RECIPIENT_NOT_ALLOWED`. `confirm` must be `true` (`400` otherwise). Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response and sends nothing more. At most 3 tests per sender and 10 per tenant per hour (`429 RATE_LIMITED`). Audited at `warning` with ids and codes only; the recipient appears only masked. Requires `email.senders.test`.
+
+**Parameters**
+
+| Name              | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`       | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                         | Schema                                 |
+| ------ | --------------------------------------------------- | -------------------------------------- |
+| 202    | The test message was queued.                        | object                                 |
+| 400    | Validation error.                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                         | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.    | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                     | [`ApiError`](#standard-error-envelope) |
+| 422    | SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED (per sender or per tenant, last hour). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/email/suppressions` — List the email suppression list (masked recipient only).
 
 - **operationId**: `emailListSuppressions`

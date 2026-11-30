@@ -9987,9 +9987,6 @@ msgstr "Pengirim tenant adalah default; pengirim deployment hanya dipakai bila s
 msgid "The default sender is not shown to you; the deployment sender is used where a message asks for it."
 msgstr "Pengirim default tidak ditampilkan kepada Anda; pengirim deployment dipakai bila sebuah pesan memintanya."
 
-msgid "A test send needs an allow-listed address and a confirmation step that do not exist yet."
-msgstr "Kirim uji memerlukan alamat dalam daftar izin dan langkah konfirmasi yang belum tersedia."
-
 msgid "{balance} credits"
 msgstr "{balance} kredit"
 
@@ -11998,3 +11995,39 @@ msgstr "Menunggu tinjauan"
 
 msgid "Dismissed"
 msgstr "Diabaikan"
+
+msgid "The test email was queued. Its result appears on the email queue once the dispatcher has sent it."
+msgstr "Email uji dimasukkan ke antrean. Hasilnya muncul di antrean email setelah dispatcher mengirimnya."
+
+msgid "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
+msgstr "Mengirim satu pesan uji tetap lewat pengirim yang siap, ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini. Pesan ini lewat antrean seperti pesan lain, sehingga penekanan (suppression) dan pemeriksaan pengirim tetap berlaku, dan hasilnya muncul di antrean email."
+
+msgid "You do not have permission to send a test email."
+msgstr "Anda tidak memiliki izin untuk mengirim email uji."
+
+msgid "No sender is ready to send right now."
+msgstr "Belum ada pengirim yang siap mengirim saat ini."
+
+msgid "Send the test to"
+msgstr "Kirim uji ke"
+
+msgid "Your own login address, or an address on this tenant's test-recipient list."
+msgstr "Alamat login Anda sendiri, atau alamat dalam daftar penerima uji tenant ini."
+
+msgid "Send one test email as {sender} to {recipient}? It uses this sender's credit and goes out through the queue."
+msgstr "Kirim satu email uji sebagai {sender} ke {recipient}? Ini memakai kredit pengirim tersebut dan keluar lewat antrean."
+
+msgid "The test email could not be queued. Please try again."
+msgstr "Email uji tidak dapat dimasukkan ke antrean. Silakan coba lagi."
+
+msgid "That sender cannot send a test now: it must be a verified sender that you operate and that is ready to send."
+msgstr "Pengirim itu tidak dapat mengirim uji sekarang: harus berupa pengirim terverifikasi yang Anda operasikan dan yang siap mengirim."
+
+msgid "A test email can go only to your own login address or to an address on this tenant's test-recipient list."
+msgstr "Email uji hanya dapat dikirim ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini."
+
+msgid "Enter a valid email address."
+msgstr "Masukkan alamat email yang valid."
+
+msgid "Too many test emails were sent recently. Try again later."
+msgstr "Terlalu banyak email uji dikirim belakangan ini. Coba lagi nanti."

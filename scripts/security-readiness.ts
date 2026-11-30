@@ -763,6 +763,13 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
   awcms_access_assignments: ["SELECT"],
+  // Issue #1521 / `sql/468`. NOT retired: the tenant's test-recipient allowlist
+  // for the email test send. It is READ by the request path and written by none
+  // yet (no management route ships with the test send), so the request role
+  // holds SELECT only. A verb the runtime never uses is a verb a compromised
+  // process could use to add an address a test may then be mailed to; the change
+  // that adds the management route adds its grant with it.
+  awcms_email_test_recipients: ["SELECT"],
   // ADR-0087 / `sql/114`. The tenant-scoped MFA factor and its recovery codes,
   // superseded by the principal-scoped pair. Retained populated as history (the
   // ADR-0079 disposition) and narrowed to SELECT, which is the part that makes
@@ -5826,6 +5833,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "integrity hash of the template variables; not a login secret",
   "awcms_email_suppression_list.recipient_hash":
     "keyed hash of a suppressed address; not a login secret",
+  "awcms_email_test_recipients.recipient_hash":
+    "the lookup hash of an allow-listed test recipient address, the same hash awcms_email_messages.to_address_hash and the suppression list use (sql/468); not a login secret",
   "awcms_email_provider_events.recipient_hash":
     "the same lookup hash of a recipient address as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); not a login secret",
   "awcms_email_provider_events.link_hash":

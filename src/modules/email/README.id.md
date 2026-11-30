@@ -574,13 +574,13 @@ ditampilkan **nonaktif beserta alasannya** (tidak diizinkan, routing mati, belum
 terhubung, belum siap, tidak ditugaskan sebagai operator, cakupan merek tidak
 dipegang). Berlaku untuk pesan berikutnya saja.
 
-**Ditampilkan sebagai belum tersedia, nonaktif dan dijelaskan:** kirim uji
-(butuh alamat daftar izin dan langkah konfirmasi yang belum ada) dan pengelolaan
+**Ditampilkan sebagai belum tersedia, nonaktif dan dijelaskan:** pengelolaan
 daftar/kampanye jarak jauh (Mailketing tidak punya API terdokumentasi untuk itu).
-Mailketing hanya keluar; halaman menyatakan tidak ada kotak masuk.
+Mailketing hanya keluar; halaman menyatakan tidak ada kotak masuk. Kirim uji
+(#1521) punya bagian sendiri di bawah.
 
 Bukan di sini (tindak lanjut tercatat #1162): wizard hubungkan
-(`channel_accounts` #1154), kirim uji terbatas (#1521) dan alur persetujuan untuk
+(`channel_accounts` #1154) dan alur persetujuan untuk
 pemutusan atau rotasi (endpoint-nya ada di `channel_accounts` dengan step-up dan
 audit). Callback webhook, karantina, antrean pesan dan "pakai pengirim
 deployment" ada di bawah.
@@ -652,7 +652,62 @@ merek tidak ditawarkan; endpoint mendukungnya, halaman tidak.
 
 Keputusan terbuka: apakah operator boleh melihat alamat pengirim utuh. Alamat
 tetap **disamarkan** di semua layar (fail-closed; API tidak pernah
-mengembalikannya) sampai maintainer memutuskan. Kirim uji terbatas adalah #1521.
+mengembalikannya) sampai maintainer memutuskan. Kirim uji terbatas ada di bagian berikut.
+
+## Kirim uji (Issue #1521, tindak lanjut #1162)
+
+`POST /api/v1/email/senders/{accountId}/test-send` memasukkan SATU pesan tetap ke
+antrean sebagai pengirim Mailketing milik tenant yang siap, dan **Kirim email
+uji** di `/admin/email-senders` menjalankannya. Tujuannya agar operator dapat
+membuktikan "pengirim ini bisa mengirim" tanpa menulis email, dan bentuknya
+dibuat agar tidak bisa dipakai untuk hal lain:
+
+- **Izin:** kunci BARU, `email.senders.test` (`sql/468`, dideklarasikan di
+  `module.ts`, ditegakkan route; `test` adalah aksi berisiko tinggi). Bukan
+  `email.senders.use`: boleh memilih pengirim pengumuman tidak berarti boleh
+  menembakkan email uji. Tenant yang sudah ada perlu
+  `bun run identity-access:permissions:backfill` sebelum perannya memegangnya.
+- **Siapa yang boleh dikirimi:** alamat login pemanggil SENDIRI (`login_identifier`
+  identitas aktifnya), atau alamat dalam daftar izin tenant
+  (`awcms_email_test_recipients`, hash dan bentuk tersamar, tidak pernah alamatnya,
+  terbatas tenant di bawah FORCE RLS). Selain itu satu jawaban
+  `422 RECIPIENT_NOT_ALLOWED`, yang tidak mengatakan apakah alamat itu milik orang
+  lain, tidak dikenal, atau sekadar tidak terdaftar.
+- **Pengirim mana:** identitas pengirim terhubung dan terverifikasi milik tenant INI
+  yang dioperasikan pemanggil menurut aturan `channel_accounts`, lolos putusan
+  (`resolveEmailSender`) dan gerbang kesegaran (`evaluateEmailSenderHealth`) yang
+  sama dengan dispatcher. Id tak dikenal, id tenant lain, pengirim yang tak bisa
+  dioperasikan dan yang belum siap adalah satu jawaban `422 SENDER_UNAVAILABLE`.
+- **Caranya:** satu baris outbox biasa (`category = template_key =
+system.test_send`, `purpose = transactional`, `sender_selection = explicit`)
+  dengan isi milik kode (`domain/email-test-send.ts`), bukan templat tenant, tanpa
+  variabel. Tidak ada panggilan provider di dalam request. `email:dispatch`
+  mengirimnya kemudian, dengan pemeriksaan ulang suppression dan gerbang
+  kesehatan pengirim seperti pesan lain, dan hasilnya tampak di
+  `/admin/email-queue`. Suppression sengaja TIDAK diputuskan saat enqueue, agar
+  endpoint bukan oracle daftar suppression: penerima yang ditekan tetap masuk
+  antrean lalu ditandai `suppressed`.
+- **Pengaman:** `confirm: true` di body (`400` bila tidak; dialog UI menyebut
+  pengirim dan penerima tersamar, tetapi endpoint-lah kontrolnya),
+  `Idempotency-Key` wajib (replay menjawab respons tersimpan dan tidak mengirim
+  lagi; hash request memuat hash penerima, tidak pernah alamatnya), orang yang
+  masuk (kredensial mesin ditolak), paling banyak 3 uji per pengirim dan 10 per
+  tenant per jam yang dihitung dari antrean di bawah advisory lock per tenant
+  (`429 RATE_LIMITED`; uji yang dibatalkan tetap dihitung), dan baris audit pada
+  `warning` hanya berisi id dan kode. Penerima mentah ada di baris antrean
+  (dispatcher memerlukannya) dan tidak di tempat lain; respons dan baris audit
+  hanya membawa bentuk tersamar atau tidak ada.
+- **Layar:** kontrol hidup hanya untuk pemanggil pemegang kunci, saat pengirim
+  tenant menyala, dan untuk pengirim yang siap sekarang; selain itu nonaktif
+  beserta alasannya.
+
+Keputusan terbuka: (1) daftar izin belum punya route pengelolaan: role request
+hanya memegang SELECT dan operator menambah baris dengan pernyataan yang
+ditinjau; perubahan yang menambah route menambah grant, izin dan tesnya sendiri.
+(2) Sistem tidak punya bendera "alamat login terverifikasi" terpisah, jadi
+"alamat login terverifikasi sendiri" berarti login identifier aktif pemanggil
+bila berupa alamat email. (3) Baris subjek disimpan dalam locale default tenant
+saat enqueue; isi dirender dalam locale yang sama saat dispatch.
 
 ## Perilaku saat nonaktif / offline-LAN
 

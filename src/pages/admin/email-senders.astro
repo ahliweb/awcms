@@ -37,12 +37,17 @@
  *
  * ## Actions
  *
- * Only "make default" is a control here, because only it has an audited,
- * idempotent endpoint with its own permission (`PUT /email/sender-policy`).
+ * "Make default" (`PUT /email/sender-policy`) and "Send a test email"
+ * (`POST /email/senders/{accountId}/test-send`, Issue #1521) are the controls
+ * here, because only they have an audited, idempotent endpoint with their own
+ * permission. The test send is live only for a caller holding
+ * `email.senders.test`, only for a sender that is ready to send now, and only
+ * after a confirmation naming the sender and the masked recipient; the endpoint
+ * enforces all of it again, the dialog is a convenience and never the control.
  * Rotating or disconnecting a Mailketing account has endpoints too, under
  * `channel_accounts`, so this page LINKS to the connection manager instead of
- * duplicating a destructive control. A test send, and any remote list or
- * campaign management, are shown as not available yet, disabled and explained:
+ * duplicating a destructive control. Remote list or campaign management is
+ * shown as not available yet, disabled and explained:
  * the Mailketing API has no documented generic campaign API, and a button for it
  * would promise a capability this deployment does not have.
  *
@@ -96,6 +101,12 @@ const POLICY_GUARD = {
   action: "configure"
 } as const;
 
+const TEST_GUARD = {
+  moduleKey: "email",
+  activityCode: "senders",
+  action: "test"
+} as const;
+
 const PATH = "/admin/email-senders";
 const CONNECTIONS_PATH = "/admin/channel-accounts";
 
@@ -103,6 +114,9 @@ const CONNECTIONS_PATH = "/admin/channel-accounts";
 const NOTICES: Record<string, string> = {
   "default-set": t(
     "The default sender was changed. It applies to messages queued from now on."
+  ),
+  "test-queued": t(
+    "The test email was queued. Its result appears on the email queue once the dispatcher has sent it."
   ),
   "deployment-set": t(
     "The deployment sender is now the default. It applies to messages queued from now on."
@@ -127,7 +141,7 @@ const screen = await loadAdminScreen({
         clientAddress: Astro.clientAddress
       },
       (guard) => can({ ...guard }),
-      { policyGuard: POLICY_GUARD }
+      { policyGuard: POLICY_GUARD, testGuard: TEST_GUARD }
     ),
   onError: (error) => {
     logAdminPageError(
@@ -143,6 +157,7 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const data = screen.state === "allowed" ? screen.data : null;
 
+const readySenders = data?.senders.filter((sender) => sender.readyToSend) ?? [];
 const migrationKind = data?.migration.kind ?? "not_mailketing";
 const windowMinutes = data?.freshnessWindowMinutes ?? 0;
 
@@ -677,6 +692,100 @@ function laneText(lane: EmailSenderLane | null): string {
 
         <section
           class="admin-section fade-in-up"
+          aria-labelledby="email-test-title"
+          id="email-test-send"
+        >
+          <h2 class="admin-section-title" id="email-test-title">
+            {t("Send a test email")}
+          </h2>
+          <p class="page-description">
+            {t(
+              "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
+            )}
+          </p>
+          <p
+            id="email-test-send-error"
+            class="admin-create-error"
+            role="alert"
+            tabindex="-1"
+            hidden
+          ></p>
+          {!data.canTestSend ? (
+            <p>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                disabled
+                aria-describedby="email-test-send-why"
+              >
+                {t("Send a test email")}
+              </button>
+              <span class="cell-muted" id="email-test-send-why">
+                {" "}
+                {data.routingEnabled
+                  ? t("You do not have permission to send a test email.")
+                  : t("Tenant senders are switched off on this deployment.")}
+              </span>
+            </p>
+          ) : readySenders.length === 0 ? (
+            <p>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                disabled
+                aria-describedby="email-test-send-why"
+              >
+                {t("Send a test email")}
+              </button>
+              <span class="cell-muted" id="email-test-send-why">
+                {" "}
+                {t("No sender is ready to send right now.")}
+              </span>
+            </p>
+          ) : (
+            <form id="email-test-send-form" class="admin-form" novalidate>
+              <label for="email-test-send-sender">{t("Sender")}</label>
+              <select id="email-test-send-sender" name="sender" required>
+                {readySenders.map((sender) => (
+                  <option
+                    value={sender.id}
+                    data-label={`${sender.displayName} ${sender.addressMasked}`}
+                  >
+                    {sender.displayName} {sender.addressMasked}
+                  </option>
+                ))}
+              </select>
+
+              <label for="email-test-send-recipient">
+                {t("Send the test to")}
+              </label>
+              <input
+                id="email-test-send-recipient"
+                name="recipient"
+                type="email"
+                required
+                autocomplete="off"
+                aria-describedby="email-test-send-recipient-hint"
+              />
+              <span class="cell-muted" id="email-test-send-recipient-hint">
+                {t(
+                  "Your own login address, or an address on this tenant's test-recipient list."
+                )}
+              </span>
+
+              <button
+                id="email-test-send-submit"
+                type="submit"
+                class="btn btn-secondary"
+              >
+                {t("Send a test email")}
+              </button>
+            </form>
+          )}
+        </section>
+
+        <section
+          class="admin-section fade-in-up"
           aria-labelledby="email-related-title"
           id="email-related"
         >
@@ -724,22 +833,6 @@ function laneText(lane: EmailSenderLane | null): string {
                 type="button"
                 class="btn btn-secondary"
                 disabled
-                aria-describedby="email-test-send-why"
-              >
-                {t("Send a test email")}
-              </button>
-              <span class="cell-muted" id="email-test-send-why">
-                {" "}
-                {t(
-                  "A test send needs an allow-listed address and a confirmation step that do not exist yet."
-                )}
-              </span>
-            </li>
-            <li>
-              <button
-                type="button"
-                class="btn btn-secondary"
-                disabled
                 aria-describedby="email-lists-why"
               >
                 {t("Manage Mailketing lists and campaigns")}
@@ -772,6 +865,25 @@ function laneText(lane: EmailSenderLane | null): string {
             "That was already done, or the request conflicts with an earlier one. Reload the page."
           )}
           data-rate-limited={t("Too many attempts. Try again later.")}
+          data-test-confirm={t(
+            "Send one test email as {sender} to {recipient}? It uses this sender's credit and goes out through the queue."
+          )}
+          data-test-failed={t(
+            "The test email could not be queued. Please try again."
+          )}
+          data-test-sender-unavailable={t(
+            "That sender cannot send a test now: it must be a verified sender that you operate and that is ready to send."
+          )}
+          data-test-recipient-not-allowed={t(
+            "A test email can go only to your own login address or to an address on this tenant's test-recipient list."
+          )}
+          data-test-invalid={t("Enter a valid email address.")}
+          data-test-limit={t(
+            "Too many test emails were sent recently. Try again later."
+          )}
+          data-test-person-only={t(
+            "This needs a signed-in person; a machine credential cannot do it."
+          )}
         ></div>
       </>
     )}
@@ -787,8 +899,10 @@ function laneText(lane: EmailSenderLane | null): string {
     lockElement,
     messageBox,
     onAction,
+    onSubmit,
     sendJson
   } from "../../lib/ui/admin-form-client";
+  import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { createIdempotencyKeySource } from "../../lib/ui/admin-idempotency-key";
 
   const host = document.getElementById("email-senders-i18n");
@@ -881,6 +995,91 @@ function laneText(lane: EmailSenderLane | null): string {
     }
 
     defaultError.show(messageFor(result.errorCode));
+    unlock();
+  });
+
+  const testError = messageBox("email-test-send-error");
+
+  /** The display form the server uses (first letter and domain), so the dialog names who will receive it. */
+  function maskRecipient(address: string): string {
+    const at = address.indexOf("@");
+
+    return at > 0
+      ? `${address[0]}${"*".repeat(Math.max(at - 1, 1))}${address.slice(at)}`
+      : address;
+  }
+
+  /**
+   * Every code below is one `POST /api/v1/email/senders/{accountId}/test-send`
+   * really emits (`tests/admin-email-senders-page-contract.test.ts` holds each
+   * case to the route's source).
+   */
+  function testMessageFor(errorCode: string | null): string {
+    switch (errorCode) {
+      case "SENDER_UNAVAILABLE":
+        return say("testSenderUnavailable");
+      case "RECIPIENT_NOT_ALLOWED":
+        return say("testRecipientNotAllowed");
+      case "VALIDATION_ERROR":
+        return say("testInvalid");
+      case "RATE_LIMITED":
+        return say("testLimit");
+      case "INTERACTIVE_SESSION_REQUIRED":
+        return say("testPersonOnly");
+      case "SENDER_ROUTING_DISABLED":
+        return say("routingDisabled");
+      case "ACCESS_DENIED":
+        return say("forbidden");
+      case "IDEMPOTENCY_CONFLICT":
+        return say("conflict");
+      default:
+        return say("testFailed");
+    }
+  }
+
+  onSubmit("email-test-send-form", async ({ form, submit }) => {
+    testError.clear();
+
+    const select = form.elements.namedItem("sender");
+    const input = form.elements.namedItem("recipient");
+
+    if (
+      !(select instanceof HTMLSelectElement) ||
+      !(input instanceof HTMLInputElement)
+    ) {
+      return;
+    }
+
+    const recipient = input.value.trim();
+
+    if (!input.checkValidity() || recipient === "") {
+      testError.show(say("testInvalid"));
+      return;
+    }
+
+    const label = select.selectedOptions[0]?.dataset.label ?? "";
+    const confirmed = await confirmAction(
+      say("testConfirm")
+        .replace("{sender}", label)
+        .replace("{recipient}", maskRecipient(recipient.toLowerCase()))
+    );
+
+    if (!confirmed) return;
+
+    const body = { recipient, confirm: true };
+    const url = `/api/v1/email/senders/${encodeURIComponent(select.value)}/test-send`;
+    const unlock = submit ? lockElement(submit, say("busy")) : () => {};
+    const result = await sendJson("POST", url, body, {
+      "Idempotency-Key": keyFor({ method: "POST", url, body })
+    });
+
+    if (result.ok) {
+      holdForNavigation();
+      window.location.assign(`${window.location.pathname}?notice=test-queued`);
+      return;
+    }
+
+    testError.show(testMessageFor(result.errorCode));
     unlock();
   });
 </script>
