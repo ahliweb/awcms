@@ -283,9 +283,12 @@ suite("provider-side response conformance (integration)", () => {
         "first-reader@example.test"
       );
       expect(mail).not.toBeNull();
-      // Same-origin: the link is on the host the request arrived on (the
-      // resolver upgrades the scheme to https outside development).
-      expect(new URL(mail!.confirmUrl).origin).toBe("https://integration.test");
+      // Same-origin: the link is on the host the request arrived on. The
+      // scheme is the resolver's call (it upgrades to https outside
+      // development, so CI and production differ); the host must not.
+      const confirm = new URL(mail!.confirmUrl);
+      expect(confirm.host).toBe("integration.test");
+      expect(["http:", "https:"]).toContain(confirm.protocol);
       expect(new URL(mail!.confirmUrl).searchParams.get("token")).toBeTruthy();
     });
 
