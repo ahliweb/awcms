@@ -46,6 +46,7 @@ import {
   findTestSolverRegistrations
 } from "../scripts/extension-points-check";
 import { invoke } from "./integration/harness";
+import { PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES } from "../src/lib/security/public-form-challenge-ledger";
 import { validatePublicFormChallengeProviderDeclarations } from "../src/modules/_shared/extension-point-declarations";
 import { listModules } from "../src/modules";
 import {
@@ -996,5 +997,73 @@ describe("shared burn ledger (sharedBurnLedger)", () => {
       "GRANT SELECT, INSERT, DELETE ON awcms_public_form_challenge_burns TO awcms_app"
     );
     expect(sql).not.toMatch(/tenant_id|ENABLE ROW LEVEL SECURITY/);
+  });
+
+  test("the burn window constant equals the interval in sql/470, and the provider obligations are written down", () => {
+    const sql = readFileSync(
+      "sql/470_awcms_public_form_challenge_burns.sql",
+      "utf8"
+    )
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+    const intervals = [...sql.matchAll(/interval '(\d+) minutes'/g)].map(
+      (match) => Number(match[1])
+    );
+
+    // The table default AND the trigger: every one is the exported constant.
+    expect(intervals.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(intervals)).toEqual(
+      new Set([PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES])
+    );
+
+    const contract = readFileSync(
+      "src/modules/_shared/public-form-challenge-contract.ts",
+      "utf8"
+    );
+
+    expect(contract).toContain("MUST refuse a token older than that window");
+    expect(contract).toContain("at least");
+    expect(contract).toContain("128 bits");
+    // The seam's per-process memory uses the same number.
+    expect(
+      readFileSync("src/lib/security/public-form-challenge.ts", "utf8")
+    ).toContain("PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES * 60_000");
+  });
+
+  test("the claim and the sweep run under a database statement_timeout, and the sweep is not awaited", () => {
+    const source = readFileSync(
+      "src/lib/security/public-form-challenge-ledger.ts",
+      "utf8"
+    );
+
+    expect(source).toContain("set_config('statement_timeout'");
+    expect(source).toContain("startSweep(() =>");
+    expect(source).not.toMatch(/await\s+startSweep/);
+  });
+
+  test("no shipped provider opts into the ledger, Turnstile in particular", () => {
+    expect(turnstileChallengeProvider.sharedBurnLedger).toBeUndefined();
+
+    for (const module of listModules()) {
+      for (const provider of module.publicFormChallengeProviders ?? []) {
+        expect(provider.sharedBurnLedger).not.toBe(true);
+      }
+    }
+  });
+
+  test("a ledger that never answers refuses at the deadline without asking the verifier", async () => {
+    fixture.sharedBurnLedger = true;
+
+    const hanging = { claim: () => new Promise<boolean>(() => undefined) };
+    const refused = await enforcePublicFormCaptcha(
+      request(),
+      "f",
+      await solved("f"),
+      { burnLedger: hanging, ledgerTimeoutMs: 30 }
+    );
+
+    expect(refused?.status).toBe(400);
+    expect(fixture.verifyCalls).toBe(0);
   });
 });

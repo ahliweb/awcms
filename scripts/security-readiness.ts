@@ -714,6 +714,18 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
 };
 
 /**
+ * Privileges `awcms_app` MUST hold on a global RLS-free table (the other
+ * direction of {@link GLOBAL_TABLE_FORBIDDEN_PRIVILEGES}), so a revoke that
+ * would break its one writer fails the check instead of the first request.
+ * Only tables whose writer is pinned here are listed; the rest keep the
+ * forbidden-privileges direction alone.
+ */
+export const GLOBAL_TABLE_REQUIRED_PRIVILEGES: Record<string, string[]> = {
+  // Claim (SELECT for ON CONFLICT, INSERT) and the seam's sweep (DELETE).
+  awcms_public_form_challenge_burns: ["SELECT", "INSERT", "DELETE"]
+};
+
+/**
  * The set of intentionally RLS-free tables, DERIVED from the single source of
  * truth above so the two can never diverge (see that comment for the L2 gap
  * this closes). Read by `checkRlsEnabled` to know which `awcms_%` tables are
@@ -1433,6 +1445,29 @@ export async function checkRuntimeRoleGrants(
         const declared = forbiddenPrivileges[row.relname];
         const forbidden = declared ?? ALL_WRITE_PRIVILEGES;
         const excess = forbidden.filter((privilege) => privileges[privilege]);
+
+        // Beyond the four verbs (Issue #1524 review F2): an RLS-free table has no
+        // policy to claw anything back, and TRUNCATE ignores RLS anyway, so it
+        // must also hold NO TRUNCATE, TRIGGER or REFERENCES and no column-level
+        // INSERT/UPDATE/REFERENCES that the table-wide declaration does not
+        // already allow (`has_table_privilege` is false for a column grant).
+        if (row.trunc) excess.push("TRUNCATE");
+        if (row.trig) excess.push("TRIGGER");
+        if (row.refs) excess.push("REFERENCES");
+        if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
+        if (row.col_ins && !privileges.INSERT && forbidden.includes("INSERT"))
+          excess.push("column-level INSERT");
+        if (row.col_upd && !privileges.UPDATE && forbidden.includes("UPDATE"))
+          excess.push("column-level UPDATE");
+
+        // The other direction: privileges the table's one writer needs.
+        const required = GLOBAL_TABLE_REQUIRED_PRIVILEGES[row.relname] ?? [];
+
+        for (const privilege of required) {
+          if (!privileges[privilege]) {
+            underGranted.push(`${row.relname} (missing ${privilege})`);
+          }
+        }
 
         if (excess.length > 0) {
           overGranted.push(

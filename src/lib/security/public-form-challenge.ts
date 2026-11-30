@@ -54,6 +54,8 @@ import type {
   PublicFormChallengeFields
 } from "../../modules/_shared/public-form-challenge-contract";
 import {
+  PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES,
+  PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS,
   resolveDefaultPublicFormChallengeBurnLedger,
   type PublicFormChallengeBurnLedger
 } from "./public-form-challenge-ledger";
@@ -77,7 +79,7 @@ export const PUBLIC_FORM_CHALLENGE_TIMEOUT_MS = 10_000;
 const MAX_FIELD_LENGTH = 4_096;
 /** Bounded per-process burned-token memory. */
 export const PUBLIC_FORM_CHALLENGE_BURN_CAPACITY = 10_000;
-const BURN_TTL_MS = 15 * 60_000;
+const BURN_TTL_MS = PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES * 60_000;
 
 export type PublicFormCaptchaOptions = {
   /** The tenant the form belongs to. Default: the `x-awcms-tenant-id` header, or `null` when absent. Pass `null` explicitly for a tenant-less form. */
@@ -92,6 +94,8 @@ export type PublicFormCaptchaOptions = {
   timeoutMs?: number;
   /** Test seam: the shared burn ledger a provider with `sharedBurnLedger` uses. Production uses the database ledger (`sql/470`). */
   burnLedger?: PublicFormChallengeBurnLedger;
+  /** Test seam: the deadline for a ledger that hangs. Production uses `PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS`. */
+  ledgerTimeoutMs?: number;
 };
 
 type ActiveProvider =
@@ -353,9 +357,13 @@ export async function enforcePublicFormCaptcha(
     let claimed: boolean;
 
     try {
-      claimed = await (
-        options.burnLedger ?? resolveDefaultPublicFormChallengeBurnLedger()
-      ).claim(burnId);
+      // A ledger that HANGS (not only one that throws) must refuse too.
+      claimed = await withDeadline(
+        (
+          options.burnLedger ?? resolveDefaultPublicFormChallengeBurnLedger()
+        ).claim(burnId),
+        options.ledgerTimeoutMs ?? PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS
+      );
     } catch {
       // Unknown is not "not burned": refuse. The error text is never logged.
       log("warning", "public_form_challenge.ledger_unavailable", {

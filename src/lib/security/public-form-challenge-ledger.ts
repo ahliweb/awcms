@@ -29,7 +29,8 @@
  *
  * ## The bounded sweep
  *
- * After a successful claim, rows past their expiry are deleted, oldest first, in
+ * After a successful claim, a sweep is STARTED (not awaited: the request does
+ * not pay for it) that deletes rows past their expiry, oldest first, in
  * a batch larger than the single row a claim adds. (No `FOR UPDATE SKIP LOCKED`:
  * locking clauses need `UPDATE` privilege, which the writing role deliberately
  * lacks; two replicas sweeping at once at worst wait on each other's row locks,
@@ -45,6 +46,15 @@
  */
 import { getDatabaseClient } from "../database/client";
 import { log } from "../logging/logger";
+
+/**
+ * How long a burn lives, in minutes. THE SAME NUMBER as the `interval` in
+ * `sql/470` (its trigger sets `expires_at`); a contract test holds the two
+ * equal. A provider that opts in must refuse a token older than this (see
+ * `ModulePublicFormChallengeProvider.sharedBurnLedger`), because a swept burn
+ * no longer protects anything.
+ */
+export const PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES = 15;
 
 /** Rows removed by one sweep. More than the one row a claim inserts, so a backlog drains. */
 export const PUBLIC_FORM_CHALLENGE_SWEEP_BATCH = 50;
@@ -94,21 +104,52 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Runs the sweep and swallows its failure, on purpose: the burn is already
- * recorded and a failed sweep must not refuse a valid request. These are
- * autocommit statements on the pool, NOT a transaction, so there is no aborted
- * transaction to swallow (`db:transaction-swallow:check` is about that).
+ * Runs `work` in a short transaction whose `statement_timeout` is the ledger
+ * deadline (`SET LOCAL` semantics via `set_config(..., true)`), so a statement
+ * that outlives the JS deadline is cancelled by the database instead of holding
+ * its pooled connection after the request has already been refused.
  */
-async function sweepBestEffort(sweep: () => Promise<number>): Promise<void> {
-  try {
-    await withDeadline(sweep(), PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS);
-  } catch {
-    // The error text is never logged.
-    log("warning", "public_form_challenge.ledger_sweep_failed", {});
-  }
+function runBounded<T>(
+  sql: Bun.SQL,
+  work: (tx: Bun.TransactionSQL) => Promise<T>
+): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`SELECT set_config('statement_timeout', ${String(PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS)}, true)`;
+
+    return work(tx);
+  }) as Promise<T>;
 }
 
-/** The production ledger: the app database client, one short statement each. */
+const pendingSweeps = new Set<Promise<void>>();
+
+/** Test seam only: resolves when every fire-and-forget sweep has settled. */
+export async function awaitPublicFormChallengeSweepsForTests(): Promise<void> {
+  await Promise.all([...pendingSweeps]);
+}
+
+/**
+ * Starts the sweep and does NOT wait for it: the request path is a pre-session
+ * form, and the burn is already recorded, so it must not pay for housekeeping.
+ * The returned promise never rejects (the failure is logged at `warning`, its
+ * text never), so there is no unhandled rejection. Autocommit/short
+ * transactions on the pool, NOT an open transaction of the caller, so there is
+ * no aborted transaction to swallow (`db:transaction-swallow:check`).
+ */
+function startSweep(sweep: () => Promise<number>): void {
+  const task = (async () => {
+    try {
+      await withDeadline(sweep(), PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS);
+    } catch {
+      log("warning", "public_form_challenge.ledger_sweep_failed", {});
+    }
+  })().finally(() => {
+    pendingSweeps.delete(task);
+  });
+
+  pendingSweeps.add(task);
+}
+
+/** The production ledger: the app database client, short bounded statements. */
 export function createDatabasePublicFormChallengeBurnLedger(
   getSql: () => Bun.SQL = getDatabaseClient
 ): PublicFormChallengeBurnLedger {
@@ -122,12 +163,15 @@ export function createDatabasePublicFormChallengeBurnLedger(
 
       const sql = getSql();
       const inserted = (await withDeadline(
-        sql`
-          INSERT INTO awcms_public_form_challenge_burns (burn_hash)
-          VALUES (${burnHash})
-          ON CONFLICT (burn_hash) DO NOTHING
-          RETURNING burn_hash
-        `,
+        runBounded(
+          sql,
+          (tx) => tx`
+            INSERT INTO awcms_public_form_challenge_burns (burn_hash)
+            VALUES (${burnHash})
+            ON CONFLICT (burn_hash) DO NOTHING
+            RETURNING burn_hash
+          `
+        ),
         PUBLIC_FORM_CHALLENGE_LEDGER_TIMEOUT_MS
       )) as unknown[];
 
@@ -135,7 +179,9 @@ export function createDatabasePublicFormChallengeBurnLedger(
         return false;
       }
 
-      await sweepBestEffort(() => sweepExpiredPublicFormChallengeBurns(sql));
+      startSweep(() =>
+        runBounded(sql, (tx) => sweepExpiredPublicFormChallengeBurns(tx))
+      );
 
       return true;
     }

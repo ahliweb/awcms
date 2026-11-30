@@ -131,8 +131,15 @@ export type ModulePublicFormChallengeProvider = {
    * is replayable across them. Leave it unset for a provider whose verifier is
    * single-use at the source (Cloudflare Turnstile `siteverify`): the ledger
    * costs a database round trip on a pre-session path, and unset keeps the
-   * behaviour exactly as before. A database error while claiming REFUSES the
-   * request (fail-closed).
+   * behaviour exactly as before. A database error, or no answer in time, while
+   * claiming REFUSES the request (fail-closed).
+   *
+   * PROVIDER OBLIGATIONS when this is `true` (the ledger remembers a burn only
+   * for `PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES`, 15, then it is swept):
+   * (1) `verify` MUST refuse a token older than that window, otherwise a swept
+   * burn re-opens the replay; (2) `challengeId` MUST be unguessable (at least
+   * 128 bits of randomness), because the burn key is derived from it and a
+   * guessable id lets an attacker pre-burn another person's challenge.
    */
   sharedBurnLedger?: boolean;
   /** Wire name of an older single-token field the provider's shipped clients still send (Turnstile: `turnstileToken`). Read only when `challengeToken` is absent. */

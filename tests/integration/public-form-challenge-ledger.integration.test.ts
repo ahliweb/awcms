@@ -47,6 +47,7 @@ import {
   resetPublicFormChallengeForTests
 } from "../../src/lib/security/public-form-challenge";
 import {
+  awaitPublicFormChallengeSweepsForTests,
   createDatabasePublicFormChallengeBurnLedger,
   PUBLIC_FORM_CHALLENGE_SWEEP_BATCH,
   type PublicFormChallengeBurnLedger
@@ -333,6 +334,7 @@ suite("public-form challenge shared burn ledger (Issue #1524)", () => {
     const ledger = runtimeLedger();
 
     expect(await ledger.claim(hex(9_001))).toBe(true);
+    await awaitPublicFormChallengeSweepsForTests();
 
     // Exactly one batch went, and it was the oldest ones.
     const afterFirst = await rows();
@@ -357,7 +359,9 @@ suite("public-form challenge shared burn ledger (Issue #1524)", () => {
 
     // The next claims finish the job: no starvation above the batch.
     await ledger.claim(hex(9_002));
+    await awaitPublicFormChallengeSweepsForTests();
     await ledger.claim(hex(9_003));
+    await awaitPublicFormChallengeSweepsForTests();
 
     const drained = await rows();
 
@@ -372,6 +376,8 @@ suite("public-form challenge shared burn ledger (Issue #1524)", () => {
 
     try {
       expect(await runtimeLedger().claim(hex(5))).toBe(true);
+      // The failing sweep settles quietly: no unhandled rejection, no refusal.
+      await awaitPublicFormChallengeSweepsForTests();
       expect(await runtimeLedger().claim(hex(5))).toBe(false);
     } finally {
       await getAdminSql()`GRANT DELETE ON awcms_public_form_challenge_burns TO awcms_app`;
@@ -429,5 +435,40 @@ suite("public-form challenge shared burn ledger (Issue #1524)", () => {
       app`INSERT INTO awcms_public_form_challenge_burns (burn_hash) VALUES ('not-a-hash')`,
       "a non-hash burn key"
     );
+  });
+
+  test("a claim does not wait for its sweep: the request returns while the sweep is still pending", async () => {
+    await seedExpired(5);
+
+    const ledger = runtimeLedger();
+    const settled = await ledger.claim(hex(77));
+
+    expect(settled).toBe(true);
+    // Whatever the sweep is doing, it can be awaited and it never rejects.
+    await expect(
+      awaitPublicFormChallengeSweepsForTests()
+    ).resolves.toBeUndefined();
+    expect((await rows()).map((row) => row.burn_hash)).toEqual([hex(77)]);
+  });
+
+  test("a ledger that HANGS (never answers) refuses at the deadline, the verifier is not asked", async () => {
+    const { provider, state } = makeProvider(true);
+
+    install(provider);
+
+    const hanging: PublicFormChallengeBurnLedger = {
+      claim: () => new Promise<boolean>(() => undefined)
+    };
+    const started = Date.now();
+    const refused = await enforcePublicFormCaptcha(
+      request(),
+      "f",
+      { challengeId: "id", challengeToken: "good" },
+      { tenantId: null, burnLedger: hanging, ledgerTimeoutMs: 50 }
+    );
+
+    expect(refused?.status).toBe(400);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(state.verifyCalls).toBe(0);
   });
 });
