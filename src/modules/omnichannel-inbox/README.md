@@ -188,6 +188,19 @@ a staff member is "you" or "another staff member".
 
 The `inbox.status.progress` stream (ADR-0154) is woken across instances by a row trigger on `awcms_inbox_conversations` that notifies `{tenant id, topic}` at commit (PostgreSQL LISTEN/NOTIFY, no new service). It ships OFF (database GUC `awcms.realtime_wake` plus `REALTIME_WAKE_HINT_ENABLED`; a NOTIFY commit costs throughput, measured). It only shortens the wait before a stream's next tick: the stream still re-authorizes and reads from its cursor, so a lost hint costs latency, never correctness. See `docs/awcms/realtime-progress-streams.md`.
 
+## Query-plan budget of the realtime reads (Issue #1595)
+
+The `inbox.status.progress` reads run once per tick per stream, so their cost is multiplied by the open streams. `tests/integration/omnichannel-inbox-status-plan-budget.integration.test.ts` runs the REAL exported functions (bound as the stream binds them, as the runtime role in tenant context) over `INBOX_PLAN_ROWS` conversations (default 50,000, three tenants 60/20/20, about 3% active) and measures what each touched with the transaction-local statistics counters (index tuples, heap tuples, buffer blocks of the table and all its indexes), never with `enable_seqscan = off`. Written budget, for the caller's tenant with `A` active (open/pending) rows:
+
+| Read                              | Index tuples | Heap tuples          | Blocks      | Measured (A = 910) |
+| --------------------------------- | ------------ | -------------------- | ----------- | ------------------ |
+| counts (unconfined and scoped)    | <= 2A        | <= A/10 (index-only) | <= A/8 + 30 | 910 / 0 / 24       |
+| head, snapshot recent             | <= 300       | <= 300               | <= 60       | 2-5 / 0 / 7-16     |
+| changes since a cursor (limit 50) | <= 400       | <= 400               | <= 80       | 52-128 / 0 / 9-17  |
+| cursor honourable                 | <= 10        | <= 10                | <= 30       | 1 / 0 / 6-15       |
+
+The cost of the counts follows the active work (`awcms_inbox_conversations_active_work_idx`), not the retention window; the changes read follows its page (`awcms_inbox_conversations_progress_idx`). Two controls drop each index and assert the budget is then exceeded (without the partial index the counts read scans the whole table: 50,000 heap tuples), so the budget is not vacuous. Lower `INBOX_PLAN_ROWS` to run it faster locally; the budget is stated relative to `A`, but the controls and the 300/400 ceilings assume at least a few thousand rows.
+
 ## Follow-ups
 
 - A business-scope picker for scoped SLA policies (the people picker for
