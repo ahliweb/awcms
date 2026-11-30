@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](modular-architecture-fitness-research.md)
 
-<!-- i18n-source-hash: sha256:ef5636bc40d064f1cd96622341914a8d6e69e28f01a1243e795b1eb585e0ff62 -->
+<!-- i18n-source-hash: sha256:09c803db6c512d5d4b3dd372d19691c95f219599aa4ba581a07482afe836a5fa -->
 
 # Kesesuaian arsitektur modular — bukti dan usulan review
 
@@ -8,6 +8,7 @@
 - Date: 2026-11-28
 - Status: riset USULAN, sebelum Gerbang 9. Tidak menggantikan ADR mana pun.
 - Related issues: #1543; #1544 dan #1545 tetap issue riset terpisah.
+- Continued by: [`module-graph-reconciliation-specification.id.md`](module-graph-reconciliation-specification.id.md) — Spesifikasi yang melanjutkan usulan ini (#1543): rekonsiliasi terukur graf modul terdeklarasi dan aktual, usulan celah, desain fixture dan metrik.
 - Evidence snapshot: `main` pada commit `f19aa0a8b8e0` (2026-11-28), hanya pembacaan statis, bukan checkout yang diuji.
 - Document changeset: blob baseline diperiksa ulang terhadap default branch, nama skrip dikonfirmasi di `package.json`, rujukan diperiksa ulang dengan pernyataan yang tidak dapat diverifikasi ditandai, cermin bahasa Indonesia ditambahkan; semua butir desain tetap `proposed`.
 
