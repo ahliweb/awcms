@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "2624db72e2bdb343de0ac4e4e9ed2ccf0646c6585efd2e57f9aab6a1779db3be",
-  "contentSha256": "a2266add7bb5165cf7d274619895ade3c234e7f3e5e7b2c54cfaf786221379e3",
+  "contractSha256": "cfc2165c42e3d3ae7501d05b696faca0aa91ff20da1055c66b0ae2a291a04117",
+  "contentSha256": "92f20b48fa251a001aa6d12e22ab63adaeafe51997aba3adec586f7c410ea5dc",
   "summary": {
     "operations": 744,
     "fixtures": 1787,
@@ -11843,15 +11843,18 @@
           "source": "generated",
           "value": {
             "success": true,
-            "data": [
-              {
-                "id": "00000000-0000-4000-8000-000000000000",
-                "accountId": "00000000-0000-4000-8000-000000000000",
-                "tenantUserId": "00000000-0000-4000-8000-000000000000",
-                "kind": "owner",
-                "createdAt": "2026-01-01T00:00:00Z"
-              }
-            ],
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "accountId": "00000000-0000-4000-8000-000000000000",
+                  "tenantUserId": "00000000-0000-4000-8000-000000000000",
+                  "kind": "owner",
+                  "createdAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "nextCursor": "example"
+            },
             "meta": {}
           }
         },
@@ -12609,30 +12612,33 @@
           "source": "generated",
           "value": {
             "success": true,
-            "data": [
-              {
-                "id": "00000000-0000-4000-8000-000000000000",
-                "provider": "example",
-                "authMode": "oauth2",
-                "grantState": "pending",
-                "label": "example",
-                "grantedScopes": [
-                  "example"
-                ],
-                "issuedAt": "2026-01-01T00:00:00Z",
-                "expiresAt": "2026-01-01T00:00:00Z",
-                "refreshExpiresAt": "2026-01-01T00:00:00Z",
-                "revokedAt": "2026-01-01T00:00:00Z",
-                "hasAccessCredential": true,
-                "awaitingExchange": true,
-                "connectedBy": "00000000-0000-4000-8000-000000000000",
-                "businessScope": {
-                  "type": "example",
-                  "id": "00000000-0000-4000-8000-000000000000"
-                },
-                "createdAt": "2026-01-01T00:00:00Z"
-              }
-            ],
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "provider": "example",
+                  "authMode": "oauth2",
+                  "grantState": "pending",
+                  "label": "example",
+                  "grantedScopes": [
+                    "example"
+                  ],
+                  "issuedAt": "2026-01-01T00:00:00Z",
+                  "expiresAt": "2026-01-01T00:00:00Z",
+                  "refreshExpiresAt": "2026-01-01T00:00:00Z",
+                  "revokedAt": "2026-01-01T00:00:00Z",
+                  "hasAccessCredential": true,
+                  "awaitingExchange": true,
+                  "connectedBy": "00000000-0000-4000-8000-000000000000",
+                  "businessScope": {
+                    "type": "example",
+                    "id": "00000000-0000-4000-8000-000000000000"
+                  },
+                  "createdAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "nextCursor": "example"
+            },
             "meta": {}
           }
         },

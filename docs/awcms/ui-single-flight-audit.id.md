@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:90340ee2e499029cb50ac084b9c2cf3dbf9d3d2f7778c7ae62c84570c6fca8d7 -->
+<!-- i18n-source-hash: sha256:327870dbd88eb4b0cbfb636de367895d5a404e07d8e707b44411c138f398ec05 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-261 titik masuk di 85 berkas; 251 mengirim request yang mengubah data dan 10 tidak. Sebelum #1224 ke-251 itu dijaga `lockElement`/`mutateAndReload` pada 232, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 257 dari 261 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+262 titik masuk di 86 berkas; 252 mengirim request yang mengubah data dan 10 tidak. Sebelum #1224 ke-252 itu dijaga `lockElement`/`mutateAndReload` pada 233, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 258 dari 262 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -157,6 +157,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/business-scope.astro`             | `assign-scope-form`                            | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/business-scope.astro`             | `request-exception-form`                       | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/business-scope.astro`             | `.js-${action}-exception`                      | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/channel-account-claims.astro`     | `channel-claims-form`                          | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/channel-accounts/[id].astro`      | `channel-account-credential-form`              | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/channel-accounts/[id].astro`      | `channel-account-disconnect-form`              | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/channel-accounts/[id].astro`      | `channel-account-revoke-connection-form`       | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
