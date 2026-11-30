@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0162-email-senders-verify-is-scheduled-hourly-as-a-named-app-role-exception.md)
 
-<!-- i18n-source-hash: sha256:a1877b21ee2ea457fbe855dbff2f0802dc96f28fab064c48be179fc51f631d04 -->
+<!-- i18n-source-hash: sha256:bd7bf049cf7c3bf4746b4d6e18e710615095235d3cdb3ab373b5311df0355390 -->
 
 # ADR-0162 — `email:senders:verify` dijadwalkan per jam sebagai pengecualian `awcms_app` bernama, dan job terjadwal berperan app adalah daftar tercatat yang diuji dua arah
 
