@@ -435,6 +435,7 @@ describe("the contract version records the addition", () => {
     // 4.14.0 (Issue #1465) adds `ModuleDescriptor.registerAfter`; likewise nothing here.
     // 4.15.0 (Issue #1466) adds `ModuleDescriptor.environment`; likewise nothing here.
     // 4.16.0 (Issue #1467) adds `ModuleDescriptor.exemptions`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.16.0");
+    // 4.17.0 (Issue #1469) adds `ModuleDescriptor.harnessHooks`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.17.0");
   });
 });

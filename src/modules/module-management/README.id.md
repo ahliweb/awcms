@@ -121,6 +121,23 @@ grantReaders }` untuk tabel dan berkas miliknya, tanpa mengedit
   bounded, 2 tanpa-subjek); daftar gabungan identik dengan sebelumnya. Tanpa
   deklarasi, hanya daftar pusat yang berlaku.
 
+  **Hook request harness di deskriptor (Issue #1469, kontrak 4.17.0).** Modul
+  yang rutenya sendiri butuh sesuatu ditambahkan ke setiap request tes integrasi
+  (mis. bukti terselesaikan) mendeklarasikan `harnessHooks: [{ key, file, paths,
+reason }]`, tanpa menambah baris `await` di `invoke` pada
+  `tests/integration/harness.ts`. `file` adalah `src/modules/<key>/testing/*.ts`
+  yang mengekspor `harnessRequestHook`; harness memuatnya sesudah hook `challenge`
+  pusat, menjalankannya hanya untuk path yang dideklarasikan, dan setiap hook
+  punya opt-out per kunci (`invoke(..., { hooks: { "kunci": false } })`). Plafon
+  pusat, `harness:hooks:check` lewat `scripts/lib/module-harness-hooks.ts`: berkas
+  berada di direktori `testing/` modul sendiri dan mengekspor fungsinya; path
+  adalah path literal fragmen OpenAPI modul sendiri; kunci unik dan bukan kunci
+  pusat yang dicadangkan (`challenge`); runner memberi hook deskripsi request
+  baca-saja dan menggabungkan hasilnya DI BAWAH field body milik pemanggil (tanpa
+  header, `locals`, handler, maupun database). Belum ada modul yang
+  mendeklarasikannya; hook challenge yang ada pindah ke runner yang sama tanpa
+  perubahan. Tanpa deklarasi, hanya hook pusat yang berjalan.
+
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan
   editor admin di sana membolehkan tenant mengurutkan ulang, menyembunyikan,

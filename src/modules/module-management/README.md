@@ -114,6 +114,23 @@ Ported and adapted from the awcms-mini module-management module.
   the merged lists are identical to before. Nothing declared means the central
   lists alone.
 
+  **Harness request hooks on the descriptor (Issue #1469, contract 4.17.0).** A
+  module whose own routes need something added to every integration-test request
+  (a solved proof, say) declares `harnessHooks: [{ key, file, paths, reason }]`
+  instead of adding an awaited line to `invoke` in
+  `tests/integration/harness.ts`. `file` is a `src/modules/<key>/testing/*.ts`
+  exporting `harnessRequestHook`; the harness loads it after the central
+  `challenge` hook, runs it only for the declared paths, and every hook has an
+  opt-out by key (`invoke(..., { hooks: { "my-key": false } })`). The central
+  ceiling, `harness:hooks:check` through `scripts/lib/module-harness-hooks.ts`:
+  the file is inside the module's own `testing/` directory and exports the
+  function; the paths are literal paths of the module's own OpenAPI fragment; the
+  key is unique and never a reserved central key (`challenge`); the runner gives
+  a hook a read-only request description and merges what it returns UNDER the
+  caller's own body fields (no headers, no `locals`, no handler, no database).
+  No module declares one yet; the existing challenge hook moved into the same
+  runner unchanged. Nothing declared means only the central hook runs.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

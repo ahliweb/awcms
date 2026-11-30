@@ -105,6 +105,9 @@
  * `bun test` fires neither `process.on("exit")` nor `"beforeExit"` (verified),
  * so `afterAll` is the only teardown hook — hence the ref-count.
  */
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
 import type { APIContext, APIRoute } from "astro";
 
 import {
@@ -120,6 +123,11 @@ import {
 } from "../../src/lib/security/public-form-challenge";
 import { installExtensionPointSource } from "../../src/modules/_shared/extension-point-source";
 import { listModules } from "../../src/modules";
+import type { ModuleHarnessRequestHook } from "../../src/modules/_shared/module-contract";
+import {
+  applyRequestHooks,
+  type RegisteredHarnessHook
+} from "./harness-request-hooks";
 
 // Every harness-based suite is a composition root of its own process (ADR-0164).
 installExtensionPointSource(listModules);
@@ -863,6 +871,12 @@ export type InvokeOptions = {
    * never overwritten. A no-op when no provider is on (the default).
    */
   challenge?: false;
+  /**
+   * Opt out of a request hook by key (Issue #1469): `{ "my-hook": false }`.
+   * Module hooks are registered on `ModuleDescriptor.harnessHooks`; `challenge`
+   * above is the central hook's own opt-out.
+   */
+  hooks?: Record<string, false>;
 };
 
 export type InvokeResult<T = unknown> = {
@@ -871,37 +885,80 @@ export type InvokeResult<T = unknown> = {
   response: Response;
 };
 
-async function withSolvedChallenge(
+/**
+ * The central request hook: a SOLVED public-form challenge for a platform
+ * pre-session form (Issue #1353). Its opt-out is `challenge: false`. Module
+ * hooks (`ModuleDescriptor.harnessHooks`, Issue #1469) run after it.
+ */
+const CHALLENGE_HOOK: RegisteredHarnessHook = {
+  key: "challenge",
+  paths: null,
+  run: async (request) => {
+    // The route-to-form map is what the owning modules DECLARED
+    // (`publicFormChallengeForms`, Issue #1353), not a table in this file.
+    const formName = resolvePublicFormForRoute(request.pathname);
+
+    if (formName === undefined) {
+      return null;
+    }
+
+    return solvePublicFormChallengeForTests(formName, request.tenantHeader);
+  }
+};
+
+let moduleHooksPromise: Promise<RegisteredHarnessHook[]> | undefined;
+
+/** The hooks modules declare, loaded once from their own `testing/` files. */
+function loadModuleHooks(): Promise<RegisteredHarnessHook[]> {
+  moduleHooksPromise ??= (async () => {
+    const hooks: RegisteredHarnessHook[] = [];
+
+    for (const module of listModules()) {
+      for (const declared of module.harnessHooks ?? []) {
+        const loaded = (await import(
+          pathToFileURL(resolve(declared.file)).href
+        )) as { harnessRequestHook?: ModuleHarnessRequestHook };
+
+        if (typeof loaded.harnessRequestHook !== "function") {
+          throw new Error(
+            `${declared.file} must export harnessRequestHook (declared by ${module.key}.harnessHooks "${declared.key}").`
+          );
+        }
+
+        hooks.push({
+          key: declared.key,
+          paths: declared.paths,
+          run: loaded.harnessRequestHook
+        });
+      }
+    }
+
+    return hooks;
+  })();
+
+  return moduleHooksPromise;
+}
+
+async function withRequestHooks(
   options: InvokeOptions,
   method: string,
   path: string
 ): Promise<unknown> {
-  const body = options.body;
   const pathname = path.split("?")[0] ?? path;
-  // The route-to-form map is what the owning modules DECLARED
-  // (`publicFormChallengeForms`, Issue #1353), not a table in this file.
-  const formName = resolvePublicFormForRoute(pathname);
+  const tenantHeader =
+    Object.entries(options.headers ?? {}).find(
+      ([name]) => name.toLowerCase() === "x-awcms-tenant-id"
+    )?.[1] ?? null;
 
-  if (
-    options.challenge === false ||
-    method === "GET" ||
-    formName === undefined ||
-    typeof body !== "object" ||
-    body === null ||
-    Array.isArray(body)
-  ) {
-    return body;
-  }
-
-  const tenantHeader = Object.entries(options.headers ?? {}).find(
-    ([name]) => name.toLowerCase() === "x-awcms-tenant-id"
-  )?.[1];
-  const solved = await solvePublicFormChallengeForTests(
-    formName,
-    tenantHeader ?? null
+  return applyRequestHooks(
+    [CHALLENGE_HOOK, ...(await loadModuleHooks())],
+    { method, pathname, tenantHeader },
+    options.body,
+    {
+      ...options.hooks,
+      ...(options.challenge === false ? { challenge: false } : {})
+    }
   );
-
-  return solved === null ? body : { ...solved, ...body };
 }
 
 /**
@@ -917,7 +974,7 @@ export async function invoke<T = unknown>(
   const method = options.method ?? "GET";
   const path = options.path ?? "/";
   const url = new URL(`http://integration.test${path}`);
-  const requestBody = await withSolvedChallenge(options, method, path);
+  const requestBody = await withRequestHooks(options, method, path);
   const hasBody = requestBody !== undefined && method !== "GET";
 
   const request = new Request(url.toString(), {
