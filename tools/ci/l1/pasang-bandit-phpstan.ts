@@ -592,7 +592,8 @@ export async function cariPhpstan(
     throw new Error(
       `phpstan.phar di cache tidak cocok pin (harap ${p.asset.sha256}, dapat ${aktual}). Ditolak; hapus lalu pasang ulang.`
     );
-  const php = Bun.which("php");
+  // PATH explicit: Bun.which otherwise may use the PATH captured at process start, not a later process.env change.
+  const php = Bun.which("php", { PATH: process.env.PATH ?? "" });
   if (!php)
     throw new Error(
       "php tidak ada di PATH; PHPStan butuh PHP (template tidak memasang PHP). Pasang PHP di runner atau kecualikan berkas PHP dengan `exclude`."
