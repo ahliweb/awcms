@@ -1491,6 +1491,14 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.10.0` (Issue #1524) — added the optional
+ * `ModulePublicFormChallengeProvider.sharedBurnLedger`. MINOR: purely additive,
+ * and unset means what every provider already meant (no database ledger). A
+ * provider whose own `verify` does not refuse a second use of a token declares
+ * it, and the seam also claims each presented token in the shared burn ledger
+ * (`sql/470`) before `verify`, so a token burned on one replica is refused on
+ * another.
+ *
  * `4.9.0` (Issue #1353) — added the optional
  * `ModuleDescriptor.publicFormChallengeForms` field
  * (`ModulePublicFormChallengeForm`) and the optional
@@ -1526,7 +1534,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.9.0";
+export const MODULE_CONTRACT_VERSION = "4.10.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

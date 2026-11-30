@@ -25,9 +25,14 @@
  *  - SINGLE-USE. A presented token is burned (hashed, bounded, per process)
  *    BEFORE the verifier is asked, so a replay is refused even when two
  *    requests race, and a refused or failed attempt cannot be retried with the
- *    same token (no answer brute-forcing against one challenge). The burn
- *    cannot span processes: the provider's own `verify` is the source of truth
- *    for single-use, this is defence in depth.
+ *    same token (no answer brute-forcing against one challenge). The
+ *    per-process burn cannot span processes: the provider's own `verify` is the
+ *    source of truth for single-use, this is defence in depth. A provider whose
+ *    `verify` does NOT refuse a second use declares `sharedBurnLedger: true`
+ *    and the token is also claimed in the database ledger
+ *    (`public-form-challenge-ledger.ts`, Issue #1524) before `verify`, so a
+ *    token burned on one replica is refused on another without reaching the
+ *    verifier; a ledger that cannot answer REFUSES (fail-closed).
  *  - BOUND to form + tenant: both are passed to `verify`, which must refuse a
  *    token issued for another form or tenant.
  *  - NO ORACLE. Every refusal other than "nothing presented" is ONE response
@@ -48,6 +53,10 @@ import type {
   PublicFormChallenge,
   PublicFormChallengeFields
 } from "../../modules/_shared/public-form-challenge-contract";
+import {
+  resolveDefaultPublicFormChallengeBurnLedger,
+  type PublicFormChallengeBurnLedger
+} from "./public-form-challenge-ledger";
 import { resolveClientIp } from "./rate-limit";
 
 // The names live in a dependency-free module so a descriptor and a gate can use
@@ -81,6 +90,8 @@ export type PublicFormCaptchaOptions = {
   now?: () => number;
   /** Test seam: the verifier deadline. Production uses `PUBLIC_FORM_CHALLENGE_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** Test seam: the shared burn ledger a provider with `sharedBurnLedger` uses. Production uses the database ledger (`sql/470`). */
+  burnLedger?: PublicFormChallengeBurnLedger;
 };
 
 type ActiveProvider =
@@ -320,10 +331,12 @@ export async function enforcePublicFormCaptcha(
 
   // Burn BEFORE verifying; see the header. The key is independent of the form
   // and tenant on purpose: a token spent on one form is spent on every form.
-  const burnedNow = claim(
-    burnKey([provider.key, challengeId ?? "", challengeToken ?? ""]),
-    nowMs
-  );
+  const burnId = burnKey([
+    provider.key,
+    challengeId ?? "",
+    challengeToken ?? ""
+  ]);
+  const burnedNow = claim(burnId, nowMs);
 
   if (!burnedNow) {
     log("warning", "public_form_challenge.refused", {
@@ -332,6 +345,34 @@ export async function enforcePublicFormCaptcha(
       reason: "replay"
     });
     return refusal(provider, "invalid");
+  }
+
+  // The cross-process burn, only for a provider whose own verifier is not
+  // single-use. After the cheap per-process filter, before the verifier.
+  if (provider.sharedBurnLedger === true) {
+    let claimed: boolean;
+
+    try {
+      claimed = await (
+        options.burnLedger ?? resolveDefaultPublicFormChallengeBurnLedger()
+      ).claim(burnId);
+    } catch {
+      // Unknown is not "not burned": refuse. The error text is never logged.
+      log("warning", "public_form_challenge.ledger_unavailable", {
+        provider: provider.key,
+        formName
+      });
+      return refusal(provider, "invalid");
+    }
+
+    if (!claimed) {
+      log("warning", "public_form_challenge.refused", {
+        provider: provider.key,
+        formName,
+        reason: "replay"
+      });
+      return refusal(provider, "invalid");
+    }
   }
 
   try {

@@ -121,6 +121,20 @@ export type ModulePublicFormChallengeProvider = {
   ): Promise<PublicFormChallengeVerifyResult>;
   /** The widget a page renders for this provider. Omit for a provider whose challenge is not a client widget. */
   widget?: ModulePublicFormChallengeWidget;
+  /**
+   * Whether the seam must also claim every presented token in the shared,
+   * database-backed burn ledger (`sql/470`, Issue #1524) before `verify` runs.
+   *
+   * Set it to `true` when this provider's own `verify` does NOT refuse a second
+   * use of the same token (a self-hosted arithmetic challenge, say): the seam's
+   * per-process burn cannot span replicas, so without the ledger such a token
+   * is replayable across them. Leave it unset for a provider whose verifier is
+   * single-use at the source (Cloudflare Turnstile `siteverify`): the ledger
+   * costs a database round trip on a pre-session path, and unset keeps the
+   * behaviour exactly as before. A database error while claiming REFUSES the
+   * request (fail-closed).
+   */
+  sharedBurnLedger?: boolean;
   /** Wire name of an older single-token field the provider's shipped clients still send (Turnstile: `turnstileToken`). Read only when `challengeToken` is absent. */
   legacyTokenField?: string;
   /** Per-provider refusal code/message, for a provider whose codes are an already-published contract (Turnstile: ADR-0029). Defaults: `CHALLENGE_REQUIRED` / `CHALLENGE_INVALID`. */

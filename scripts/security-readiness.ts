@@ -702,7 +702,15 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // policy would object, there being no tenant column. The guard covers INSERT
   // only; its UPDATE is column-only since sql/415 (Issue #1364). Adding a category is a migration. `awcms_worker` keeps SELECT (the guard
   // trigger runs as the inserting role) and is keyed in `WORKER_ROLE_GRANTS`.
-  awcms_email_worker_categories: ["INSERT", "UPDATE", "DELETE"]
+  awcms_email_worker_categories: ["INSERT", "UPDATE", "DELETE"],
+  // The shared single-use burn ledger of the public-form challenge seam
+  // (Issue #1524, sql/470). Global and RLS-free: the burn key is independent of
+  // form and tenant by design, and a row is a hash and two database-clock
+  // instants, nothing about a person. SELECT (for `ON CONFLICT`), INSERT (the
+  // claim) and DELETE (the seam's bounded sweep, which a trigger confines to
+  // rows past their expiry) are kept; UPDATE is forbidden, so a burn is
+  // immutable once written and a writer cannot extend or shorten its window.
+  awcms_public_form_challenge_burns: ["UPDATE"]
 };
 
 /**
@@ -6168,6 +6176,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "keyed hash of a suppressed address; not a login secret",
   "awcms_email_test_recipients.recipient_hash":
     "the lookup hash of an allow-listed test recipient address, the same hash awcms_email_messages.to_address_hash and the suppression list use (sql/468); not a login secret",
+  "awcms_public_form_challenge_burns.burn_hash":
+    "SHA-256 of a provider key, a challenge id and a presented single-use token (sql/470): a one-way burn marker, not the token and not a login secret; only awcms_app holds any privilege on the table",
   "awcms_email_provider_events.recipient_hash":
     "the same lookup hash of a recipient address as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); not a login secret",
   "awcms_email_provider_events.link_hash":
