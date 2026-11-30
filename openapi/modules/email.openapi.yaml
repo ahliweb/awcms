@@ -251,6 +251,9 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: RATE_LIMITED (per sender or per tenant, last hour).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
