@@ -56,6 +56,7 @@ async function main() {
             ...(recipients ? { recipients } : {})
           });
           const hitPassLimit = run.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = run.failedTenants.length > 0;
 
           console.log(
             `booking:reminders:dispatch complete -- correlationId=${ctx.correlationId} ` +
@@ -73,19 +74,25 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit || run.aborted ? "partial" : "success",
+            status:
+              hasFailedTenants || hitPassLimit || run.aborted
+                ? "partial"
+                : "success",
             itemCounts: {
               tenantsChecked: run.tenantsChecked,
               ...run.totals,
-              tenantsHitPassLimit: run.tenantsHitPassLimit.length
+              tenantsHitPassLimit: run.tenantsHitPassLimit.length,
+              failedTenants: run.failedTenants.length
             },
             detail: run.inert
               ? "Inert: no recipient resolver is registered."
-              : hitPassLimit
-                ? `Backlog not fully drained for: ${run.tenantsHitPassLimit.join(", ")}`
-                : run.aborted
-                  ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
-                  : undefined
+              : hasFailedTenants
+                ? `Tenant pass FAILED (error class logged, no message) for: ${run.failedTenants.map((f) => f.tenantId).join(", ")}`
+                : hitPassLimit
+                  ? `Backlog not fully drained for: ${run.tenantsHitPassLimit.join(", ")}`
+                  : run.aborted
+                    ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
+                    : undefined
           };
         }
       },

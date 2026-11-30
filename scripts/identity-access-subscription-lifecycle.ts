@@ -43,6 +43,7 @@ async function main() {
         handler: async (ctx) => {
           const ladderResult = await runSubscriptionLifecycle(sql, ctx);
           const withheld = ladderResult.withheldTenantIds.length > 0;
+          const hasFailedTenants = ladderResult.failedTenants.length > 0;
 
           console.log(
             `identity-access:subscription-lifecycle complete — correlationId=${ctx.correlationId} ` +
@@ -55,16 +56,19 @@ async function main() {
           );
 
           return {
-            status: withheld ? "partial" : "success",
+            status: withheld || hasFailedTenants ? "partial" : "success",
             itemCounts: {
               tenantsChecked: ladderResult.tenantsChecked,
               transitionsApplied: ladderResult.transitionsApplied,
               entitlementLosses: ladderResult.entitlementLosses,
-              withheld: ladderResult.withheldTenantIds.length
+              withheld: ladderResult.withheldTenantIds.length,
+              failedTenants: ladderResult.failedTenants.length
             },
-            detail: withheld
-              ? `Entitlement losses withheld for: ${ladderResult.withheldTenantIds.join(", ")}. Investigate before re-running — a cliff of lapses in one run is far more often a data or clock defect than genuine attrition.`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant planning pass FAILED (error class logged, no message) for: ${ladderResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : withheld
+                ? `Entitlement losses withheld for: ${ladderResult.withheldTenantIds.join(", ")}. Investigate before re-running — a cliff of lapses in one run is far more often a data or clock defect than genuine attrition.`
+                : undefined
           };
         }
       },

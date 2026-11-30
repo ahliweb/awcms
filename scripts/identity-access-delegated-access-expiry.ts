@@ -43,6 +43,7 @@ async function main() {
         handler: async (ctx) => {
           const expiry = await runDelegatedAccessExpiry(sql, ctx);
           const hitPassLimit = expiry.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = expiry.failedTenants.length > 0;
 
           console.log(
             `identity-access:delegated-access:expiry complete — correlationId=${ctx.correlationId} ` +
@@ -58,17 +59,23 @@ async function main() {
             // memberships that still read as active in a customer's user list,
             // and a green line over that is the shape `site-search:reconcile`
             // is on the backlog for.
-            status: hitPassLimit || expiry.aborted ? "partial" : "success",
+            status:
+              hasFailedTenants || hitPassLimit || expiry.aborted
+                ? "partial"
+                : "success",
             itemCounts: {
               tenantsChecked: expiry.tenantsChecked,
               grantsExpired: expiry.grantsExpired,
-              tenantsHitPassLimit: expiry.tenantsHitPassLimit.length
+              tenantsHitPassLimit: expiry.tenantsHitPassLimit.length,
+              failedTenants: expiry.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${expiry.tenantsHitPassLimit.join(", ")}`
-              : expiry.aborted
-                ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
-                : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${expiry.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${expiry.tenantsHitPassLimit.join(", ")}`
+                : expiry.aborted
+                  ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
+                  : undefined
           };
         }
       },

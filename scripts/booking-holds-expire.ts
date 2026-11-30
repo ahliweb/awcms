@@ -48,6 +48,7 @@ async function main() {
         handler: async (ctx) => {
           const sweep = await runBookingHoldExpiry(sql, ctx);
           const hitPassLimit = sweep.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = sweep.failedTenants.length > 0;
 
           console.log(
             `booking:holds:expire complete -- correlationId=${ctx.correlationId} ` +
@@ -62,18 +63,24 @@ async function main() {
           return {
             // An aborted or capped run is PARTIAL: the holds it left are exactly
             // the stale `held` rows the sweep exists to clear.
-            status: hitPassLimit || sweep.aborted ? "partial" : "success",
+            status:
+              hasFailedTenants || hitPassLimit || sweep.aborted
+                ? "partial"
+                : "success",
             itemCounts: {
               tenantsChecked: sweep.tenantsChecked,
               holdsExpired: sweep.holdsExpired,
               allocationsReleased: sweep.allocationsReleased,
-              tenantsHitPassLimit: sweep.tenantsHitPassLimit.length
+              tenantsHitPassLimit: sweep.tenantsHitPassLimit.length,
+              failedTenants: sweep.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${sweep.tenantsHitPassLimit.join(", ")}`
-              : sweep.aborted
-                ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
-                : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${sweep.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${sweep.tenantsHitPassLimit.join(", ")}`
+                : sweep.aborted
+                  ? "Cancelled before every tenant was visited; the remaining backlog is unknown."
+                  : undefined
           };
         }
       },

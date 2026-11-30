@@ -39,7 +39,8 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   iterateTenantsInBatches,
-  type BatchPassResult
+  type BatchPassResult,
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import {
@@ -73,6 +74,8 @@ export type SubscriptionLifecycleResult = {
   entitlementLosses: number;
   /** Tenants whose loss was WITHHELD because the run tripped the bound. */
   withheldTenantIds: string[];
+  /** Tenants whose read-only planning pass threw (issue #1598). Error class only; the run is `partial`. */
+  failedTenants: TenantBatchFailure[];
 };
 
 type LadderPassResult = BatchPassResult;
@@ -298,6 +301,7 @@ export async function runSubscriptionLifecycle(
     tenantsChecked: iteration.tenants.length,
     transitionsApplied,
     entitlementLosses,
-    withheldTenantIds: partition.withheldTenantIds
+    withheldTenantIds: partition.withheldTenantIds,
+    failedTenants: iteration.failedTenants
   };
 }

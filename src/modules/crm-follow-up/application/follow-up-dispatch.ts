@@ -557,6 +557,14 @@ export async function runCrmFollowUpDispatch(
     { ...(ctx.signal ? { signal: ctx.signal } : {}), maxPasses: 50 }
   );
 
+  // Issue #1598: a throw that escaped the inner catch (e.g. the tenant
+  // lookup around it) is isolated by the helper; merge it so it is reported.
+  for (const failure of outcome.failedTenants) {
+    if (!failedTenants.includes(failure.tenantId)) {
+      failedTenants.push(failure.tenantId);
+    }
+  }
+
   return {
     tenantsChecked: outcome.tenants.length,
     totals,

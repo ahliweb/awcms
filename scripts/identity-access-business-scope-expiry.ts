@@ -41,6 +41,7 @@ async function main() {
         handler: async (ctx) => {
           const expiryResult = await runBusinessScopeExpiry(sql, ctx);
           const hitPassLimit = expiryResult.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = expiryResult.failedTenants.length > 0;
 
           console.log(
             `identity-access:business-scope:expiry complete — correlationId=${ctx.correlationId} ` +
@@ -53,16 +54,19 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit ? "partial" : "success",
+            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
             itemCounts: {
               tenantsChecked: expiryResult.tenantsChecked,
               assignmentsExpired: expiryResult.assignmentsExpired,
               exceptionsExpired: expiryResult.exceptionsExpired,
-              tenantsHitPassLimit: expiryResult.tenantsHitPassLimit.length
+              tenantsHitPassLimit: expiryResult.tenantsHitPassLimit.length,
+              failedTenants: expiryResult.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${expiryResult.tenantsHitPassLimit.join(", ")}`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${expiryResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${expiryResult.tenantsHitPassLimit.join(", ")}`
+                : undefined
           };
         }
       },
