@@ -19,20 +19,39 @@
  *   `RESTART_BUDGET` deaths inside `RESTART_WINDOW_MS` and the primary stops
  *   forking, terminates the remaining workers and exits non-zero, so the
  *   container healthcheck and the orchestrator notice. A crash loop is never
- *   absorbed silently. The full drain/back-off policy is the separate
- *   "graceful shutdown" gate issue; this is the floor that stops a loop.
- * - `SIGTERM`/`SIGINT` on the primary stops restarts and asks every worker to
- *   exit; the primary exits 0 once none is left, or 1 after a hard timeout.
- *   Draining in-flight requests inside a worker is NOT added here (gate issue).
+ *   absorbed silently.
+ * - Restarts are DELAYED with exponential back-off (Issue #1505): the n-th
+ *   death inside the window waits `min(max, base * 2^(n-1))` before the fork,
+ *   so a crash loop neither spins a CPU nor hammers the database with
+ *   reconnects while the budget is being spent. A shutdown signal cancels
+ *   every pending restart.
+ * - `SIGTERM`/`SIGINT` on the primary stops restarts and forwards `SIGTERM` to
+ *   every worker, whose own handler drains (`graceful-shutdown.ts`). The
+ *   primary exits 0 only when EVERY worker left cleanly (exit code 0); a
+ *   worker that was forced (hard timeout) or killed makes the primary exit 1.
+ *   If the workers outlast the hard timeout plus a grace, the primary
+ *   `SIGKILL`s the stragglers and exits 1.
  */
 import cluster from "node:cluster";
 
 export const RESTART_BUDGET = 5;
 export const RESTART_WINDOW_MS = 60_000;
+export const RESTART_BACKOFF_BASE_MS = 500;
+export const RESTART_BACKOFF_MAX_MS = 10_000;
+/** Extra time the primary grants beyond a worker's own hard timeout before SIGKILL. */
+export const SHUTDOWN_GRACE_MS = 5_000;
+/** Kept for the primary's own ceiling when no worker timeout is passed. */
 export const SHUTDOWN_TIMEOUT_MS = 30_000;
 
 export type SupervisorOptions = {
   count: number;
+  /** Deaths tolerated inside `restartWindowMs` before the primary gives up. */
+  restartBudget?: number;
+  restartWindowMs?: number;
+  backoffBaseMs?: number;
+  backoffMaxMs?: number;
+  /** The workers' own drain timeout; the primary waits this plus the grace. */
+  shutdownTimeoutMs?: number;
   /** Worker entry. Default: the process's own entry file (`process.argv[1]`). */
   exec?: string;
   log?: (
@@ -67,10 +86,29 @@ export function recordWorkerDeath(
   return deaths.length > budget;
 }
 
+/**
+ * Delay before the restart that follows the `deathsInWindow`-th death
+ * (1-based): `base * 2^(n-1)`, capped. Pure, so the schedule is testable.
+ */
+export function restartDelayMs(
+  deathsInWindow: number,
+  baseMs: number = RESTART_BACKOFF_BASE_MS,
+  maxMs: number = RESTART_BACKOFF_MAX_MS
+): number {
+  const exponent = Math.max(0, deathsInWindow - 1);
+
+  return Math.min(maxMs, baseMs * 2 ** Math.min(exponent, 30));
+}
+
 export function runSupervisor(options: SupervisorOptions): void {
   const {
     count,
     exec,
+    restartBudget = RESTART_BUDGET,
+    restartWindowMs = RESTART_WINDOW_MS,
+    backoffBaseMs = RESTART_BACKOFF_BASE_MS,
+    backoffMaxMs = RESTART_BACKOFF_MAX_MS,
+    shutdownTimeoutMs = SHUTDOWN_TIMEOUT_MS,
     log = () => {},
     now = Date.now,
     exit = (code: number) => process.exit(code)
@@ -91,12 +129,54 @@ export function runSupervisor(options: SupervisorOptions): void {
   }
 
   const deaths: number[] = [];
+  const pendingRestarts = new Set<ReturnType<typeof setTimeout>>();
   let stopping = false;
+  let dirtyExit = false;
 
   const forkOne = () => {
     const worker = cluster.fork();
 
     log("info", "server.worker_started", { workerId: worker.id });
+  };
+
+  const liveWorkers = () =>
+    Object.values(cluster.workers ?? {}).filter((w) => w !== undefined);
+
+  const nothingLeft = () =>
+    liveWorkers().length === 0 && pendingRestarts.size === 0;
+
+  const forwardTerm = () => {
+    for (const live of liveWorkers()) {
+      // The process, not `Worker#kill`: kill() disconnects the IPC channel
+      // first and a worker would then see a disconnect before its signal.
+      live.process.kill("SIGTERM");
+    }
+  };
+
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const armHardTimeout = () => {
+    hardTimer = setTimeout(() => {
+      log("error", "server.supervisor_shutdown_timeout", {
+        timeoutMs: shutdownTimeoutMs + SHUTDOWN_GRACE_MS
+      });
+
+      for (const live of liveWorkers()) {
+        live.process.kill("SIGKILL");
+      }
+
+      exit(1);
+    }, shutdownTimeoutMs + SHUTDOWN_GRACE_MS);
+
+    hardTimer.unref?.();
+  };
+
+  const beginStop = () => {
+    stopping = true;
+
+    for (const timer of pendingRestarts) clearTimeout(timer);
+
+    pendingRestarts.clear();
   };
 
   cluster.on("exit", (worker, code, signal) => {
@@ -107,57 +187,67 @@ export function runSupervisor(options: SupervisorOptions): void {
     });
 
     if (stopping) {
-      if (Object.keys(cluster.workers ?? {}).length === 0) {
-        exit(0);
+      if (code !== 0) dirtyExit = true;
+
+      if (nothingLeft()) {
+        if (hardTimer) clearTimeout(hardTimer);
+
+        exit(dirtyExit ? 1 : 0);
       }
 
       return;
     }
 
-    if (recordWorkerDeath(deaths, now())) {
+    if (recordWorkerDeath(deaths, now(), restartBudget, restartWindowMs)) {
       log("error", "server.worker_restart_budget_spent", {
-        budget: RESTART_BUDGET,
-        windowMs: RESTART_WINDOW_MS
+        budget: restartBudget,
+        windowMs: restartWindowMs
       });
-      stopping = true;
+      beginStop();
+      dirtyExit = true;
+      forwardTerm();
+      armHardTimeout();
 
-      for (const live of Object.values(cluster.workers ?? {})) {
-        live?.kill("SIGTERM");
+      if (nothingLeft()) {
+        if (hardTimer) clearTimeout(hardTimer);
+
+        // Non-zero on purpose: a spent budget is a failure the orchestrator must see.
+        exit(1);
       }
-
-      // Non-zero on purpose: a spent budget is a failure the orchestrator must see.
-      exit(1);
 
       return;
     }
 
-    forkOne();
+    const delayMs = restartDelayMs(deaths.length, backoffBaseMs, backoffMaxMs);
+
+    log("info", "server.worker_restart_scheduled", {
+      delayMs,
+      deathsInWindow: deaths.length
+    });
+
+    const timer = setTimeout(() => {
+      pendingRestarts.delete(timer);
+
+      if (!stopping) forkOne();
+    }, delayMs);
+
+    pendingRestarts.add(timer);
   });
 
   const stop = (signal: NodeJS.Signals) => {
     if (stopping) return;
 
-    stopping = true;
+    beginStop();
     log("info", "server.supervisor_stopping", { signal });
 
-    const live = Object.values(cluster.workers ?? {});
-
-    if (live.length === 0) {
+    if (nothingLeft()) {
       exit(0);
 
       return;
     }
 
-    for (const worker of live) {
-      worker?.kill("SIGTERM");
-    }
-
-    setTimeout(() => {
-      log("error", "server.supervisor_shutdown_timeout", {
-        timeoutMs: SHUTDOWN_TIMEOUT_MS
-      });
-      exit(1);
-    }, SHUTDOWN_TIMEOUT_MS).unref();
+    forwardTerm();
+    armHardTimeout();
   };
 
   process.on("SIGTERM", () => stop("SIGTERM"));

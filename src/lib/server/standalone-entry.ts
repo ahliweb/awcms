@@ -72,6 +72,10 @@ import { buildSecurityHeaders } from "../security/security-headers";
 import { isTurnstileRequired } from "../security/turnstile";
 import { isVideoEmbedEnabled } from "../security/video-embed";
 import { resolveAppProcessCount } from "./app-process-count";
+import {
+  installGracefulShutdown,
+  resolveShutdownTimeoutMs
+} from "./graceful-shutdown";
 import { runWithResponsePressure } from "./response-pressure";
 
 const DEFAULT_PORT = 4321;
@@ -174,7 +178,11 @@ export async function maybeSupervise(
     return false;
   }
 
-  supervisor.runSupervisor({ count, log });
+  supervisor.runSupervisor({
+    count,
+    log,
+    shutdownTimeoutMs: resolveShutdownTimeoutMs(env)
+  });
 
   return true;
 }
@@ -210,6 +218,21 @@ async function main(): Promise<void> {
           listener
         )
       : http.createServer(listener);
+
+  // Drain on SIGTERM ONLY in a worker of a multi-process node (Issue #1505,
+  // ADR-0172). `maybeSupervise` returned false for a count above 1 only when
+  // this is a worker, so the count is the discriminator; at 1 no handler is
+  // added and the one-process boot stays exactly today's.
+  if (resolveAppProcessCount() > 1) {
+    installGracefulShutdown({
+      server,
+      // Dynamic: the one-process boot and the primary never load the pool module for this.
+      closeResources: async () =>
+        (await import("../database/client")).closeDatabaseClients(),
+      timeoutMs: resolveShutdownTimeoutMs(),
+      log
+    });
+  }
 
   server.listen(port, host, () => {
     log("info", "server.listening", { host, port });
