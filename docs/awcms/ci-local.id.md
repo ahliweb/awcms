@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:fc57ee0e54a4069c1ddd54ff04e66a89b2c1798255c58ccbcd42b33066eb8b4d -->
+<!-- i18n-source-hash: sha256:87076ba6b71a286472cf92690a0c581c0e453904a48475af2e45048b57424ea7 -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -181,7 +181,7 @@ dimatikan).
 ## Tidak tercakup
 
 `keamanan.yml` (gitleaks + SAST OpenGrep, [ADR-0173](../adr/0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.id.md); pemindaian penuh melewati batas
-60 detik untuk CI di mesin kerja pemilik, jadi ia berjalan di runner GitHub-hosted),
+60 detik untuk CI di mesin kerja pemilik, jadi ia berjalan di runner GitHub-hosted; workflow yang sama memuat job pilot Betterleaks yang informasional, `keamanan / pilot-betterleaks`, yang bukan required check dan tidak pernah memblokir merge),
 app GitGuardian, dan `release.yml` (dipicu tag) tidak punya padanan lokal di
 `ci:local`. `ci:local` yang hijau itu perlu, bukan
 cukup: required checks GitHub tetap yang menentukan merge.
