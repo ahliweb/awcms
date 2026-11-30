@@ -907,8 +907,11 @@ paths:
         the quarantine (`GET /api/v1/email/provider-events`), where an operator
         may confirm a bounce or unsubscribe into the suppression list. In
         `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft
-        past the threshold) or an unsubscribe that binds to a message of this
-        account ADDS a suppression by itself (`source: provider_report`, never
+        past the threshold) bound to a provider message id of this
+        account ADDS a suppression by itself; an unsubscribe does so only when
+        `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default off; it binds by
+        recipient, so the callback-URL holder could suppress any recipient
+        mailed in 30 days) (`source: provider_report`, never
         blocks security mail, audited as
         `email_provider_event.auto_confirmed` with ids only, reversible by
         deleting the suppression, capped per tenant per hour by
@@ -1035,8 +1038,8 @@ paths:
         id, account, status, last event. Neither the token nor its hash is
         returned. `enabled` says whether this deployment accepts callbacks at
         all; `mode` is `strict` (default: events are quarantined, never applied)
-        or `restrictive-only` (a message-bound bounce or unsubscribe may only ADD
-        an audited, reversible suppression; K19.3, `EMAIL_WEBHOOK_MODE`).
+        or `restrictive-only` (a bounce bound to a provider message id may only ADD
+        an audited, reversible suppression (an unsubscribe only with `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`); K19.3, `EMAIL_WEBHOOK_MODE`).
         Requires `email.webhook.read`.
       responses:
         "200":

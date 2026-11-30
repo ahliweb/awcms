@@ -476,11 +476,13 @@ Open decisions (fail-closed choices taken, need maintainer confirmation):
 - **Q1 is decided, Q6 is not (owner, 24 Nov 2026, K19.3-K19.5, Issue #1478).**
   `restrictive-only` is admitted and ships as `EMAIL_WEBHOOK_MODE=restrictive-only`
   (default and every other value, including `authenticated`: `strict`). In that
-  mode an event that binds to a message this account sent (a bounce by
-  provider message id and recipient, hard or soft past
-  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` on DISTINCT messages; an unsubscribe by
-  recipient within the 30-day window, since Mailketing sends no id with it) ADDS
-  a suppression by itself: `source = 'provider_report'` (never blocks security
+  mode a bounce bound to a provider message id and recipient (hard, or soft past
+  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` on DISTINCT messages) ADDS a
+  suppression by itself. **Owner decision, 1 Dec 2026:** an unsubscribe does NOT
+  (it carries no id); it stays `pending` as in `strict` unless the separate
+  flag `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default false; any other value is
+  false) is set, which reuses the recipient-within-30-days binding. Automatic
+  means: `source = 'provider_report'` (never blocks security
   mail), event `confirmed` with `reviewed_by IS NULL` (that is what marks it
   automatic), audit `email_provider_event.auto_confirmed` at `warning` with ids
   only. It is reversible (an operator deletes the suppression), capped per
@@ -490,12 +492,25 @@ Open decisions (fail-closed choices taken, need maintainer confirmation):
   customer. The `authenticated` mode still waits for the vendor (Q6: signed
   header or secret, source-IP list, event id, unsubscribe API; the request is an
   owner action) and then a one-line ADR amendment.
-- **Decision for the owner: automatic unsubscribe binds by recipient, not by
-  message id.** The unsubscribe payload carries no id, so the automatic path
-  acts on a recipient this account mailed in the last 30 days. The strictest
-  reading of K19.3 ("bound to a message id") would leave every unsubscribe
-  `pending`; the ADR-0151 section 5 text admits both, and the forgery cost is
-  one nuisance suppression of a recipient we already mailed (cap above).
+- **`EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` is a risk the operator accepts (owner
+  decision, 1 Dec 2026).** With it on, the unsubscribe path binds by recipient,
+  not message id (the payload has none), so whoever holds a callback URL can
+  suppress ANY recipient this account mailed in the last 30 days, and an
+  `unsubscribed` suppression blocks transactional mail (security mail still
+  goes out). The hourly cap bounds the burst, not the abuse. Keep it off unless
+  that trade is wanted, keep the callback URL secret, and redact the path
+  `/api/v1/email/webhooks/mailketing/*` in reverse-proxy and access logs (the
+  token is in the path).
+- **Known limitation: an operator's removal of an automatic suppression does
+  not stick if a new event arrives.** Deleting the suppression reverses it, but
+  a later bounce/unsubscribe event for the same recipient (a new message, or the
+  next day's dedupe key) is applied again in `restrictive-only`; the operator
+  has no per-recipient "never auto-suppress" override yet.
+- **The hourly cap is hard.** Intake takes a per-tenant
+  `pg_advisory_xact_lock` before counting, so concurrent requests for one
+  tenant serialise and cannot jointly exceed the pending or hourly bounds.
+  Operator confirmations (`reviewed_by IS NOT NULL`) never consume the
+  automatic quota.
 - **`unsubscribed` still blocks transactional mail.** ADR-0151 rule 2 lets an
   unsubscribe stop `marketing` only, but there is no `marketing` purpose yet,
   so it is today the only way a person stops tenant announcements. Narrowing it

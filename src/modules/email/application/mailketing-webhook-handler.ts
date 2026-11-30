@@ -9,8 +9,9 @@
  * changes no customer state: an event bound to a message this account sent
  * lands in the quarantine ledger, and only an operator can turn a bounce or an
  * unsubscribe into a suppression (in `restrictive-only` mode, K19.3, a
- * message-bound bounce or unsubscribe may also ADD one by itself: audited,
- * reversible, capped, never consent). The opaque token in the path only LOCATES the
+ * bounce bound to a provider message id may also ADD one by itself: audited,
+ * reversible, capped, never consent; an unsubscribe only behind the separate
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`). The opaque token in the path only LOCATES the
  * tenant and account (ADR-0150 N5).
  *
  * Order of work, and why (audit M-1 of PR #1272, the pattern of

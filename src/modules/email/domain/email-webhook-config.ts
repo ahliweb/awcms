@@ -8,8 +8,10 @@
  * ## Mode
  *
  * `strict` (default): every event is quarantined, nothing is applied.
- * `restrictive-only` (owner decision K19.3, 2026-11-24): a message-bound
- * bounce or unsubscribe may only ADD an audited, reversible suppression.
+ * `restrictive-only` (owner decision K19.3, 2026-11-24, narrowed 2026-12-01):
+ * a bounce bound to a provider message id may only ADD an audited, reversible
+ * suppression. An unsubscribe stays `pending` (as in `strict`) unless
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` is exactly `true`.
  * `authenticated` is NOT admissible (K19.4: it waits for the vendor to offer a
  * verifiable signature, then a one-line ADR amendment): asking for it, or any
  * other value, resolves to `strict`. The fallback is always the safer mode.
@@ -31,6 +33,19 @@ export function resolveEmailWebhookMode(
   return env.EMAIL_WEBHOOK_MODE === "restrictive-only"
     ? "restrictive-only"
     : "strict";
+}
+
+/**
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` (owner decision, 2026-12-01): exactly `true`
+ * lets `restrictive-only` also act on an unsubscribe by itself. Default OFF.
+ * The unsubscribe payload carries no message id, so it binds only by recipient
+ * (mailed in the last 30 days): whoever holds the callback URL can suppress any
+ * such recipient of that tenant. Anything but the exact string is `false`.
+ */
+export function resolveEmailWebhookAutoUnsubscribe(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE === "true";
 }
 
 export const DEFAULT_EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = 200;

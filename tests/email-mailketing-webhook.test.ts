@@ -32,6 +32,7 @@ import {
   EMAIL_WEBHOOK_DENIED_RATE_PER_MINUTE,
   isEmailWebhookEnabled,
   resolveEmailWebhookAutoSuppressPerHour,
+  resolveEmailWebhookAutoUnsubscribe,
   resolveEmailWebhookMaxPending,
   resolveEmailWebhookMode,
   resolveEmailWebhookRatePerMinute
@@ -360,6 +361,31 @@ describe("switches and the session boundary", () => {
     expect(
       resolveEmailWebhookMode({ EMAIL_WEBHOOK_MODE: "restrictive-only" })
     ).toBe("restrictive-only");
+
+    expect(resolveEmailWebhookAutoUnsubscribe({})).toBe(false);
+
+    for (const value of [
+      "",
+      "TRUE",
+      "True",
+      " true",
+      "1",
+      "yes",
+      "false",
+      "x"
+    ]) {
+      expect(
+        resolveEmailWebhookAutoUnsubscribe({
+          EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE: value
+        })
+      ).toBe(false);
+    }
+
+    expect(
+      resolveEmailWebhookAutoUnsubscribe({
+        EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE: "true"
+      })
+    ).toBe(true);
 
     expect(resolveEmailWebhookAutoSuppressPerHour({})).toBe(200);
 

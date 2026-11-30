@@ -60,6 +60,7 @@ import {
 } from "../domain/mailketing-webhook";
 import {
   resolveEmailWebhookAutoSuppressPerHour,
+  resolveEmailWebhookAutoUnsubscribe,
   resolveEmailWebhookMaxPending,
   resolveEmailWebhookMode,
   type EmailWebhookMode
@@ -203,6 +204,8 @@ export type RestrictiveIntakePolicy = {
   mode: EmailWebhookMode;
   autoSuppressPerHour: number;
   softBounceThreshold: number;
+  /** `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE`: also act on an unsubscribe (default false). */
+  autoUnsubscribe: boolean;
 };
 
 export function resolveRestrictiveIntakePolicy(
@@ -211,7 +214,8 @@ export function resolveRestrictiveIntakePolicy(
   return {
     mode: resolveEmailWebhookMode(env),
     autoSuppressPerHour: resolveEmailWebhookAutoSuppressPerHour(env),
-    softBounceThreshold: resolveSoftBounceThreshold(env)
+    softBounceThreshold: resolveSoftBounceThreshold(env),
+    autoUnsubscribe: resolveEmailWebhookAutoUnsubscribe(env)
   };
 }
 
@@ -232,9 +236,18 @@ export async function recordMailketingEvents(
   const result = emptyIntakeResult();
 
   return withTenantOrThrow(sql, callback.tenantId, async (tx) => {
-    // Audit M-2 of PR #1272: the review queue is bounded per tenant. Counted
-    // once per request (a request carries at most 25 events), so the bound can
-    // be overshot by at most that many under concurrency, never unboundedly.
+    // One per-tenant advisory lock for the whole request (held to commit), so
+    // the two bounds below are HARD under concurrency: a second request for the
+    // same tenant waits here and counts only after the first one committed.
+    // Taken after the token proof (phase 1), so it is not an unauthenticated
+    // lever; the transaction is short (at most 25 events, no provider call).
+    await tx`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended(${`email_webhook_intake:${callback.tenantId}`}, 0)
+      )
+    `;
+
+    // Audit M-2 of PR #1272: the review queue is bounded per tenant.
     const pendingRows = (await tx`
       SELECT count(*)::int AS n FROM awcms_email_provider_events
       WHERE tenant_id = ${callback.tenantId} AND review_status = 'pending'
@@ -242,8 +255,7 @@ export async function recordMailketingEvents(
     let pending = pendingRows[0]?.n ?? 0;
 
     // `restrictive-only` (K19.3): the hourly cap on automatic suppressions is
-    // read once per request (at most 25 events), so it can be overshot by that
-    // many under concurrency, never unboundedly.
+    // read once per request, under the lock above, then counted up locally.
     let autoThisHour: number | null = null;
 
     for (const parsed of events) {
@@ -338,7 +350,15 @@ export async function recordMailketingEvents(
 
       let appliedAutomatically = false;
 
-      if (reviewable && policy.mode === "restrictive-only") {
+      // A bounce always carries a provider message id (bound above by id AND
+      // recipient). An unsubscribe binds by recipient only, so it is automatic
+      // only behind its own flag (owner decision 2026-12-01).
+      const automaticallyEligible =
+        reviewable &&
+        policy.mode === "restrictive-only" &&
+        (event.type === "bounce" || policy.autoUnsubscribe);
+
+      if (automaticallyEligible) {
         if (autoThisHour === null) {
           const counted = (await tx`
             SELECT count(*)::int AS n FROM awcms_email_provider_events

@@ -493,7 +493,8 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
       "CHANNEL_ACCOUNTS_ENABLED",
       "EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD",
       "EMAIL_WEBHOOK_MODE",
-      "EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR"
+      "EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR",
+      "EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE"
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -517,6 +518,7 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     delete process.env.EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD;
     delete process.env.EMAIL_WEBHOOK_MODE;
     delete process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
+    delete process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE;
     await resetHandlerDatabase();
     resetRateLimitForTests();
     world = await bootstrap("mk1161-a");
@@ -1143,7 +1145,7 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     expect(rows[0]!.review_status).toBe("pending");
   });
 
-  test("#1478: restrictive-only adds an audited, reversible suppression for a message-bound hard bounce and an unsubscribe, and nothing else", async () => {
+  test("#1478: restrictive-only adds an audited, reversible suppression for a message-bound hard bounce and, behind its own flag, an unsubscribe, and nothing else", async () => {
     if (!handlerReady) return;
 
     process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
@@ -1162,19 +1164,63 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     };
 
     expect((await post(token, bounce)).status).toBe(200);
+
+    // Owner decision 1 Dec 2026: WITHOUT the flag (unset, or anything but the
+    // exact string "true") an unsubscribe stays pending, as in `strict`.
+    for (const value of [undefined, "", "TRUE", "1", "yes", "false"]) {
+      if (value === undefined)
+        delete process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE;
+      else process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = value;
+
+      expect(
+        (
+          await post(token, {
+            type: "unsubscribe",
+            email: OTHER_RECIPIENT,
+            date: vendorNow()
+          })
+        ).status
+      ).toBe(200);
+    }
+
+    let held = await events(world.tenantId);
+
+    expect(held).toHaveLength(2);
+    expect(
+      held.find((row) => row.event_type === "unsubscribe")!.review_status
+    ).toBe("pending");
+    expect(await suppressions(world.tenantId)).toHaveLength(1);
+
+    // With the flag, a fresh recipient is auto-confirmed (the pending one for
+    // OTHER_RECIPIENT is a duplicate key and is left for an operator).
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    await sentMessage(world, "mk-r3", "reader.three@recipient.example");
     expect(
       (
         await post(token, {
           type: "unsubscribe",
-          email: OTHER_RECIPIENT,
+          email: "reader.three@recipient.example",
           date: vendorNow()
         })
       ).status
     ).toBe(200);
+    held = await events(world.tenantId);
+    expect(
+      held.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(2);
+
     // Replay of the same bounce adds nothing.
     expect((await post(token, bounce)).status).toBe(200);
 
-    const rows = await events(world.tenantId);
+    const allRows = await events(world.tenantId);
+
+    // bounce + the flag-on unsubscribe confirmed; the flag-off one still pending.
+    expect(allRows).toHaveLength(3);
+    expect(
+      allRows.filter((row) => row.review_status === "pending")
+    ).toHaveLength(1);
+
+    const rows = allRows.filter((row) => row.review_status === "confirmed");
 
     expect(rows).toHaveLength(2);
 
@@ -1263,6 +1309,7 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     if (!handlerReady) return;
 
     process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
     const token = tokenFromPath(
       (await issue(world)).body.data.callbackPath as string
     );
@@ -1369,6 +1416,7 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
 
     process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
     process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "2";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
     const token = tokenFromPath(
       (await issue(world)).body.data.callbackPath as string
     );
@@ -1406,6 +1454,99 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     });
 
     expect(decided.status).toBe(200);
+    expect(await suppressions(world.tenantId)).toHaveLength(3);
+  });
+
+  test("#1478: an operator's confirmation never spends the automatic hourly quota", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "1";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = [0, 1, 2].map((n) => `quota${n}@recipient.example`);
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-quota-${n}`, person);
+    }
+
+    // Strict-style: one pending event, confirmed by an operator.
+    process.env.EMAIL_WEBHOOK_MODE = "strict";
+    await post(token, {
+      type: "unsubscribe",
+      email: people[0],
+      date: vendorNow()
+    });
+
+    const pending = (await events(world.tenantId)).find(
+      (row) => row.review_status === "pending"
+    )!;
+    const decided = await authed(reviewEvent, world, {
+      method: "POST",
+      path: `/api/v1/email/provider-events/${pending.id}/review`,
+      params: { id: pending.id },
+      body: { decision: "confirm" }
+    });
+
+    expect(decided.status).toBe(200);
+
+    // The operator's confirmation is reviewed_by NOT NULL: the quota of 1 is
+    // still whole, so exactly one automatic suppression lands, then the cap.
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+
+    for (const person of people.slice(1)) {
+      await post(token, {
+        type: "unsubscribe",
+        email: person,
+        date: vendorNow()
+      });
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter(
+        (row) => row.review_status === "confirmed" && row.reviewed_by === null
+      )
+    ).toHaveLength(1);
+    expect(rows.filter((row) => row.review_status === "pending")).toHaveLength(
+      1
+    );
+  });
+
+  test("#1478: parallel requests for one tenant cannot jointly pass the hourly cap", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "3";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = Array.from(
+      { length: 8 },
+      (_, n) => `par${n}@recipient.example`
+    );
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-par-${n}`, person);
+    }
+
+    const responses = await Promise.all(
+      people.map((person) =>
+        post(token, { type: "unsubscribe", email: person, date: vendorNow() })
+      )
+    );
+
+    expect(responses.every((response) => response.status === 200)).toBe(true);
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(3);
     expect(await suppressions(world.tenantId)).toHaveLength(3);
   });
 

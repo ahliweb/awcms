@@ -506,11 +506,12 @@ Keputusan terbuka (pilihan fail-closed diambil, perlu konfirmasi maintainer):
 - **Q1 diputuskan, Q6 belum (pemilik, 24 Nov 2026, K19.3-K19.5, Issue #1478).**
   `restrictive-only` diadmisi dan dikirim sebagai `EMAIL_WEBHOOK_MODE=restrictive-only`
   (bawaan dan setiap nilai lain, termasuk `authenticated`: `strict`). Pada mode
-  itu event yang terikat pada pesan yang dikirim akun ini (bounce lewat id pesan
-  provider dan penerima, keras atau lunak melewati
-  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` pada pesan BERBEDA; unsubscribe lewat
-  penerima dalam jendela 30 hari, karena Mailketing tidak mengirim id bersamanya)
-  MENAMBAH suppression sendiri: `source = 'provider_report'` (tidak pernah
+  itu bounce yang terikat id pesan provider dan penerima (keras, atau lunak
+  melewati `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` pada pesan BERBEDA) MENAMBAH
+  suppression sendiri. **Keputusan pemilik, 1 Des 2026:** unsubscribe TIDAK
+  (tanpa id); ia tetap `pending` seperti `strict` kecuali flag terpisah
+  `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (bawaan false; nilai lain = false)
+  dinyalakan, yang memakai ulang pengikatan penerima-30-hari. Otomatis berarti: `source = 'provider_report'` (tidak pernah
   memblokir email keamanan), event `confirmed` dengan `reviewed_by IS NULL`
   (itulah penanda otomatis), audit `email_provider_event.auto_confirmed` pada
   `warning` hanya berisi id. Dapat dibalik (operator menghapus suppression),
@@ -520,12 +521,25 @@ Keputusan terbuka (pilihan fail-closed diambil, perlu konfirmasi maintainer):
   status pesan, atau pelanggan. Mode `authenticated` masih menunggu vendor (Q6:
   header bertanda tangan atau secret, daftar IP sumber, id event, API
   unsubscribe; permintaannya tindakan pemilik) lalu amendemen ADR satu baris.
-- **Keputusan untuk pemilik: unsubscribe otomatis terikat lewat penerima, bukan
-  id pesan.** Payload unsubscribe tidak membawa id, jadi jalur otomatis bertindak
-  atas penerima yang dikirimi akun ini dalam 30 hari terakhir. Pembacaan paling
-  ketat K19.3 ("terikat id pesan") akan membiarkan setiap unsubscribe `pending`;
-  teks ADR-0151 bagian 5 mengadmisi keduanya, dan biaya pemalsuan hanyalah satu
-  suppression iseng atas penerima yang sudah kami kirimi (dengan batas di atas).
+- **`EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` adalah risiko yang diterima operator
+  (keputusan pemilik, 1 Des 2026).** Bila menyala, jalur unsubscribe terikat
+  lewat penerima, bukan id pesan (payload tak membawanya), sehingga pemegang URL
+  callback dapat men-suppress penerima MANA PUN yang dikirimi akun ini dalam 30
+  hari terakhir, dan suppression `unsubscribed` memblokir email transaksional
+  (email keamanan tetap terkirim). Batas per jam membatasi lonjakan, bukan
+  penyalahgunaan. Biarkan mati kecuali trade-off itu diinginkan, rahasiakan URL
+  callback, dan redaksi path `/api/v1/email/webhooks/mailketing/*` di log
+  reverse-proxy dan akses (token ada di path).
+- **Batasan yang diketahui: penghapusan suppression otomatis oleh operator
+  tidak bertahan bila event baru datang.** Menghapus suppression membalikkannya,
+  tetapi bounce/unsubscribe berikutnya untuk penerima yang sama (pesan baru, atau
+  kunci dedupe hari berikutnya) diterapkan lagi pada `restrictive-only`; belum
+  ada override "jangan pernah auto-suppress" per penerima.
+- **Batas per jam bersifat keras.** Intake mengambil `pg_advisory_xact_lock`
+  per tenant sebelum menghitung, sehingga permintaan paralel satu tenant
+  berurutan dan tidak bisa bersama-sama melampaui batas pending atau per jam.
+  Konfirmasi operator (`reviewed_by IS NOT NULL`) tidak pernah memakan kuota
+  otomatis.
 - **`unsubscribed` masih memblokir email transaksional.** Aturan 2 ADR-0151
   membolehkan unsubscribe hanya menghentikan `marketing`, tetapi purpose
   `marketing` belum ada, sehingga hari ini itulah satu-satunya cara seseorang
