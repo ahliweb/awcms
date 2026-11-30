@@ -104,6 +104,23 @@ jobScoped }` untuk variabel miliknya, tanpa mengedit aturan pusat
   aturan lintas-variabel tetap di `scripts/lib/env-rules.ts` /
   `scripts/validate-env.ts`.
 
+  **Penolakan beralasan di deskriptor (Issue #1467, kontrak 4.16.0).** Modul
+  boleh mendeklarasikan `exemptions: { boundedByDesign, noSubjectData,
+grantReaders }` untuk tabel dan berkas miliknya, tanpa mengedit
+  `BOUNDED_BY_DESIGN` (`data-lifecycle:table-coverage:check`), `NO_SUBJECT_DATA`
+  (`subject-data:coverage:check`) dan `GRANT_READERS`
+  (`access:grant-readers:check`). Tiap gerbang membaca daftar pusat ditambah
+  deklarasi, dan mencetak masalah deklarasi itu sendiri. Plafon pusat,
+  `scripts/lib/module-exemptions.ts`: tabel harus ada di `sql/` dan disebut
+  sumber modul itu sendiri (identifier utuh); pembaca grant harus berkas yang ada
+  di direktori modul sendiri; alasan harus sesubstantif batas pusat (120 / 60 /
+  60 karakter); satu entri muncul sekali dan tidak mengulang entri atau baris
+  ledger pusat; dan `identity_access`, pemilik model grant, tidak boleh
+  mendeklarasikan pembaca grant. Daftar tabel grant, tabel pensiun, dan
+  kelonggaran `tableName` deskriptor tetap pusat. Sudah dipindah: `crm_leads` (5
+  bounded, 2 tanpa-subjek); daftar gabungan identik dengan sebelumnya. Tanpa
+  deklarasi, hanya daftar pusat yang berlaku.
+
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan
   editor admin di sana membolehkan tenant mengurutkan ulang, menyembunyikan,

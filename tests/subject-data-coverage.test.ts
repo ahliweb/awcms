@@ -19,9 +19,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   collectSubjectDescribedTables,
+  collectNoSubjectData,
   collectTables,
   findSubjectCoverageProblems,
-  NO_SUBJECT_DATA,
   TABLES_PREDATING_THE_SUBJECT_RULE
 } from "../scripts/subject-data-coverage-check";
 import { listModules } from "../src/modules";
@@ -46,7 +46,7 @@ describe("the gate is satisfied, and not vacuously", () => {
       findSubjectCoverageProblems({
         tables,
         described: collectSubjectDescribedTables(),
-        noSubjectData: NO_SUBJECT_DATA,
+        noSubjectData: collectNoSubjectData(tables).entries,
         ledger: TABLES_PREDATING_THE_SUBJECT_RULE
       })
     ).toEqual([]);
@@ -434,6 +434,7 @@ describe("the contract version records the addition", () => {
     // 4.13.0 (Issue #1463) adds `ModuleDescriptor.screensPending`; likewise nothing here.
     // 4.14.0 (Issue #1465) adds `ModuleDescriptor.registerAfter`; likewise nothing here.
     // 4.15.0 (Issue #1466) adds `ModuleDescriptor.environment`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.15.0");
+    // 4.16.0 (Issue #1467) adds `ModuleDescriptor.exemptions`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.16.0");
   });
 });

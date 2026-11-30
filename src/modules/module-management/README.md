@@ -96,6 +96,24 @@ Ported and adapted from the awcms-mini module-management module.
   (`APP_PROCESS_COUNT`, `APP_SHUTDOWN_TIMEOUT_MS`) and every cross-variable rule
   stay in `scripts/lib/env-rules.ts` / `scripts/validate-env.ts`.
 
+  **Reasoned refusals on the descriptor (Issue #1467, contract 4.16.0).** A
+  module may declare `exemptions: { boundedByDesign, noSubjectData, grantReaders }`
+  for the tables and files it owns instead of editing `BOUNDED_BY_DESIGN`
+  (`data-lifecycle:table-coverage:check`), `NO_SUBJECT_DATA`
+  (`subject-data:coverage:check`) and `GRANT_READERS`
+  (`access:grant-readers:check`). Each gate reads the central list plus the
+  declaration, and prints a declaration's problems itself. The central ceiling,
+  `scripts/lib/module-exemptions.ts`: the table must exist in `sql/` and be one
+  the module's own source mentions (whole identifier); a grant reader must be an
+  existing file inside the module's own directory; the reason must be as
+  substantive as the central bar (120 / 60 / 60 characters); an entry appears
+  once and never repeats a central entry or a central ledger line; and
+  `identity_access`, which owns the grant model, can declare no grant readers.
+  The grant-table lists, the retired tables and the descriptor-`tableName`
+  allowance stay central. Moved so far: `crm_leads` (5 bounded, 2 no-subject);
+  the merged lists are identical to before. Nothing declared means the central
+  lists alone.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

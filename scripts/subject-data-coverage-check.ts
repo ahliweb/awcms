@@ -56,6 +56,8 @@
 
 import { listModules } from "../src/modules";
 import { loadMigrations } from "./lib/migrations";
+import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { validateModuleExemptions } from "./lib/module-exemptions";
 import { deriveTableRlsStates } from "./lib/table-rls-states";
 
 /**
@@ -395,6 +397,35 @@ export function collectTables(): string[] {
   return deriveTableRlsStates(loadMigrations()).map((state) => state.table);
 }
 
+/**
+ * Descriptor-declared `exemptions.noSubjectData` (Issue #1467), validated under
+ * the central ceiling and appended to the central list.
+ */
+export function collectNoSubjectData(tables: readonly string[]): {
+  entries: { table: string; reason: string }[];
+  problems: SubjectCoverageProblem[];
+} {
+  const { valid, problems } = validateModuleExemptions(
+    listModules(),
+    {
+      tables: new Set(tables),
+      centralNoSubject: new Set(NO_SUBJECT_DATA.map((entry) => entry.table)),
+      centralSubjectLedger: new Set(TABLES_PREDATING_THE_SUBJECT_RULE),
+      moduleMentionsTable,
+      fileExists
+    },
+    "noSubjectData"
+  );
+
+  return {
+    entries: [...NO_SUBJECT_DATA, ...valid.noSubjectData],
+    problems: problems.map((problem) => ({
+      table: problem.module,
+      message: problem.message
+    }))
+  };
+}
+
 export function collectSubjectDescribedTables(): string[] {
   return listModules().flatMap((module) =>
     (module.subjectData ?? []).map((descriptor) => descriptor.tableName)
@@ -404,17 +435,20 @@ export function collectSubjectDescribedTables(): string[] {
 function main(): void {
   const tables = collectTables();
   const described = collectSubjectDescribedTables();
+  const refused = collectNoSubjectData(tables);
   const problems = findSubjectCoverageProblems({
     tables,
     described,
-    noSubjectData: NO_SUBJECT_DATA,
+    noSubjectData: refused.entries,
     ledger: TABLES_PREDATING_THE_SUBJECT_RULE
   });
+
+  problems.push(...refused.problems);
 
   if (problems.length === 0) {
     console.log(
       `subject-data:coverage:check OK — ${tables.length} tabel: ` +
-        `${described.length} berdeskriptor, ${NO_SUBJECT_DATA.length} ditolak ` +
+        `${described.length} berdeskriptor, ${refused.entries.length} ditolak ` +
         `beralasan, ${TABLES_PREDATING_THE_SUBJECT_RULE.length} masih berutang.`
     );
     return;

@@ -177,6 +177,36 @@ export type ModuleEnvironmentContract = {
   jobScoped?: ModuleEnvironmentJobScopedSecret[];
 };
 
+/**
+ * A reasoned refusal about one table of THIS module (`4.16.0`, Issue #1467):
+ * "this table is bounded by design" or "this table holds nothing about a
+ * person". The descriptor-side twin of a line in `BOUNDED_BY_DESIGN` /
+ * `NO_SUBJECT_DATA`.
+ */
+export type ModuleExemptionEntry = {
+  /** `awcms_*` table; MUST exist in `sql/` and be mentioned by this module. */
+  table: string;
+  /** The mechanism a reviewer can dispute. Substance is enforced per list. */
+  reason: string;
+};
+
+/**
+ * A file of THIS module allowed to name an access-grant table (`4.16.0`,
+ * Issue #1467): the descriptor-side twin of a `GRANT_READERS` entry.
+ */
+export type ModuleFileExemption = {
+  /** Repo-relative path inside this module's own `src/modules/<key>/`. */
+  file: string;
+  reason: string;
+};
+
+export type ModuleExemptions = {
+  boundedByDesign?: ModuleExemptionEntry[];
+  noSubjectData?: ModuleExemptionEntry[];
+  /** Never accepted from `identity_access` (it owns the grant model). */
+  grantReaders?: ModuleFileExemption[];
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -470,6 +500,18 @@ export type ModuleDescriptor = {
    * Omitting it changes nothing.
    */
   environment?: ModuleEnvironmentContract;
+  /**
+   * Reasoned refusals this module owns (`4.16.0`, Issue #1467): tables bounded
+   * by design (`data-lifecycle:table-coverage:check`), tables with no subject
+   * data (`subject-data:coverage:check`) and files that may name an access-grant
+   * table (`access:grant-readers:check`). Each gate reads these with its central
+   * list under a central ceiling checked by `scripts/lib/module-exemptions.ts`:
+   * the object must exist and be the module's own, the reason must be as
+   * substantive as the central bar, an entry appears once and never repeats a
+   * central one, and `identity_access` cannot declare grant readers. Forbidden
+   * lists and the grant-table lists stay central. Omitting it changes nothing.
+   */
+  exemptions?: ModuleExemptions;
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1617,6 +1659,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.16.0` (Issue #1467) — added the optional `ModuleDescriptor.exemptions`
+ * (`boundedByDesign`, `noSubjectData`, `grantReaders`), the descriptor-side half
+ * of three central reasoned-refusal lists. MINOR: purely additive; omitting it
+ * means "the central lists decide", which every existing module meant.
+ *
  * `4.15.0` (Issue #1466) — added the optional `ModuleDescriptor.environment`
  * (`rules`, `exampleFragment`, `computedReads`, `jobScoped`). MINOR: purely
  * additive; omitting it means "the central lists decide", which every existing
@@ -1689,7 +1736,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.15.0";
+export const MODULE_CONTRACT_VERSION = "4.16.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

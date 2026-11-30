@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   BOUNDED_BY_DESIGN,
+  collectBoundedByDesign,
   TABLES_PREDATING_THE_RULE,
   collectDescribedTables,
   collectSealedTables,
@@ -189,7 +190,7 @@ describe("the real repository", () => {
       findCoverageProblems({
         tables,
         described: collectDescribedTables(),
-        boundedByDesign: BOUNDED_BY_DESIGN,
+        boundedByDesign: collectBoundedByDesign(tables).entries,
         ledger: TABLES_PREDATING_THE_RULE,
         sealed: collectSealedTables(tables).sealed
       })
