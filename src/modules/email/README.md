@@ -273,17 +273,30 @@ JSON or in the browser.
   transactional mail) are granted with evidence through the existing
   `channel_accounts` routes.
 - **Verified means the provider said so.** `bun run email:senders:verify`
-  (as `awcms_app`) calls the read-only `GET /api/v2/credits` and
+  (as its own role `awcms_email_senders_verify`) calls the read-only `GET /api/v2/credits` and
   `GET /api/v2/senders` per account and records health: a sender listed as
   verified becomes `connected`; not listed is `degraded`/`SENDER_UNVERIFIED`;
   an unrecognised response, or contradictory entries for one address, is
   `unknown`; a 401 takes the account out of service; a probe that learnt
   nothing writes nothing (the fact goes stale); results are discarded when the
   account's token was replaced while the probe ran. **The job is scheduled hourly on
-  the generated crontab** (`0 * * * *`, ADR-0162), as a named `awcms_app`
-  exception (it writes channel-account health, which only `awcms_app` may; the
-  exception is listed in `APP_ROLE_SCHEDULED_EXCEPTIONS` and tested in both
-  directions). It stays a no-op unless `EMAIL_SENDER_ROUTING_ENABLED` is
+  the generated crontab** (`0 * * * *`, ADR-0162), as a **dedicated-role job**
+  (ADR-0162 O1, owner decision K19.1, Issue #1479): it connects ONLY through
+  `EMAIL_SENDERS_VERIFY_DATABASE_URL` (no fallback; the runner withholds every
+  shared login and the job refuses to start with one present or when the server
+  does not say it is that role) as `awcms_email_senders_verify` (`sql/460`), which
+  reads of the channel secrets only the `api_token` of a live Mailketing ESP
+  account and writes only the status and health values this job writes, each
+  bounded per row and per value; `security:readiness` pins it exactly and probes
+  it. **Advisory DNS evidence** (`sql/461`, ADR-0151 Q9, K19.2): after the
+  provider verdict the job also looks up the SPF, DMARC and (with
+  `EMAIL_SENDER_DKIM_SELECTORS`) DKIM records of each sender's domain from the
+  jobs container only, and stores closed codes plus the check date in
+  `awcms_email_sender_dns_evidence`. It is never a verdict: it never changes a
+  sender's status, is never read by the dispatcher, and a resolver that could not
+  tell writes nothing (`EMAIL_SENDER_DNS_EVIDENCE_ENABLED=false` turns it off).
+  Activation is the operator's: `ALTER ROLE awcms_email_senders_verify LOGIN
+PASSWORD '<secret>'`, then set `EMAIL_SENDERS_VERIFY_DATABASE_URL`. It stays a no-op unless `EMAIL_SENDER_ROUTING_ENABLED` is
   `true`. It must keep running more often than
   `EMAIL_SENDER_HEALTH_MAX_AGE_MINUTES` (360): without a run every tenant
   sender goes stale after 360 minutes, its mail is held and then FAILS
@@ -338,7 +351,7 @@ JSON or in the browser.
 Open decisions (fail-closed choices taken, need maintainer confirmation):
 the live `/senders` and `/credits` response shapes are unverified (the parsers
 only accept explicit `verified: true` / `status: "verified"` and a numeric
-balance); `email:senders:verify` runs as `awcms_app` on the crontab, a choice made in the implementing PR and provisional until the owner confirms it (ADR-0162 O1: confirm, or move it to a dedicated database role; meanwhile the runner withholds `WORKER_DATABASE_URL` from it and the job exits non-zero when the secret store is unavailable or nothing could be probed); a 401/403 at send time does not degrade the
+balance); `email:senders:verify` runs on the crontab as its own database role `awcms_email_senders_verify` (ADR-0162 O1, decided by the owner on 24 November 2026; the job exits non-zero when its login is missing, the secret store is unavailable or nothing could be probed); a 401/403 at send time does not degrade the
 account immediately (the worker cannot write health; the per-account breaker
 stops the lane and the next verify pass records it); workflow notifications do
 not consult the default policy (only announcements do).
