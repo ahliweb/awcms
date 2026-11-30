@@ -145,11 +145,11 @@ describe("replaying a body stored BEFORE the masking (L1)", () => {
     const projected = projectStoredMutationBody({
       success: true,
       data: FULL,
-      meta: { keep: 1 }
+      meta: {}
     }) as { success: boolean; data: Record<string, unknown>; meta: unknown };
 
     expect(projected.success).toBe(true);
-    expect(projected.meta).toEqual({ keep: 1 });
+    expect(projected.meta).toEqual({});
     expect(projected.data.masked).toBe(true);
     expect(projected.data.id).toBe(FULL.id);
 
@@ -184,8 +184,98 @@ describe("replaying a body stored BEFORE the masking (L1)", () => {
     expect(pickReceipt(null)).toEqual({ masked: true });
     expect(projectStoredMutationBody({ success: true, data: "oops" })).toEqual({
       success: true,
-      data: { masked: true }
+      data: { masked: true },
+      meta: {}
     });
+  });
+});
+
+describe("a stored body of a shape this code never wrote is never returned as stored (fail-closed)", () => {
+  // Before this follow-up the projections returned the stored body verbatim
+  // when it was not an object, had no `data` key (mutation) or had a non-object
+  // `data` (accrue), and kept every other top-level and `data` key. Each case
+  // below carries the full accrual in a place the old projection passed through.
+  const ENVELOPE_KEYS = ["data", "meta", "success"];
+  const leaks = (value: unknown) =>
+    SECRETS.filter((secret) => JSON.stringify(value).includes(secret));
+
+  const unexpected: ReadonlyArray<readonly [string, unknown]> = [
+    ["the accrual itself, without an envelope", FULL],
+    [
+      "an envelope without `data`, accrual beside it",
+      { success: true, accrual: FULL }
+    ],
+    [
+      "an extra top-level key",
+      { success: true, data: FULL, debug: FULL, meta: {} }
+    ],
+    [
+      "the accrual inside `meta`",
+      { success: true, data: FULL, meta: { accrual: FULL } }
+    ],
+    ["a string", JSON.stringify(FULL)],
+    ["an array", [FULL]]
+  ];
+
+  for (const [label, stored] of unexpected) {
+    test(`mutation: ${label}`, () => {
+      const projected = projectStoredMutationBody(stored) as Record<
+        string,
+        unknown
+      >;
+
+      expect(leaks(projected)).toEqual([]);
+      expect(Object.keys(projected).sort()).toEqual(ENVELOPE_KEYS);
+      expect((projected.data as Record<string, unknown>).masked).toBe(true);
+    });
+
+    test(`accrue: ${label}`, () => {
+      const projected = projectStoredAccrueBody(stored) as Record<
+        string,
+        unknown
+      >;
+
+      expect(leaks(projected)).toEqual([]);
+      expect(Object.keys(projected).sort()).toEqual(ENVELOPE_KEYS);
+    });
+  }
+
+  test("accrue: `data` IS the accrual (no `accrual` key under it)", () => {
+    const projected = projectStoredAccrueBody({
+      success: true,
+      data: FULL,
+      meta: {}
+    });
+
+    expect(leaks(projected)).toEqual([]);
+    expect(projected).toEqual({
+      success: true,
+      data: { replayed: false, accrual: { masked: true } },
+      meta: {}
+    });
+  });
+
+  test("accrue: other keys stored under `data` are dropped", () => {
+    const projected = projectStoredAccrueBody({
+      success: true,
+      data: { replayed: true, accrual: FULL, accrualFull: FULL },
+      meta: {}
+    }) as { data: Record<string, unknown> };
+
+    expect(leaks(projected)).toEqual([]);
+    expect(Object.keys(projected.data).sort()).toEqual(["accrual", "replayed"]);
+    expect(projected.data.replayed).toBe(true);
+  });
+
+  test("accrue: a non-boolean `replayed` is not passed through", () => {
+    const projected = projectStoredAccrueBody({
+      success: true,
+      data: { replayed: FULL, accrual: FULL },
+      meta: {}
+    }) as { data: Record<string, unknown> };
+
+    expect(leaks(projected)).toEqual([]);
+    expect(projected.data.replayed).toBe(false);
   });
 });
 
