@@ -26,6 +26,7 @@ paths:
       tags:
         - Telegram Delivery
       security: []
+      x-awcms-session-free: "Telegram's Bot API calls it, never a person. The credential is X-Telegram-Bot-Api-Secret-Token, compared in constant time before any body read; off (TELEGRAM_ENABLED unset) it is a 404 (ADR-0140 section 7)."
       summary: Telegram's `message` updates (the bot webhook).
       description: >-
         The ONLY route of this module that is not authenticated by a session or

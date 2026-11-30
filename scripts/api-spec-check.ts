@@ -22,7 +22,7 @@ const API_ROUTES_DIR = path.resolve(process.cwd(), "src/pages/api/v1");
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 /** Endpoints allowed to declare `security: []` — every other `security: []` operation fails the check. */
-const ALLOWED_PUBLIC_OPERATIONS = new Set([
+export const ALLOWED_PUBLIC_OPERATIONS = new Set([
   "getHealth",
   "getDatabasePoolHealth",
   "getSetupStatus",

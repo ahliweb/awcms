@@ -1104,6 +1104,7 @@ paths:
       description: "PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth."
       operationId: analyticsCollect
       security: []
+      x-awcms-session-free: The reader beacon. Rate-limited per IP in the handler; a session would defeat its purpose.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -11460,6 +11461,7 @@ paths:
         RESPONSES ARE DELIBERATELY UNIFORM. An unresolved resource, a disabled module, an anti-abuse block, and an accepted-but-held-for-moderation comment ALL return `{"status":"received"}`. Only a comment that is immediately publicly visible returns its id and status. A caller therefore cannot use this endpoint to enumerate blocked terms, probe the timing floor, or discover unpublished resources.
         CHALLENGE (Issue #1353): off by default. While a human-presence challenge provider is switched on, a request without a valid challenge field is refused with `400` `TURNSTILE_REQUIRED` (nothing sent) or `TURNSTILE_INVALID` (failed verification), after the per-IP limiter and before any database work.
       security: []
+      x-awcms-session-free: A reader posts a comment. Idempotency key required.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -11513,6 +11515,7 @@ paths:
       summary: Edit your own comment within its edit window.
       description: "PUBLIC, author-bound: a registered author is matched by session user id, an anonymous author by the stored IP hash. Editing someone else's comment returns 404, identical to a comment that does not exist."
       security: []
+      x-awcms-session-free: A reader edits their own comment, holding its author token.
       parameters:
         - name: id
           in: path
@@ -11572,6 +11575,7 @@ paths:
       summary: Ask for your own comment to be removed.
       description: PUBLIC, author-bound. Within the edit window this soft-deletes the comment immediately. Past the window it files a report for a moderator instead, so thread structure and moderation history stay coherent.
       security: []
+      x-awcms-session-free: A reader asks for their own comment to be removed.
       parameters:
         - name: id
           in: path
@@ -11606,6 +11610,7 @@ paths:
       summary: Reply to an existing comment.
       description: PUBLIC. Same policy and anti-abuse gates as a top-level submission, with the parent supplied by the path and depth derived from it and capped. The parent's resource is re-confirmed as still published before the reply is accepted. Returns the same neutral acknowledgement shape as submit.
       security: []
+      x-awcms-session-free: A reader replies. Answers uniformly so it cannot be probed.
       parameters:
         - name: id
           in: path
@@ -11652,6 +11657,7 @@ paths:
       summary: Report a comment for moderator attention.
       description: PUBLIC. De-duplicated per (comment, reporter ip hash, reason) by a database unique index, so repeated reports from one source do not inflate the queue's report count.
       security: []
+      x-awcms-session-free: A reader reports a comment. Uniform answer, same reason.
       parameters:
         - name: id
           in: path
@@ -16636,6 +16642,7 @@ paths:
         - Email
       operationId: emailReceiveMailketingWebhook
       security: []
+      x-awcms-session-free: "Mailketing calls it, never a person, and documents no signature: the opaque per-account token in the path only locates the tenant and account, compared in constant time after a per-address bucket and a 32 KiB cap. Every event is quarantined as unauthenticated and changes no state (ADR-0151 section 5 strict); off (EMAIL_WEBHOOK_ENABLED unset) it is a 404."
       summary: Mailketing delivery callbacks for one tenant Mailketing account (quarantined, unauthenticated).
       description: |-
         Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. In `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft past the threshold) bound to a provider message id of this account ADDS a suppression by itself; an unsubscribe does so only when `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default off; it binds by recipient, so the callback-URL holder could suppress any recipient mailed in 30 days) (`source: provider_report`, never blocks security mail, audited as `email_provider_event.auto_confirmed` with ids only, reversible by deleting the suppression, capped per tenant per hour by `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays pending); it never creates consent, a subscriber or a customer. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
@@ -23513,6 +23520,7 @@ paths:
         - Newsletter
       summary: Confirm a pending subscription
       security: []
+      x-awcms-session-free: Carries the confirmation token from that email.
       description: |-
         Anonymous and per-IP rate-limited. The moment consent is recorded: `consent_at` and `consent_ip_hash` are written here, because what happened is that somebody followed a link from an inbox.
 
@@ -23548,6 +23556,7 @@ paths:
         - Newsletter
       summary: Subscribe an address to this tenant's newsletter
       security: []
+      x-awcms-session-free: A reader subscribes; confirmation is by email.
       description: |-
         Anonymous and per-IP rate-limited. Idempotent (FR-NWL-005): a second POST for the same address does not create a second row — the unique index over `(tenant_id, email_normalized)` and one `ON CONFLICT` statement do that, not a read-then-write two concurrent submissions could interleave with.
 
@@ -23693,6 +23702,7 @@ paths:
         - Newsletter
       summary: End a subscription
       security: []
+      x-awcms-session-free: Must work from an email link, for someone who may never have had an account.
       description: |-
         Anonymous, and that is a REQUIREMENT rather than a convenience (PRD §30): unsubscribing must be easy and must not require a login. Takes the token and nothing else — no session, no tenant header, no email address. Requiring any of those would mean a person who wants out has to prove who they are first, and the token already proves they hold the link.
 
@@ -33279,6 +33289,7 @@ paths:
         - Telegram Engagement
       summary: Receive a Telegram update for one customer bot (called by Telegram)
       security: []
+      x-awcms-session-free: "Telegram's Bot API calls it for one CUSTOMER bot, never a person (ADR-0152 section 4, Issue #1156). The credential is the opaque per-bot callback token in the path (proven against a stored SHA-256; it names the tenant and endpoint, nothing in the body does) plus X-Telegram-Bot-Api-Secret-Token compared in constant time before the body is read; every failure is one generic 401; off (TELEGRAM_ENGAGEMENT_ENABLED unset) it is a 404."
       description: |-
         Called by Telegram, never by a person. One route per customer bot: the `callbackToken` (`tge1.<tenantId>.<endpointId>.<secret>`) is generated by the server, registered with Telegram through `setWebhook`, and stored only as a SHA-256. The bot, the tenant and the business scope are resolved from it, NEVER from the update body.
 
@@ -33868,6 +33879,7 @@ paths:
       tags:
         - Telegram Delivery
       security: []
+      x-awcms-session-free: Telegram's Bot API calls it, never a person. The credential is X-Telegram-Bot-Api-Secret-Token, compared in constant time before any body read; off (TELEGRAM_ENABLED unset) it is a 404 (ADR-0140 section 7).
       summary: Telegram's `message` updates (the bot webhook).
       description: |-
         The ONLY route of this module that is not authenticated by a session or machine credential, and it is not meant to be called by a browser or by a person. Telegram calls it after an operator registered it with `bun run telegram:webhook:register` (`allowed_updates=["message"]`). There is no tenant in the path (one bot per deployment); the tenant is resolved from the one-time code or from the binding found by the chat's keyed hash, never from the payload.
@@ -36207,6 +36219,7 @@ paths:
         - Website Engagement
       summary: Submit a website contact request, lead or interaction
       security: []
+      x-awcms-session-free: A visitor's browser posts a website contact request, lead or interaction. Authenticated by the per-source token in the body and the verified Origin host (ADR-0155), rate-limited per address and per source, with one uniform refusal before the source is proven.
       description: |-
         PUBLIC and unauthenticated by design. Authenticated by the per-source token in the body (`sourceToken`, opaque, shown once to the tenant's administrator, stored only as a keyed hash) AND by the request's verified `Origin` host, which must be a domain registered for that source. The token is a bearer secret that sits in a page's source, so the Origin check, the challenge and the rate limits are co-equal controls, not optional ones.
 
@@ -37330,6 +37343,7 @@ paths:
       tags:
         - WhatsApp Delivery
       security: []
+      x-awcms-session-free: "Meta's WhatsApp Cloud API calls it, never a person (Issue #1143). Two credentials, both compared in constant time: the opaque per-account callback token in the path (tenant and account are resolved from it, never from the payload) and X-Hub-Signature-256, the HMAC-SHA256 of the exact body under that number's app secret. Every refusal is one 401; a per-(tenant, address) bucket answers 429 before any database work; off (WHATSAPP_ENABLED unset) it is a 404."
       summary: Meta Cloud API webhooks for one tenant-owned number.
       description: "Called by Meta, never by a person or a browser. Authenticated by TWO facts, both compared in constant time: the callback token in the path and `X-Hub-Signature-256`, the HMAC-SHA256 of the exact request body under that number's Meta app secret (stored write-only). Order: (1) `404` when `WHATSAPP_ENABLED` is not `true`; (2) BEFORE any database work, a per-ADDRESS bucket of unverified requests (refunded when a request verifies, so forged tokens naming random tenants cannot evade it) and a per-(tenant of the token, address) attempt bucket, `429` with `retry-after` when either is exhausted (Meta retries a non-200, so nothing is dropped, only delayed); (3) the body, capped at 128 KiB, as raw bytes: the HMAC is computed over them before anything is decoded, and a signed body that is not UTF-8 JSON is accepted and applied nowhere; (4) in the token's tenant transaction, verification (a bad token, an inactive or rotated subscription, a number without a live WABA, a missing app secret, or a wrong or missing signature are ONE `401`, counted against a smaller per-(tenant, address) denial bucket that answers `429`); (5) the body hash is recorded per subscription and a repeated body (a replay or a provider retry) changes nothing; (6) the payload is read WITHIN the token's binding: an entry of another WABA, or a `messages` change of another phone number id, is dropped. Statuses reconcile only rows of the bound sender with that provider message id (and that recipient, when Meta names it), forward-only (sent, delivered, read; failed only before delivery); inbound messages open the 24-hour customer-service window of (that number, that recipient hash) and NOTHING of their content is read or stored; template status, messaging-limit and account events update the bound WABA's records only. Answered `200` with `{}`."
       parameters:

@@ -121,6 +121,30 @@ instead of trailing it.
   single reviewed exception (`MODULE_LESS_FRAGMENTS`), since it belongs to no
   module by design.
 
+## Session-free body endpoints (`api:session-free:check`, Issue #1468)
+
+An operation that takes a body without a session is reachable only if the
+middleware's `SESSION_FREE_BODY_ENDPOINTS` exempts it. Part of that list is now
+DERIVED from the fragments: an operation carries `security: []` **and**
+`x-awcms-session-free: "<reason>"`, and `bun run api:session-free:generate` writes
+`src/lib/security/session-free-derived.generated.ts` (the middleware cannot read
+YAML at runtime). `api:session-free:check` (in `bun run check`) fails when that
+file is not exactly what the fragments produce. Central ceiling, in
+`scripts/lib/session-free-derive.ts`: the marker is required (a bare
+`security: []` derives nothing), the operationId must be on the central
+`ALLOWED_PUBLIC_OPERATIONS`, the method must carry a body, the reason must be a
+real sentence, the path must be literal segments and single `{param}` segments
+under `/api/v1/` outside the forbidden namespaces (`/auth`, `/setup`, `/sync`,
+`/omes`, `/admin`, `/access`, ...), the fragment must not be central-only
+(`foundation`, `identity-access`, `tenant-admin`, `sync-storage`, `omes-control`,
+`module-management`), and the entry must be unique and not repeat a central one.
+The non-public entries (HMAC, machine credential, enrolment token, retired) and
+the authentication, setup, sync and OMES entries stay on the central list in
+`api-body-auth-boundary.ts`. The `api:spec:check` parity rule is unchanged and
+reads the merged list. Moved: comments (5), newsletter (3), analytics collect,
+website-engagement submissions and the telegram, telegram-engagement, email and
+whatsapp webhooks; the effective set is byte-identical to before.
+
 ## Derived-application fragments
 
 A derived (downstream ERP) repository contributes its own module fragments

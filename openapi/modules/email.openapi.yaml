@@ -895,6 +895,7 @@ paths:
         - Email
       operationId: emailReceiveMailketingWebhook
       security: []
+      x-awcms-session-free: "Mailketing calls it, never a person, and documents no signature: the opaque per-account token in the path only locates the tenant and account, compared in constant time after a per-address bucket and a 32 KiB cap. Every event is quarantined as unauthenticated and changes no state (ADR-0151 section 5 strict); off (EMAIL_WEBHOOK_ENABLED unset) it is a 404."
       summary: Mailketing delivery callbacks for one tenant Mailketing account (quarantined, unauthenticated).
       description: >-
         Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per

@@ -19,6 +19,7 @@ paths:
         - Newsletter
       summary: Subscribe an address to this tenant's newsletter
       security: []
+      x-awcms-session-free: "A reader subscribes; confirmation is by email."
       description: >-
         Anonymous and per-IP rate-limited. Idempotent (FR-NWL-005): a second POST
         for the same address does not create a second row — the unique index over
@@ -119,6 +120,7 @@ paths:
         - Newsletter
       summary: Confirm a pending subscription
       security: []
+      x-awcms-session-free: "Carries the confirmation token from that email."
       description: >-
         Anonymous and per-IP rate-limited. The moment consent is recorded:
         `consent_at` and `consent_ip_hash` are written here, because what happened
@@ -161,6 +163,7 @@ paths:
         - Newsletter
       summary: End a subscription
       security: []
+      x-awcms-session-free: "Must work from an email link, for someone who may never have had an account."
       description: >-
         Anonymous, and that is a REQUIREMENT rather than a convenience (PRD §30):
         unsubscribing must be easy and must not require a login. Takes the token
