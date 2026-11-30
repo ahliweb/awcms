@@ -96,6 +96,8 @@ export const siteSearchModule = defineModule({
   navigation: [
     {
       labelKey: "admin.layout.nav_site_search",
+      label: "Site search",
+      icon: "search",
       path: "/admin/site-search",
       order: 40,
       requiredPermission: "site_search.index.read"

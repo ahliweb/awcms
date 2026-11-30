@@ -148,7 +148,10 @@ export function buildSidebarEditorModel(
       moduleKey: entry.moduleKey,
       moduleName: entry.moduleName,
       defaultTypeKey: entry.typeKey,
-      defaultLabel: entry.labelKey
+      // A descriptor-declared label (Issue #1462) is shown as-is: the editor
+      // page resolves this through `resolveSidebarLabel`, which passes an
+      // unknown key through unchanged.
+      defaultLabel: entry.label ?? entry.labelKey
     })),
     arrangement
   };

@@ -57,6 +57,8 @@ export const formDraftsModule = defineModule({
   navigation: [
     {
       labelKey: "admin.layout.nav_form_drafts",
+      label: "Form drafts",
+      icon: "file",
       path: "/admin/form-drafts",
       // Sits with the other `system` screens, after `/admin/sidebar-menu` (33).
       order: 34,

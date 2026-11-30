@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:55c5a7d2b15a17c389f17b18b5417c09294c11c9a3d6ba6ba813fee1182cc4e3 -->
+<!-- i18n-source-hash: sha256:9d8e41606297e9ebbe42b4ef46bdbc9be7fa45fafd21d21e45882045f414de9c -->
 
 # Module Management
 
@@ -45,6 +45,17 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   menunjuk halaman yang tidak ada dan delapan halaman yang tak pernah didengar
   registry. `tests/admin-navigation-registry.test.ts` mengikat deklarasi ke
   sistem berkas dalam dua arah.
+
+  **Label dan ikon pada deskriptor (Issue #1462, kontrak 4.12.0).** Entri
+  `navigation` boleh membawa `label` (teks Inggris, sekaligus msgid gettext-nya)
+  dan `icon` (glyph yang dimiliki `ADMIN_ICON_PATHS`), sehingga modul yang
+  menambah layar tidak lagi mengedit tabel pusat `SIDEBAR_LABELS` /
+  `DEFAULT_SIDEBAR_ICONS`. Kedua sumber dibaca selama masa transisi; tabel pusat
+  menang bila memiliki kuncinya, dan tes registry gagal pada pertentangan, label
+  kosong, entri tanpa kedua sumber, glyph tak dikenal, atau label deklarasi yang
+  tak ada di `locales/`. Sudah dipindah: `form_drafts`, `site_search`,
+  `newsletter`, `site_profile` (sidebar ter-render identik byte). Tanpa
+  deklarasi, tabel pusat menentukan, persis seperti sebelumnya.
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan

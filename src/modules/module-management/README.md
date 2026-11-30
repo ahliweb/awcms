@@ -41,6 +41,17 @@ Ported and adapted from the awcms-mini module-management module.
   `tests/admin-navigation-registry.test.ts` binds declarations to the
   filesystem in both directions.
 
+  **Label and icon on the descriptor (Issue #1462, contract 4.12.0).** A
+  `navigation` entry may carry `label` (the English text, which is also its
+  gettext msgid) and `icon` (a glyph `ADMIN_ICON_PATHS` has), so a module that
+  adds a screen no longer edits the central `SIDEBAR_LABELS` /
+  `DEFAULT_SIDEBAR_ICONS` tables. Both sources are read during the transition;
+  the central table wins when it has the key, and the registry test fails on a
+  contradiction, a blank label, an entry with neither source, an unknown glyph,
+  or a declared label missing from `locales/`. Moved so far: `form_drafts`,
+  `site_search`, `newsletter`, `site_profile` (rendered sidebar byte-identical).
+  Nothing declared means the central tables decide, exactly as before.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That
