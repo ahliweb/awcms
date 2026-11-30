@@ -34,6 +34,13 @@
  */
 import cluster from "node:cluster";
 
+import {
+  APP_WORKER_ID_ENV,
+  SUPERVISOR_MESSAGE_TYPE,
+  type SupervisorSnapshot,
+  type WorkerSlotState
+} from "./supervisor-status";
+
 export const RESTART_BUDGET = 5;
 export const RESTART_WINDOW_MS = 60_000;
 export const RESTART_BACKOFF_BASE_MS = 500;
@@ -109,7 +116,7 @@ export function runSupervisor(options: SupervisorOptions): void {
     backoffBaseMs = RESTART_BACKOFF_BASE_MS,
     backoffMaxMs = RESTART_BACKOFF_MAX_MS,
     shutdownTimeoutMs = SHUTDOWN_TIMEOUT_MS,
-    log = () => {},
+    log: rawLog = () => {},
     now = Date.now,
     exit = (code: number) => process.exit(code)
   } = options;
@@ -128,15 +135,38 @@ export function runSupervisor(options: SupervisorOptions): void {
     cluster.setupPrimary({ exec });
   }
 
+  // Issue #1506: every primary line says it is the primary, so a log reader can
+  // tell it from a worker's (whose lines carry `processRole: "worker"` and `workerId`).
+  const log: typeof rawLog = (level, event, fields) =>
+    rawLog(level, event, { processRole: "primary", ...fields });
+
   const deaths: number[] = [];
   const pendingRestarts = new Set<ReturnType<typeof setTimeout>>();
   let stopping = false;
   let dirtyExit = false;
 
-  const forkOne = () => {
-    const worker = cluster.fork();
+  // Issue #1506: a stable slot number (1..count) per worker, reused by the
+  // replacement after a restart. It is the worker's label in logs and metric
+  // series (`APP_WORKER_ID`) and the key of the status the primary broadcasts.
+  const slotOfWorker = new Map<number, number>();
+  const slotState = new Map<number, WorkerSlotState>();
 
-    log("info", "server.worker_started", { workerId: worker.id });
+  const snapshot = (): SupervisorSnapshot => ({
+    count,
+    workers: [...slotState].map(([workerId, state]) => ({ workerId, state }))
+  });
+
+  /** Tell every connected worker what the primary sees. A closed channel is not an error here. */
+  const broadcast = () => {
+    const message = { type: SUPERVISOR_MESSAGE_TYPE, snapshot: snapshot() };
+
+    for (const live of Object.values(cluster.workers ?? {})) {
+      try {
+        if (live?.isConnected()) live.send(message);
+      } catch {
+        // the worker is on its way out; the next exit event re-broadcasts
+      }
+    }
   };
 
   const liveWorkers = () =>
@@ -179,12 +209,44 @@ export function runSupervisor(options: SupervisorOptions): void {
     pendingRestarts.clear();
   };
 
+  const setState = (slot: number, state: WorkerSlotState) => {
+    slotState.set(slot, state);
+    broadcast();
+  };
+
+  const firstFreeSlot = (): number => {
+    const taken = new Set(slotOfWorker.values());
+
+    for (let i = 1; ; i += 1) {
+      if (!taken.has(i)) return i;
+    }
+  };
+
+  const forkOne = (slot: number) => {
+    const worker = cluster.fork({ [APP_WORKER_ID_ENV]: String(slot) });
+
+    slotOfWorker.set(worker.id, slot);
+    slotState.set(slot, "starting");
+    log("info", "server.worker_started", { workerId: slot });
+  };
+
+  cluster.on("listening", (worker) => {
+    const slot = slotOfWorker.get(worker.id);
+
+    if (slot !== undefined) setState(slot, "up");
+  });
+
   cluster.on("exit", (worker, code, signal) => {
+    const slot = slotOfWorker.get(worker.id);
+
+    slotOfWorker.delete(worker.id);
     log(stopping ? "info" : "warning", "server.worker_exited", {
-      workerId: worker.id,
+      workerId: slot ?? worker.id,
       code,
       signal
     });
+
+    if (slot !== undefined) setState(slot, "restarting");
 
     if (stopping) {
       if (code !== 0) dirtyExit = true;
@@ -225,10 +287,15 @@ export function runSupervisor(options: SupervisorOptions): void {
       deathsInWindow: deaths.length
     });
 
+    const restartSlot = slot ?? firstFreeSlot();
+
     const timer = setTimeout(() => {
       pendingRestarts.delete(timer);
 
-      if (!stopping) forkOne();
+      if (stopping) return;
+
+      forkOne(restartSlot);
+      broadcast();
     }, delayMs);
 
     pendingRestarts.add(timer);
@@ -253,8 +320,8 @@ export function runSupervisor(options: SupervisorOptions): void {
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
 
-  for (let i = 0; i < count; i += 1) {
-    forkOne();
+  for (let i = 1; i <= count; i += 1) {
+    forkOne(i);
   }
 
   log("info", "server.supervisor_started", { count });

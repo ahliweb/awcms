@@ -44,6 +44,7 @@
  *   authentication decision.
  */
 import { safeErrorDetail } from "../logging/error-sanitizer";
+import { currentWorkerId } from "../server/supervisor-status";
 
 export type MetricLabels = Record<string, string>;
 
@@ -776,6 +777,20 @@ function filterLabels(name: MetricName, labels: MetricLabels): MetricLabels {
     if (Object.prototype.hasOwnProperty.call(labels, key)) {
       filtered[key] = labels[key]!;
     }
+  }
+
+  // Issue #1506 (ADR-0172): every series a supervised worker records carries
+  // the worker slot, so per-process gauges (pool, work-class gates) from
+  // different processes are distinguishable instead of overwriting one
+  // another. Injected HERE, not declared per metric: it is process identity,
+  // never call-site data, and it overrides a same-named key a caller might
+  // pass. A small decimal (at most the node's vCPU count distinct values), so
+  // it multiplies each metric's cardinality by at most N. Absent on the
+  // default one-process boot: label sets are unchanged there.
+  const workerId = currentWorkerId();
+
+  if (workerId !== undefined) {
+    filtered.workerId = workerId;
   }
 
   return filtered;
