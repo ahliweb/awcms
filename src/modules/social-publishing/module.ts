@@ -214,6 +214,19 @@ export const socialPublishingModule = defineModule({
         "Switch automatic publishing and the approval requirement for this tenant (high-risk, audited at warning)"
     }
   ],
+  environment: {
+    rules: [
+      // ADR-0174 slice S2; moved from the central RULES by Issue #1466. The
+      // Facebook exchange switch (default off, refused in production until Meta
+      // app review, Q10; the cross-rule stays in validate-env.ts) and the public
+      // Meta app id. The token job's own login (SOCIAL_TOKEN_DATABASE_URL) stays
+      // central beside the other dedicated-role logins, and the app SECRET is
+      // deliberately not a rule: config:validate refuses it in the web
+      // application's environment.
+      { name: "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED", type: "bool" },
+      { name: "SOCIAL_META_APP_ID", type: "string" }
+    ]
+  },
   jobs: [
     {
       command: "bun run social-publishing:dispatch",

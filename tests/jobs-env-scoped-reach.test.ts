@@ -65,6 +65,10 @@ import {
   type ImportTrace
 } from "../scripts/lib/job-import-graph";
 import { stripComments } from "../scripts/lib/source-text";
+import {
+  isDescriptorFile,
+  stripEnvironmentDeclaration
+} from "../scripts/lib/module-environment";
 import { listModules } from "../src/modules";
 
 const packageScripts: Record<string, string> = JSON.parse(
@@ -94,6 +98,10 @@ function strippedSource(file: string): string {
   let source = sourceCache.get(file);
   if (source === undefined) {
     source = stripComments(readFileSync(file, "utf8"));
+    // A descriptor's `environment` block NAMES variables as data (Issue #1466);
+    // every job that imports `src/modules` reaches every descriptor, so those
+    // names are not reads. Anything read outside the block still counts.
+    if (isDescriptorFile(file)) source = stripEnvironmentDeclaration(source);
     sourceCache.set(file, source);
   }
   return source;

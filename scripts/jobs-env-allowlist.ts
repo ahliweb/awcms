@@ -90,6 +90,13 @@ import {
 } from "./env-contract-coverage-check.ts";
 import { resolveTargetEntry, traceImports } from "./lib/job-import-graph.ts";
 import { stripComments } from "./lib/source-text.ts";
+import { RULES } from "./lib/env-rules.ts";
+import { validateModuleEnvironment } from "./lib/module-environment.ts";
+import { listModules } from "../src/modules";
+import {
+  CENTRAL_COMPUTED_ENV_READS,
+  declaredInEnvExample
+} from "./env-contract-coverage-check.ts";
 
 const ROOT = process.cwd();
 const OUTPUT = "ops/awcms-jobs.env-global";
@@ -885,48 +892,7 @@ export type JobScopedSecret = {
   jobs: readonly { target: string; reason: string }[];
 };
 
-export const JOB_SCOPED: readonly JobScopedSecret[] = [
-  {
-    name: "PUSH_VAPID_PRIVATE_KEY",
-    reason:
-      "signs Web Push requests; a leaked key lets anyone push to every subscribed browser as this application",
-    jobs: [
-      {
-        target: "push:dispatch",
-        reason: "the only job that sends Web Push (signs each VAPID JWT)"
-      }
-    ]
-  },
-  {
-    name: "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
-    reason:
-      "the ring that encrypts the RFC 8291 auth secret at rest; whoever holds it can decrypt every stored subscription secret",
-    jobs: [
-      {
-        target: "push:dispatch",
-        reason: "decrypts the auth secret to encrypt each payload"
-      },
-      {
-        target: "push:auth-secret:backfill",
-        reason: "operator run: encrypts legacy plaintext auth secrets (#1089)"
-      },
-      {
-        target: "push:auth-secret:rekey",
-        reason: "operator run: re-encrypts under the new first key (#1098)"
-      }
-    ]
-  },
-  {
-    name: "PUSH_FCM_CREDENTIALS_BASE64",
-    reason:
-      "a Firebase service-account key; it authorises sending to every registered mobile device",
-    jobs: [
-      {
-        target: "push:dispatch",
-        reason: "mints the FCM access token for native-device deliveries"
-      }
-    ]
-  },
+export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
     reason:
@@ -1235,6 +1201,17 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
             ]
     }))
   )
+];
+
+/**
+ * Central entries plus the ones module descriptors declare
+ * (`environment.jobScoped`, Issue #1466). Both are read; a descriptor entry is
+ * held to the central ceiling by `validateDescriptorEnvironment`, which the gate
+ * and the generator run before anything is written.
+ */
+export const JOB_SCOPED: readonly JobScopedSecret[] = [
+  ...CENTRAL_JOB_SCOPED,
+  ...listModules().flatMap((module) => module.environment?.jobScoped ?? [])
 ];
 
 /**
@@ -1829,6 +1806,36 @@ export function scopedPairs(): { job: string; name: string }[] {
   );
 }
 
+/**
+ * The central ceiling over every module's `environment` declaration (Issue
+ * #1466): the facts about the central lists, the code and the filesystem are
+ * gathered here and handed to the pure `validateModuleEnvironment`.
+ */
+export async function validateDescriptorEnvironment(
+  reads: ReadonlyMap<string, string[]>,
+  envExampleNames: ReadonlySet<string>
+): Promise<string[]> {
+  const packageScripts = (
+    JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts;
+
+  return validateModuleEnvironment(listModules(), {
+    centralRuleNames: new Set(RULES.map((rule) => rule.name)),
+    centralScopedNames: new Set(CENTRAL_JOB_SCOPED.map((entry) => entry.name)),
+    webOnlyNames: new Set(WEB_ONLY.map((entry) => entry.name)),
+    toolingOnlyNames: new Set(TOOLING_ONLY.map((entry) => entry.name)),
+    globalSecretNames: new Set(GLOBAL_SECRETS.map((entry) => entry.name)),
+    centralComputed: CENTRAL_COMPUTED_ENV_READS,
+    envExampleNames,
+    reads,
+    packageScripts,
+    readSource: (file) => readIfPresent(path.join(ROOT, file)),
+    secretNamePattern: SECRET_NAME_PATTERN
+  });
+}
+
 /** Mistakes in the maps themselves, independent of the code. */
 export function validateJobScoped(
   reads: ReadonlyMap<string, string[]>
@@ -1902,7 +1909,16 @@ function readIfPresent(file: string): string | null {
 }
 
 async function main(): Promise<void> {
-  const problems = validateJobScoped(await collectEnvReads());
+  const allReads = await collectEnvReads();
+  const problems = [
+    ...validateJobScoped(allReads),
+    ...(await validateDescriptorEnvironment(
+      allReads,
+      declaredInEnvExample(
+        readFileSync(path.join(ROOT, ".env.example"), "utf8")
+      )
+    ))
+  ];
   if (problems.length > 0) {
     console.error(
       `jobs:env-allowlist FAILED — JOB_SCOPED is inconsistent:\n  ${problems.join("\n  ")}`

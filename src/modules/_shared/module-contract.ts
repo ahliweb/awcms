@@ -137,6 +137,46 @@ export type ModuleScreenPending = {
   reason: string;
 };
 
+/**
+ * One environment rule a module declares for a variable it owns (`4.15.0`,
+ * Issue #1466). Same vocabulary as the central rules in
+ * `scripts/validate-env.ts`, minus `required`: a module cannot make a deployment
+ * fail to boot on its own say-so, only the central rules can.
+ */
+export type ModuleEnvironmentRule = {
+  name: string;
+  type: "string" | "int" | "bool" | "url-postgres" | "url-http" | "enum";
+  values?: readonly string[];
+  min?: number;
+  /** A secret that may not hold a placeholder value in production. */
+  secret?: boolean;
+};
+
+/** A variable read through a computed expression no scan can see literally. */
+export type ModuleEnvironmentComputedRead = {
+  name: string;
+  /** Inside the module's own directory. */
+  file: string;
+  /** RegExp SOURCE matched against the file with comments stripped. */
+  needle: string;
+  reason: string;
+};
+
+/** A secret handed only to the named jobs; narrows, never widens. */
+export type ModuleEnvironmentJobScopedSecret = {
+  name: string;
+  reason: string;
+  jobs: readonly { target: string; reason: string }[];
+};
+
+export type ModuleEnvironmentContract = {
+  rules?: ModuleEnvironmentRule[];
+  /** `.env.example`-style lines for variables the module owns. */
+  exampleFragment?: string;
+  computedReads?: ModuleEnvironmentComputedRead[];
+  jobScoped?: ModuleEnvironmentJobScopedSecret[];
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -420,6 +460,16 @@ export type ModuleDescriptor = {
    * chain must not cycle. Omitting it keeps the positional order.
    */
   registerAfter?: string;
+  /**
+   * Environment rules, `.env.example` fragment, computed reads and job scoping
+   * for the variables this module owns (`4.15.0`, Issue #1466). Read by
+   * `config:validate`, `config:env:coverage:check` and `jobs:env-allowlist`
+   * together with the central lists, under a central ceiling checked by
+   * `scripts/lib/module-environment.ts`: add or narrow only; the global
+   * forbidden list, deny-lists and the dedicated-role job class stay central.
+   * Omitting it changes nothing.
+   */
+  environment?: ModuleEnvironmentContract;
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1567,6 +1617,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.15.0` (Issue #1466) — added the optional `ModuleDescriptor.environment`
+ * (`rules`, `exampleFragment`, `computedReads`, `jobScoped`). MINOR: purely
+ * additive; omitting it means "the central lists decide", which every existing
+ * module meant.
+ *
  * `4.14.0` (Issue #1465) — added the optional `ModuleDescriptor.registerAfter`
  * (the key of the module this one follows in the registry). MINOR: purely
  * additive; omitting it means "positional order in `index.ts`", which every
@@ -1634,7 +1689,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.14.0";
+export const MODULE_CONTRACT_VERSION = "4.15.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

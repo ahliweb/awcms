@@ -243,6 +243,17 @@ export const emailModule = defineModule({
       "awcms.email.message.cancelled"
     ]
   },
+  environment: {
+    rules: [
+      // Advisory SPF/DKIM/DMARC evidence of tenant senders (Issue #1479);
+      // moved from the central RULES by Issue #1466. Read by
+      // domain/email-sender-dns.ts. The sender-verify job's own login
+      // (EMAIL_SENDERS_VERIFY_DATABASE_URL) stays central: it is a
+      // dedicated-role login.
+      { name: "EMAIL_SENDER_DNS_EVIDENCE_ENABLED", type: "bool" },
+      { name: "EMAIL_SENDER_DKIM_SELECTORS", type: "string" }
+    ]
+  },
   jobs: [
     {
       command: "bun run email:dispatch",

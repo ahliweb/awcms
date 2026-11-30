@@ -88,6 +88,58 @@ export const pushDeliveryModule = defineModule({
       requiredPermission: "push_delivery.diagnostics.read"
     }
   ],
+  environment: {
+    rules: [
+      { name: "PUSH_SEND_MAX_RETRIES", type: "int", min: 0 },
+      { name: "PUSH_SEND_TIMEOUT_MS", type: "int", min: 1 }
+    ],
+    // Secrets narrowed to the jobs that read them (Issue #1120); moved from the
+    // central JOB_SCOPED table by Issue #1466.
+    jobScoped: [
+      {
+        name: "PUSH_VAPID_PRIVATE_KEY",
+        reason:
+          "signs Web Push requests; a leaked key lets anyone push to every subscribed browser as this application",
+        jobs: [
+          {
+            target: "push:dispatch",
+            reason: "the only job that sends Web Push (signs each VAPID JWT)"
+          }
+        ]
+      },
+      {
+        name: "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
+        reason:
+          "the ring that encrypts the RFC 8291 auth secret at rest; whoever holds it can decrypt every stored subscription secret",
+        jobs: [
+          {
+            target: "push:dispatch",
+            reason: "decrypts the auth secret to encrypt each payload"
+          },
+          {
+            target: "push:auth-secret:backfill",
+            reason:
+              "operator run: encrypts legacy plaintext auth secrets (#1089)"
+          },
+          {
+            target: "push:auth-secret:rekey",
+            reason: "operator run: re-encrypts under the new first key (#1098)"
+          }
+        ]
+      },
+      {
+        name: "PUSH_FCM_CREDENTIALS_BASE64",
+        reason:
+          "a Firebase service-account key; it authorises sending to every registered mobile device",
+        jobs: [
+          {
+            target: "push:dispatch",
+            reason: "mints the FCM access token for native-device deliveries"
+          }
+        ]
+      }
+    ]
+  },
   jobs: [
     {
       command: "bun run push:auth-secret:backfill",
