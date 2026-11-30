@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 296   |
+| Migrations                          | 298   |
 | `awcms_*` tables                    | 279   |
 | Tables with `FORCE` RLS             | 260   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 934   |
+| Test files                          | 935   |
 | Route files                         | 699   |
 | ADR                                 | 348   |
 
@@ -361,6 +361,8 @@
 | 294 | `sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql`       |
 | 295 | `sql/428_awcms_social_dispatch_session_timeouts.sql`                   |
 | 296 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
+| 297 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
+| 298 | `sql/443_awcms_session_step_up_method.sql`                             |
 
 ### Tables & Row-Level Security
 
@@ -652,7 +654,7 @@
 | ------------- | ---------- |
 | `(root)`      | 689        |
 | `e2e`         | 33         |
-| `integration` | 210        |
+| `integration` | 211        |
 | `unit`        | 2          |
 
 ### Routes
