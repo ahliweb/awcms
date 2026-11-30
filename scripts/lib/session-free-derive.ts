@@ -19,17 +19,20 @@
  *
  * 1. the operation carries `security: []` AND the explicit
  *    `x-awcms-session-free` marker (a bare `security: []` derives nothing);
- * 2. the operationId is on the central `ALLOWED_PUBLIC_OPERATIONS` list (the
- *    reviewed approval of "this operation may be public" stays central);
+ * 2. the operationId is on the central `ALLOWED_PUBLIC_OPERATIONS` list AND the
+ *    central `SESSION_FREE_APPROVED_OPERATIONS` map binds that operationId to the
+ *    exact `METHOD /api/v1/path` (so the path itself is visible in a central
+ *    file and a re-pointed operation is refused);
  * 3. the method carries a body (POST/PUT/PATCH/DELETE) and the reason is a
  *    substantive sentence;
- * 4. the path is under `/api/v1/`, made of literal lowercase segments and single
- *    `{param}` segments only (no wildcard, no empty segment, no traversal) and
- *    is outside the central forbidden prefixes (authentication, setup, node
- *    sync, OMES worker, admin and governance namespaces);
- * 5. the fragment is not one of the central-only fragments (`foundation`,
- *    `identity-access`, `tenant-admin`, `sync-storage`, `omes-control`,
- *    `module-management`) whose session-free entries stay on the central list;
+ * 4. the FIRST segment after `/api/v1/` is a literal on the central allow-list of
+ *    public namespaces (`SESSION_FREE_NAMESPACES`); the rest are literal
+ *    lowercase segments or single `{param}` segments (no wildcard, empty segment
+ *    or traversal); the forbidden prefixes stay as a second layer;
+ * 5. only the fragments on the central `SESSION_FREE_FRAGMENTS` allow-list can
+ *    derive anything (every other fragment, including all central-only ones,
+ *    cannot); the pattern must have its OWN route and must not overlap ANY other
+ *    route template (a `{param}` cannot swallow a sensitive neighbour);
  * 6. method+path (parameter names normalised) is unique across fragments and
  *    does not duplicate a central entry (the central list is passed in).
  *
@@ -52,15 +55,58 @@ export type FragmentDoc = {
 export const SESSION_FREE_MARKER = "x-awcms-session-free";
 export const MIN_SESSION_FREE_REASON = 30;
 
-/** Fragments whose session-free entries stay central, never derived. */
-export const CENTRAL_ONLY_FRAGMENTS: readonly string[] = [
-  "foundation",
-  "identity-access",
-  "tenant-admin",
-  "sync-storage",
-  "omes-control",
-  "module-management"
+/**
+ * The ONLY fragments that may derive a session-free endpoint (an allow-list, so
+ * a new or sensitive fragment derives nothing until a reviewer adds it here).
+ */
+export const SESSION_FREE_FRAGMENTS: readonly string[] = [
+  "comments",
+  "newsletter",
+  "visitor-analytics",
+  "website-engagement",
+  "telegram-delivery",
+  "telegram-engagement",
+  "email",
+  "whatsapp-delivery"
 ];
+
+/** The public namespaces (first segment after /api/v1/) a derived path may live in. */
+export const SESSION_FREE_NAMESPACES: readonly string[] = [
+  "comments",
+  "newsletter",
+  "analytics",
+  "website-engagement",
+  "telegram",
+  "telegram-engagement",
+  "email",
+  "whatsapp"
+];
+
+/**
+ * Central approval, bound to the exact `METHOD path` the operation may be
+ * session-free on. Adding an entry here is the reviewed act; the fragment alone
+ * cannot do it.
+ */
+export const SESSION_FREE_APPROVED_OPERATIONS: Readonly<
+  Record<string, string>
+> = {
+  submitPublicComment: "POST /api/v1/comments",
+  editPublicComment: "PATCH /api/v1/comments/{id}",
+  submitPublicCommentReply: "POST /api/v1/comments/{id}/replies",
+  reportPublicComment: "POST /api/v1/comments/{id}/report",
+  requestPublicCommentDeletion: "POST /api/v1/comments/{id}/delete-request",
+  emailReceiveMailketingWebhook:
+    "POST /api/v1/email/webhooks/mailketing/{token}",
+  newsletterSubscribe: "POST /api/v1/newsletter/subscribe",
+  newsletterConfirm: "POST /api/v1/newsletter/confirm",
+  newsletterUnsubscribe: "POST /api/v1/newsletter/unsubscribe",
+  receiveTelegramWebhook: "POST /api/v1/telegram/webhook",
+  telegramEngagementWebhook:
+    "POST /api/v1/telegram-engagement/webhooks/{callbackToken}",
+  analyticsCollect: "POST /api/v1/analytics/collect",
+  websiteEngagementSubmit: "POST /api/v1/website-engagement/submissions",
+  receiveWhatsappMetaWebhook: "POST /api/v1/whatsapp/webhooks/meta/{token}"
+};
 
 /** Namespaces a fragment can never make session-free. */
 export const FORBIDDEN_PATH_PREFIXES: readonly string[] = [
@@ -98,7 +144,14 @@ function pathProblem(path: string): string | null {
 
   if (forbidden) return `is under the central forbidden prefix ${forbidden}`;
 
-  for (const segment of path.slice(1).split("/")) {
+  const segments = path.slice(1).split("/");
+  const namespace = segments[2];
+
+  if (namespace === undefined || !SESSION_FREE_NAMESPACES.includes(namespace)) {
+    return `has a first segment "${String(namespace)}" outside the central public namespaces`;
+  }
+
+  for (const segment of segments) {
     if (!SEGMENT.test(segment)) {
       return `has a segment "${segment}" that is not a literal or a single {param}`;
     }
@@ -107,11 +160,47 @@ function pathProblem(path: string): string | null {
   return null;
 }
 
+export type DeriveOptions = {
+  approvals?: Readonly<Record<string, string>>;
+  fragmentAllowList?: readonly string[];
+  /** Every API route template, `:name` or `{name}` for a parameter segment. */
+  routeTemplates?: readonly string[];
+};
+
+function normaliseTemplate(template: string): string {
+  return template
+    .replace(/\{[^}]+\}/g, ":_")
+    .replace(/:[A-Za-z][A-Za-z0-9_]*/g, ":_");
+}
+
+const isParam = (segment: string): boolean =>
+  segment.startsWith(":") || segment.startsWith("{");
+
+/** Can one concrete path match BOTH templates? */
+export function templatesOverlap(a: string, b: string): boolean {
+  const left = a.split("/");
+  const right = b.split("/");
+
+  return (
+    left.length === right.length &&
+    left.every(
+      (segment, index) =>
+        segment === right[index] ||
+        isParam(segment) ||
+        isParam(right[index] ?? "")
+    )
+  );
+}
+
 export function deriveSessionFreeEndpoints(
   fragments: readonly FragmentDoc[],
   allowedPublicOperations: ReadonlySet<string>,
-  centralKeys: ReadonlySet<string> = new Set()
+  centralKeys: ReadonlySet<string> = new Set(),
+  options: DeriveOptions = {}
 ): { entries: SessionFreeDerived[]; problems: string[] } {
+  const approvals = options.approvals ?? SESSION_FREE_APPROVED_OPERATIONS;
+  const fragmentAllowList = options.fragmentAllowList ?? SESSION_FREE_FRAGMENTS;
+  const routes = options.routeTemplates ?? [];
   const entries: SessionFreeDerived[] = [];
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -120,6 +209,22 @@ export function deriveSessionFreeEndpoints(
     a.fragment.localeCompare(b.fragment)
   )) {
     for (const [path, operations] of Object.entries(doc.paths ?? {})) {
+      for (const lower of Object.keys(operations)) {
+        const operation = operations[lower] as
+          Record<string, unknown> | undefined;
+
+        if (
+          operation &&
+          typeof operation === "object" &&
+          SESSION_FREE_MARKER in operation &&
+          !(BODY_METHODS as readonly string[]).includes(lower.toUpperCase())
+        ) {
+          problems.push(
+            `${doc.fragment}: ${lower.toUpperCase()} ${path} (${SESSION_FREE_MARKER}) is on a method that carries no body; the marker only applies to POST/PUT/PATCH/DELETE.`
+          );
+        }
+      }
+
       for (const method of BODY_METHODS) {
         const operation = operations[method.toLowerCase()] as
           Record<string, unknown> | undefined;
@@ -132,9 +237,9 @@ export function deriveSessionFreeEndpoints(
         };
         const reason = operation[SESSION_FREE_MARKER];
 
-        if (CENTRAL_ONLY_FRAGMENTS.includes(doc.fragment)) {
+        if (!fragmentAllowList.includes(doc.fragment)) {
           fail(
-            `is in a central-only fragment; its session-free entries stay in SESSION_FREE_BODY_ENDPOINTS.`
+            `is in a fragment that may not derive session-free endpoints (SESSION_FREE_FRAGMENTS is an allow-list); its entries stay in SESSION_FREE_BODY_ENDPOINTS.`
           );
           continue;
         }
@@ -159,6 +264,13 @@ export function deriveSessionFreeEndpoints(
           continue;
         }
 
+        if (approvals[String(operationId)] !== `${method} ${path}`) {
+          fail(
+            `is not approved for exactly "${method} ${path}" in SESSION_FREE_APPROVED_OPERATIONS (the central approval is bound to the method and path).`
+          );
+          continue;
+        }
+
         if (
           typeof reason !== "string" ||
           reason.trim().length < MIN_SESSION_FREE_REASON
@@ -178,6 +290,25 @@ export function deriveSessionFreeEndpoints(
 
         const pattern = toPattern(path);
         const key = normalisedKey(method, pattern);
+        const normalised = pattern.replace(/:[A-Za-z][A-Za-z0-9]*/g, ":_");
+        const own = routes.filter(
+          (route) => normaliseTemplate(route) === normalised
+        );
+        const swallowed = routes.find(
+          (route) => templatesOverlap(pattern, route) && !own.includes(route)
+        );
+
+        if (routes.length > 0 && own.length === 0) {
+          fail("has no route file of its own.");
+          continue;
+        }
+
+        if (swallowed !== undefined) {
+          fail(
+            `would also exempt the different route "${swallowed}" (a {param} must not swallow another route).`
+          );
+          continue;
+        }
 
         if (centralKeys.has(key)) {
           fail("duplicates a central SESSION_FREE_BODY_ENDPOINTS entry.");

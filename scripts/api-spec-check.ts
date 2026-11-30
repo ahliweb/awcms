@@ -738,7 +738,7 @@ export function collectFragmentOwnershipProblems(
   return problems;
 }
 
-async function discoverRouteFiles(dir: string): Promise<string[]> {
+export async function discoverRouteFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   const files: string[] = [];
 

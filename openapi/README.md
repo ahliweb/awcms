@@ -130,15 +130,18 @@ DERIVED from the fragments: an operation carries `security: []` **and**
 `src/lib/security/session-free-derived.generated.ts` (the middleware cannot read
 YAML at runtime). `api:session-free:check` (in `bun run check`) fails when that
 file is not exactly what the fragments produce. Central ceiling, in
-`scripts/lib/session-free-derive.ts`: the marker is required (a bare
-`security: []` derives nothing), the operationId must be on the central
-`ALLOWED_PUBLIC_OPERATIONS`, the method must carry a body, the reason must be a
-real sentence, the path must be literal segments and single `{param}` segments
-under `/api/v1/` outside the forbidden namespaces (`/auth`, `/setup`, `/sync`,
-`/omes`, `/admin`, `/access`, ...), the fragment must not be central-only
-(`foundation`, `identity-access`, `tenant-admin`, `sync-storage`, `omes-control`,
-`module-management`), and the entry must be unique and not repeat a central one.
-The non-public entries (HMAC, machine credential, enrolment token, retired) and
+`scripts/lib/session-free-derive.ts` (hardened after the independent security
+audit): the marker is required (a bare `security: []` derives nothing, and the
+marker on a method with no body is a problem); the operationId must be on the
+central `ALLOWED_PUBLIC_OPERATIONS` AND in the central
+`SESSION_FREE_APPROVED_OPERATIONS`, which binds it to the exact `METHOD /api/v1/path`;
+only fragments on the `SESSION_FREE_FRAGMENTS` allow-list can derive; the FIRST
+path segment must be a literal on the `SESSION_FREE_NAMESPACES` allow-list (a
+`{param}` can never be the namespace), the rest literal or single `{param}`
+segments, with the forbidden prefixes kept as a second layer; the pattern must
+have its OWN route and must not overlap ANY other route template (so a `{param}`
+cannot swallow a sensitive neighbour); and the entry must be unique and not repeat
+a central one. The non-public entries (HMAC, machine credential, enrolment token, retired) and
 the authentication, setup, sync and OMES entries stay on the central list in
 `api-body-auth-boundary.ts`. The `api:spec:check` parity rule is unchanged and
 reads the merged list. Moved: comments (5), newsletter (3), analytics collect,

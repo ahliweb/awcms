@@ -11,7 +11,11 @@ import prettier from "prettier";
 import { parse } from "yaml";
 
 import { CENTRAL_SESSION_FREE_BODY_ENDPOINTS } from "../src/lib/security/api-body-auth-boundary";
-import { ALLOWED_PUBLIC_OPERATIONS } from "./api-spec-check";
+import {
+  ALLOWED_PUBLIC_OPERATIONS,
+  discoverRouteFiles,
+  routeFileToTemplate
+} from "./api-spec-check";
 import {
   deriveSessionFreeEndpoints,
   GENERATED_PATH,
@@ -41,6 +45,12 @@ export function centralKeys(): Set<string> {
   );
 }
 
+export async function routeTemplates(): Promise<string[]> {
+  const files = await discoverRouteFiles(path.resolve("src/pages/api/v1"));
+
+  return files.map(routeFileToTemplate);
+}
+
 export async function build(): Promise<{
   text: string;
   problems: string[];
@@ -49,7 +59,8 @@ export async function build(): Promise<{
   const { entries, problems } = deriveSessionFreeEndpoints(
     loadFragments(),
     ALLOWED_PUBLIC_OPERATIONS,
-    centralKeys()
+    centralKeys(),
+    { routeTemplates: await routeTemplates() }
   );
   const text = await prettier.format(renderGenerated(entries), {
     ...((await prettier.resolveConfig(GENERATED_PATH)) ?? {}),
