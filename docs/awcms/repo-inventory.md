@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 301   |
-| `awcms_*` tables                    | 280   |
-| Tables with `FORCE` RLS             | 261   |
+| Migrations                          | 303   |
+| `awcms_*` tables                    | 281   |
+| Tables with `FORCE` RLS             | 262   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 959   |
+| Test files                          | 963   |
 | Route files                         | 708   |
 | ADR                                 | 350   |
 
@@ -365,7 +365,9 @@
 | 298 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
 | 299 | `sql/443_awcms_session_step_up_method.sql`                             |
 | 300 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
-| 301 | `sql/468_awcms_email_test_send.sql`                                    |
+| 301 | `sql/460_awcms_email_senders_verify_role.sql`                          |
+| 302 | `sql/461_awcms_email_sender_dns_evidence.sql`                          |
+| 303 | `sql/468_awcms_email_test_send.sql`                                    |
 
 ### Tables & Row-Level Security
 
@@ -463,6 +465,7 @@
 | `awcms_email_delivery_attempts`                | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
 | `awcms_email_messages`                         | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
 | `awcms_email_provider_events`                  | `sql/379_awcms_email_provider_events_quarantine.sql`       | yes | yes   |
+| `awcms_email_sender_dns_evidence`              | `sql/461_awcms_email_sender_dns_evidence.sql`              | yes | yes   |
 | `awcms_email_sender_policies`                  | `sql/346_awcms_email_sender_routing.sql`                   | yes | yes   |
 | `awcms_email_suppression_list`                 | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
 | `awcms_email_templates`                        | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
@@ -656,9 +659,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 706        |
+| `(root)`      | 709        |
 | `e2e`         | 34         |
-| `integration` | 217        |
+| `integration` | 218        |
 | `unit`        | 2          |
 
 ### Routes
