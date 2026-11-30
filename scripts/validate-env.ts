@@ -1969,6 +1969,25 @@ export function validateEnv(
     );
   }
 
+  // Kunci hash IP (#1577, ADR-0172 Keputusan 3.2): tanpa `AUTH_IP_HASH_SECRET`
+  // (atau berisi placeholder) tiap proses membangkitkan kunci efemeralnya
+  // sendiri (`client-fingerprint.ts`), sehingga `ipHash` yang sama berbeda di
+  // tiap instance/proses. Dengan lebih dari satu instance efektif itu
+  // gagal-tertutup; satu instance tetap seperti sebelumnya (hanya peringatan
+  // runtime).
+  if (instanceCount > 1) {
+    const ipHashSecret = (env.AUTH_IP_HASH_SECRET ?? "").trim();
+
+    if (
+      ipHashSecret === "" ||
+      PLACEHOLDER_SECRETS.has(ipHashSecret.toLowerCase())
+    ) {
+      problems.push(
+        `APP_INSTANCE_COUNT x APP_PROCESS_COUNT = ${instanceCount} (lebih dari satu instance efektif) tetapi AUTH_IP_HASH_SECRET kosong/placeholder: tiap proses memakai kunci hash IP acaknya sendiri sehingga ipHash tidak sebanding antar instance. Set nilai rahasia yang sama untuk semua instance (#1577, ADR-0172).`
+      );
+    }
+  }
+
   // `TRUSTED_PROXY_HOP_COUNT` hanya berarti bila headernya dipercaya sama
   // sekali. Menyetelnya sambil `TRUSTED_PROXY_ENABLED=false` adalah operator
   // yang mengira sudah menyetel sesuatu — persis kelas kesalahan yang
