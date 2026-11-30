@@ -239,17 +239,15 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // recorded follow-up; until then both are reachable only through the API.
   "hr_workforce.attendance_evidence.read",
   "hr_workforce.geolocation_evidence.configure",
-  // channel_accounts (3 of 6 still unscreened) — ADR-0148 / Issue #1140. The
-  // connection manager (#1154) screens `accounts.read`, `accounts.revoke` and
-  // `credentials.manage` (/admin/channel-accounts and its detail). The three
-  // below are the recorded remainder: registering/enabling an account and the
-  // OAuth/device connect wizard need a provider connector that does not exist
-  // yet (`POST /connections/oauth/start` answers PROVIDER_ADAPTER_UNAVAILABLE);
-  // recording a capability grant needs an evidence form with a review step; and
-  // assigning operators needs a person picker. Each is a screen of its own.
-  "channel_accounts.accounts.create",
-  "channel_accounts.assignments.assign",
-  "channel_accounts.capabilities.configure",
+  // channel_accounts — ADR-0148 / Issue #1140. The connection manager (#1154)
+  // screens `accounts.read`, `accounts.revoke`, `credentials.manage` (the list
+  // and detail screens), and now the three non-OAuth write forms:
+  // `accounts.create` (register a token or device account, on the list),
+  // `assignments.assign` (who may operate the account and its access mode) and
+  // `capabilities.configure` (the evidence form with a review step), both on the
+  // detail. Nothing of channel_accounts remains here except the risk
+  // acknowledgements and the webhook entries below; the OAuth connect wizard is
+  // not a permission of its own and waits for a provider connector (#1473).
   // channel_accounts risk acknowledgements (3) — Issue #1142, ADR-0148 section
   // 7. API-first: the text, the acknowledgement, its revocation and the device
   // attestation are complete (`/risk-acknowledgements`, `/accounts/{id}/attest-device`).

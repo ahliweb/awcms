@@ -12425,3 +12425,208 @@ msgstr "Anda tidak memiliki izin untuk meninjau penggabungan."
 
 msgid "You may read this lead's conversions but not record or reverse one."
 msgstr "Anda dapat membaca konversi prospek ini tetapi tidak dapat mencatat atau membaliknya."
+
+msgid "Account type"
+msgstr "Jenis akun"
+
+msgid "Add a person"
+msgstr "Tambah orang"
+
+msgid "Add person"
+msgstr "Tambah orang"
+
+msgid "A granted capability needs an evidence kind and a reference."
+msgstr "Kemampuan yang diberikan memerlukan jenis bukti dan referensi."
+
+msgid "An owner answers for the account and can change who has access. An operator uses it. A viewer only sees it."
+msgstr "Pemilik bertanggung jawab atas akun dan dapat mengubah siapa yang punya akses. Operator memakainya. Pelihat hanya melihatnya."
+
+msgid "A reference only: a review id, a contract number or the hash of the granted scope list. Never paste a token or a password here; it is shown in the table above."
+msgstr "Hanya referensi: id tinjauan, nomor kontrak, atau hash daftar scope yang diberikan. Jangan pernah menempelkan token atau kata sandi di sini; isinya tampil di tabel di atas."
+
+msgid "Assigned people"
+msgstr "Orang yang ditugaskan"
+
+msgid "Assigned people only"
+msgstr "Hanya orang yang ditugaskan"
+
+msgid "Assigned people only: only the people listed below, and administrators who may assign people, can see this account."
+msgstr "Hanya orang yang ditugaskan: hanya orang yang tercantum di bawah, dan administrator yang boleh menugaskan orang, yang dapat melihat akun ini."
+
+msgid "Back to edit"
+msgstr "Kembali ke penyuntingan"
+
+msgid "Check what will be recorded, then confirm."
+msgstr "Periksa apa yang akan dicatat, lalu konfirmasi."
+
+msgid "Choose a capability"
+msgstr "Pilih kemampuan"
+
+msgid "Choose a capability first."
+msgstr "Pilih kemampuan terlebih dahulu."
+
+msgid "Choose an account type"
+msgstr "Pilih jenis akun"
+
+msgid "Choose an account type first."
+msgstr "Pilih jenis akun terlebih dahulu."
+
+msgid "Choose a person"
+msgstr "Pilih orang"
+
+msgid "Choose a person first."
+msgstr "Pilih orang terlebih dahulu."
+
+msgid "Confirm and record"
+msgstr "Konfirmasi dan catat"
+
+msgid "Could not change who can see the account. Please try again."
+msgstr "Tidak dapat mengubah siapa yang dapat melihat akun. Silakan coba lagi."
+
+msgid "Could not change who has access. Please try again."
+msgstr "Tidak dapat mengubah siapa yang punya akses. Silakan coba lagi."
+
+msgid "Could not record the capability. Please try again."
+msgstr "Tidak dapat mencatat kemampuan. Silakan coba lagi."
+
+msgid "Could not register the account. Please try again."
+msgstr "Tidak dapat mendaftarkan akun. Silakan coba lagi."
+
+msgid "Could not remove the person. Please try again."
+msgstr "Tidak dapat menghapus orang itu. Silakan coba lagi."
+
+msgid "{count} person"
+msgid_plural "{count} people"
+msgstr[0] "{count} orang"
+
+msgid "Enter the identity and a display name."
+msgstr "Isi identitas dan nama tampilan."
+
+msgid "Evidence kind"
+msgstr "Jenis bukti"
+
+msgid "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
+msgstr "Untuk akun yang membawa kredensialnya sendiri (kunci perangkat atau token), tanpa masuk ke penyedia. Mendaftar mencatat akun sebagai tertunda: akun belum terhubung sampai konektor memverifikasinya. Kredensial tidak diisi di sini; tulis di halaman akun itu sendiri, yang hanya dapat ditulis."
+
+msgid "Make a person an owner of the account before restricting it to its assigned people."
+msgstr "Jadikan seseorang pemilik akun sebelum membatasinya hanya untuk orang yang ditugaskan."
+
+msgid "More people are eligible than this list shows. Showing the first {count} by name."
+msgstr "Lebih banyak orang yang memenuhi syarat daripada yang ditampilkan daftar ini. Menampilkan {count} pertama menurut nama."
+
+msgid "Nobody else is eligible: a person must be active, hold the permission to view channel accounts, and cover this account's business scope."
+msgstr "Tidak ada orang lain yang memenuhi syarat: seseorang harus aktif, memegang izin melihat akun kanal, dan mencakup lingkup bisnis akun ini."
+
+msgid "Nobody is assigned. Only administrators who may assign people can see this account."
+msgstr "Belum ada yang ditugaskan. Hanya administrator yang boleh menugaskan orang yang dapat melihat akun ini."
+
+msgid "None needed for this decision"
+msgstr "Tidak diperlukan untuk keputusan ini"
+
+msgid "not available"
+msgstr "tidak tersedia"
+
+msgid "Not available"
+msgstr "Tidak tersedia"
+
+msgid "Opening this account to the whole tenant widens who can send as it. Type {name} to confirm."
+msgstr "Membuka akun ini untuk seluruh tenant memperluas siapa yang dapat mengirim sebagai akun ini. Ketik {name} untuk mengonfirmasi."
+
+msgid "Open to the whole tenant: anyone who holds the permission can see and use this account."
+msgstr "Terbuka untuk seluruh tenant: siapa pun yang memegang izin dapat melihat dan memakai akun ini."
+
+msgid "Operator"
+msgstr "Operator"
+
+msgid "People with access"
+msgstr "Orang yang punya akses"
+
+msgid "Record capability evidence"
+msgstr "Catat bukti kemampuan"
+
+msgid "Record evidence"
+msgstr "Catat bukti"
+
+msgid "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail."
+msgstr "Mencatat kemampuan tidak membuatnya dapat dipakai dengan sendirinya: setiap pemakaian diperiksa ulang terhadap apa yang ditawarkan penyedia, bukti, status akun, dan otorisasinya. Kemampuan yang tidak ditawarkan penyedia tetap tercantum tetapi tidak dapat dipilih. Ini dicatat di jejak audit."
+
+msgid "Register account"
+msgstr "Daftarkan akun"
+
+msgid "Register a token or device account"
+msgstr "Daftarkan akun token atau perangkat"
+
+msgid "Role of {name}"
+msgstr "Peran {name}"
+
+msgid "Save role"
+msgstr "Simpan peran"
+
+msgid "Save visibility"
+msgstr "Simpan keterlihatan"
+
+msgid "Since"
+msgstr "Sejak"
+
+msgid "That identity is not in the form this account type uses."
+msgstr "Identitas itu bukan dalam bentuk yang dipakai jenis akun ini."
+
+msgid "That is already the current setting."
+msgstr "Itu sudah menjadi pengaturan saat ini."
+
+msgid "That person is not in this tenant."
+msgstr "Orang itu tidak ada di tenant ini."
+
+msgid "The account was registered. It stays pending until a connector verifies it. Store its credential below if it needs one."
+msgstr "Akun didaftarkan. Akun tetap tertunda sampai konektor memverifikasinya. Simpan kredensialnya di bawah bila diperlukan."
+
+msgid "The capability was recorded. Recording it does not make it usable by itself; the row below shows whether it is usable now."
+msgstr "Kemampuan dicatat. Pencatatan tidak membuatnya dapat dipakai dengan sendirinya; baris di bawah menunjukkan apakah kini dapat dipakai."
+
+msgid "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
+msgstr "Pemilik terakhir akun yang ditugaskan tidak dapat dihapus atau diturunkan. Jadikan orang lain pemilik terlebih dahulu."
+
+msgid "The person no longer has access to this account."
+msgstr "Orang itu tidak lagi punya akses ke akun ini."
+
+msgid "The person's role on this account was changed."
+msgstr "Peran orang itu pada akun ini diubah."
+
+msgid "The person was added to this account."
+msgstr "Orang itu ditambahkan ke akun ini."
+
+msgid "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+msgstr "Pengenal akun ini dari penyedia sendiri (id perangkat, id bot, atau alamat pengirim). Ini bukan kredensial. Identitas yang sudah didaftarkan tenant lain ditolak."
+
+msgid "This account has more assigned people than this screen loads. The API lists the rest."
+msgstr "Akun ini punya lebih banyak orang yang ditugaskan daripada yang dimuat layar ini. API mencantumkan sisanya."
+
+msgid "This account type cannot be registered like that."
+msgstr "Jenis akun ini tidak dapat didaftarkan seperti itu."
+
+msgid "This capability cannot be recorded for this account: the provider does not offer it, or a restricted one needs a contract reference or written authorisation."
+msgstr "Kemampuan ini tidak dapat dicatat untuk akun ini: penyedia tidak menawarkannya, atau yang dibatasi memerlukan referensi kontrak atau otorisasi tertulis."
+
+msgid "This capability is restricted by the provider: only a contract reference or a written authorisation can unlock it."
+msgstr "Kemampuan ini dibatasi oleh penyedia: hanya referensi kontrak atau otorisasi tertulis yang dapat membukanya."
+
+msgid "This external account is already registered."
+msgstr "Akun eksternal ini sudah terdaftar."
+
+msgid "Type the account name to confirm"
+msgstr "Ketik nama akun untuk mengonfirmasi"
+
+msgid "Unavailable person"
+msgstr "Orang tidak tersedia"
+
+msgid "Viewer"
+msgstr "Pelihat"
+
+msgid "Who can see it"
+msgstr "Siapa yang dapat melihatnya"
+
+msgid "Who can see this account was changed."
+msgstr "Siapa yang dapat melihat akun ini diubah."
+
+msgid "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
+msgstr "Siapa yang boleh melihat dan mengoperasikan akun ini. Ini bersifat tambahan terhadap izin: seseorang tetap memerlukan izin untuk setiap tindakan. Perubahan dicatat di jejak audit."
