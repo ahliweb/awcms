@@ -1480,6 +1480,26 @@ export async function checkRuntimeRoleGrants(
       if (missing.length > 0) {
         underGranted.push(`${row.relname} (missing ${missing.join(", ")})`);
       }
+
+      // Default tenant-scoped table (#1625): the four DML verbs are required
+      // (above), but nothing BEYOND them may be held. TRUNCATE is not subject to
+      // row-level security, so one tenant context could empty every tenant's
+      // rows; TRIGGER/REFERENCES and column-level grants widen the surface the
+      // same way the narrowed branch already refuses.
+      const beyond: string[] = [];
+
+      if (row.trunc) beyond.push("TRUNCATE");
+      if (row.trig) beyond.push("TRIGGER");
+      if (row.refs) beyond.push("REFERENCES");
+      if (row.col_refs && !row.refs) beyond.push("column-level REFERENCES");
+      if (row.col_ins && !privileges.INSERT) beyond.push("column-level INSERT");
+      if (row.col_upd && !privileges.UPDATE) beyond.push("column-level UPDATE");
+
+      if (beyond.length > 0) {
+        overGranted.push(
+          `${row.relname} (tenant-scoped table holds privileges beyond SELECT/INSERT/UPDATE/DELETE: ${beyond.join(", ")})`
+        );
+      }
     }
 
     if (overGranted.length > 0 || underGranted.length > 0) {
@@ -1487,7 +1507,7 @@ export async function checkRuntimeRoleGrants(
 
       if (overGranted.length > 0) {
         parts.push(
-          `over-granted on global RLS-free or narrowed table(s): ${overGranted.join("; ")}`
+          `over-granted on global RLS-free, narrowed or tenant-scoped table(s): ${overGranted.join("; ")}`
         );
       }
 
