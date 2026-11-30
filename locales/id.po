@@ -12630,3 +12630,427 @@ msgstr "Siapa yang dapat melihat akun ini diubah."
 
 msgid "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
 msgstr "Siapa yang boleh melihat dan mengoperasikan akun ini. Ini bersifat tambahan terhadap izin: seseorang tetap memerlukan izin untuk setiap tindakan. Perubahan dicatat di jejak audit."
+
+msgid "One or more chosen accounts cannot be used by you for publishing."
+msgstr "Satu atau lebih akun yang dipilih tidak dapat Anda pakai untuk menerbitkan."
+
+msgid "None of the chosen accounts can publish this right now. Check each account's status, its publish capability and the provider's limits."
+msgstr "Tidak satu pun akun yang dipilih dapat menerbitkan ini saat ini. Periksa status tiap akun, kemampuan terbitnya, dan batas penyedianya."
+
+msgid "That image cannot be used. It must be a verified JPEG, PNG or WebP of this organisation, at most 10 MB, with a known rights status."
+msgstr "Gambar itu tidak dapat dipakai. Harus berupa JPEG, PNG, atau WebP terverifikasi milik organisasi ini, paling besar 10 MB, dengan status hak yang diketahui."
+
+msgid "The link must be a plain https address on a named host."
+msgstr "Tautan harus berupa alamat https biasa pada nama host yang jelas."
+
+msgid "Please check the form: a title, a caption and at least one account are required, and a time must be in the future."
+msgstr "Periksa formulir: judul, keterangan, dan setidaknya satu akun wajib diisi, dan waktu harus di masa depan."
+
+msgid "Social publishing is switched off on this deployment."
+msgstr "Penerbitan sosial dimatikan pada deployment ini."
+
+msgid "You may not publish."
+msgstr "Anda tidak boleh menerbitkan."
+
+msgid "Choose at least one account."
+msgstr "Pilih setidaknya satu akun."
+
+msgid "Could not save the publication. Please try again."
+msgstr "Penerbitan tidak dapat disimpan. Silakan coba lagi."
+
+msgid "New publication"
+msgstr "Penerbitan baru"
+
+msgid "Write one piece of content and choose the connected accounts it is published to."
+msgstr "Tulis satu konten dan pilih akun terhubung tempat konten itu diterbitkan."
+
+msgid "Back to the publications"
+msgstr "Kembali ke daftar penerbitan"
+
+msgid "You do not have permission to publish to social accounts."
+msgstr "Anda tidak memiliki izin untuk menerbitkan ke akun sosial."
+
+msgid "Social publishing is switched off on this deployment, so nothing can be published."
+msgstr "Penerbitan sosial dimatikan pada deployment ini, sehingga tidak ada yang dapat diterbitkan."
+
+msgid "Content and accounts"
+msgstr "Konten dan akun"
+
+msgid "This organisation requires approval. The publication waits until someone other than you approves it."
+msgstr "Organisasi ini mewajibkan persetujuan. Penerbitan menunggu sampai orang selain Anda menyetujuinya."
+
+msgid "This organisation does not require approval. The publication is released as soon as it is saved, at the time you choose."
+msgstr "Organisasi ini tidak mewajibkan persetujuan. Penerbitan dilepas begitu disimpan, pada waktu yang Anda pilih."
+
+msgid "At most {max} characters. It is never shortened to fit a provider; an account whose provider cannot carry it is refused."
+msgstr "Paling banyak {max} karakter. Keterangan tidak pernah dipotong agar muat di penyedia; akun yang penyedianya tidak dapat memuatnya ditolak."
+
+msgid "Link (optional)"
+msgstr "Tautan (opsional)"
+
+msgid "Image id from the media library (optional)"
+msgstr "ID gambar dari pustaka media (opsional)"
+
+msgid "The id of a verified image of this organisation (JPEG, PNG or WebP, at most 10 MB, rights status known). Its alt text and credit are copied with it."
+msgstr "ID gambar terverifikasi milik organisasi ini (JPEG, PNG, atau WebP, paling besar 10 MB, status hak diketahui). Teks alternatif dan kredit gambar ikut disalin."
+
+msgid "Publish to"
+msgstr "Terbitkan ke"
+
+msgid "There is no connected account you may use. Connect one under Channel accounts first."
+msgstr "Tidak ada akun terhubung yang boleh Anda pakai. Hubungkan satu akun di Akun kanal terlebih dahulu."
+
+msgid "Not available: the account is {status}."
+msgstr "Tidak tersedia: akun berstatus {status}."
+
+msgid "Not available: there is no publishing connector for this provider on this deployment."
+msgstr "Tidak tersedia: tidak ada konektor penerbitan untuk penyedia ini pada deployment ini."
+
+msgid "More accounts exist than this form lists. Channel accounts shows all of them."
+msgstr "Ada lebih banyak akun daripada yang ditampilkan formulir ini. Akun kanal menampilkan semuanya."
+
+msgid "Not before (optional)"
+msgstr "Tidak sebelum (opsional)"
+
+msgid "Your local time. It must be in the future and within a year. Nothing goes out before it, and nothing before the publication is approved."
+msgstr "Waktu lokal Anda. Harus di masa depan dan dalam satu tahun. Tidak ada yang terbit sebelum waktu itu, dan tidak ada yang terbit sebelum penerbitan disetujui."
+
+msgid "Save publication"
+msgstr "Simpan penerbitan"
+
+msgid "You cannot approve a publication you created."
+msgstr "Anda tidak dapat menyetujui penerbitan yang Anda buat sendiri."
+
+msgid "This publication is no longer in a state that allows that. Reload the page."
+msgstr "Penerbitan ini tidak lagi dalam keadaan yang mengizinkan hal itu. Muat ulang halaman."
+
+msgid "An account has already been tried, so the time can no longer change."
+msgstr "Sebuah akun sudah dicoba, sehingga waktu tidak dapat diubah lagi."
+
+msgid "That account has already published; it cannot be retried."
+msgstr "Akun itu sudah menerbitkan; tidak dapat dicoba ulang."
+
+msgid "That account is not in a state that can be retried."
+msgstr "Akun itu tidak dalam keadaan yang dapat dicoba ulang."
+
+msgid "Confirm that you checked the account before retrying an unknown outcome."
+msgstr "Konfirmasikan bahwa Anda sudah memeriksa akun sebelum mencoba ulang hasil yang tidak diketahui."
+
+msgid "That account has used all its attempts."
+msgstr "Akun itu sudah memakai seluruh percobaannya."
+
+msgid "That request was already used for a different change. Reload the page."
+msgstr "Permintaan itu sudah dipakai untuk perubahan lain. Muat ulang halaman."
+
+msgid "That publication or account is no longer available."
+msgstr "Penerbitan atau akun itu tidak tersedia lagi."
+
+msgid "Please check the value: a time must be in the future and within a year."
+msgstr "Periksa nilainya: waktu harus di masa depan dan dalam satu tahun."
+
+msgid "You may not do that."
+msgstr "Anda tidak boleh melakukan itu."
+
+msgid "Approve this publication? Its content is final, and it goes out to every chosen account as soon as its time arrives."
+msgstr "Setujui penerbitan ini? Kontennya final, dan terbit ke setiap akun yang dipilih begitu waktunya tiba."
+
+msgid "Cancel this publication? Accounts that have not published stop. Accounts that already published keep their post: it is not recalled."
+msgstr "Batalkan penerbitan ini? Akun yang belum menerbitkan berhenti. Akun yang sudah menerbitkan tetap memiliki kiriman itu: tidak ditarik kembali."
+
+msgid "Retry this account now?"
+msgstr "Coba ulang akun ini sekarang?"
+
+msgid "The outcome for this account is unknown, so the post may already exist. Retry only if you checked the account and it is not there. Retry anyway?"
+msgstr "Hasil untuk akun ini tidak diketahui, jadi kiriman mungkin sudah ada. Coba ulang hanya jika Anda sudah memeriksa akun dan kiriman itu tidak ada. Tetap coba ulang?"
+
+msgid "Remove the time? The publication may then go out as soon as it is approved."
+msgstr "Hapus waktu? Penerbitan kemudian dapat terbit begitu disetujui."
+
+msgid "Choose a time first."
+msgstr "Pilih waktu terlebih dahulu."
+
+msgid "Social publication"
+msgstr "Penerbitan sosial"
+
+msgid "The content, the per-account results and the actions of one social publication."
+msgstr "Konten, hasil per akun, dan tindakan satu penerbitan sosial."
+
+msgid "You do not have permission to view social publications."
+msgstr "Anda tidak memiliki izin untuk melihat penerbitan sosial."
+
+msgid "The publication could not be loaded right now. Please try again later."
+msgstr "Penerbitan tidak dapat dimuat saat ini. Silakan coba lagi nanti."
+
+msgid "That publication was not found."
+msgstr "Penerbitan itu tidak ditemukan."
+
+msgid "approval was not required"
+msgstr "persetujuan tidak diwajibkan"
+
+msgid "Started when: {trigger}"
+msgstr "Dimulai saat: {trigger}"
+
+msgid "Scheduled for"
+msgstr "Dijadwalkan untuk"
+
+msgid "As soon as approved"
+msgstr "Begitu disetujui"
+
+msgid "Refused because"
+msgstr "Ditolak karena"
+
+msgid "Content to review"
+msgstr "Konten untuk ditinjau"
+
+msgid "This is the content as it will be published. It is a snapshot and cannot be edited. To change it, cancel this publication and write a new one."
+msgstr "Inilah konten sebagaimana akan diterbitkan. Ini adalah salinan beku dan tidak dapat disunting. Untuk mengubahnya, batalkan penerbitan ini dan tulis yang baru."
+
+msgid "No link"
+msgstr "Tanpa tautan"
+
+msgid "Image"
+msgstr "Gambar"
+
+msgid "No image"
+msgstr "Tanpa gambar"
+
+msgid "Open the image"
+msgstr "Buka gambar"
+
+msgid "Image address not shown"
+msgstr "Alamat gambar tidak ditampilkan"
+
+msgid "{kb} KB"
+msgstr "{kb} KB"
+
+msgid "Alt text"
+msgstr "Teks alternatif"
+
+msgid "No alt text recorded"
+msgstr "Teks alternatif tidak tercatat"
+
+msgid "Not available: you created this publication, so someone else must approve it."
+msgstr "Tidak tersedia: Anda yang membuat penerbitan ini, jadi orang lain harus menyetujuinya."
+
+msgid "Not before"
+msgstr "Tidak sebelum"
+
+msgid "Your local time, in the future and within a year. Nothing goes out before it."
+msgstr "Waktu lokal Anda, di masa depan dan dalam satu tahun. Tidak ada yang terbit sebelum waktu itu."
+
+msgid "Set time"
+msgstr "Atur waktu"
+
+msgid "Remove time"
+msgstr "Hapus waktu"
+
+msgid "Reason for cancelling (optional)"
+msgstr "Alasan pembatalan (opsional)"
+
+msgid "Cancel publication"
+msgstr "Batalkan penerbitan"
+
+msgid "One row per account. A failed account never changes one that already published."
+msgstr "Satu baris per akun. Akun yang gagal tidak pernah mengubah akun yang sudah menerbitkan."
+
+msgid "Result"
+msgstr "Hasil"
+
+msgid "This publication has no account jobs."
+msgstr "Penerbitan ini tidak memiliki pekerjaan akun."
+
+msgid "{used} of {max}"
+msgstr "{used} dari {max}"
+
+msgid "held {count} times"
+msgstr "ditahan {count} kali"
+
+msgid "Open the post"
+msgstr "Buka kiriman"
+
+msgid "That account cannot be used for publishing by you, or its provider cannot publish."
+msgstr "Akun itu tidak dapat Anda pakai untuk menerbitkan, atau penyedianya tidak dapat menerbitkan."
+
+msgid "This organisation already has the maximum number of publish rules."
+msgstr "Organisasi ini sudah memiliki jumlah maksimum aturan penerbitan."
+
+msgid "Please check the values and try again."
+msgstr "Periksa nilainya lalu coba lagi."
+
+msgid "You may not change this."
+msgstr "Anda tidak boleh mengubah ini."
+
+msgid "Switch automatic publishing on? Articles that match an enabled rule will be shared to the connected accounts without a person writing each post."
+msgstr "Nyalakan penerbitan otomatis? Artikel yang cocok dengan aturan aktif akan dibagikan ke akun terhubung tanpa seseorang menulis tiap kiriman."
+
+msgid "Switch automatic publishing off? No article is shared by itself until it is switched on again."
+msgstr "Matikan penerbitan otomatis? Tidak ada artikel yang dibagikan dengan sendirinya sampai dinyalakan lagi."
+
+msgid "Require approval? New publications wait for someone other than their creator to approve them."
+msgstr "Wajibkan persetujuan? Penerbitan baru menunggu orang selain pembuatnya untuk menyetujuinya."
+
+msgid "Stop requiring approval? New publications are released without a second person. Publications already waiting stay waiting."
+msgstr "Hentikan kewajiban persetujuan? Penerbitan baru dilepas tanpa orang kedua. Penerbitan yang sudah menunggu tetap menunggu."
+
+msgid "Disable this rule? Future article events stop queueing for that account. Publications already queued are not touched; cancel them separately."
+msgstr "Nonaktifkan aturan ini? Peristiwa artikel berikutnya berhenti diantrekan untuk akun itu. Penerbitan yang sudah diantrekan tidak disentuh; batalkan secara terpisah."
+
+msgid "Choose an account."
+msgstr "Pilih sebuah akun."
+
+msgid "Social publishing rules"
+msgstr "Aturan penerbitan sosial"
+
+msgid "Which connected accounts an article event is shared to, and the organisation's two publishing switches."
+msgstr "Akun terhubung mana yang menjadi tujuan peristiwa artikel, dan dua sakelar penerbitan organisasi."
+
+msgid "You do not have permission to view the publishing rules."
+msgstr "Anda tidak memiliki izin untuk melihat aturan penerbitan."
+
+msgid "Switches"
+msgstr "Sakelar"
+
+msgid "Automatic publishing"
+msgstr "Penerbitan otomatis"
+
+msgid "Switch off"
+msgstr "Matikan"
+
+msgid "Switch on"
+msgstr "Nyalakan"
+
+msgid "When on, an article that matches an enabled rule is shared to those accounts. When off, only a publication written by a person is shared."
+msgstr "Saat menyala, artikel yang cocok dengan aturan aktif dibagikan ke akun-akun itu. Saat mati, hanya penerbitan yang ditulis seseorang yang dibagikan."
+
+msgid "Required"
+msgstr "Wajib"
+
+msgid "Stop requiring"
+msgstr "Hentikan kewajiban"
+
+msgid "Require approval"
+msgstr "Wajibkan persetujuan"
+
+msgid "When required, a new publication waits for someone other than its creator to approve it. Changing this does not release a publication that is already waiting."
+msgstr "Bila wajib, penerbitan baru menunggu orang selain pembuatnya untuk menyetujuinya. Mengubah ini tidak melepas penerbitan yang sudah menunggu."
+
+msgid "A rule points an article event at one account. It never grants anything: the account's own publish capability is checked again every time."
+msgstr "Aturan mengarahkan peristiwa artikel ke satu akun. Aturan tidak pernah memberi izin: kemampuan terbit akun itu sendiri diperiksa lagi setiap kali."
+
+msgid "Changed"
+msgstr "Diubah"
+
+msgid "No rule yet. Without a rule, an article is never shared by itself."
+msgstr "Belum ada aturan. Tanpa aturan, artikel tidak pernah dibagikan dengan sendirinya."
+
+msgid "Add a rule"
+msgstr "Tambah aturan"
+
+msgid "Choose an account"
+msgstr "Pilih akun"
+
+msgid "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
+msgstr "Menambah aturan yang dinonaktifkan akan menyalakannya lagi. Apakah akun boleh menerbitkan ditentukan saat artikel diantrekan, bukan sekarang."
+
+msgid "Approval: {value}"
+msgstr "Persetujuan: {value}"
+
+msgid "Social publishing"
+msgstr "Penerbitan sosial"
+
+msgid "What was shared to connected social accounts, how each account went, and what is waiting for approval."
+msgstr "Apa yang dibagikan ke akun sosial terhubung, bagaimana hasil tiap akun, dan apa yang menunggu persetujuan."
+
+msgid "The publications could not be loaded right now. Please try again later."
+msgstr "Penerbitan tidak dapat dimuat saat ini. Silakan coba lagi nanti."
+
+msgid "Social publishing is switched off on this deployment, so nothing is queued or published."
+msgstr "Penerbitan sosial dimatikan pada deployment ini, sehingga tidak ada yang diantrekan atau diterbitkan."
+
+msgid "Publications"
+msgstr "Penerbitan"
+
+msgid "Newest first. Open a publication to review its content, approve it, change when it goes out, or retry an account that failed."
+msgstr "Terbaru lebih dulu. Buka sebuah penerbitan untuk meninjau kontennya, menyetujuinya, mengubah kapan terbit, atau mencoba ulang akun yang gagal."
+
+msgid "There are more publications than this screen loads. Showing the {count} newest. The approval filter covers every publication; search covers only these. The API lists the rest."
+msgstr "Ada lebih banyak penerbitan daripada yang dimuat layar ini. Menampilkan {count} yang terbaru. Filter persetujuan mencakup semua penerbitan; pencarian hanya mencakup ini. API menampilkan sisanya."
+
+msgid "Search publications"
+msgstr "Cari penerbitan"
+
+msgid "Any approval state"
+msgstr "Status persetujuan apa pun"
+
+msgid "Publication"
+msgstr "Penerbitan"
+
+msgid "No publications"
+msgstr "Belum ada penerbitan"
+
+msgid "A publication appears here when an article is published to a connected account, or when someone writes one by hand."
+msgstr "Penerbitan muncul di sini saat artikel diterbitkan ke akun terhubung, atau saat seseorang menulisnya secara manual."
+
+msgid "{published} of {total} published"
+msgstr "{published} dari {total} terbit"
+
+msgid "Refused"
+msgstr "Ditolak"
+
+msgid "Needs a check"
+msgstr "Perlu diperiksa"
+
+msgid "Publishing"
+msgstr "Sedang terbit"
+
+msgid "Partly published"
+msgstr "Terbit sebagian"
+
+msgid "Outcome unknown"
+msgstr "Hasil tidak diketahui"
+
+msgid "An article is published"
+msgstr "Artikel diterbitkan"
+
+msgid "A scheduled article goes live"
+msgstr "Artikel terjadwal tayang"
+
+msgid "An editor chooses to share it"
+msgstr "Editor memilih membagikannya"
+
+msgid "An article"
+msgstr "Sebuah artikel"
+
+msgid "Written by hand"
+msgstr "Ditulis manual"
+
+msgid "Text"
+msgstr "Teks"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Short video"
+msgstr "Video pendek"
+
+msgid "Story"
+msgstr "Cerita"
+
+msgid "Up to {count} account per publication."
+msgid_plural "Up to {count} accounts per publication."
+msgstr[0] "Hingga {count} akun per penerbitan."
+
+msgid "The publication was saved, but {count} chosen account was refused and has no job. Nothing was sent to another account."
+msgid_plural "The publication was saved, but {count} chosen accounts were refused and have no job. Nothing was sent to another account."
+msgstr[0] "Penerbitan disimpan, tetapi {count} akun yang dipilih ditolak dan tidak memiliki pekerjaan. Tidak ada yang dikirim ke akun lain."
+
+msgid "{count} publication matches your search and filters"
+msgid_plural "{count} publications match your search and filters"
+msgstr[0] "{count} penerbitan cocok dengan pencarian dan filter Anda"
+
+msgid "{count} publication"
+msgid_plural "{count} publications"
+msgstr[0] "{count} penerbitan"
+
+msgid "Publishing rules"
+msgstr "Aturan penerbitan"

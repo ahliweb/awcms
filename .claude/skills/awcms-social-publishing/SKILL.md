@@ -10,8 +10,9 @@ description: The social_publishing module EXISTS in this repo (Issue #1145, ADR-
 > **STATUS — implemented foundation, no connector.** `src/modules/social-publishing/`
 > exists, is `experimental` and is OFF by default (`SOCIAL_PUBLISHING_ENABLED`).
 > It ships with **no provider adapter**: until a connector (#1146 to #1151)
-> registers one, enabling the module publishes nothing. The admin screen is not
-> built (the nine permissions are on the `NOT_YET_SCREENED` ledger). Read
+> registers one, enabling the module publishes nothing. The operator screens exist
+> (Issue #1634: `/admin/social-publishing`, `/new`, `/{id}`, `/rules`; the nine
+> permissions are claimed by them). Read
 > [`ADR-0157`](../../../docs/adr/0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.md),
 > [`docs/awcms/social-publishing.md`](../../../docs/awcms/social-publishing.md) and
 > [`src/modules/social-publishing/README.md`](../../../src/modules/social-publishing/README.md)

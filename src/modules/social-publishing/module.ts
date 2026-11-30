@@ -97,12 +97,23 @@ export const socialPublishingModule = defineModule({
   name: "Social Publishing",
   version: "0.1.0",
   /**
-   * `experimental`: the operator screen is a recorded follow-up and ADR-0021
-   * criterion 1 asks every ACTIVE module for an admin screen. No `navigation`
-   * entry until that screen lands in the same change (a nav entry without a
-   * page is a permanent 404). The API is complete.
+   * `experimental`, deliberately, after the operator screens landed (Issue
+   * #1634): the module is OFF by default (`SOCIAL_PUBLISHING_ENABLED`) and its
+   * only connector sits behind its own flag, which is also OFF. The screens exist
+   * (`/admin/social-publishing`, `/new`, `/{id}`, `/rules`), so ADR-0021
+   * criterion 1 is met; flipping the module to `active` is a separate decision
+   * for when a connector is switched on, not part of the screens.
    */
   status: "experimental",
+  // Moved here instead of raising `APP_BUDGET_BYTES` (Issue #1461): +5,007 B
+  // for the three operator-screen page scripts (`/admin/social-publishing/[id]`,
+  // `/new`, `/rules`) and their shared pure body-builder (#1634). The list
+  // ships no script. The effective APP budget grows by exactly this.
+  clientAssetAllowance: {
+    appBytes: 5_007,
+    reason:
+      "Social-publishing operator screens: publication detail actions, new publication and rules page scripts plus the shared body builder (#1634)."
+  },
   description:
     "Account-scoped social publishing (Issue #1145, ADR-0157, ADR-0148 capability C3) behind the existing `SocialPublishingPort` that `blog_content` calls when an article is published. One publication (an immutable content snapshot: text, link and a media object verified through `media_library` for type, size and rights status) fans out to ONE JOB PER TARGET `channel_account`, idempotent per (article, trigger, account) by a unique key; a job names the account and holds no token and no secret reference, because the dispatcher resolves the credential for that account at dispatch time through the dispatcher-only `ChannelPublisherCredentialPort`. A tenant can require approval (the default; a manual publication cannot be approved by its creator) and schedule a publication. Provider adapters are plug-ins behind a `SocialPublishAdapter` interface with a per-provider capability map that is a CEILING and never a grant: content the map cannot carry is REFUSED, never downgraded, and an account still needs a granted `publish` capability with evidence, a connected account and an active connection, re-checked at enqueue and at dispatch (revoked or disabled fails the job, degraded or expired holds it, nothing is ever rerouted to another account or provider). The dispatcher claims with a lease, enforces fair share and a per-account daily cap under an advisory lock, calls the provider OUTSIDE any transaction through an `ssrfSafeFetch` client with a timeout and a per-account circuit breaker, and finalises with a compare-and-set; a published job is terminal (database trigger), so a partial failure of a sibling never replays it and never alters the source article. Ships TWO connectors. The first is Facebook Pages (Issue #1146: Graph API v27.0 `/{page-id}/feed` and `/{page-id}/photos` with the Page access token, text and image only, no provider dedupe key so an unknown outcome waits for an operator, a token Graph refuses degrades the account), behind its own switch SOCIAL_PUBLISHING_FACEBOOK_ENABLED (default off). A second connector, Telegram channels (Issue #1157, ADR-0180: `sendMessage` and `sendPhoto` by a bot that is an administrator with the post right, which the dispatcher verifies BEFORE a channel account can be scheduled and re-reads right before every post, through the fixed-body definer `awcms_social_report_telegram_channel_check`; no idempotency key, so an unknown outcome waits for an operator), is behind SOCIAL_PUBLISHING_TELEGRAM_ENABLED (default off). The dispatch job runs only as its own DB role `awcms_social_dispatch` (sql/358, sql/373, sql/570) and composes the real credential path only behind a connector's switch. The other connectors are #1147 to #1151, each with its own provider approval. Off by default (SOCIAL_PUBLISHING_ENABLED); the composition roots swap `blog_content`'s no-op adapter for the real one only when it is on, and each tenant also opts in (auto_publish_enabled, default false).",
   dependencies: [
@@ -153,6 +164,26 @@ export const socialPublishingModule = defineModule({
     ],
     subscribes: []
   },
+  navigation: [
+    {
+      labelKey: "admin.layout.nav_social_publishing",
+      path: "/admin/social-publishing",
+      order: 88,
+      requiredPermission: "social_publishing.publications.read"
+    },
+    {
+      labelKey: "admin.layout.nav_social_publishing_rules",
+      path: "/admin/social-publishing/rules",
+      order: 89,
+      requiredPermission: "social_publishing.rules.read"
+    },
+    {
+      labelKey: "admin.layout.nav_social_publishing_new",
+      path: "/admin/social-publishing/new",
+      order: 90,
+      requiredPermission: "social_publishing.publications.publish"
+    }
+  ],
   /**
    * Nine permissions, every one enforced by an endpoint added in the same change
    * and seeded by `sql/331`. Using an account is additionally gated by the

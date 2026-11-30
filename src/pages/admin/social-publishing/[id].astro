@@ -1,0 +1,829 @@
+---
+/**
+ * One social publication — the content snapshot, the per-account jobs and the
+ * actions an operator needs (Issue #1634, ADR-0157).
+ *
+ * ## What it shows
+ *
+ * The IMMUTABLE content snapshot exactly as it will be (or was) published, so a
+ * reviewer can approve or decline it on what is actually there: the caption, the
+ * link, and the image with its alt text and credit line as `media_library`
+ * reported them at enqueue. Below it, ONE row per target account: that is how a
+ * partial failure is read (a failed account never changes a published one). A
+ * job shows its own status, attempts, the closed failure code and the provider's
+ * post link once published. No credential, no token reference, no provider body.
+ *
+ * The snapshot cannot be edited (the database trigger and the API both refuse),
+ * so "review" is: read it, then approve it or cancel it. A reviewer who finds a
+ * missing alt text or a wrong caption cancels and writes a new publication.
+ *
+ * ## The actions, and why each one is there
+ *
+ * Every control calls an endpoint that already audits, and is rendered only when
+ * the caller holds that endpoint's permission (the endpoint stays the authority):
+ *
+ *   - approve needs `publications.approve`; the person who created a manual
+ *     publication cannot approve it, so the button is shown DISABLED with the
+ *     reason (maker and checker);
+ *   - schedule needs `publications.schedule`, only while no account has left the
+ *     queue;
+ *   - cancel needs `publications.cancel`; jobs already published are untouched;
+ *   - retry (one per account) needs `jobs.retry`, only for a failed job or one
+ *     whose outcome is unknown, and an unknown outcome needs the operator's own
+ *     confirmation that they checked the account.
+ *
+ * Every write carries an `Idempotency-Key`.
+ */
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import "../../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../lib/i18n";
+import { channelProviderLabel } from "../../../lib/i18n/labels/channel-accounts";
+import {
+  aggregateStatusLabel,
+  aggregateStatusTone,
+  jobStatusLabel,
+  jobStatusTone,
+  publicationStateLabel,
+  sourceKindLabel,
+  triggerLabel,
+  variantLabel
+} from "../../../lib/i18n/labels/social-publishing";
+import { formatUtcMinute } from "../../../lib/ui/channel-accounts-screen";
+import {
+  awaitsApproval,
+  canCancelPublication,
+  canRetryJob,
+  canSchedulePublication,
+  isOwnPublication,
+  parseRefusedNotice,
+  retryNeedsConfirmation
+} from "../../../lib/ui/social-publishing-screen";
+import { asUuid } from "../../../modules/social-publishing/application/route-support";
+import { loadPublicationDetail } from "../../../modules/social-publishing/application/screen-loaders";
+
+const ssr = Astro.locals.ssrContext!;
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const LIST_PATH = "/admin/social-publishing";
+const publicationId = asUuid(Astro.params.id);
+const refusedNotice = parseRefusedNotice(Astro.url.searchParams.get("refused"));
+
+/**
+ * The guards of this screen, spelled out as literals so
+ * `admin:screen-coverage:check` (which reads source text) sees the permissions
+ * it claims; the page-contract test holds each equal to
+ * `SOCIAL_PUBLISHING_GUARDS` and to the endpoint that enforces it.
+ */
+const READ_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "read"
+} as const;
+const APPROVE_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "approve"
+} as const;
+const CANCEL_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "cancel"
+} as const;
+const SCHEDULE_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "schedule"
+} as const;
+const RETRY_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "jobs",
+  action: "retry"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  load: ({ tx, auth, can }) =>
+    // The lookup chain is the module's loader (see `screen-loaders.ts`): the
+    // behavioural integration test runs it as a limited viewer.
+    loadPublicationDetail({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
+      publicationId,
+      readGuard: READ_GUARD,
+      approveGuard: APPROVE_GUARD,
+      cancelGuard: CANCEL_GUARD,
+      scheduleGuard: SCHEDULE_GUARD,
+      retryGuard: RETRY_GUARD,
+      can
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/social-publishing/[id].astro: failed to load a publication",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const canRead = screen.state !== "denied";
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const deploymentEnabled = data === null ? true : data.enabled;
+const detail = data !== null && data.enabled && data.found ? data : null;
+const notFound = data !== null && data.enabled && !data.found;
+const publication = detail?.publication ?? null;
+const jobs = detail?.jobs ?? [];
+
+function personText(id: string | null): string {
+  if (id === null) return t("System");
+
+  return id === detail?.me ? t("You") : t("Another staff member");
+}
+
+function accountText(accountId: string): string {
+  return detail?.labels.get(accountId)?.name ?? t("Another account");
+}
+
+/** Only an https address is ever rendered as a link. */
+function isHttps(value: string | null): value is string {
+  return value !== null && value.startsWith("https://");
+}
+
+const own =
+  publication !== null &&
+  detail !== null &&
+  isOwnPublication(publication, detail.me);
+const showApprove =
+  detail !== null &&
+  publication !== null &&
+  detail.canApprove &&
+  awaitsApproval(publication);
+const showSchedule =
+  detail !== null &&
+  publication !== null &&
+  detail.canSchedule &&
+  canSchedulePublication(publication, jobs);
+const showCancel =
+  detail !== null &&
+  publication !== null &&
+  detail.canCancel &&
+  canCancelPublication(publication);
+const showActions = showApprove || showSchedule || showCancel;
+
+/** Translated here, read by the page script: a client script cannot translate. */
+const messages = {
+  SELF_APPROVAL_FORBIDDEN: t("You cannot approve a publication you created."),
+  PUBLICATION_STATE_INVALID: t(
+    "This publication is no longer in a state that allows that. Reload the page."
+  ),
+  ALREADY_DISPATCHED: t(
+    "An account has already been tried, so the time can no longer change."
+  ),
+  JOB_ALREADY_PUBLISHED: t(
+    "That account has already published; it cannot be retried."
+  ),
+  JOB_STATE_INVALID: t("That account is not in a state that can be retried."),
+  RECONCILIATION_CONFIRMATION_REQUIRED: t(
+    "Confirm that you checked the account before retrying an unknown outcome."
+  ),
+  RETRY_BUDGET_EXHAUSTED: t("That account has used all its attempts."),
+  IDEMPOTENCY_CONFLICT: t(
+    "That request was already used for a different change. Reload the page."
+  ),
+  RESOURCE_NOT_FOUND: t("That publication or account is no longer available."),
+  VALIDATION_ERROR: t(
+    "Please check the value: a time must be in the future and within a year."
+  ),
+  SOCIAL_PUBLISHING_DISABLED: t(
+    "Social publishing is switched off on this deployment."
+  ),
+  ACCESS_DENIED: t("You may not do that."),
+  INTERACTIVE_SESSION_REQUIRED: t("This needs a signed-in person."),
+  confirmApprove: t(
+    "Approve this publication? Its content is final, and it goes out to every chosen account as soon as its time arrives."
+  ),
+  confirmCancel: t(
+    "Cancel this publication? Accounts that have not published stop. Accounts that already published keep their post: it is not recalled."
+  ),
+  confirmRetry: t("Retry this account now?"),
+  confirmRetryUnknown: t(
+    "The outcome for this account is unknown, so the post may already exist. Retry only if you checked the account and it is not there. Retry anyway?"
+  ),
+  confirmClearSchedule: t(
+    "Remove the time? The publication may then go out as soon as it is approved."
+  ),
+  noTime: t("Choose a time first."),
+  busy: t("Please wait…"),
+  fallback: t("Could not save the change. Please try again.")
+};
+---
+
+<AdminLayout
+  title={t("Social publication")}
+  description={t(
+    "The content, the per-account results and the actions of one social publication."
+  )}
+>
+  <p class="page-description">
+    <a href={LIST_PATH}>{t("Back to the publications")}</a>
+  </p>
+
+  {!canRead && (
+    <p class="state-notice fade-in-up" id="social-publication-denied">
+      {t("You do not have permission to view social publications.")}
+    </p>
+  )}
+
+  {canRead && loadError && (
+    <p class="state-notice fade-in-up" id="social-publication-error">
+      {t(
+        "The publication could not be loaded right now. Please try again later."
+      )}
+    </p>
+  )}
+
+  {canRead && !loadError && !deploymentEnabled && (
+    <p class="state-notice fade-in-up" id="social-publication-disabled">
+      {t("Social publishing is switched off on this deployment.")}
+    </p>
+  )}
+
+  {canRead && !loadError && notFound && (
+    <p class="state-notice fade-in-up" id="social-publication-not-found">
+      {t("That publication was not found.")}
+    </p>
+  )}
+
+  {detail && publication && (
+    <>
+      {refusedNotice > 0 && (
+        <p class="state-notice fade-in-up" id="social-publication-refused">
+          {tn(
+            "The publication was saved, but {count} chosen account was refused and has no job. Nothing was sent to another account.",
+            "The publication was saved, but {count} chosen accounts were refused and have no job. Nothing was sent to another account.",
+            refusedNotice,
+            { count: refusedNotice }
+          )}
+        </p>
+      )}
+
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="social-publication-title"
+        id="social-publication"
+        data-publication-id={publication.id}
+        data-messages={JSON.stringify(messages)}
+      >
+        <h2 class="admin-section-title" id="social-publication-title">
+          {publication.title}
+        </h2>
+
+        <p
+          id="social-publication-error-box"
+          class="admin-create-error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        ></p>
+
+        <dl class="admin-detail-list" id="social-publication-summary">
+          <dt>{t("Status")}</dt>
+          <dd data-status={publication.status}>
+            <span
+              class="admin-status-pill"
+              data-tone={aggregateStatusTone(publication.status)}
+            >
+              <span class="admin-status-pill-dot" aria-hidden="true" />
+              {aggregateStatusLabel(t, publication.status)}
+            </span>
+          </dd>
+          <dt>{t("Approval")}</dt>
+          <dd data-state={publication.state}>
+            {publicationStateLabel(t, publication.state)}
+            {!publication.approvalRequired && (
+              <span class="cell-muted">
+                {" "}
+                ({t("approval was not required")})
+              </span>
+            )}
+          </dd>
+          <dt>{t("Source")}</dt>
+          <dd>
+            {sourceKindLabel(t, publication.sourceKind)}
+            <span class="cell-muted">
+              {" "}
+              (
+              {t("Started when: {trigger}", {
+                trigger: triggerLabel(t, publication.trigger)
+              })}
+              )
+            </span>
+          </dd>
+          <dt>{t("Scheduled for")}</dt>
+          <dd id="social-publication-notbefore">
+            {publication.notBefore
+              ? formatUtcMinute(publication.notBefore.toISOString())
+              : t("As soon as approved")}
+          </dd>
+          <dt>{t("Created")}</dt>
+          <dd>
+            {formatUtcMinute(publication.createdAt.toISOString())}
+            <span class="cell-muted"> {personText(publication.createdBy)}</span>
+          </dd>
+          {publication.approvedAt !== null && (
+            <>
+              <dt>{t("Approved")}</dt>
+              <dd>
+                {formatUtcMinute(publication.approvedAt.toISOString())}
+                <span class="cell-muted">
+                  {" "}
+                  {personText(publication.approvedBy)}
+                </span>
+              </dd>
+            </>
+          )}
+          {publication.cancelledAt !== null && (
+            <>
+              <dt>{t("Cancelled")}</dt>
+              <dd>
+                {formatUtcMinute(publication.cancelledAt.toISOString())}
+                {publication.cancelReason !== null && (
+                  <span class="cell-muted"> {publication.cancelReason}</span>
+                )}
+              </dd>
+            </>
+          )}
+          {publication.refusalCode !== null && (
+            <>
+              <dt>{t("Refused because")}</dt>
+              <dd>
+                <code>{publication.refusalCode}</code>
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="social-publication-content-title"
+      >
+        <h2 class="admin-section-title" id="social-publication-content-title">
+          {t("Content to review")}
+        </h2>
+        <p class="page-description">
+          {t(
+            "This is the content as it will be published. It is a snapshot and cannot be edited. To change it, cancel this publication and write a new one."
+          )}
+        </p>
+        <dl class="admin-detail-list" id="social-publication-content">
+          <dt>{t("Caption")}</dt>
+          <dd class="social-caption" id="social-publication-caption">
+            {publication.caption}
+          </dd>
+          <dt>{t("Link")}</dt>
+          <dd id="social-publication-link">
+            {isHttps(publication.linkUrl) ? (
+              <a
+                href={publication.linkUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {publication.linkUrl}
+              </a>
+            ) : (
+              <span class="cell-muted">{t("No link")}</span>
+            )}
+          </dd>
+          <dt>{t("Image")}</dt>
+          <dd id="social-publication-media">
+            {publication.media === null ? (
+              <span class="cell-muted">{t("No image")}</span>
+            ) : (
+              <>
+                {isHttps(publication.media.publicUrl) ? (
+                  <a
+                    href={publication.media.publicUrl}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                  >
+                    {t("Open the image")}
+                  </a>
+                ) : (
+                  <span class="cell-muted">{t("Image address not shown")}</span>
+                )}
+                <span class="cell-muted">
+                  {" "}
+                  {publication.media.mimeType} ·{" "}
+                  {t("{kb} KB", {
+                    kb: Math.ceil(publication.media.sizeBytes / 1024)
+                  })}
+                </span>
+              </>
+            )}
+          </dd>
+          {publication.media !== null && (
+            <>
+              <dt>{t("Alt text")}</dt>
+              <dd id="social-publication-alt">
+                {publication.media.altText !== null &&
+                publication.media.altText !== "" ? (
+                  publication.media.altText
+                ) : (
+                  <span class="admin-status-pill" data-tone="warning">
+                    <span class="admin-status-pill-dot" aria-hidden="true" />
+                    {t("No alt text recorded")}
+                  </span>
+                )}
+              </dd>
+              <dt>{t("Credit")}</dt>
+              <dd id="social-publication-credit">
+                {publication.media.creditLine !== null &&
+                publication.media.creditLine !== ""
+                  ? publication.media.creditLine
+                  : "—"}
+              </dd>
+            </>
+          )}
+        </dl>
+      </section>
+
+      {showActions && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="social-publication-actions-title"
+        >
+          <h2 class="admin-section-title" id="social-publication-actions-title">
+            {t("Actions")}
+          </h2>
+
+          {showApprove && (
+            <p>
+              <button
+                class="btn btn-primary js-social-approve"
+                type="button"
+                disabled={own}
+                aria-describedby={
+                  own ? "social-publication-self-approval-why" : undefined
+                }
+              >
+                {t("Approve")}
+              </button>
+              {own && (
+                <span
+                  class="cell-muted"
+                  id="social-publication-self-approval-why"
+                >
+                  {" "}
+                  {t(
+                    "Not available: you created this publication, so someone else must approve it."
+                  )}
+                </span>
+              )}
+            </p>
+          )}
+
+          {showSchedule && (
+            <form id="social-publication-schedule-form" class="admin-form">
+              <label
+                class="field-label"
+                for="social-publication-schedule-input"
+              >
+                {t("Not before")}
+              </label>
+              <input
+                class="field-input"
+                id="social-publication-schedule-input"
+                name="notBefore"
+                type="datetime-local"
+                aria-describedby="social-publication-schedule-help"
+              />
+              <p class="cell-muted" id="social-publication-schedule-help">
+                {t(
+                  "Your local time, in the future and within a year. Nothing goes out before it."
+                )}
+              </p>
+              <p>
+                <button class="btn btn-primary" type="submit">
+                  {t("Set time")}
+                </button>
+                {publication.notBefore !== null && (
+                  <button
+                    class="btn btn-secondary js-social-clear-schedule"
+                    type="button"
+                  >
+                    {t("Remove time")}
+                  </button>
+                )}
+              </p>
+            </form>
+          )}
+
+          {showCancel && (
+            <form id="social-publication-cancel-form" class="admin-form">
+              <label class="field-label" for="social-publication-cancel-reason">
+                {t("Reason for cancelling (optional)")}
+              </label>
+              <input
+                class="field-input"
+                id="social-publication-cancel-reason"
+                name="reason"
+                type="text"
+                maxlength="300"
+                autocomplete="off"
+              />
+              <p>
+                <button class="btn btn-secondary" type="submit">
+                  {t("Cancel publication")}
+                </button>
+              </p>
+            </form>
+          )}
+        </section>
+      )}
+
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="social-publication-jobs-title"
+      >
+        <h2 class="admin-section-title" id="social-publication-jobs-title">
+          {t("Accounts")}
+        </h2>
+        <p class="page-description">
+          {t(
+            "One row per account. A failed account never changes one that already published."
+          )}
+        </p>
+        <div
+          class="data-table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="social-publication-jobs-caption"
+        >
+          <table
+            class="data-table data-table--stack"
+            id="social-publication-jobs-table"
+          >
+            <caption id="social-publication-jobs-caption">
+              {tn("{count} account", "{count} accounts", jobs.length, {
+                count: jobs.length
+              })}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("Account")}</th>
+                <th scope="col">{t("Status")}</th>
+                <th scope="col">{t("Attempts")}</th>
+                <th scope="col">{t("Next attempt")}</th>
+                <th scope="col">{t("Result")}</th>
+                <th scope="col">{t("Action")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.length === 0 ? (
+                <tr>
+                  <td colspan={6}>
+                    <span class="cell-muted">
+                      {t("This publication has no account jobs.")}
+                    </span>
+                  </td>
+                </tr>
+              ) : (
+                jobs.map((job) => (
+                  <tr data-job-id={job.id} data-job-status={job.status}>
+                    <td data-label={t("Account")}>
+                      {accountText(job.accountId)}
+                      <span class="cell-muted">
+                        {" "}
+                        {channelProviderLabel(t, job.provider)} ·{" "}
+                        {variantLabel(t, job.variant)}
+                      </span>
+                    </td>
+                    <td data-label={t("Status")}>
+                      <span
+                        class="admin-status-pill"
+                        data-tone={jobStatusTone(job.status)}
+                      >
+                        <span
+                          class="admin-status-pill-dot"
+                          aria-hidden="true"
+                        />
+                        {jobStatusLabel(t, job.status)}
+                      </span>
+                    </td>
+                    <td data-label={t("Attempts")}>
+                      {t("{used} of {max}", {
+                        used: job.attemptCount,
+                        max: job.maxAttempts
+                      })}
+                      {job.holdCount > 0 && (
+                        <span class="cell-muted">
+                          {" "}
+                          {t("held {count} times", { count: job.holdCount })}
+                        </span>
+                      )}
+                    </td>
+                    <td data-label={t("Next attempt")}>
+                      {job.status === "queued" || job.status === "retry_wait"
+                        ? formatUtcMinute(job.nextAttemptAt.toISOString())
+                        : "—"}
+                    </td>
+                    <td data-label={t("Result")}>
+                      {job.status === "published" ? (
+                        isHttps(job.externalPostUrl) ? (
+                          <a
+                            href={job.externalPostUrl}
+                            rel="noopener noreferrer"
+                            target="_blank"
+                          >
+                            {t("Open the post")}
+                          </a>
+                        ) : (
+                          t("Published")
+                        )
+                      ) : job.failureCode !== null ? (
+                        <>
+                          <code>{job.failureCode}</code>
+                          {job.lastError !== null && (
+                            <span class="cell-muted"> {job.lastError}</span>
+                          )}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td data-label={t("Action")}>
+                      {detail.canRetry && canRetryJob(publication, job) ? (
+                        <button
+                          class="btn btn-secondary js-social-retry"
+                          type="button"
+                          data-job-id={job.id}
+                          data-confirm-unknown={String(
+                            retryNeedsConfirmation(job)
+                          )}
+                        >
+                          {t("Retry")}
+                        </button>
+                      ) : (
+                        <span class="cell-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  )}
+</AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>` at build time). The
+  // import forces Astro to emit this EXTERNAL, where the app's
+  // `default-src 'self'` CSP allows it.
+  import {
+    localDateTimeToInstant,
+    messageBox,
+    mutateAndReload,
+    onAction,
+    onSubmit,
+    sendJson
+  } from "../../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
+  import {
+    failureText,
+    readMessages
+  } from "../../../lib/ui/crm-leads-write-client";
+  import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
+  import {
+    cancelBody,
+    retryBody,
+    scheduleBody
+  } from "../../../lib/ui/social-publishing-screen";
+
+  const actionError = messageBox("social-publication-error-box");
+  const publicationId =
+    document.getElementById("social-publication")?.dataset.publicationId ?? "";
+  const BASE = "/api/v1/social-publishing";
+
+  // Every write here requires the header. One key per distinct (url, body): a
+  // retry replays, a different request gets a new key.
+  const keyFor = createIdempotencyKeySource();
+
+  // The sentences were translated on the server and ride on the element: a
+  // client script cannot translate.
+  const messages = readMessages("social-publication");
+
+  function text(name: string): string {
+    return messages[name] ?? "";
+  }
+
+  function failure(errorCode: string | null): string {
+    return failureText(messages, errorCode);
+  }
+
+  function post(url: string, body: Record<string, unknown>) {
+    return sendJson("POST", url, body, {
+      "Idempotency-Key": keyFor({ url, body })
+    });
+  }
+
+  onAction(".js-social-approve", async (button) => {
+    const url = `${BASE}/publications/${publicationId}/approve`;
+
+    if (!(await confirmAction(text("confirmApprove")))) return;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () => post(url, {}),
+      failure,
+      text("busy")
+    );
+  });
+
+  onSubmit("social-publication-schedule-form", async ({ submit }) => {
+    const url = `${BASE}/publications/${publicationId}/schedule`;
+    const when = localDateTimeToInstant("social-publication-schedule-input");
+
+    if (when === null) {
+      actionError.show(text("noTime"));
+      return;
+    }
+
+    const body = scheduleBody(when);
+
+    await mutateAndReload(
+      submit,
+      actionError,
+      () => post(url, body),
+      failure,
+      text("busy")
+    );
+  });
+
+  onAction(".js-social-clear-schedule", async (button) => {
+    const url = `${BASE}/publications/${publicationId}/schedule`;
+    const body = scheduleBody(null);
+
+    if (!(await confirmAction(text("confirmClearSchedule")))) return;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () => post(url, body),
+      failure,
+      text("busy")
+    );
+  });
+
+  onSubmit("social-publication-cancel-form", async ({ data, submit }) => {
+    const url = `${BASE}/publications/${publicationId}/cancel`;
+    const body = cancelBody(String(data.get("reason") ?? ""));
+
+    if (!(await confirmAction(text("confirmCancel")))) return;
+
+    await mutateAndReload(
+      submit,
+      actionError,
+      () => post(url, body),
+      failure,
+      text("busy")
+    );
+  });
+
+  onAction(".js-social-retry", async (button) => {
+    const jobId = button.dataset.jobId ?? "";
+    const unknown = button.dataset.confirmUnknown === "true";
+    const url = `${BASE}/jobs/${jobId}/retry`;
+    const body = retryBody(unknown);
+
+    if (
+      !(await confirmAction(
+        unknown ? text("confirmRetryUnknown") : text("confirmRetry")
+      ))
+    ) {
+      return;
+    }
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () => post(url, body),
+      failure,
+      text("busy")
+    );
+  });
+</script>
