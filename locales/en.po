@@ -10763,9 +10763,6 @@ msgstr ""
 msgid "Shown once. This page does not keep them, and they disappear when you hide them, after a minute, or when you leave the page."
 msgstr ""
 
-msgid "Phone"
-msgstr ""
-
 msgid "Company"
 msgstr ""
 

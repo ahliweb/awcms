@@ -10721,9 +10721,6 @@ msgstr "Detail kontak yang diungkap"
 msgid "Shown once. This page does not keep them, and they disappear when you hide them, after a minute, or when you leave the page."
 msgstr "Ditampilkan sekali. Halaman ini tidak menyimpannya, dan detail hilang saat disembunyikan, setelah semenit, atau saat Anda meninggalkan halaman."
 
-msgid "Phone"
-msgstr "Telepon"
-
 msgid "Company"
 msgstr "Perusahaan"
 
