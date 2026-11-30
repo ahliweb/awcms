@@ -170,7 +170,8 @@ export const POST: APIRoute = async ({
     const created = await createSessionWithAssurance(tx, {
       tenantId,
       identityId,
-      assuranceLevel: "aal2",
+      // TOTP or recovery code, whichever actually matched (ADR-0168 A2).
+      assurance: { level: "aal2", proof: result.proof },
       ttlMin: policy.sessionTtlMin,
       now,
       issue: {
@@ -192,6 +193,10 @@ export const POST: APIRoute = async ({
       message: "MFA challenge verified; aal2 session created.",
       attributes: {
         method: "mfa",
+        // Which factor actually matched (ADR-0168 A2) — the same value the new
+        // session stores in `stepped_up_method`. `method` keeps its existing
+        // meaning (how the login was completed) for anyone already querying it.
+        stepUpMethod: result.proof.method,
         ipHash: hashClientIp(clientIp),
         userAgent: summarizeUserAgent(request)
       },
