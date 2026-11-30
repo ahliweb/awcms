@@ -897,14 +897,23 @@ paths:
       security: []
       summary: Mailketing delivery callbacks for one tenant Mailketing account (quarantined, unauthenticated).
       description: >-
-        Issue #1161, ADR-0151 section 5 (`strict` mode). Called by Mailketing,
-        never by a person or a browser. Mailketing documents NO way to
+        Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per
+        Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by
+        Mailketing, never by a person or a browser. Mailketing documents NO way to
         authenticate a callback (no signature, secret header, source-IP list or
         event id), so every event is treated as UNAUTHENTICATED and changes no
         message status, suppression, subscriber, consent or customer: an event
         bound to a message this tenant sent through this account is written to
         the quarantine (`GET /api/v1/email/provider-events`), where an operator
-        may confirm a bounce or unsubscribe into the suppression list. The
+        may confirm a bounce or unsubscribe into the suppression list. In
+        `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft
+        past the threshold) or an unsubscribe that binds to a message of this
+        account ADDS a suppression by itself (`source: provider_report`, never
+        blocks security mail, audited as
+        `email_provider_event.auto_confirmed` with ids only, reversible by
+        deleting the suppression, capped per tenant per hour by
+        `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays
+        pending); it never creates consent, a subscriber or a customer. The
         opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by
         `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and
         account; only its hash is stored.
@@ -1025,7 +1034,9 @@ paths:
         Mailketing accounts the caller may see under the channel-account rules:
         id, account, status, last event. Neither the token nor its hash is
         returned. `enabled` says whether this deployment accepts callbacks at
-        all; `mode` is always `strict` (events are quarantined, never applied).
+        all; `mode` is `strict` (default: events are quarantined, never applied)
+        or `restrictive-only` (a message-bound bounce or unsubscribe may only ADD
+        an audited, reversible suppression; K19.3, `EMAIL_WEBHOOK_MODE`).
         Requires `email.webhook.read`.
       responses:
         "200":
@@ -1048,6 +1059,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       authenticity:
                         type: string
                         enum:
@@ -1124,6 +1136,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       callbackPath:
                         type: string
                         description: Present only when `revealed` is true. Prefix it with this deployment's public origin and paste it into Mailketing (Integrations, Webhook) for each event type.

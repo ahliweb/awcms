@@ -16137,7 +16137,7 @@ paths:
         - Email
       operationId: emailListWebhookCallbacks
       summary: The Mailketing callback URLs of this tenant (never the token).
-      description: "Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is always `strict` (events are quarantined, never applied). Requires `email.webhook.read`."
+      description: "Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is `strict` (default: events are quarantined, never applied) or `restrictive-only` (a message-bound bounce or unsubscribe may only ADD an audited, reversible suppression; K19.3, `EMAIL_WEBHOOK_MODE`). Requires `email.webhook.read`."
       responses:
         "200":
           description: Callback credentials.
@@ -16159,6 +16159,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       authenticity:
                         type: string
                         enum:
@@ -16226,6 +16227,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       callbackPath:
                         type: string
                         description: Present only when `revealed` is true. Prefix it with this deployment's public origin and paste it into Mailketing (Integrations, Webhook) for each event type.
@@ -16327,7 +16329,7 @@ paths:
       security: []
       summary: Mailketing delivery callbacks for one tenant Mailketing account (quarantined, unauthenticated).
       description: |-
-        Issue #1161, ADR-0151 section 5 (`strict` mode). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
+        Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. In `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft past the threshold) or an unsubscribe that binds to a message of this account ADDS a suppression by itself (`source: provider_report`, never blocks security mail, audited as `email_provider_event.auto_confirmed` with ids only, reversible by deleting the suppression, capped per tenant per hour by `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays pending); it never creates consent, a subscriber or a customer. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
 
         Order of work: (1) `404` when `EMAIL_WEBHOOK_ENABLED` is not `true`; (2) every request is charged to a per-address bucket of FAILED proofs (30 per minute) before any parsing or database work, and refunded once it verifies, so legitimate traffic from shared addresses never fills it (`429` once an address has failed too often); (3) the token shape and a 32 KiB body cap, still without the database; (4) the token verified in constant time inside the tenant it names, on a live callback of a connected Mailketing account with `email` enabled (every failure the same `401`); (5) a per-callback bucket for verified traffic, then the events.
 

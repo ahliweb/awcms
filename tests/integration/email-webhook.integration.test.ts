@@ -64,6 +64,7 @@ import {
 } from "../../src/pages/api/v1/email/webhook-callbacks/index";
 import { POST as revokeCallback } from "../../src/pages/api/v1/email/webhook-callbacks/[id]/revoke";
 import { GET as listEvents } from "../../src/pages/api/v1/email/provider-events/index";
+import { DELETE as suppressionDelete } from "../../src/pages/api/v1/email/suppressions/[id]";
 import { POST as reviewEvent } from "../../src/pages/api/v1/email/provider-events/[id]/review";
 import { POST as announceRoute } from "../../src/pages/api/v1/email/announcements/index";
 import { POST as previewRoute } from "../../src/pages/api/v1/email/announcements/preview";
@@ -490,7 +491,9 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     for (const name of [
       "EMAIL_WEBHOOK_ENABLED",
       "CHANNEL_ACCOUNTS_ENABLED",
-      "EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD"
+      "EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD",
+      "EMAIL_WEBHOOK_MODE",
+      "EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR"
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -512,6 +515,8 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     if (!handlerReady) return;
     process.env.EMAIL_WEBHOOK_ENABLED = "true";
     delete process.env.EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD;
+    delete process.env.EMAIL_WEBHOOK_MODE;
+    delete process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
     await resetHandlerDatabase();
     resetRateLimitForTests();
     world = await bootstrap("mk1161-a");
@@ -1098,6 +1103,310 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     })) as unknown[];
 
     expect(deleted).toHaveLength(0);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Issue #1478 / K19.3: `restrictive-only`
+  // ---------------------------------------------------------------------------
+
+  const suppressions = async (tenantId: string) =>
+    (await admin()`
+      SELECT id, reason, source, provider_event_id, created_by
+      FROM awcms_email_suppression_list WHERE tenant_id = ${tenantId}
+      ORDER BY created_at, id
+    `) as Record<string, any>[];
+
+  test("#1478: the mode is strict unless EXACTLY restrictive-only; `authenticated` and garbage stay strict", async () => {
+    if (!handlerReady) return;
+
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(world, "mk-s1");
+
+    for (const value of ["authenticated", "Restrictive-Only", "true", ""]) {
+      process.env.EMAIL_WEBHOOK_MODE = value;
+      await post(token, {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-s1"
+      });
+      expect(await suppressions(world.tenantId)).toHaveLength(0);
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.review_status).toBe("pending");
+  });
+
+  test("#1478: restrictive-only adds an audited, reversible suppression for a message-bound hard bounce and an unsubscribe, and nothing else", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const messageId = await sentMessage(world, "mk-r1");
+    const unsubMessage = await sentMessage(world, "mk-r2", OTHER_RECIPIENT);
+
+    const bounce = {
+      type: "bounce",
+      email: RECIPIENT,
+      reason: "550 5.1.1 user unknown",
+      date: vendorNow(),
+      message_id: "mk-r1"
+    };
+
+    expect((await post(token, bounce)).status).toBe(200);
+    expect(
+      (
+        await post(token, {
+          type: "unsubscribe",
+          email: OTHER_RECIPIENT,
+          date: vendorNow()
+        })
+      ).status
+    ).toBe(200);
+    // Replay of the same bounce adds nothing.
+    expect((await post(token, bounce)).status).toBe(200);
+
+    const rows = await events(world.tenantId);
+
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      expect(row.review_status).toBe("confirmed");
+      expect(row.reviewed_by).toBeNull();
+      expect(row.suppression_id).not.toBeNull();
+    }
+
+    const list = await suppressions(world.tenantId);
+
+    expect(list).toHaveLength(2);
+    expect(list.map((entry) => entry.source)).toEqual([
+      "provider_report",
+      "provider_report"
+    ]);
+    expect(list.map((entry) => entry.reason).sort()).toEqual([
+      "bounced",
+      "unsubscribed"
+    ]);
+
+    // Nothing else moved: the message, the subscriber list, the other tenant.
+    const message = (await admin()`
+      SELECT status FROM awcms_email_messages WHERE id IN (${messageId}, ${unsubMessage})
+    `) as { status: string }[];
+    const subscribers = (await admin()`
+      SELECT count(*)::int AS n FROM awcms_newsletter_subscribers
+    `) as { n: number }[];
+
+    expect(message.every((row) => row.status === "sent")).toBe(true);
+    expect(subscribers[0]!.n).toBe(0);
+    expect(await suppressions(other.tenantId)).toHaveLength(0);
+
+    // Audited with ids only: never an address.
+    const audits = (await admin()`
+      SELECT action, severity, message, attributes FROM awcms_audit_events
+      WHERE tenant_id = ${world.tenantId}
+        AND action = 'email_provider_event.auto_confirmed'
+    `) as { severity: string; message: string; attributes: any }[];
+
+    expect(audits).toHaveLength(2);
+    expect(audits.every((row) => row.severity === "warning")).toBe(true);
+    expect(JSON.stringify(audits)).not.toContain("recipient.example");
+
+    // Security mail is never blocked by a provider report; transactional is.
+    const outcomes = await withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      world.tenantId,
+      async (tx) => ({
+        transactional: await enqueueDirectAddressEmail(
+          tx,
+          world.tenantId,
+          "system.announcement",
+          RECIPIENT,
+          {},
+          "corr-1"
+        ),
+        security: await enqueueDirectAddressEmail(
+          tx,
+          world.tenantId,
+          "auth.password_reset",
+          RECIPIENT,
+          {},
+          "corr-2",
+          "en",
+          SECURITY_MAIL_GRANT
+        )
+      })
+    );
+
+    expect(outcomes.transactional.enqueued).toBe(false);
+    expect(outcomes.security.enqueued).toBe(true);
+
+    // Reversible: an operator deletes the suppression and mail flows again.
+    const removed = await authed(suppressionDelete, world, {
+      method: "DELETE",
+      path: `/api/v1/email/suppressions/${list[0]!.id}`,
+      params: { id: list[0]!.id }
+    });
+
+    expect(removed.status).toBe(200);
+    expect(await suppressions(world.tenantId)).toHaveLength(1);
+  });
+
+  test("#1478: restrictive-only never acts on an unbound event (stranger, foreign tenant, wrong recipient, unknown id)", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(other, "mk-x-foreign");
+    await sentMessage(world, "mk-x-own");
+
+    for (const payload of [
+      {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-x-foreign"
+      },
+      {
+        type: "bounce",
+        email: OTHER_RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-x-own"
+      },
+      {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "never-issued"
+      },
+      {
+        type: "unsubscribe",
+        email: "stranger@recipient.example",
+        date: vendorNow()
+      },
+      {
+        type: "newsubscriber",
+        email: "new@recipient.example",
+        date: vendorNow()
+      },
+      {
+        type: "emailopen",
+        email: RECIPIENT,
+        message_id: "mk-x-own",
+        date: vendorNow()
+      }
+    ]) {
+      expect((await post(token, payload)).status).toBe(200);
+    }
+
+    expect(await suppressions(world.tenantId)).toHaveLength(0);
+    expect(await suppressions(other.tenantId)).toHaveLength(0);
+    expect(
+      (await events(world.tenantId)).every(
+        (row) => row.review_status === "informational"
+      )
+    ).toBe(true);
+  });
+
+  test("#1478: restrictive-only keeps a soft bounce pending until the threshold, on DISTINCT messages", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const soft = (id: string) => ({
+      type: "bounce",
+      email: RECIPIENT,
+      reason: "452 4.2.2 mailbox full",
+      date: vendorNow(),
+      message_id: id
+    });
+
+    for (const id of ["mk-t1", "mk-t2", "mk-t3"]) {
+      await sentMessage(world, id);
+    }
+
+    await post(token, soft("mk-t1"));
+    await post(token, soft("mk-t1"));
+    await post(token, soft("mk-t2"));
+
+    expect(await suppressions(world.tenantId)).toHaveLength(0);
+    expect(
+      (await events(world.tenantId)).every(
+        (row) => row.review_status === "pending"
+      )
+    ).toBe(true);
+
+    await post(token, soft("mk-t3"));
+
+    const list = await suppressions(world.tenantId);
+
+    expect(list).toHaveLength(1);
+    expect(list[0]!.reason).toBe("bounced");
+    expect(
+      (await events(world.tenantId)).filter(
+        (row) => row.review_status === "confirmed"
+      )
+    ).toHaveLength(1);
+  });
+
+  test("#1478: the hourly cap leaves further events pending for an operator", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "2";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = [0, 1, 2, 3].map((n) => `cap${n}@recipient.example`);
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-cap-${n}`, person);
+    }
+
+    for (const person of people) {
+      await post(token, {
+        type: "unsubscribe",
+        email: person,
+        date: vendorNow()
+      });
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(2);
+    expect(rows.filter((row) => row.review_status === "pending")).toHaveLength(
+      2
+    );
+    expect(await suppressions(world.tenantId)).toHaveLength(2);
+
+    // An operator can still decide the deferred ones.
+    const pending = rows.find((row) => row.review_status === "pending")!;
+    const decided = await authed(reviewEvent, world, {
+      method: "POST",
+      path: `/api/v1/email/provider-events/${pending.id}/review`,
+      params: { id: pending.id },
+      body: { decision: "confirm" }
+    });
+
+    expect(decided.status).toBe(200);
+    expect(await suppressions(world.tenantId)).toHaveLength(3);
   });
 
   // ---------------------------------------------------------------------------

@@ -58,7 +58,15 @@ import {
   type ParsedCallbackToken,
   type ParsedProviderEvent
 } from "../domain/mailketing-webhook";
-import { resolveEmailWebhookMaxPending } from "../domain/email-webhook-config";
+import {
+  resolveEmailWebhookAutoSuppressPerHour,
+  resolveEmailWebhookMaxPending,
+  resolveEmailWebhookMode,
+  type EmailWebhookMode
+} from "../domain/email-webhook-config";
+import { resolveSoftBounceThreshold } from "../domain/suppression-policy";
+import { recordAuditEvent } from "../../logging/application/audit-log";
+import { applySuppressionFromEvent } from "./provider-event-directory";
 import type { EmailWebhookSubscriptionDirectory } from "../infrastructure/channel-account-loaders";
 
 const EMAIL_MODULE_KEY = "email";
@@ -125,6 +133,10 @@ export type MailketingIntakeResult = {
   stale: number;
   /** Pending (reviewable) events refused because the tenant's review queue is full. */
   quotaExceeded: number;
+  /** `restrictive-only`: events that added a suppression by themselves. */
+  autoSuppressed: number;
+  /** `restrictive-only`: eligible events left pending (below the soft-bounce threshold, or past the hourly cap). */
+  autoSuppressDeferred: number;
   ignored: Record<IgnoredEventReason, number>;
 };
 
@@ -135,6 +147,8 @@ export function emptyIntakeResult(): MailketingIntakeResult {
     unmatched: 0,
     stale: 0,
     quotaExceeded: 0,
+    autoSuppressed: 0,
+    autoSuppressDeferred: 0,
     ignored: { newsubscriber_ignored: 0, unknown_type: 0, invalid_event: 0 }
   };
 }
@@ -185,6 +199,22 @@ async function bindByRecipient(
   return rows[0]?.id ?? null;
 }
 
+export type RestrictiveIntakePolicy = {
+  mode: EmailWebhookMode;
+  autoSuppressPerHour: number;
+  softBounceThreshold: number;
+};
+
+export function resolveRestrictiveIntakePolicy(
+  env: NodeJS.ProcessEnv = process.env
+): RestrictiveIntakePolicy {
+  return {
+    mode: resolveEmailWebhookMode(env),
+    autoSuppressPerHour: resolveEmailWebhookAutoSuppressPerHour(env),
+    softBounceThreshold: resolveSoftBounceThreshold(env)
+  };
+}
+
 /**
  * Phase 2: one transaction for the whole request. Returns counts only: never a
  * recipient, never a message id (the provider is the caller, and it learns
@@ -196,7 +226,8 @@ export async function recordMailketingEvents(
   events: readonly ParsedProviderEvent[],
   directory: EmailWebhookSubscriptionDirectory,
   now: Date = new Date(),
-  maxPending: number = resolveEmailWebhookMaxPending()
+  maxPending: number = resolveEmailWebhookMaxPending(),
+  policy: RestrictiveIntakePolicy = resolveRestrictiveIntakePolicy()
 ): Promise<MailketingIntakeResult> {
   const result = emptyIntakeResult();
 
@@ -209,6 +240,11 @@ export async function recordMailketingEvents(
       WHERE tenant_id = ${callback.tenantId} AND review_status = 'pending'
     `) as { n: number }[];
     let pending = pendingRows[0]?.n ?? 0;
+
+    // `restrictive-only` (K19.3): the hourly cap on automatic suppressions is
+    // read once per request (at most 25 events), so it can be overshot by that
+    // many under concurrency, never unboundedly.
+    let autoThisHour: number | null = null;
 
     for (const parsed of events) {
       if (!parsed.ok) {
@@ -295,10 +331,78 @@ export async function recordMailketingEvents(
       // one-pending-unsubscribe-per-recipient key (sql/379) collapse a repeat.
       if (inserted.length === 0) {
         result.duplicate += 1;
-      } else {
-        result.recorded += 1;
-        if (reviewable) pending += 1;
+        continue;
       }
+
+      result.recorded += 1;
+
+      let appliedAutomatically = false;
+
+      if (reviewable && policy.mode === "restrictive-only") {
+        if (autoThisHour === null) {
+          const counted = (await tx`
+            SELECT count(*)::int AS n FROM awcms_email_provider_events
+            WHERE tenant_id = ${callback.tenantId}
+              AND review_status = 'confirmed'
+              AND reviewed_by IS NULL
+              AND reviewed_at > now() - interval '1 hour'
+          `) as { n: number }[];
+
+          autoThisHour = counted[0]?.n ?? 0;
+        }
+
+        if (autoThisHour >= policy.autoSuppressPerHour) {
+          result.autoSuppressDeferred += 1;
+        } else {
+          const eventId = inserted[0]!.id;
+          const applied = await applySuppressionFromEvent(
+            tx,
+            callback.tenantId,
+            null,
+            {
+              id: eventId,
+              event_type: event.type as "bounce" | "unsubscribe",
+              recipient_hash: recipientHash,
+              recipient_masked: maskIdentifierValue(normalized),
+              bounce_class: bounceClass
+            },
+            policy.softBounceThreshold
+          );
+
+          if (applied.outcome === "below_threshold") {
+            result.autoSuppressDeferred += 1;
+          } else {
+            await tx`
+              UPDATE awcms_email_provider_events
+              SET review_status = 'confirmed', suppression_id = ${applied.suppression.id}
+              WHERE tenant_id = ${callback.tenantId} AND id = ${eventId}
+            `;
+            await recordAuditEvent(tx, {
+              tenantId: callback.tenantId,
+              moduleKey: "email",
+              action: "email_provider_event.auto_confirmed",
+              resourceType: "email_provider_event",
+              resourceId: eventId,
+              severity: "warning",
+              message: `Provider-reported ${event.type} added to the suppression list automatically (restrictive-only mode, unauthenticated report).`,
+              attributes: {
+                mode: policy.mode,
+                eventType: event.type,
+                bounceClass,
+                espAccountId: callback.espAccountId,
+                emailMessageId: messageId,
+                suppressionId: applied.suppression.id,
+                suppressionCreated: applied.suppression.created
+              }
+            });
+            autoThisHour += 1;
+            result.autoSuppressed += 1;
+            appliedAutomatically = true;
+          }
+        }
+      }
+
+      if (reviewable && !appliedAutomatically) pending += 1;
     }
 
     await directory.touchWebhookSubscription(

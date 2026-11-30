@@ -20,7 +20,7 @@ import {
   hashCallbackSecret
 } from "../../../../../modules/email/domain/mailketing-webhook";
 import {
-  EMAIL_WEBHOOK_MODE,
+  resolveEmailWebhookMode,
   isEmailWebhookEnabled
 } from "../../../../../modules/email/domain/email-webhook-config";
 import {
@@ -80,7 +80,7 @@ export const GET = defineTenantRoute({
 
     return ok({
       enabled: isEmailWebhookEnabled(),
-      mode: EMAIL_WEBHOOK_MODE,
+      mode: resolveEmailWebhookMode(),
       authenticity: "unauthenticated",
       callbacks
     });
@@ -215,7 +215,7 @@ export const POST = defineTenantRoute<Prepared>({
           body: {
             callback: issued.subscription,
             rotatedCallbackIds: issued.revokedIds,
-            mode: EMAIL_WEBHOOK_MODE
+            mode: resolveEmailWebhookMode()
           },
           reveal: {
             callbackPath: `/api/v1/email/webhooks/mailketing/${token}`

@@ -473,15 +473,42 @@ What was built, fail-closed:
 
 Open decisions (fail-closed choices taken, need maintainer confirmation):
 
-- **Q1 / Q6 of ADR-0151 stay open.** Only `strict` exists; `restrictive-only`
-  (automatic suppression on a message-bound bounce or unsubscribe) and
-  `authenticated` need the ADR decision, and the vendor has not been asked for
-  a signature, source-IP list or event id in this change.
+- **Q1 is decided, Q6 is not (owner, 24 Nov 2026, K19.3-K19.5, Issue #1478).**
+  `restrictive-only` is admitted and ships as `EMAIL_WEBHOOK_MODE=restrictive-only`
+  (default and every other value, including `authenticated`: `strict`). In that
+  mode an event that binds to a message this account sent (a bounce by
+  provider message id and recipient, hard or soft past
+  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` on DISTINCT messages; an unsubscribe by
+  recipient within the 30-day window, since Mailketing sends no id with it) ADDS
+  a suppression by itself: `source = 'provider_report'` (never blocks security
+  mail), event `confirmed` with `reviewed_by IS NULL` (that is what marks it
+  automatic), audit `email_provider_event.auto_confirmed` at `warning` with ids
+  only. It is reversible (an operator deletes the suppression), capped per
+  tenant at `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR` (default 200; past it, or
+  below the soft-bounce threshold, the event stays `pending` exactly as in
+  `strict`), and it never creates consent, a subscriber, a message status or a
+  customer. The `authenticated` mode still waits for the vendor (Q6: signed
+  header or secret, source-IP list, event id, unsubscribe API; the request is an
+  owner action) and then a one-line ADR amendment.
+- **Decision for the owner: automatic unsubscribe binds by recipient, not by
+  message id.** The unsubscribe payload carries no id, so the automatic path
+  acts on a recipient this account mailed in the last 30 days. The strictest
+  reading of K19.3 ("bound to a message id") would leave every unsubscribe
+  `pending`; the ADR-0151 section 5 text admits both, and the forgery cost is
+  one nuisance suppression of a recipient we already mailed (cap above).
 - **`unsubscribed` still blocks transactional mail.** ADR-0151 rule 2 lets an
   unsubscribe stop `marketing` only, but there is no `marketing` purpose yet,
   so it is today the only way a person stops tenant announcements. Narrowing it
   belongs to the campaign issue that adds `marketing` and its consent gate.
-- **Newsletter opt-out is not propagated.** A confirmed unsubscribe suppresses
+- **Newsletter opt-out is still not propagated (K19.5 is NOT implemented here,
+  and cannot be yet).** K19.5 revokes newsletter consent for the brand only,
+  on an unsubscribe of MARKETING mail. Neither precondition exists: the
+  `purpose` CHECK admits only `transactional`/`security` (nothing marketing is
+  ever sent, so no unsubscribe can be one), and `awcms_newsletter_subscribers`
+  is keyed `(tenant, email)` with no brand dimension. Wiring it today would
+  either be dead code or revoke consent over a transactional message, which
+  K19.5 forbids. It belongs to the campaign issue that adds `marketing` and a
+  brand scope on consent. A confirmed unsubscribe suppresses
   the address in `email`; it does not change a `newsletter` subscriber
   (ADR-0103 owns consent) and nothing is called at Mailketing (no such API).
 - **The deployment sender gets no callback.** It has no account to bind to, and

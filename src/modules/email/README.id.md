@@ -503,16 +503,44 @@ Yang dibangun, fail-closed:
 
 Keputusan terbuka (pilihan fail-closed diambil, perlu konfirmasi maintainer):
 
-- **Q1 / Q6 ADR-0151 tetap terbuka.** Hanya `strict` yang ada;
-  `restrictive-only` (suppression otomatis pada bounce atau unsubscribe yang
-  terikat pesan) dan `authenticated` butuh keputusan ADR, dan vendor belum
-  dimintai tanda tangan, daftar IP sumber, atau id event dalam perubahan ini.
+- **Q1 diputuskan, Q6 belum (pemilik, 24 Nov 2026, K19.3-K19.5, Issue #1478).**
+  `restrictive-only` diadmisi dan dikirim sebagai `EMAIL_WEBHOOK_MODE=restrictive-only`
+  (bawaan dan setiap nilai lain, termasuk `authenticated`: `strict`). Pada mode
+  itu event yang terikat pada pesan yang dikirim akun ini (bounce lewat id pesan
+  provider dan penerima, keras atau lunak melewati
+  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` pada pesan BERBEDA; unsubscribe lewat
+  penerima dalam jendela 30 hari, karena Mailketing tidak mengirim id bersamanya)
+  MENAMBAH suppression sendiri: `source = 'provider_report'` (tidak pernah
+  memblokir email keamanan), event `confirmed` dengan `reviewed_by IS NULL`
+  (itulah penanda otomatis), audit `email_provider_event.auto_confirmed` pada
+  `warning` hanya berisi id. Dapat dibalik (operator menghapus suppression),
+  dibatasi per tenant `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR` (bawaan 200;
+  melewatinya, atau di bawah ambang bounce lunak, event tetap `pending`
+  persis seperti `strict`), dan tidak pernah membuat persetujuan, subscriber,
+  status pesan, atau pelanggan. Mode `authenticated` masih menunggu vendor (Q6:
+  header bertanda tangan atau secret, daftar IP sumber, id event, API
+  unsubscribe; permintaannya tindakan pemilik) lalu amendemen ADR satu baris.
+- **Keputusan untuk pemilik: unsubscribe otomatis terikat lewat penerima, bukan
+  id pesan.** Payload unsubscribe tidak membawa id, jadi jalur otomatis bertindak
+  atas penerima yang dikirimi akun ini dalam 30 hari terakhir. Pembacaan paling
+  ketat K19.3 ("terikat id pesan") akan membiarkan setiap unsubscribe `pending`;
+  teks ADR-0151 bagian 5 mengadmisi keduanya, dan biaya pemalsuan hanyalah satu
+  suppression iseng atas penerima yang sudah kami kirimi (dengan batas di atas).
 - **`unsubscribed` masih memblokir email transaksional.** Aturan 2 ADR-0151
   membolehkan unsubscribe hanya menghentikan `marketing`, tetapi purpose
   `marketing` belum ada, sehingga hari ini itulah satu-satunya cara seseorang
   menghentikan pengumuman tenant. Penyempitannya milik issue kampanye yang
   menambah `marketing` dan gerbang persetujuannya.
-- **Opt-out newsletter tidak dipropagasi.** Unsubscribe yang dikonfirmasi
+- **Opt-out newsletter masih tidak dipropagasi (K19.5 TIDAK diimplementasi di
+  sini, dan belum bisa).** K19.5 mencabut persetujuan newsletter untuk brand itu
+  saja, atas unsubscribe email MARKETING. Kedua prasyaratnya belum ada: CHECK
+  `purpose` hanya mengadmisi `transactional`/`security` (tidak ada email
+  marketing yang pernah dikirim, jadi tak ada unsubscribe yang bisa berupa itu),
+  dan `awcms_newsletter_subscribers` berkunci `(tenant, email)` tanpa dimensi
+  brand. Memasangnya sekarang berarti kode mati atau mencabut persetujuan atas
+  pesan transaksional, yang dilarang K19.5. Itu milik issue kampanye yang
+  menambah `marketing` dan scope brand pada persetujuan. Unsubscribe yang
+  dikonfirmasi
   men-suppress alamat di `email`; ia tidak mengubah subscriber `newsletter`
   (ADR-0103 pemilik persetujuan) dan tidak ada yang dipanggil di Mailketing
   (API-nya tidak ada).
