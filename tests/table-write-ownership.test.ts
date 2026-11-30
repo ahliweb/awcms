@@ -154,7 +154,9 @@ describe("findSharedTableWrites", () => {
       "awcms_hr_attendance_events",
       // Issue #1482: the policy-version probe (scripts/lib/abac-policy-version-readiness.ts).
       "awcms_abac_policies",
-      "awcms_abac_policy_versions"
+      "awcms_abac_policy_versions",
+      // Issue #1479: the sender-verify role probe (scripts/lib/email-senders-verify-readiness.ts).
+      "awcms_email_sender_dns_evidence"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
