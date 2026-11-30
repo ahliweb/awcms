@@ -52,6 +52,12 @@ family:
 # FAMILY_OWNED_CONTRACT_VERSIONS in src/modules/_shared/family-contract.ts and
 # given teeth by a SEMANTIC contract test that goes RED if the control drifts.
 contracts:
+  # 4.19.0 sejak Issue #1471: field opsional `ModuleDescriptor.expectedPrivileges`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Ekspektasi hak `awcms_app` yang
+  # DIPERSEMPIT untuk tabel FORCE-RLS milik modul dinyatakan deskriptor di bawah
+  # plafon pusat (hanya mempersempit; matriks pusat tetap pemenang; tidak ada
+  # jalur ke awcms_worker atau role khusus).
+  #
   # 4.18.0 sejak Issue #1470: field opsional `ModuleDescriptor.migrationSettings`
   # DITAMBAHKAN (penambahan murni, jadi MINOR). Setelan sesi non-tenant yang
   # dibaca migrasi modul boleh dinyatakan deskriptor, terikat prefiks
@@ -187,7 +193,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.18.0"
+  moduleDescriptorContractVersion: "4.19.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base
