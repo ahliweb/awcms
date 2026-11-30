@@ -40,6 +40,20 @@
  * - delete the session owner guard's identity join -> "own principal" RED.
  * - `REVOKE DELETE` removed for `awcms_app` on challenges -> "worker" RED.
  * - `GRANT SELECT` (all columns) to the worker -> "worker" RED.
+ *
+ * Security audit follow-ups of PR #1592 (each applied, RED, reverted):
+ * - M1: skip the ceremony check / drop its tenant-context predicate / its
+ *   principal predicate / its 15-minute window / make the ceremony index
+ *   non-unique -> "M1" RED. M5: drop the NULL refusal -> "M5" RED.
+ * - M2: drop the identity's tenant predicate -> "tenant-isolated" RED; drop the
+ *   session's identity or liveness predicate -> "M2/C1" RED; drop the MFA
+ *   challenge's identity or purpose predicate -> "M2/C2" RED; drop the aal2
+ *   rule -> "further factor" RED.
+ * - L1: put the `ON DELETE CASCADE` FK back -> "L1" RED. L3: `now()` instead
+ *   of `clock_timestamp()` -> "L3" RED. L8: validate the session FK (drop
+ *   `NOT VALID`) -> `passkey-s2-schema` owner replay RED.
+ * - M3 (readiness pin): accept `tgenabled <> 'D'`, or skip the exact trigger
+ *   set -> "readiness pin" RED.
  */
 import {
   afterAll,
@@ -78,7 +92,7 @@ const RP_ID = "awcms.example";
 
 const describeIt = integrationEnabled ? describe : describe.skip;
 
-type Person = { identityId: string; principalId: string };
+type Person = { identityId: string; principalId: string; tenantId: string };
 
 function app(): Bun.SQL {
   return getAppRoleSql();
@@ -108,41 +122,75 @@ async function seedPerson(tenantId: string, login: string): Promise<Person> {
     linkIdentityToPrincipal(tx, identityId, login)
   );
 
-  return { identityId, principalId };
+  return { identityId, principalId, tenantId };
 }
 
 function randomBytes(length: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(length));
 }
 
+type PasskeyOverrides = Partial<{
+  backupEligible: boolean;
+  backupState: boolean;
+  coseAlg: number;
+  rpId: string;
+  credentialId: Uint8Array;
+  gateEligibleAt: Date | null;
+  registrationChallengeId: string;
+  contextTenant: string;
+}>;
+
+/**
+ * A completed `register` ceremony (audit M1): a challenge bound to a live
+ * stepped-up session of the person, consumed — everything `sql/472` requires
+ * before it admits a credential. Returns the challenge id.
+ */
+async function completedRegisterCeremony(person: Person): Promise<string> {
+  const sessionId = await insertSession(person, null, "aal2");
+  const id = await insertChallenge(person, { purpose: "register", sessionId });
+  await withTenantOrThrow(
+    app(),
+    person.tenantId,
+    (tx) =>
+      tx`UPDATE awcms_passkey_challenges SET consumed_at = now() WHERE id = ${id}`
+  );
+
+  return id;
+}
+
 /** Registers a passkey AS awcms_app, through the column grant only. */
 async function insertPasskey(
-  principalId: string,
-  overrides: Partial<{
-    backupEligible: boolean;
-    backupState: boolean;
-    coseAlg: number;
-    rpId: string;
-    credentialId: Uint8Array;
-    gateEligibleAt: Date;
-  }> = {}
+  person: Person,
+  overrides: PasskeyOverrides = {}
 ): Promise<string> {
-  const rows = (await app()`
-    INSERT INTO awcms_principal_passkeys
-      (principal_id, credential_id, public_key, cose_alg, sign_count,
-       transports, backup_eligible, backup_state, rp_id, label,
-       gate_eligible_at)
-    VALUES (${principalId}, ${overrides.credentialId ?? randomBytes(32)},
-            ${randomBytes(77)}, ${overrides.coseAlg ?? -7}, 0,
-            ${"{internal,hybrid}"}::text[],
-            ${overrides.backupEligible ?? false},
-            ${overrides.backupState ?? false},
-            ${overrides.rpId ?? RP_ID}, 'Laptop',
-            ${overrides.gateEligibleAt ?? new Date()})
-    RETURNING id
-  `) as { id: string }[];
+  const challengeId =
+    overrides.registrationChallengeId ??
+    (await completedRegisterCeremony(person));
+  const gate =
+    "gateEligibleAt" in overrides ? overrides.gateEligibleAt : new Date();
 
-  return rows[0]!.id;
+  return withTenantOrThrow(
+    app(),
+    overrides.contextTenant ?? person.tenantId,
+    async (tx) => {
+      const rows = (await tx`
+        INSERT INTO awcms_principal_passkeys
+          (principal_id, credential_id, public_key, cose_alg, sign_count,
+           transports, backup_eligible, backup_state, rp_id, label,
+           gate_eligible_at, registration_challenge_id)
+        VALUES (${person.principalId}, ${overrides.credentialId ?? randomBytes(32)},
+                ${randomBytes(77)}, ${overrides.coseAlg ?? -7}, 0,
+                ${"{internal,hybrid}"}::text[],
+                ${overrides.backupEligible ?? false},
+                ${overrides.backupState ?? false},
+                ${overrides.rpId ?? RP_ID}, 'Laptop',
+                ${gate}, ${challengeId})
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    }
+  );
 }
 
 /** The error text of a refused write, or `null` when it was accepted. */
@@ -168,13 +216,13 @@ async function insertChallenge(
 ): Promise<string> {
   return withTenantOrThrow(
     app(),
-    values.contextTenant ?? TENANT,
+    values.contextTenant ?? person.tenantId,
     async (tx) => {
       const rows = (await tx`
         INSERT INTO awcms_passkey_challenges
           (tenant_id, identity_id, session_id, mfa_challenge_id, purpose,
            challenge_hash, expires_at)
-        VALUES (${values.tenantId ?? TENANT}, ${person.identityId},
+        VALUES (${values.tenantId ?? person.tenantId}, ${person.identityId},
                 ${values.sessionId ?? null}, ${values.mfaChallengeId ?? null},
                 ${values.purpose}, ${randomBytes(32)},
                 now() + ${values.expiresIn ?? "5 minutes"}::interval)
@@ -188,19 +236,21 @@ async function insertChallenge(
 
 async function insertSession(
   person: Person,
-  passkeyId: string | null
+  passkeyId: string | null,
+  level: "aal1" | "aal2" = passkeyId ? "aal2" : "aal1"
 ): Promise<string> {
-  return withTenantOrThrow(app(), TENANT, async (tx) => {
+  const method = passkeyId ? "passkey" : level === "aal2" ? "totp" : null;
+
+  return withTenantOrThrow(app(), person.tenantId, async (tx) => {
     const rows = (await tx`
       INSERT INTO awcms_sessions
         (tenant_id, identity_id, token_hash, expires_at, assurance_level,
          stepped_up_at, stepped_up_method, stepped_up_passkey_id, origin_auth)
-      VALUES (${TENANT}, ${person.identityId},
+      VALUES (${person.tenantId}, ${person.identityId},
               ${hashSessionToken(generateSessionToken())},
-              now() + interval '1 hour',
-              ${passkeyId ? "aal2" : "aal1"},
-              ${passkeyId ? new Date() : null},
-              ${passkeyId ? "passkey" : null}, ${passkeyId}, 'password')
+              now() + interval '1 hour', ${level},
+              ${level === "aal2" ? new Date() : null},
+              ${method}, ${passkeyId}, 'password')
       RETURNING id
     `) as { id: string }[];
 
@@ -208,13 +258,18 @@ async function insertSession(
   });
 }
 
-async function insertMfaChallenge(person: Person): Promise<string> {
-  return withTenantOrThrow(app(), TENANT, async (tx) => {
+async function insertMfaChallenge(
+  person: Person,
+  purpose: "login" | "enrollment" = "login"
+): Promise<string> {
+  return withTenantOrThrow(app(), person.tenantId, async (tx) => {
     const rows = (await tx`
       INSERT INTO awcms_mfa_challenges
-        (tenant_id, identity_id, challenge_token_hash, purpose, expires_at)
-      VALUES (${TENANT}, ${person.identityId}, ${crypto.randomUUID()},
-              'login', now() + interval '5 minutes')
+        (tenant_id, identity_id, challenge_token_hash, purpose, expires_at,
+         enrollment_origin)
+      VALUES (${person.tenantId}, ${person.identityId}, ${crypto.randomUUID()},
+              ${purpose}, now() + interval '5 minutes',
+              ${purpose === "enrollment" ? "login" : null})
       RETURNING id
     `) as { id: string }[];
 
@@ -307,7 +362,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
   test("as awcms_app: registration-fixed columns cannot be updated, stamps cannot be supplied, nothing can be deleted", async () => {
     const person = await seedPerson(TENANT, "grants@example.test");
-    const id = await insertPasskey(person.principalId);
+    const id = await insertPasskey(person);
 
     for (const assignment of [
       "credential_id = '\\x00'::bytea",
@@ -355,28 +410,28 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
     expect(
       await failure(() =>
-        insertPasskey(person.principalId, {
+        insertPasskey(person, {
           backupEligible: false,
           backupState: true
         })
       )
     ).toContain("awcms_principal_passkeys_backup_state_check");
     expect(
-      await failure(() => insertPasskey(person.principalId, { coseAlg: -35 }))
+      await failure(() => insertPasskey(person, { coseAlg: -35 }))
     ).toContain("awcms_principal_passkeys_cose_alg_check");
     for (const rpId of ["localhost", "192.168.1.10", "Awcms.Example"]) {
-      expect(
-        await failure(() => insertPasskey(person.principalId, { rpId }))
-      ).toContain("awcms_principal_passkeys_rp_id_check");
+      expect(await failure(() => insertPasskey(person, { rpId }))).toContain(
+        "awcms_principal_passkeys_rp_id_check"
+      );
     }
     expect(
       await failure(() =>
-        insertPasskey(person.principalId, { credentialId: randomBytes(1024) })
+        insertPasskey(person, { credentialId: randomBytes(1024) })
       )
     ).toContain("awcms_principal_passkeys_credential_id_length_check");
 
     const shared = randomBytes(32);
-    const first = await insertPasskey(person.principalId, {
+    const first = await insertPasskey(person, {
       credentialId: shared
     });
     await updatePasskey(
@@ -385,20 +440,16 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
     );
     // A revoked id is never attached again, to anyone.
     expect(
-      await failure(() =>
-        insertPasskey(other.principalId, { credentialId: shared })
-      )
+      await failure(() => insertPasskey(other, { credentialId: shared }))
     ).toContain("awcms_principal_passkeys_credential_id_key");
     expect(
-      await failure(() =>
-        insertPasskey(person.principalId, { credentialId: shared })
-      )
+      await failure(() => insertPasskey(person, { credentialId: shared }))
     ).toContain("awcms_principal_passkeys_credential_id_key");
   });
 
   test("A3: disabled_by_tenant_id only on a row an admin reset revoked", async () => {
     const person = await seedPerson(TENANT, "a3@example.test");
-    const id = await insertPasskey(person.principalId);
+    const id = await insertPasskey(person);
 
     expect(
       await failure(() =>
@@ -417,7 +468,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
   test("A7: the sign counter never goes down, 0 -> 0 is accepted, and the CAS has exactly one winner", async () => {
     const person = await seedPerson(TENANT, "counter@example.test");
-    const id = await insertPasskey(person.principalId);
+    const id = await insertPasskey(person);
 
     // 0/0 (a synced passkey that never counts) is a legal write.
     await updatePasskey(id, "sign_count = 0");
@@ -447,7 +498,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
   test("A2/Q6: a cool-down is only ever extended, and cannot be back-dated at INSERT", async () => {
     const person = await seedPerson(TENANT, "cooldown@example.test");
-    const id = await insertPasskey(person.principalId, {
+    const id = await insertPasskey(person, {
       gateEligibleAt: new Date("2000-01-01T00:00:00Z")
     });
 
@@ -468,8 +519,8 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
   test("A7: a clone suspicion is never cleared, and applies only to a device-bound credential", async () => {
     const person = await seedPerson(TENANT, "clone@example.test");
-    const bound = await insertPasskey(person.principalId);
-    const synced = await insertPasskey(person.principalId, {
+    const bound = await insertPasskey(person);
+    const synced = await insertPasskey(person, {
       backupEligible: true,
       backupState: true
     });
@@ -495,7 +546,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
 
   test("a revoked passkey is frozen, and its revocation instant is the database's", async () => {
     const person = await seedPerson(TENANT, "revoked@example.test");
-    const id = await insertPasskey(person.principalId);
+    const id = await insertPasskey(person);
 
     await updatePasskey(
       id,
@@ -546,13 +597,17 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
           contextTenant: TENANT
         })
       )
-    ).toContain("row-level security");
+      // The guard's identity check (under RLS, an identity of another tenant
+      // is invisible) answers before the policy's WITH CHECK does; either way
+      // the row never lands in a tenant other than the context's.
+    ).toMatch(/row-level security|names an identity of its own tenant/);
   });
 
   test("Q3/A9: every purpose names what it is bound to — no usernameless challenge exists", async () => {
     const person = await seedPerson(TENANT, "binding@example.test");
     const sessionId = await insertSession(person, null);
     const mfaChallengeId = await insertMfaChallenge(person);
+    const enrollmentId = await insertMfaChallenge(person, "enrollment");
 
     const refused = [
       { purpose: "step_up" },
@@ -561,7 +616,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
       { purpose: "authenticate", sessionId },
       { purpose: "authenticate", sessionId, mfaChallengeId },
       { purpose: "register" },
-      { purpose: "register", sessionId, mfaChallengeId }
+      { purpose: "register", sessionId, mfaChallengeId: enrollmentId }
     ];
     for (const values of refused) {
       expect(await failure(() => insertChallenge(person, values))).toContain(
@@ -572,7 +627,10 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
     await insertChallenge(person, { purpose: "step_up", sessionId });
     await insertChallenge(person, { purpose: "authenticate", mfaChallengeId });
     await insertChallenge(person, { purpose: "register", sessionId });
-    await insertChallenge(person, { purpose: "register", mfaChallengeId });
+    await insertChallenge(person, {
+      purpose: "register",
+      mfaChallengeId: enrollmentId
+    });
 
     expect(
       await failure(() =>
@@ -587,7 +645,9 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
           `
         )
       )
-    ).toContain('null value in column "identity_id"');
+    ).toMatch(
+      /null value in column "identity_id"|names an identity of its own tenant/
+    );
   });
 
   test("TTL at INSERT: between now and fifteen minutes from now, created_at from the database clock", async () => {
@@ -769,13 +829,272 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
     expect(deleted).toHaveLength(1);
   });
 
+  // ---- Security audit follow-ups (PR #1592) -------------------------------------
+
+  test("M1: a credential needs a register ceremony this tenant just completed for the same principal", async () => {
+    const attacker = await seedPerson(TENANT, "m1-attacker@example.test");
+    const victim = await seedPerson(OTHER_TENANT, "m1-victim@example.test");
+    const refusal =
+      "a passkey is registered only for the principal whose register ceremony this tenant just completed";
+
+    // The attacker's own ceremony in tenant A does not reach a principal with
+    // no identity there.
+    const own = await completedRegisterCeremony(attacker);
+    expect(
+      await failure(() =>
+        insertPasskey(victim, {
+          registrationChallengeId: own,
+          contextTenant: TENANT
+        })
+      )
+    ).toContain(refusal);
+    // Nor does the victim's ceremony, presented from tenant A's context.
+    const theirs = await completedRegisterCeremony(victim);
+    expect(
+      await failure(() =>
+        insertPasskey(victim, {
+          registrationChallengeId: theirs,
+          contextTenant: TENANT
+        })
+      )
+    ).toContain(refusal);
+    // The same, by a role RLS does not bind (an owner or operator session):
+    // the guard's explicit tenant predicate, not RLS, is what refuses it.
+    expect(
+      await failure(() =>
+        getAdminSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+          await tx`
+            INSERT INTO awcms_principal_passkeys
+              (principal_id, credential_id, public_key, cose_alg,
+               backup_eligible, backup_state, rp_id, gate_eligible_at,
+               registration_challenge_id)
+            VALUES (${victim.principalId}, ${randomBytes(32)}, ${randomBytes(77)},
+                    -7, false, false, ${RP_ID}, now(), ${theirs})
+          `;
+        })
+      )
+    ).toContain(refusal);
+    // No ceremony at all.
+    expect(
+      await failure(() =>
+        insertPasskey(attacker, {
+          registrationChallengeId: crypto.randomUUID()
+        })
+      )
+    ).toContain(refusal);
+    // A ceremony that was issued but never consumed.
+    const session = await insertSession(attacker, null, "aal2");
+    const pending = await insertChallenge(attacker, {
+      purpose: "register",
+      sessionId: session
+    });
+    expect(
+      await failure(() =>
+        insertPasskey(attacker, { registrationChallengeId: pending })
+      )
+    ).toContain(refusal);
+    // A consumed challenge of another purpose.
+    const stepUp = await insertChallenge(attacker, {
+      purpose: "step_up",
+      sessionId: session
+    });
+    expect(await consume(stepUp)).toBe(1);
+    expect(
+      await failure(() =>
+        insertPasskey(attacker, { registrationChallengeId: stepUp })
+      )
+    ).toContain(refusal);
+    // A register ceremony consumed longer than fifteen minutes ago.
+    const stale = await getAdminSql().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      const rows = (await tx`
+        INSERT INTO awcms_passkey_challenges
+          (tenant_id, identity_id, session_id, purpose, challenge_hash,
+           created_at, expires_at, consumed_at)
+        VALUES (${TENANT}, ${attacker.identityId}, ${session}, 'register',
+                ${randomBytes(32)}, now() - interval '30 minutes',
+                now() - interval '25 minutes', now() - interval '29 minutes')
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+    expect(
+      await failure(() =>
+        insertPasskey(attacker, { registrationChallengeId: stale })
+      )
+    ).toContain(refusal);
+
+    // The happy path, and one ceremony yields one credential.
+    const ceremony = await completedRegisterCeremony(attacker);
+    await insertPasskey(attacker, { registrationChallengeId: ceremony });
+    expect(
+      await failure(() =>
+        insertPasskey(attacker, { registrationChallengeId: ceremony })
+      )
+    ).toContain("awcms_principal_passkeys_registration_challenge_key");
+  });
+
+  test("M5: a credential cannot omit its cool-down instant", async () => {
+    const person = await seedPerson(TENANT, "m5@example.test");
+
+    expect(
+      await failure(() => insertPasskey(person, { gateEligibleAt: null }))
+    ).toContain("a passkey is registered with an explicit cool-down instant");
+  });
+
+  test("M2/C1: a challenge names an identity and a session of its own tenant, and the session is that identity's and live", async () => {
+    const person = await seedPerson(TENANT, "c1@example.test");
+    const neighbour = await seedPerson(TENANT, "c1-neighbour@example.test");
+    const foreign = await seedPerson(OTHER_TENANT, "c1-foreign@example.test");
+    const foreignSession = await insertSession(foreign, null);
+    const neighbourSession = await insertSession(neighbour, null);
+    const revoked = await insertSession(person, null);
+    await withTenantOrThrow(
+      app(),
+      TENANT,
+      (tx) =>
+        tx`UPDATE awcms_sessions SET revoked_at = now() WHERE id = ${revoked}`
+    );
+
+    // Tenant A's context, tenant B's identity and session.
+    expect(
+      await failure(() =>
+        insertChallenge(foreign, {
+          purpose: "step_up",
+          sessionId: foreignSession,
+          tenantId: TENANT,
+          contextTenant: TENANT
+        })
+      )
+    ).toContain("a passkey challenge names an identity of its own tenant");
+    const sessionRefusal =
+      "a passkey challenge is bound to a live session of the same identity";
+    for (const sessionId of [foreignSession, neighbourSession, revoked]) {
+      expect(
+        await failure(() =>
+          insertChallenge(person, { purpose: "step_up", sessionId })
+        )
+      ).toContain(sessionRefusal);
+    }
+  });
+
+  test("M2/C2: register takes only an enrolment grant, authenticate only a login challenge, both live and of the same identity", async () => {
+    const person = await seedPerson(TENANT, "c2@example.test");
+    const neighbour = await seedPerson(TENANT, "c2-neighbour@example.test");
+    const login = await insertMfaChallenge(person, "login");
+    const enrollment = await insertMfaChallenge(person, "enrollment");
+    const neighbours = await insertMfaChallenge(neighbour, "enrollment");
+    const spent = await insertMfaChallenge(person, "enrollment");
+    await withTenantOrThrow(
+      app(),
+      TENANT,
+      (tx) =>
+        tx`UPDATE awcms_mfa_challenges SET consumed_at = now() WHERE id = ${spent}`
+    );
+    const refusal =
+      "a passkey challenge is bound to a live MFA challenge of the same identity and matching purpose";
+
+    for (const values of [
+      { purpose: "register", mfaChallengeId: login },
+      { purpose: "authenticate", mfaChallengeId: enrollment },
+      { purpose: "register", mfaChallengeId: neighbours },
+      { purpose: "register", mfaChallengeId: spent }
+    ]) {
+      expect(await failure(() => insertChallenge(person, values))).toContain(
+        refusal
+      );
+    }
+    await insertChallenge(person, {
+      purpose: "register",
+      mfaChallengeId: enrollment
+    });
+    await insertChallenge(person, {
+      purpose: "authenticate",
+      mfaChallengeId: login
+    });
+  });
+
+  test("M2: a further factor is registered only through a stepped-up session (ADR-0168 section 5.5, A8)", async () => {
+    const withPasskey = await seedPerson(TENANT, "aal-passkey@example.test");
+    await insertPasskey(withPasskey);
+    const withTotp = await seedPerson(TENANT, "aal-totp@example.test");
+    await getAdminSql()`
+      INSERT INTO awcms_principal_mfa_factors
+        (principal_id, factor_type, secret_ciphertext, status, activated_at)
+      VALUES (${withTotp.principalId}, 'totp', 'ciphertext-not-used', 'active', now())
+    `;
+    const first = await seedPerson(TENANT, "aal-first@example.test");
+
+    for (const person of [withPasskey, withTotp]) {
+      const aal1 = await insertSession(person, null, "aal1");
+      expect(
+        await failure(() =>
+          insertChallenge(person, { purpose: "register", sessionId: aal1 })
+        )
+      ).toContain("adding a further factor needs a stepped-up session");
+      const aal2 = await insertSession(person, null, "aal2");
+      await insertChallenge(person, { purpose: "register", sessionId: aal2 });
+    }
+    // A FIRST factor follows A8: re-authentication at the application layer.
+    const aal1 = await insertSession(first, null, "aal1");
+    await insertChallenge(first, { purpose: "register", sessionId: aal1 });
+  });
+
+  test("L1: removing a parent MFA challenge never removes a consumed passkey challenge", async () => {
+    const person = await seedPerson(TENANT, "l1@example.test");
+    const enrollment = await insertMfaChallenge(person, "enrollment");
+    const id = await insertChallenge(person, {
+      purpose: "register",
+      mfaChallengeId: enrollment
+    });
+    expect(await consume(id)).toBe(1);
+
+    await withTenantOrThrow(
+      app(),
+      TENANT,
+      (tx) => tx`DELETE FROM awcms_mfa_challenges WHERE id = ${enrollment}`
+    );
+    const left = (await getAdminSql()`
+      SELECT consumed_at IS NOT NULL AS consumed
+      FROM awcms_passkey_challenges WHERE id = ${id}
+    `) as { consumed: boolean }[];
+    expect(left).toEqual([{ consumed: true }]);
+  });
+
+  test("L3: expiry at consumption is the wall clock, not the transaction start", async () => {
+    const person = await seedPerson(TENANT, "l3@example.test");
+    const sessionId = await insertSession(person, null);
+
+    expect(
+      await failure(() =>
+        withTenantOrThrow(app(), TENANT, async (tx) => {
+          const rows = (await tx`
+            INSERT INTO awcms_passkey_challenges
+              (tenant_id, identity_id, session_id, purpose, challenge_hash,
+               expires_at)
+            VALUES (${TENANT}, ${person.identityId}, ${sessionId}, 'step_up',
+                    ${randomBytes(32)}, now() + interval '1 second')
+            RETURNING id
+          `) as { id: string }[];
+          await tx`SELECT pg_sleep(1.3)`;
+          await tx`
+            UPDATE awcms_passkey_challenges SET consumed_at = now()
+            WHERE id = ${rows[0]!.id}
+          `;
+        })
+      )
+    ).toContain("an expired passkey challenge cannot be consumed");
+  });
+
   // ---- Sessions ---------------------------------------------------------------
 
   test("A2: a session can be stepped up only by a passkey of its own principal, and revoking that passkey never pins the session", async () => {
     const person = await seedPerson(TENANT, "owner@example.test");
     const stranger = await seedPerson(TENANT, "stranger@example.test");
-    const own = await insertPasskey(person.principalId);
-    const foreign = await insertPasskey(stranger.principalId);
+    const own = await insertPasskey(person);
+    const foreign = await insertPasskey(stranger);
 
     expect(await failure(() => insertSession(person, foreign))).toContain(
       "a session can only be stepped up by a passkey of its own principal"
@@ -814,7 +1133,7 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
   test("A2: a handoff code is held to the same ownership rule", async () => {
     const person = await seedPerson(TENANT, "handoff@example.test");
     const stranger = await seedPerson(TENANT, "handoff-stranger@example.test");
-    const foreign = await insertPasskey(stranger.principalId);
+    const foreign = await insertPasskey(stranger);
     const sessionId = await insertSession(person, null);
 
     // The guard is BEFORE INSERT, so it answers before the client FK would.
@@ -866,6 +1185,30 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
       );
     } finally {
       await admin`ALTER TABLE awcms_sessions ENABLE TRIGGER awcms_sessions_passkey_owner_insert`;
+    }
+
+    // Audit M3: `ENABLE REPLICA` is not `D`, and is as off as a disabled one.
+    await admin`ALTER TABLE awcms_principal_passkeys ENABLE REPLICA TRIGGER awcms_principal_passkeys_guard`;
+    try {
+      expect((await findPasskeyStoreGuardDrift(admin)).join(" ")).toContain(
+        "awcms_principal_passkeys_guard is disabled or not in the ordinary enabled state"
+      );
+    } finally {
+      await admin`ALTER TABLE awcms_principal_passkeys ENABLE TRIGGER awcms_principal_passkeys_guard`;
+    }
+
+    // Audit M3: a later BEFORE trigger can rewrite what the guard checked.
+    await admin.unsafe(
+      "CREATE FUNCTION zz_audit_touch() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$ BEGIN NEW.sign_count := 0; RETURN NEW; END $$; CREATE TRIGGER zz_audit_touch BEFORE UPDATE ON awcms_principal_passkeys FOR EACH ROW EXECUTE FUNCTION zz_audit_touch();"
+    );
+    try {
+      expect((await findPasskeyStoreGuardDrift(admin)).join(" ")).toContain(
+        "awcms_principal_passkeys carries triggers"
+      );
+    } finally {
+      await admin.unsafe(
+        "DROP TRIGGER zz_audit_touch ON awcms_principal_passkeys; DROP FUNCTION zz_audit_touch();"
+      );
     }
 
     const definition = (await admin`

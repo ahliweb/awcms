@@ -114,6 +114,28 @@
 -- The floor rests on `expires_at`, which no role can change after INSERT (the
 -- trigger), and the worker that purges holds no write but DELETE.
 --
+-- ### Bindings are coherent, and a credential needs a ceremony (audit of PR #1592)
+--
+-- The table is global, so nothing in RLS stops a runtime in tenant A from
+-- writing a credential for a principal it has never seen. The guard therefore
+-- admits a credential only with `registration_challenge_id` naming a
+-- `register` challenge of the CURRENT tenant context, consumed within the last
+-- fifteen minutes, whose identity belongs to the same principal (M1). The
+-- id is unique: one ceremony, one credential. `gate_eligible_at` may not be
+-- omitted, because `GREATEST(NULL, now())` is `now()` (M5).
+--
+-- A challenge's soft references are checked at INSERT, under RLS and with
+-- explicit tenant predicates (M2): the identity is of the challenge's tenant;
+-- a session is live, of that tenant and of that identity; an MFA challenge is
+-- live, of that tenant and identity, and of the matching kind (`register` takes
+-- only an `enrollment` grant, `authenticate` only a `login` challenge). A
+-- `register` through a session needs an `aal2` session once the principal
+-- already holds any factor: ADR-0168 §5.5 requires a stepped-up session to add
+-- a credential, and A8 lets only the FIRST factor be added after
+-- `reauthenticateForEnrollment` instead — an application-layer proof (#1004)
+-- the database cannot see, so for a first factor `aal1` is admitted and the
+-- re-authentication stays S3's obligation.
+--
 -- ## Sessions: the FK arrives, `..._passkey_step_up_unavailable` leaves
 --
 -- `sql/443` refused every passkey step-up because nothing could vouch for the
@@ -127,10 +149,10 @@
 -- No DML: the new tables are empty, and the constraints added to the two
 -- session tables hold vacuously on every existing row (`sql/443` made
 -- `stepped_up_method = 'passkey'` impossible, so `stepped_up_passkey_id` is
--- NULL everywhere). The `sql/103` toggle is still needed, around the two FK
--- additions only: validating an FK READS the FORCE-RLS session tables as the
--- owner, and a NOBYPASSRLS owner without a tenant context cannot (found by
--- replaying this file as that owner, `passkey-s2-schema` test).
+-- NULL everywhere). The two FKs are therefore added `NOT VALID`: validating
+-- one READS the FORCE-RLS session table as the owner, which a NOBYPASSRLS owner
+-- without a tenant context cannot do (found by replaying this file as that
+-- owner, `passkey-s2-schema` test), and there is nothing to validate.
 
 BEGIN;
 
@@ -165,6 +187,10 @@ CREATE TABLE IF NOT EXISTS awcms_principal_passkeys (
   revoked_reason text,
   clone_suspected_at timestamptz,
   disabled_by_tenant_id uuid,
+  -- The `register` ceremony this credential came from (security audit M1 of
+  -- PR #1592). No FK: challenges are purged a day after they expire, and the
+  -- id must outlive them. Unique, so one ceremony yields one credential.
+  registration_challenge_id uuid NOT NULL,
   -- A6.4 / A6.6: WebAuthn caps a credential id at 1023 bytes.
   CONSTRAINT awcms_principal_passkeys_credential_id_length_check
     CHECK (octet_length(credential_id) BETWEEN 1 AND 1023),
@@ -220,6 +246,9 @@ CREATE TABLE IF NOT EXISTS awcms_principal_passkeys (
 CREATE UNIQUE INDEX IF NOT EXISTS awcms_principal_passkeys_credential_id_key
   ON awcms_principal_passkeys (credential_id);
 
+CREATE UNIQUE INDEX IF NOT EXISTS awcms_principal_passkeys_registration_challenge_key
+  ON awcms_principal_passkeys (registration_challenge_id);
+
 CREATE INDEX IF NOT EXISTS awcms_principal_passkeys_principal_idx
   ON awcms_principal_passkeys (principal_id);
 
@@ -230,6 +259,22 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
+    IF NEW.gate_eligible_at IS NULL THEN
+      RAISE EXCEPTION 'a passkey is registered with an explicit cool-down instant' USING ERRCODE = '23502';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1
+      FROM awcms_passkey_challenges c
+      JOIN awcms_identities i ON i.id = c.identity_id AND i.tenant_id = c.tenant_id
+      WHERE c.id = NEW.registration_challenge_id
+        AND c.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+        AND c.purpose = 'register'
+        AND c.consumed_at IS NOT NULL
+        AND c.consumed_at >= now() - interval '15 minutes'
+        AND i.principal_id = NEW.principal_id
+    ) THEN
+      RAISE EXCEPTION 'a passkey is registered only for the principal whose register ceremony this tenant just completed' USING ERRCODE = '23514';
+    END IF;
     NEW.created_at := now();
     NEW.updated_at := now();
     NEW.gate_eligible_at := GREATEST(NEW.gate_eligible_at, now());
@@ -278,7 +323,7 @@ REVOKE ALL ON awcms_principal_passkeys FROM awcms_worker;
 GRANT SELECT ON awcms_principal_passkeys TO awcms_app;
 GRANT INSERT (principal_id, credential_id, public_key, cose_alg, sign_count,
               transports, aaguid, backup_eligible, backup_state, rp_id, label,
-              gate_eligible_at)
+              gate_eligible_at, registration_challenge_id)
   ON awcms_principal_passkeys TO awcms_app;
 GRANT UPDATE (sign_count, backup_state, label, last_used_at, gate_eligible_at,
               revoked_at, revoked_reason, clone_suspected_at,
@@ -290,8 +335,13 @@ CREATE TABLE IF NOT EXISTS awcms_passkey_challenges (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES awcms_tenants (id),
   identity_id uuid NOT NULL REFERENCES awcms_identities (id),
-  session_id uuid REFERENCES awcms_sessions (id) ON DELETE CASCADE,
-  mfa_challenge_id uuid REFERENCES awcms_mfa_challenges (id) ON DELETE CASCADE,
+  -- Soft references, checked by the guard at INSERT (audit M2/L1 of PR
+  -- #1592). An FK would either cascade (deleting a parent session or MFA
+  -- challenge would delete CONSUMED challenges, the replay record) or block
+  -- the subject-erasure `hard_delete` of `awcms_mfa_challenges`; and a plain
+  -- FK does not go through RLS, so it would accept another tenant's row.
+  session_id uuid,
+  mfa_challenge_id uuid,
   purpose text NOT NULL,
   -- SHA-256 of the 32 random challenge bytes; the raw challenge is never
   -- stored (§5.1).
@@ -331,14 +381,6 @@ CREATE INDEX IF NOT EXISTS awcms_passkey_challenges_tenant_expires_idx
 CREATE INDEX IF NOT EXISTS awcms_passkey_challenges_identity_idx
   ON awcms_passkey_challenges (identity_id);
 
-CREATE INDEX IF NOT EXISTS awcms_passkey_challenges_session_idx
-  ON awcms_passkey_challenges (session_id)
-  WHERE session_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS awcms_passkey_challenges_mfa_challenge_idx
-  ON awcms_passkey_challenges (mfa_challenge_id)
-  WHERE mfa_challenge_id IS NOT NULL;
-
 ALTER TABLE awcms_passkey_challenges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE awcms_passkey_challenges FORCE ROW LEVEL SECURITY;
 
@@ -354,6 +396,8 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+  v_principal uuid;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.created_at := now();
@@ -362,6 +406,57 @@ BEGIN
     END IF;
     IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '15 minutes' THEN
       RAISE EXCEPTION 'a passkey challenge lives between now and fifteen minutes from now' USING ERRCODE = '23514';
+    END IF;
+    SELECT i.principal_id INTO v_principal
+    FROM awcms_identities i
+    WHERE i.id = NEW.identity_id AND i.tenant_id = NEW.tenant_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'a passkey challenge names an identity of its own tenant' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.session_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM awcms_sessions s
+      WHERE s.id = NEW.session_id
+        AND s.tenant_id = NEW.tenant_id
+        AND s.identity_id = NEW.identity_id
+        AND s.revoked_at IS NULL
+        AND s.expires_at > now()
+    ) THEN
+      RAISE EXCEPTION 'a passkey challenge is bound to a live session of the same identity' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.purpose = 'register' AND NEW.session_id IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM awcms_sessions s
+         WHERE s.id = NEW.session_id AND s.assurance_level = 'aal2'
+       )
+       AND (
+         EXISTS (
+           SELECT 1 FROM awcms_principal_mfa_factors f
+           WHERE f.principal_id = v_principal AND f.status = 'active'
+         )
+         OR EXISTS (
+           SELECT 1 FROM awcms_principal_passkeys p
+           WHERE p.principal_id = v_principal AND p.revoked_at IS NULL
+         )
+       ) THEN
+      RAISE EXCEPTION 'adding a further factor needs a stepped-up session' USING ERRCODE = '23514';
+    END IF;
+    -- A `step_up` naming an MFA challenge is left to the binding CHECK, which
+    -- names the fault exactly.
+    IF NEW.mfa_challenge_id IS NOT NULL
+       AND NEW.purpose IN ('register', 'authenticate')
+       AND NOT EXISTS (
+      SELECT 1 FROM awcms_mfa_challenges m
+      WHERE m.id = NEW.mfa_challenge_id
+        AND m.tenant_id = NEW.tenant_id
+        AND m.identity_id = NEW.identity_id
+        AND m.consumed_at IS NULL
+        AND m.expires_at > now()
+        AND m.purpose = CASE NEW.purpose
+                          WHEN 'register' THEN 'enrollment'
+                          WHEN 'authenticate' THEN 'login'
+                        END
+    ) THEN
+      RAISE EXCEPTION 'a passkey challenge is bound to a live MFA challenge of the same identity and matching purpose' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
@@ -378,7 +473,7 @@ BEGIN
   IF NEW.consumed_at IS NULL THEN
     RAISE EXCEPTION 'the only change to a passkey challenge is its consumption' USING ERRCODE = '23514';
   END IF;
-  IF OLD.expires_at <= now() THEN
+  IF OLD.expires_at <= clock_timestamp() THEN
     RAISE EXCEPTION 'an expired passkey challenge cannot be consumed' USING ERRCODE = '23514';
   END IF;
   NEW.consumed_at := now();
@@ -405,17 +500,15 @@ GRANT DELETE ON awcms_passkey_challenges TO awcms_worker;
 ALTER TABLE awcms_sessions
   DROP CONSTRAINT IF EXISTS awcms_sessions_passkey_step_up_unavailable;
 
--- Adding an FK validates every existing row, and the validation query reads
--- the FORCE-RLS table as the migration owner: a NOBYPASSRLS owner would hit the
--- tenant policy (no tenant context, so `current_setting` errors). The `sql/103`
--- toggle wraps exactly the ADD, as `sql/443` wraps its UPDATE.
-ALTER TABLE awcms_sessions NO FORCE ROW LEVEL SECURITY;
-
+-- `NOT VALID` (audit L8 of PR #1592): validating would scan every existing
+-- session under a lock, and the scan reads the FORCE-RLS table as the owner (a
+-- NOBYPASSRLS owner without a tenant context errors on the tenant policy).
+-- There is nothing to validate: `sql/443` made `stepped_up_passkey_id` NULL on
+-- every row. Every row written from now on IS checked.
 ALTER TABLE awcms_sessions
   ADD CONSTRAINT awcms_sessions_stepped_up_passkey_fk
-    FOREIGN KEY (stepped_up_passkey_id) REFERENCES awcms_principal_passkeys (id);
-
-ALTER TABLE awcms_sessions FORCE ROW LEVEL SECURITY;
+    FOREIGN KEY (stepped_up_passkey_id) REFERENCES awcms_principal_passkeys (id)
+    NOT VALID;
 
 CREATE INDEX IF NOT EXISTS awcms_sessions_stepped_up_passkey_idx
   ON awcms_sessions (stepped_up_passkey_id)
@@ -424,13 +517,10 @@ CREATE INDEX IF NOT EXISTS awcms_sessions_stepped_up_passkey_idx
 ALTER TABLE awcms_session_handoff_codes
   DROP CONSTRAINT IF EXISTS awcms_session_handoff_codes_passkey_step_up_unavailable;
 
-ALTER TABLE awcms_session_handoff_codes NO FORCE ROW LEVEL SECURITY;
-
 ALTER TABLE awcms_session_handoff_codes
   ADD CONSTRAINT awcms_session_handoff_codes_stepped_up_passkey_fk
-    FOREIGN KEY (stepped_up_passkey_id) REFERENCES awcms_principal_passkeys (id);
-
-ALTER TABLE awcms_session_handoff_codes FORCE ROW LEVEL SECURITY;
+    FOREIGN KEY (stepped_up_passkey_id) REFERENCES awcms_principal_passkeys (id)
+    NOT VALID;
 
 CREATE INDEX IF NOT EXISTS awcms_session_handoff_codes_stepped_up_passkey_idx
   ON awcms_session_handoff_codes (stepped_up_passkey_id)
