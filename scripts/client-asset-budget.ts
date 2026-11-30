@@ -1455,8 +1455,21 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 406,260 B, so this branch's own raise
  * (+735 B, written against 392,355 B) is stacked on it, giving
  * 406,995 B; the gate re-measures the combined bundle.
+ *
+ * **Raised again for Issue #1353 (challenge seam adoption)**: +325 B
+ * (393,025 -> 393,350), measured 393,118 B on a clean build. The login,
+ * register and accept-invitation scripts now import the SAME shared helper
+ * (`public-form-challenge-client.ts`, already one chunk) and call
+ * `readChallengeFields` / `focusChallengeOnRefusal`, replacing their hand-rolled
+ * `cf-turnstile-response` reads; the widget markup moved server-side
+ * (`PublicFormChallengeWidget.astro`), so it costs no client bytes. No
+ * per-page duplication of the helper. Margin 232 B.
+ *
+ * Rebase note: `main` had moved to 406,995 B, so this branch's own raise
+ * (+325 B, written against 393,025 B) is stacked on it, giving
+ * 407,320 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 406_995;
+export const APP_BUDGET_BYTES = 407_320;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
