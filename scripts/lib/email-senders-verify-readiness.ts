@@ -177,7 +177,7 @@ export const EMAIL_SENDERS_VERIFY_POLICIES: readonly PinnedEmailVerifyPolicy[] =
       using:
         "(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_account_health.tenant_id)and(a.id=awcms_channel_account_health.account_id)and(a.provider='mailketing')and(a.account_kind=any(array['esp_account','sender_identity']))and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded'])))))",
       check:
-        "((token_expires_atisnull)and(quota_limitisnull)and(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_account_health.tenant_id)and(a.id=awcms_channel_account_health.account_id)and(a.provider='mailketing')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded']))and(((a.account_kind='esp_account')and((awcms_channel_account_health.quota_remainingisnull)or(awcms_channel_account_health.quota_remaining>=0))and(((awcms_channel_account_health.state='ok')and(awcms_channel_account_health.reason_codeisnull))or((awcms_channel_account_health.state='failing')and(awcms_channel_account_health.reason_code=any(array['credential_rejected','account_already_registered'])))or((awcms_channel_account_health.state='degraded')and(awcms_channel_account_health.reason_code='credit_depleted'))or((awcms_channel_account_health.state='unknown')and(awcms_channel_account_health.reason_code='credit_response_unrecognised'))))or((a.account_kind='sender_identity')and(awcms_channel_account_health.quota_remainingisnull)and(((awcms_channel_account_health.state='ok')and(awcms_channel_account_health.reason_codeisnull))or((awcms_channel_account_health.state='failing')and(awcms_channel_account_health.reason_code='account_already_registered'))or((awcms_channel_account_health.state='degraded')and(awcms_channel_account_health.reason_code='sender_unverified'))or((awcms_channel_account_health.state='unknown')and(awcms_channel_account_health.reason_code=any(array['sender_status_ambiguous','sender_list_unrecognised','account_credential_rejected']))))))))))"
+        "((token_expires_atisnull)and(quota_limitisnull)and(checked_at=now())and(updated_at=now())and(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_account_health.tenant_id)and(a.id=awcms_channel_account_health.account_id)and(a.provider='mailketing')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded']))and(((a.account_kind='esp_account')and((awcms_channel_account_health.quota_remainingisnull)or(awcms_channel_account_health.quota_remaining>=0))and(((awcms_channel_account_health.state='ok')and(awcms_channel_account_health.reason_codeisnull))or((awcms_channel_account_health.state='failing')and(awcms_channel_account_health.reason_code=any(array['credential_rejected','account_already_registered'])))or((awcms_channel_account_health.state='degraded')and(awcms_channel_account_health.reason_code='credit_depleted'))or((awcms_channel_account_health.state='unknown')and(awcms_channel_account_health.reason_code='credit_response_unrecognised'))))or((a.account_kind='sender_identity')and(awcms_channel_account_health.quota_remainingisnull)and(((awcms_channel_account_health.state='ok')and(awcms_channel_account_health.reason_codeisnull))or((awcms_channel_account_health.state='failing')and(awcms_channel_account_health.reason_code='account_already_registered'))or((awcms_channel_account_health.state='degraded')and(awcms_channel_account_health.reason_code='sender_unverified'))or((awcms_channel_account_health.state='unknown')and(awcms_channel_account_health.reason_code=any(array['sender_status_ambiguous','sender_list_unrecognised','account_credential_rejected']))))))))))"
     },
     {
       table: EVIDENCE_ACCOUNT,
@@ -186,9 +186,12 @@ export const EMAIL_SENDERS_VERIFY_POLICIES: readonly PinnedEmailVerifyPolicy[] =
       using:
         "(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_email_sender_dns_evidence.tenant_id)and(a.id=awcms_email_sender_dns_evidence.account_id)and(a.provider='mailketing')and(a.account_kind='sender_identity')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded'])))))",
       check:
-        "(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_email_sender_dns_evidence.tenant_id)and(a.id=awcms_email_sender_dns_evidence.account_id)and(a.provider='mailketing')and(a.account_kind='sender_identity')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded']))and(lower(split_part(a.external_id,'@',2))=awcms_email_sender_dns_evidence.domain))))"
+        "((checked_at=now())and(updated_at=now())and(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_email_sender_dns_evidence.tenant_id)and(a.id=awcms_email_sender_dns_evidence.account_id)and(a.provider='mailketing')and(a.account_kind='sender_identity')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded']))and(lower(split_part(a.external_id,'@',2))=awcms_email_sender_dns_evidence.domain)))))"
     }
   ];
+
+/** insufficient_privilege (RLS WITH CHECK) and check_violation (the guard trigger). */
+const REFUSAL_SQLSTATES = new Set(["42501", "23514"]);
 
 /** sha256 of the guard function's source with all whitespace removed and lower-cased (`sql/460`). */
 export const EMAIL_SENDERS_VERIFY_GUARD_BODY_SHA256 =
@@ -214,13 +217,17 @@ export async function pinEmailSendersVerifyRole(
   const pins = options?.policies ?? EMAIL_SENDERS_VERIFY_POLICIES;
   const findings: string[] = [];
   const roleRows = (await sql`
-    SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
-    FROM pg_roles WHERE rolname = ${role}
+    SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication,
+           (SELECT count(*)::int FROM pg_auth_members m
+             WHERE m.member = r.oid) AS memberships
+    FROM pg_roles r WHERE rolname = ${role}
   `) as {
     rolsuper: boolean;
     rolbypassrls: boolean;
     rolcreaterole: boolean;
     rolcreatedb: boolean;
+    rolreplication: boolean;
+    memberships: number;
   }[];
 
   if (roleRows.length === 0) {
@@ -235,10 +242,17 @@ export async function pinEmailSendersVerifyRole(
     attributes.rolsuper ||
     attributes.rolbypassrls ||
     attributes.rolcreaterole ||
-    attributes.rolcreatedb
+    attributes.rolcreatedb ||
+    attributes.rolreplication
   ) {
     findings.push(
-      `${role} is SUPERUSER, BYPASSRLS, CREATEROLE or CREATEDB (every policy is bypassed or the role can mint others)`
+      `${role} is SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION (every policy is bypassed, the role can mint others or stream the whole cluster)`
+    );
+  }
+
+  if (attributes.memberships > 0) {
+    findings.push(
+      `${role} is a member of another role (it inherits that role's privileges beyond the pinned grants)`
     );
   }
 
@@ -581,8 +595,22 @@ export async function probeEmailSendersVerifyRole(
           const rows = await tx.savepoint((sp) => run(sp));
 
           if (rows.length > 0) findings.push(`the role could ${what}`);
-        } catch {
-          // Refused by the database: the expectation.
+        } catch (error) {
+          // Refused by the database is the expectation, but ONLY as an RLS or
+          // guard refusal (SQLSTATE 42501 or 23514, on `errno` in Bun.SQL): any
+          // other error (a typo, a missing column, a NOT NULL) would otherwise
+          // pass as "refused" and leave the control it names untested.
+          const state = String(
+            (error as { errno?: unknown }).errno ??
+              (error as { code?: unknown }).code ??
+              ""
+          );
+
+          if (!REFUSAL_SQLSTATES.has(state)) {
+            findings.push(
+              `the probe "${what}" failed for a reason other than a policy or guard refusal (SQLSTATE ${state || "unknown"}): the control it names is unproven`
+            );
+          }
         }
       };
 
@@ -635,6 +663,16 @@ export async function probeEmailSendersVerifyRole(
         `
       );
       await refused(
+        "backdate or future-date a health check",
+        (sp) => sp`
+          INSERT INTO awcms_channel_account_health
+            (tenant_id, account_id, state, reason_code, checked_at)
+          VALUES (${tenantA}, ${espA}, 'ok', NULL,
+                  now() + interval '1 day')
+          RETURNING account_id
+        `
+      );
+      await refused(
         "record health for a WhatsApp account",
         (sp) => sp`
           INSERT INTO awcms_channel_account_health
@@ -650,6 +688,17 @@ export async function probeEmailSendersVerifyRole(
             (tenant_id, account_id, domain, spf_state, dkim_state, dmarc_state)
           VALUES (${tenantA}, ${sender}, 'other-domain.example', 'present',
                   'not_checked', 'absent')
+          RETURNING account_id
+        `
+      );
+      await refused(
+        "backdate or future-date DNS evidence",
+        (sp) => sp`
+          INSERT INTO awcms_email_sender_dns_evidence
+            (tenant_id, account_id, domain, spf_state, dkim_state, dmarc_state,
+             checked_at)
+          VALUES (${tenantA}, ${sender}, 'probe-brand.example', 'present',
+                  'not_checked', 'absent', now() - interval '1 day')
           RETURNING account_id
         `
       );

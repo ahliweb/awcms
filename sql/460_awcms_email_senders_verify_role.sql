@@ -61,8 +61,18 @@
 --
 -- Residual risk once activated (stated, not removed): a compromised
 -- `email:senders:verify` that sets the tenant setting can read and decrypt the
--- Mailketing ESP tokens of every tenant, and move their live accounts between
--- connected and degraded (never a revoked or disabled one). It cannot read any other channel secret.
+-- Mailketing ESP tokens of every tenant. It can also move the live ESP
+-- accounts and sender identities of every tenant between pending, connected
+-- and degraded (never a revoked, disabled or deleted one), INCLUDING
+-- `pending -> connected`: the database cannot see the provider's verdict, so
+-- it cannot tell a true "verified" from a forged one. That transition can
+-- trigger the global external-id claim of ADR-0170 (`sql/416`) for an account,
+-- so a forged `connected` is not only a status lie but a claim on a provider
+-- identity. The account WITH CHECK, the guard trigger and the pinned
+-- policies bound WHICH values and transitions, not WHETHER the provider
+-- agreed. The health row's `quota_remaining` is likewise any non-negative
+-- number: the database cannot check it against the provider's balance.
+-- It cannot read any other channel secret.
 --
 -- No explicit BEGIN/COMMIT: the migration runner wraps each file.
 
@@ -252,6 +262,8 @@ CREATE POLICY awcms_channel_account_health_email_senders_verify
   WITH CHECK (
     token_expires_at IS NULL
     AND quota_limit IS NULL
+    AND checked_at = now()
+    AND updated_at = now()
     AND EXISTS (
       SELECT 1 FROM awcms_channel_accounts a
       WHERE a.tenant_id = awcms_channel_account_health.tenant_id

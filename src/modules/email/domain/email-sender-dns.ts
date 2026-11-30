@@ -47,6 +47,9 @@ const SELECTOR_PATTERN = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
 
 export const MAX_DKIM_SELECTORS = 5;
 
+/** A joined TXT record longer than this is `invalid` and never parsed (tenant-controlled input; DNS TXT answers are bounded far below this in practice). */
+export const MAX_TXT_RECORD_CHARS = 4096;
+
 /** The lower-case domain of an address, or `null` when it is not a checkable domain (no IP literal, no single label, nothing over 253 characters). */
 export function senderDomainOf(address: string): string | null {
   const at = address.lastIndexOf("@");
@@ -110,6 +113,7 @@ export function classifySpf(lookup: TxtLookup): DnsRecordState {
   if (spf.length === 0) return "absent";
   // Two SPF records is a permanent error (RFC 7208 section 4.5).
   if (spf.length > 1) return "invalid";
+  if (spf[0]!.length > MAX_TXT_RECORD_CHARS) return "invalid";
 
   const terms = spf[0]!.trim().split(/\s+/).slice(1);
 
@@ -131,6 +135,9 @@ export function classifyDmarc(lookup: TxtLookup): {
 
   if (dmarc.length === 0) return { state: "absent", policy: null };
   if (dmarc.length > 1) return { state: "invalid", policy: null };
+  if (dmarc[0]!.length > MAX_TXT_RECORD_CHARS) {
+    return { state: "invalid", policy: null };
+  }
 
   for (const tag of dmarc[0]!.split(";")) {
     const [name, ...rest] = tag.split("=");
@@ -152,17 +159,37 @@ export function classifyDkimSelector(lookup: TxtLookup): DnsRecordState {
   if (lookup.outcome === "unavailable") return "unavailable";
   if (lookup.outcome === "absent") return "absent";
 
-  const keys = joined(lookup.records).filter((text) =>
-    /(^|;)\s*p\s*=/i.test(text)
-  );
+  const texts = joined(lookup.records);
+
+  // The record is tenant-controlled: a record too long to be a real DKIM key is
+  // refused before any parsing, and the parse below is linear (no backtracking).
+  if (texts.some((text) => text.length > MAX_TXT_RECORD_CHARS)) {
+    return "invalid";
+  }
+
+  const keys = texts
+    .map(dkimPublicKeyTag)
+    .filter((key): key is string => key !== null);
 
   if (keys.length === 0) return "absent";
 
-  return keys.some((text) =>
-    /(^|;)\s*p\s*=\s*[A-Za-z0-9+/=\s]{8,}\s*(;|$)/i.test(text)
-  )
+  return keys.some((key) => /^[A-Za-z0-9+/=]{8,}$/.test(key))
     ? "present"
     : "invalid";
+}
+
+/** The value of the `p=` tag with whitespace removed, or `null` when there is no such tag. Linear: split on `;`, no regex over the whole record. */
+function dkimPublicKeyTag(text: string): string | null {
+  for (const tag of text.split(";")) {
+    const eq = tag.indexOf("=");
+
+    if (eq < 0) continue;
+    if (tag.slice(0, eq).trim().toLowerCase() !== "p") continue;
+
+    return tag.slice(eq + 1).replace(/\s+/g, "");
+  }
+
+  return null;
 }
 
 /** Folds the per-selector results into the one DKIM state: any key found wins; otherwise a lookup we could not make is `unavailable`, then `invalid`, then `absent`. */

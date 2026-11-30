@@ -805,6 +805,70 @@ suite("the email:senders:verify database role against PostgreSQL", () => {
     });
   });
 
+  describe("what it can WRITE: timestamps", () => {
+    test("ABUSE: checked_at and updated_at are the transaction's now(), never a date the role chooses (health)", async () => {
+      const state = async (statement: string) => {
+        try {
+          await asRoleIn(TENANT_A, (tx) => tx.unsafe(statement));
+        } catch {
+          // Refused by the database: the expectation.
+        }
+      };
+      const insertWith = (checked: string, updated: string) =>
+        `INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at, updated_at) VALUES ('${TENANT_A}', '${w.esp}', 'ok', NULL, ${checked}, ${updated})`;
+
+      await state(insertWith("now() + interval '1 year'", "now()"));
+      await state(insertWith("now() - interval '1 year'", "now()"));
+      await state(insertWith("now()", "now() + interval '1 year'"));
+
+      expect(
+        (await admin()`SELECT account_id FROM awcms_channel_account_health`) as unknown[]
+      ).toHaveLength(0);
+
+      await admin()`
+        INSERT INTO awcms_channel_account_health (tenant_id, account_id, state)
+        VALUES (${TENANT_A}, ${w.esp}, 'ok')
+      `;
+      await expectRefused(
+        TENANT_A,
+        (sp) =>
+          sp`UPDATE awcms_channel_account_health SET checked_at = now() + interval '1 year' WHERE account_id = ${w.esp} RETURNING account_id`
+      );
+      await expectRefused(
+        TENANT_A,
+        (sp) =>
+          sp`UPDATE awcms_channel_account_health SET updated_at = now() - interval '1 year' WHERE account_id = ${w.esp} RETURNING account_id`
+      );
+    });
+
+    test("ABUSE: the same holds for DNS evidence", async () => {
+      const insertWith = (checked: string, updated: string) =>
+        `INSERT INTO awcms_email_sender_dns_evidence (tenant_id, account_id, domain, spf_state, dkim_state, dmarc_state, checked_at, updated_at) VALUES ('${TENANT_A}', '${w.sender}', 'brand-a.example', 'present', 'not_checked', 'absent', ${checked}, ${updated})`;
+
+      for (const [checked, updated] of [
+        ["now() + interval '1 year'", "now()"],
+        ["now() - interval '1 year'", "now()"],
+        ["now()", "now() + interval '1 year'"]
+      ] as const) {
+        try {
+          await asRoleIn(TENANT_A, (tx) =>
+            tx.unsafe(insertWith(checked, updated))
+          );
+        } catch {
+          // Refused by the database: the expectation.
+        }
+      }
+
+      expect(
+        (
+          (await admin()`SELECT count(*)::int AS n FROM awcms_email_sender_dns_evidence`) as {
+            n: number;
+          }[]
+        )[0]!.n
+      ).toBe(0);
+    });
+  });
+
   describe("what it can WRITE: DNS evidence", () => {
     const evidence = (
       accountId: string,

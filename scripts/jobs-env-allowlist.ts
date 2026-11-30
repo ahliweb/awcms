@@ -846,7 +846,7 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "EMAIL_SENDERS_VERIFY_DATABASE_URL",
     reason:
-      "the login of the awcms_email_senders_verify role (sql/460); whoever holds it can read the Mailketing ESP API tokens of every tenant, move their live accounts between connected and degraded (never a revoked or disabled one) and record sender health, and nothing else of the channel secrets (Issue #1479)",
+      "the login of the awcms_email_senders_verify role (sql/460); whoever holds it can read the Mailketing ESP API tokens of every tenant, move the live Mailketing accounts and senders of every tenant between pending, connected and degraded (never a revoked, disabled or deleted one), INCLUDING pending to connected, which the database cannot check against the provider's verdict and which can trigger the global external-id claim of ADR-0170, record sender health and DNS evidence, and nothing else of the channel secrets (Issue #1479)",
     jobs: [
       {
         target: "email:senders:verify",

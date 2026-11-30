@@ -114,6 +114,34 @@ describe("DKIM", () => {
     expect(classifyDkimSelector(UNAVAILABLE)).toBe("unavailable");
   });
 
+  test("a tenant-controlled record full of whitespace is classified in linear time (ReDoS)", () => {
+    const hostile = `v=DKIM1; p=${" ".repeat(100_000)}!`;
+    const longKey = `v=DKIM1; p=${"A".repeat(100_000)}`;
+    const started = performance.now();
+
+    expect(classifyDkimSelector(records(hostile))).toBe("invalid");
+    expect(classifyDkimSelector(records(longKey))).toBe("invalid");
+    expect(
+      classifyDkimSelector(
+        records(`v=DKIM1; p=${"A ".repeat(1500)}`.slice(0, 4000))
+      )
+    ).toBe("present");
+    expect(classifySpf(records(`v=spf1 ${"a ".repeat(100_000)}`))).toBe(
+      "invalid"
+    );
+    expect(
+      classifyDmarc(records(`v=DMARC1; p=${" ".repeat(100_000)}`))
+    ).toEqual({ state: "invalid", policy: null });
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  test("a key may carry whitespace between its characters and trailing tags", () => {
+    expect(
+      classifyDkimSelector(records("v=DKIM1; p = MIGfMA0G CSqGSIb3 ; t=y"))
+    ).toBe("present");
+    expect(classifyDkimSelector(records("v=DKIM1; p=abc"))).toBe("invalid");
+  });
+
   test("folding: any key wins, an unreachable lookup beats a miss, no selector is not_checked", () => {
     expect(foldDkim([])).toBe("not_checked");
     expect(foldDkim(["absent", "present"])).toBe("present");

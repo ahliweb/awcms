@@ -243,6 +243,30 @@ describeOrSkip("security:readiness — sender-verify job role", () => {
       mutate: (t) => t.replace("token_expires_at IS NULL", "true")
     },
     {
+      label: "health: allow a back- or future-dated checked_at",
+      policy: "awcms_channel_account_health_email_senders_verify",
+      table: "awcms_channel_account_health",
+      mutate: (t) => t.replace("AND checked_at = now()", "")
+    },
+    {
+      label: "health: allow an arbitrary updated_at",
+      policy: "awcms_channel_account_health_email_senders_verify",
+      table: "awcms_channel_account_health",
+      mutate: (t) => t.replace("AND updated_at = now()", "")
+    },
+    {
+      label: "evidence: allow a back- or future-dated checked_at",
+      policy: "awcms_email_sender_dns_evidence_verify_role",
+      table: "awcms_email_sender_dns_evidence",
+      mutate: (t) => t.replace("checked_at = now()\n    AND", "")
+    },
+    {
+      label: "evidence: allow an arbitrary updated_at",
+      policy: "awcms_email_sender_dns_evidence_verify_role",
+      table: "awcms_email_sender_dns_evidence",
+      mutate: (t) => t.replace("updated_at = now()\n    AND", "")
+    },
+    {
       label: "health: drop the provider in the check",
       policy: "awcms_channel_account_health_email_senders_verify",
       table: "awcms_channel_account_health",
@@ -390,6 +414,44 @@ describeOrSkip("security:readiness — sender-verify job role", () => {
       await withAdmin((sql) =>
         sql.unsafe(
           "REVOKE SELECT ON awcms_channel_account_capabilities FROM awcms_email_senders_verify"
+        )
+      );
+    }
+
+    expect((await checkEmailSendersVerifyRole()).status).toBe("pass");
+  });
+
+  test("REPLICATION and membership of another role fail", async () => {
+    if (!(await roleExists())) return;
+
+    await withAdmin((sql) =>
+      sql.unsafe("ALTER ROLE awcms_email_senders_verify REPLICATION")
+    );
+
+    try {
+      const result = await checkEmailSendersVerifyRole();
+
+      expect(result.status).toBe("fail");
+      expect(result.evidence).toContain("REPLICATION");
+    } finally {
+      await withAdmin((sql) =>
+        sql.unsafe("ALTER ROLE awcms_email_senders_verify NOREPLICATION")
+      );
+    }
+
+    await withAdmin((sql) =>
+      sql.unsafe("GRANT pg_read_all_settings TO awcms_email_senders_verify")
+    );
+
+    try {
+      const result = await checkEmailSendersVerifyRole();
+
+      expect(result.status).toBe("fail");
+      expect(result.evidence).toContain("member of another role");
+    } finally {
+      await withAdmin((sql) =>
+        sql.unsafe(
+          "REVOKE pg_read_all_settings FROM awcms_email_senders_verify"
         )
       );
     }

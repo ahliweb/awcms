@@ -15,8 +15,9 @@
 --
 -- It is not a verdict. A sender becomes usable only when the PROVIDER reports it
 -- verified (`awcms_channel_account_health`, `sql/348`), and nothing in this table
--- is read by the dispatcher or by `recordAccountHealth`. A failing record is
--- shown to the operator with its check date and never switches the sender.
+-- is read by the dispatcher or by `recordAccountHealth`. A failing record
+-- never switches the sender. Nothing reads this table yet (no operator screen or
+-- API shows it): surfacing it, with its check date, is a follow-up.
 --
 -- ## Who writes it
 --
@@ -116,7 +117,9 @@ CREATE POLICY awcms_email_sender_dns_evidence_verify_role
     )
   )
   WITH CHECK (
-    EXISTS (
+    checked_at = now()
+    AND updated_at = now()
+    AND EXISTS (
       SELECT 1 FROM awcms_channel_accounts a
       WHERE a.tenant_id = awcms_email_sender_dns_evidence.tenant_id
         AND a.id = awcms_email_sender_dns_evidence.account_id

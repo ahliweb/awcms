@@ -4,6 +4,8 @@
 
 # ADR-0162 — `email:senders:verify` dijadwalkan per jam sebagai pengecualian `awcms_app` bernama, dan job terjadwal berperan app adalah daftar tercatat yang diuji dua arah
 
+> **Catatan (24 November 2026):** judul dan Keputusan butir 2 menggambarkan keputusan awal bahwa job berjalan sebagai `awcms_app`. Bagian itu **digantikan oleh O1 / K19.1** (Isu #1479): job berjalan sebagai role-nya sendiri `awcms_email_senders_verify` (`sql/460`). Jadwal (butir 1) dan mekanisme pengecualian-sebagai-data (butir 3) tetap berlaku. Teks aslinya dibiarkan apa adanya sebagai sejarah.
+
 - **Status:** Diterima (jadwal dan mekanisme pengecualian); O1 TERJAWAB pada 24 November 2026 (K19.1, Isu #1479): job tidak lagi berjalan sebagai `awcms_app` melainkan sebagai role-nya sendiri `awcms_email_senders_verify` (`sql/460`)
 - **Tanggal:** 2026-11-14
 - **Pengambil keputusan:** ahliweb (pemilik). Keputusannya sendiri diambil 11 November 2026 saat ADR-0159 diterima: "`email:senders:verify` is to be scheduled (follow-up PR)" ([`docs/PROJECT_STATE.md`](../PROJECT_STATE.md) §4). Pemilik memutuskan BAHWA job ini dijadwalkan; pilihan login `awcms_app` sebagai role-nya dibuat di PR implementasi, bukan oleh pemilik, dan **sementara** sampai pemilik mengonfirmasi (lihat O1). ADR ini karena itu tidak mengklaim tanpa kewenangan baru: untuk pertama kalinya ia menaruh login app dan key ring rahasia dalam satu container terjadwal. Pembaruan 2026-11-24: lihat Catatan keputusan di akhir.
@@ -25,7 +27,7 @@ Dua aturan membuatnya `manual`:
 ## Keputusan
 
 1. **Jadwalkan `email:senders:verify` per jam** (`0 * * * *`, `backlog: "bounded"`). Per jam enam kali lebih sering dari jendela kesegaran 360 menit, sehingga satu-dua lintasan gagal tidak mematikan pengirim. Job tetap no-op (exit 0) kecuali `EMAIL_SENDER_ROUTING_ENABLED` bernilai `"true"`, jadi memasang crontab tidak mengubah apa pun pada deployment yang belum menyalakan fitur.
-2. **Ia diterima sebagai job `awcms_app` terjadwal ketiga**, dengan batas berikut, yang tidak dilebarkan ADR ini:
+2. **Ia diterima sebagai job `awcms_app` terjadwal ketiga**, dengan batas berikut, yang tidak dilebarkan ADR ini. _Digantikan oleh O1 / K19.1 (24 November 2026, Isu #1479): job tidak lagi berjalan sebagai `awcms_app` melainkan sebagai `awcms_email_senders_verify` (`sql/460`); butir ini dipertahankan sebagai catatan keputusan awal, dan batas di bawah tetap berlaku bagi job itu sendiri._
    - panggilan penyedia adalah **`GET` hanya-baca**; job tidak mengirim dan tidak membelanjakan apa pun;
    - kesehatan dan status ditulis hanya lewat `recordAccountHealth` milik `channel_accounts`, dalam transaksi tenant, di bawah RLS;
    - satu tenant yang gagal tidak menghentikan yang lain (lintasan menghitungnya dan keluar non-nol di akhir);
@@ -46,7 +48,7 @@ Dua aturan membuatnya `manual`:
 - job keluar non-nol saat tak bisa bekerja sama sekali (tenant gagal, secret store tak tersedia, ada akun tetapi tak satu pun diperiksa), sehingga pemantauan cron melihat ring yang hilang atau salah, bukan sukses senyap tiap jam;
 - daftar pengecualian digerbangi ADR yang sungguh berstatus Diterima/Accepted, dan pendeteksi koneksi app juga menangkap impor beralias klien app.
 
-Sisa yang diketahui: dependensi terkompromi di closure job, atau eksekusi kode di container-nya, dapat membaca rahasia kanal semua tenant lewat `awcms_app` selama job berjalan. Proses web memegang pasangan yang sama terus-menerus, tetapi job menambah satu paparan terjadwal kedua.
+Sisa yang diketahui _(sebagaimana diputuskan awal; digantikan oleh O1 / K19.1: dengan role khusus job hanya membaca secret `api_token` ESP Mailketing yang hidup dan hanya menulis nilai kesehatan, status, dan bukti DNS yang di-pin, tetapi ia masih dapat memindahkan akun dan sender Mailketing yang hidup antara pending, connected, dan degraded, termasuk `pending -> connected` yang tidak dapat diperiksa database terhadap penyedia; lihat header `sql/460`)_: dependensi terkompromi di closure job, atau eksekusi kode di container-nya, dapat membaca rahasia kanal semua tenant lewat `awcms_app` selama job berjalan. Proses web memegang pasangan yang sama terus-menerus, tetapi job menambah satu paparan terjadwal kedua.
 
 ## Konsekuensi
 
