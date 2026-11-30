@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9d8e41606297e9ebbe42b4ef46bdbc9be7fa45fafd21d21e45882045f414de9c -->
+<!-- i18n-source-hash: sha256:2841defce55ef3cf902d688abae320a035c0fd49c836fe33db4ede4deb3e4251 -->
 
 # Module Management
 
@@ -56,6 +56,16 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   tak ada di `locales/`. Sudah dipindah: `form_drafts`, `site_search`,
   `newsletter`, `site_profile` (sidebar ter-render identik byte). Tanpa
   deklarasi, tabel pusat menentukan, persis seperti sebelumnya.
+
+  **Layar yang masih tertunda, di deskriptor (Issue #1463, kontrak 4.13.0).**
+  Modul boleh mendeklarasikan `screensPending: [{ permission, reason }]` untuk
+  permission miliknya yang belum punya layar admin, tanpa mengedit ledger pusat
+  `scripts/admin-screen-coverage-ledger.ts`. `admin:screen-coverage:check`
+  membaca keduanya dengan aturan shrink-only yang sama. Plafon pusat: hanya
+  permission yang dideklarasikan modul itu sendiri, alasan tidak kosong, tanpa
+  duplikat, tanpa tumpang tindih dengan ledger pusat, dan tidak pernah sebuah
+  keputusan `DELIBERATELY_UNSCREENED`. Sudah dipindah: `comments` (3) dan
+  `form_drafts` (2).
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan

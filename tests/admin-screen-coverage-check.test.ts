@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import {
   collectCoverage,
   evaluateScreenCoverage,
+  evaluateScreensPending,
   extractScreenClaims
 } from "../scripts/admin-screen-coverage-check";
 import { NOT_YET_SCREENED } from "../scripts/admin-screen-coverage-ledger";
@@ -158,6 +159,140 @@ describe("evaluateScreenCoverage", () => {
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("no module declares");
+  });
+});
+
+describe("descriptor screensPending (Issue #1463)", () => {
+  const mod = (
+    screensPending: { permission: string; reason: string }[],
+    key = "mod"
+  ) => ({
+    key,
+    permissions: [
+      { activityCode: "thing", action: "read" },
+      { activityCode: "thing", action: "write" }
+    ] as never,
+    screensPending
+  });
+
+  test("a valid declaration is returned as ledger keys", () => {
+    const { keys, problems } = evaluateScreensPending(
+      [mod([{ permission: "mod.thing.write", reason: "not built" }])],
+      {},
+      []
+    );
+
+    expect(problems).toEqual([]);
+    expect(keys).toEqual(["mod.thing.write"]);
+  });
+
+  test("a module that declares nothing contributes nothing", () => {
+    const { keys, problems } = evaluateScreensPending(
+      [{ key: "mod", permissions: [] }],
+      {},
+      []
+    );
+
+    expect(keys).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test("a permission the module does not declare fails", () => {
+    const { problems } = evaluateScreensPending(
+      [mod([{ permission: "mod.thing.nope", reason: "x" }])],
+      {},
+      []
+    );
+
+    expect(problems.join("\n")).toContain("does not declare");
+  });
+
+  test("another module's permission fails", () => {
+    const { problems, keys } = evaluateScreensPending(
+      [mod([{ permission: "other.thing.read", reason: "x" }])],
+      {},
+      []
+    );
+
+    expect(problems.join("\n")).toContain("another module");
+    expect(keys).toEqual([]);
+  });
+
+  test("a blank reason fails", () => {
+    const { problems } = evaluateScreensPending(
+      [mod([{ permission: "mod.thing.read", reason: "  " }])],
+      {},
+      []
+    );
+
+    expect(problems.join("\n")).toContain("no reason");
+  });
+
+  test("a central decision cannot be reclassified as unfinished work", () => {
+    const { problems, keys } = evaluateScreensPending(
+      [mod([{ permission: "mod.thing.read", reason: "x" }])],
+      { "mod.thing.read": "deliberate" },
+      []
+    );
+
+    expect(problems.join("\n")).toContain("DELIBERATELY_UNSCREENED");
+    expect(keys).toEqual([]);
+  });
+
+  test("a key already on the central ledger, or repeated, fails", () => {
+    expect(
+      evaluateScreensPending(
+        [mod([{ permission: "mod.thing.read", reason: "x" }])],
+        {},
+        ["mod.thing.read"]
+      ).problems.join("\n")
+    ).toContain("exactly one place");
+
+    expect(
+      evaluateScreensPending(
+        [
+          mod([
+            { permission: "mod.thing.read", reason: "x" },
+            { permission: "mod.thing.read", reason: "y" }
+          ])
+        ],
+        {},
+        []
+      ).problems.join("\n")
+    ).toContain("more than once");
+  });
+
+  test("a declared key that a screen now claims turns the gate red (shrink-only)", () => {
+    const { keys } = evaluateScreensPending(
+      [mod([{ permission: "mod.thing.read", reason: "x" }])],
+      {},
+      []
+    );
+    const problems = evaluateScreenCoverage(
+      {
+        claimed: new Set(["mod.thing.read"]),
+        declared: ["mod.thing.read", "mod.thing.write"]
+      },
+      {},
+      keys
+    );
+
+    expect(problems.join("\n")).toContain("a screen now claims it");
+  });
+
+  test("the live descriptors move comments and form_drafts, and the gate still counts them", async () => {
+    const { listModules } = await import("../src/modules");
+    const { keys, problems } = evaluateScreensPending(
+      listModules(),
+      (await import("../scripts/admin-screen-coverage-check"))
+        .DELIBERATELY_UNSCREENED,
+      NOT_YET_SCREENED
+    );
+
+    expect(problems).toEqual([]);
+    expect(keys).toContain("comments.settings.read");
+    expect(keys).toContain("form_drafts.draft.create");
+    expect(NOT_YET_SCREENED).not.toContain("comments.settings.read");
   });
 });
 

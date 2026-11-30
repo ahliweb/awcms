@@ -52,6 +52,15 @@ Ported and adapted from the awcms-mini module-management module.
   `site_search`, `newsletter`, `site_profile` (rendered sidebar byte-identical).
   Nothing declared means the central tables decide, exactly as before.
 
+  **Screens still pending, on the descriptor (Issue #1463, contract 4.13.0).** A
+  module may declare `screensPending: [{ permission, reason }]` for its own
+  permissions that have no admin screen yet, instead of editing the central
+  `scripts/admin-screen-coverage-ledger.ts`. `admin:screen-coverage:check` reads
+  both, with the same shrink-only rule. The central ceiling: only the module's
+  own declared permissions, a non-blank reason, no duplicates, no overlap with
+  the central ledger, and never a `DELIBERATELY_UNSCREENED` decision. Moved so
+  far: `comments` (3) and `form_drafts` (2).
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

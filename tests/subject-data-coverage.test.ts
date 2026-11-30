@@ -431,6 +431,7 @@ describe("the contract version records the addition", () => {
     // likewise nothing here.
     // 4.11.0 (Issue #1461) adds `clientAssetAllowance`; likewise nothing here.
     // 4.12.0 (Issue #1462) adds `ModuleNavigationEntry.label`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.12.0");
+    // 4.13.0 (Issue #1463) adds `ModuleDescriptor.screensPending`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.13.0");
   });
 });

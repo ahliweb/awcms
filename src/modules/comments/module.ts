@@ -125,6 +125,20 @@ export const commentsModule = defineModule({
       requiredPermission: "comments.moderation.read"
     }
   ],
+  screensPending: [
+    {
+      permission: "comments.moderation.delete",
+      reason: "the moderation queue has no delete control yet"
+    },
+    {
+      permission: "comments.settings.read",
+      reason: "no comment settings screen yet"
+    },
+    {
+      permission: "comments.settings.update",
+      reason: "no comment settings screen yet"
+    }
+  ],
   permissions: [
     {
       activityCode: COMMENTS_MODERATION_ACTIVITY_CODE,
