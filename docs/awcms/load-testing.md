@@ -172,6 +172,23 @@ Per the ADR-0161 amendment of 2026-12-01 (Issue #1509), the first row is proven 
 Record, for each value, whether it holds or needs revising, with the date, the
 hardware of the app host and the generators, and the run id.
 
+### Comparing two runs
+
+`loadtest:merge` writes `merged.json` (the structured result: mean rps, p50/p90/p95/p99
+worst-generator latency, 5xx rate, dropped ratio, accepted flag). To compare two
+runs, for example before and after a change:
+
+```bash
+bun run loadtest:compare -- --before lt-before1 --after lt-after1
+```
+
+It prints the delta of each metric with a verdict (`better`, `worse`, or `same`
+within a 5% noise band). The runs are reported **not directly comparable**
+(exit code 1, table still printed) when the scenario, profile, target rate or
+generator count differ, or when either run was not accepted: a rejected run is
+not a baseline. Percentiles compare the worst generator, the conservative bound.
+Compare only runs from the same environment and hardware.
+
 ## Limits of the ephemeral environment
 
 It is one host, one PostgreSQL on tmpfs with `fsync=off`, no CDN, no Varnish and

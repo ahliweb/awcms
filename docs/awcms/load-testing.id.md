@@ -179,6 +179,23 @@ Menurut amandemen ADR-0161 tanggal 2026-12-01 (Issue #1509), baris pertama dibuk
 Catat, untuk tiap nilai, apakah ia bertahan atau perlu direvisi, beserta
 tanggal, perangkat keras host app dan generator, dan run id.
 
+### Membandingkan dua run
+
+`loadtest:merge` menulis `merged.json` (hasil terstruktur: rps rata-rata, latensi
+p50/p90/p95/p99 generator terburuk, laju 5xx, rasio dropped, flag accepted).
+Untuk membandingkan dua run, misalnya sebelum dan sesudah perubahan:
+
+```bash
+bun run loadtest:compare -- --before lt-before1 --after lt-after1
+```
+
+Perintah ini mencetak selisih tiap metrik beserta vonis (`better`, `worse`, atau
+`same` dalam pita noise 5%). Run dilaporkan **tidak langsung sebanding** (kode
+keluar 1, tabel tetap dicetak) bila skenario, profil, target laju, atau jumlah
+generator berbeda, atau bila salah satu run tidak diterima: run yang ditolak
+bukan baseline. Persentil membandingkan generator terburuk (batas konservatif).
+Bandingkan hanya run dari environment dan perangkat keras yang sama.
+
 ## Batas environment sementara
 
 Satu host, satu PostgreSQL di tmpfs dengan `fsync=off`, tanpa CDN, tanpa Varnish,
