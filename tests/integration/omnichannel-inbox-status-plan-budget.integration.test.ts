@@ -83,7 +83,7 @@ const OTHER_ROWS = Math.floor(TOTAL_ROWS * 0.2);
 const ACTIVE_EVERY = 33; // ~3% of rows are open/pending
 const MAIN_ACTIVE = Math.floor((MAIN_ROWS - 1) / ACTIVE_EVERY) + 1;
 
-const unconfined: ConversationVisibility = { unconfined: true, scopeKeys: [] };
+const unconfined: ConversationVisibility = { unconfined: true };
 const confinedToA: ConversationVisibility = {
   unconfined: false,
   scopeKeys: [`office:${BRAND_A}`]
