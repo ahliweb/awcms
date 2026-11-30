@@ -139,7 +139,13 @@ export async function handleTelegramEngagementWebhook(
     maxAttempts: resolveWebhookRatePerMinute(env),
     windowMs: 60_000
   };
-  const charge = await checkSharedRateLimit(failureBucket, failureBudget);
+  // The charge instant: a refund must land in the window it was charged in.
+  const chargedAt = Date.now();
+  const charge = await checkSharedRateLimit(
+    failureBucket,
+    failureBudget,
+    chargedAt
+  );
 
   if (!charge.allowed) {
     rejected("rate_limited");
@@ -187,7 +193,7 @@ export async function handleTelegramEngagementWebhook(
   if (!verification.ok) return denied(verification.reason);
 
   // Verified: this request was not a failure, so it does not stay charged.
-  await refundSharedRateLimit(failureBucket, failureBudget);
+  await refundSharedRateLimit(failureBucket, failureBudget, chargedAt);
 
   const endpoint = verification.endpoint;
   const endpointLimit = await checkSharedRateLimit(

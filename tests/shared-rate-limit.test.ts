@@ -21,6 +21,7 @@ const NOW = 1_800_000_000_000;
 function fakeRedis() {
   const store = new Map<string, number>();
   const expires: string[] = [];
+  const withTtl = new Set<string>();
 
   return {
     store,
@@ -34,6 +35,10 @@ function fakeRedis() {
         }
 
         if (command === "PEXPIRE") {
+          // `NX` (Redis >= 7.0): arm the TTL only if the key has none.
+          if (args[2] === "NX" && withTtl.has(args[0]!)) return 0;
+
+          withTtl.add(args[0]!);
           expires.push(args[0]!);
           return 1;
         }
@@ -81,7 +86,7 @@ describe("shared counting", () => {
     expect([...redis.store.values()]).toEqual([1, 1]);
   });
 
-  test("the TTL is set once, on the first hit of a window", async () => {
+  test("the TTL is armed once (PEXPIRE NX), on the first hit of a window", async () => {
     const redis = fakeRedis();
     const call = () =>
       checkSharedRateLimit("k", CONFIG, NOW, {
@@ -133,6 +138,36 @@ describe("failure behaviour", () => {
     expect((await call()).allowed).toBe(true);
     expect((await call()).allowed).toBe(true);
     expect((await call()).allowed).toBe(false);
+  });
+});
+
+describe("refund callers pass the CHARGE instant (#1540)", () => {
+  test("every refundSharedRateLimit call ends with a charge-time argument", async () => {
+    // The window is part of the Redis key: a refund computed from the refund
+    // time lands in the next window when the request straddles a boundary.
+    const offenders: string[] = [];
+    let seen = 0;
+
+    for (const entry of await Array.fromAsync(
+      new Bun.Glob("**/*.ts").scan({ cwd: "src" })
+    )) {
+      if (entry === "lib/security/rate-limit.ts") continue;
+
+      const source = await Bun.file(`src/${entry}`).text();
+
+      for (const match of source.matchAll(
+        /refundSharedRateLimit\(([\s\S]*?)\);/g
+      )) {
+        seen += 1;
+
+        if (!/[cC]hargedAt\s*\)?\s*$/.test(match[1]!.trim())) {
+          offenders.push(`${entry}: ${match[0].replace(/\s+/g, " ")}`);
+        }
+      }
+    }
+
+    expect(seen).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
   });
 });
 

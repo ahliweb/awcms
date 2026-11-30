@@ -355,8 +355,8 @@ export function resetMultiInstanceWarningForTests(): void {
  * Shared, cross-instance rate limit backed by Redis — ADR-0066.
  *
  * Fixed window, same semantics as `checkRateLimit`: `INCR` the window's counter
- * and set its TTL on first use, so the key expires by itself and no sweeper is
- * needed.
+ * with its TTL armed in the same batch, so the key always expires by itself and
+ * no sweeper is needed.
  *
  * Returns the in-process result when Redis is not configured, and **allows**
  * when Redis is configured but failing — see this file's header for why that
@@ -390,17 +390,50 @@ export async function checkSharedRateLimit(
   const redisKey = (deps.buildKey ?? defaultRateLimitKey)(`${key}:${window}`);
 
   try {
-    const count = Number(
-      await withRedisCommandTimeout(
-        client.send("INCR", [redisKey]) as Promise<unknown>,
-        RATE_LIMIT_COMMAND_TIMEOUT_MS,
-        "rate-limit INCR"
-      )
+    // INCR and `PEXPIRE ... NX` go out in the SAME tick, so the client's
+    // auto-pipelining writes them as one batch that the server runs in order.
+    // The TTL therefore no longer depends on a second, separately timed-out
+    // round trip whose failure was swallowed (Issue #1540): that left a counter
+    // with no expiry that no later hit repaired, because only `count === 1`
+    // ever set one. `NX` arms the TTL only when the key has none, so a steady
+    // attacker still cannot slide the window, and a key left TTL-less by the
+    // old two-command form heals on its next hit with no flush.
+    //
+    // Not a Lua script and not MULTI/EXEC, deliberately: the ACL this repo
+    // ships (`+@read +@write -@dangerous`) grants neither EVAL nor MULTI, so
+    // either would fail every call and silently turn the limiter off (fail
+    // open). Widening that ACL is an operations change that needs its own
+    // review.
+    const incr = withRedisCommandTimeout(
+      client.send("INCR", [redisKey]) as Promise<unknown>,
+      RATE_LIMIT_COMMAND_TIMEOUT_MS,
+      "rate-limit INCR"
     );
+    const expire = withRedisCommandTimeout(
+      client.send("PEXPIRE", [
+        redisKey,
+        String(config.windowMs),
+        "NX"
+      ]) as Promise<unknown>,
+      RATE_LIMIT_COMMAND_TIMEOUT_MS,
+      "rate-limit PEXPIRE"
+    );
+    // The two promises are awaited separately; neither may go unhandled.
+    const expireOutcome = expire.then(
+      () => true,
+      () => false
+    );
+    const count = Number(await incr);
+    const armed = await expireOutcome;
 
-    if (count === 1) {
-      // First hit in this window — bound the key's lifetime. A failure here
-      // only means the key lingers one extra window; it never over-counts.
+    if (!Number.isFinite(count)) {
+      // Not a counter we can trust: allow, as every other failure here does.
+      return { allowed: true };
+    }
+
+    if (!armed && count === 1) {
+      // `NX` needs Redis >= 7.0; on an older server, or after a timeout, bound
+      // the brand-new key with the plain form. Best effort, never over-counts.
       await withRedisCommandTimeout(
         client.send("PEXPIRE", [
           redisKey,
@@ -451,6 +484,14 @@ function defaultRateLimitKey(raw: string): string {
  * any work). Best effort and never below zero: it only ever makes the limiter
  * MORE permissive by one request the caller itself rejected, and a Redis failure
  * is swallowed exactly as in the check (fail open).
+ *
+ * `now` MUST be the instant the unit was CHARGED. The window is part of the
+ * key, so a refund computed from the refund-time clock would, across a window
+ * boundary, land in the NEXT window and hand out an allowance that window
+ * never charged (Issue #1540). The refund never creates a key and never leaves
+ * a counter below zero. Two refunds of one charge while other charges stand
+ * cannot be told apart without a per-charge token, so callers refund each
+ * charge at most once (every current caller does).
  */
 export async function refundSharedRateLimit(
   key: string,
@@ -481,11 +522,51 @@ export async function refundSharedRateLimit(
   const redisKey = (deps.buildKey ?? defaultRateLimitKey)(`${key}:${window}`);
 
   try {
-    await withRedisCommandTimeout(
+    // Only a counter that already exists and is above zero is decremented.
+    // A bare `DECR` created a missing key at -1 with no TTL (a refund arriving
+    // after the window's key had expired) and let a repeated refund drive a
+    // live counter below zero; both MINT allowance (Issue #1540). Plain
+    // read/write commands only (see the check for why no script).
+    const current = await withRedisCommandTimeout(
+      client.send("GET", [redisKey]) as Promise<unknown>,
+      RATE_LIMIT_COMMAND_TIMEOUT_MS,
+      "rate-limit GET"
+    );
+
+    if (current === null || current === undefined || Number(current) <= 0) {
+      return;
+    }
+
+    const decr = withRedisCommandTimeout(
       client.send("DECR", [redisKey]) as Promise<unknown>,
       RATE_LIMIT_COMMAND_TIMEOUT_MS,
       "rate-limit DECR"
     );
+    // Same tick as the DECR: bounds the key even if it had just expired and
+    // the DECR re-created it. `NX` leaves a live key's TTL alone.
+    const expire = withRedisCommandTimeout(
+      client.send("PEXPIRE", [
+        redisKey,
+        String(config.windowMs),
+        "NX"
+      ]) as Promise<unknown>,
+      RATE_LIMIT_COMMAND_TIMEOUT_MS,
+      "rate-limit PEXPIRE"
+    ).catch(() => undefined);
+    const after = Number(await decr);
+
+    await expire;
+
+    if (after < 0) {
+      // Lost a race: another refund, or the key expiring between the read and
+      // the write, took it below zero. Put the unit back so the counter never
+      // rests under zero.
+      await withRedisCommandTimeout(
+        client.send("INCR", [redisKey]) as Promise<unknown>,
+        RATE_LIMIT_COMMAND_TIMEOUT_MS,
+        "rate-limit INCR"
+      );
+    }
   } catch {
     // Fail open, as the check does.
   }

@@ -177,6 +177,38 @@ release, and a fencing token for high-impact cases. PostgreSQL constraints,
 unique indexes, row locks, and transaction serialisation remain the primary
 controls.
 
+#### Shared rate-limit counter lifecycle (Issue #1540, ADR-0066)
+
+`checkSharedRateLimit` keeps a fixed-window counter per `key:window` in Redis.
+
+- **Bounded lifetime.** `INCR` and `PEXPIRE <window> NX` are sent in the same
+  tick, so the client's auto-pipelining writes them as one batch that the server
+  runs in order. The TTL no longer depends on a second, separately timed-out
+  round trip (the old form could leave a counter that never expired). `NX` arms
+  the TTL only when the key has none: a steady client cannot slide the window,
+  and a key left TTL-less by the old form heals on its next hit. No flush and
+  no key migration are needed; old keys are plain counters and still count.
+- **Refunds** (`refundSharedRateLimit`) only decrement a counter that exists and
+  is above zero, never create a key, and never leave one below zero. Callers
+  pass the instant they **charged** as `now`, because the window is part of the
+  key: a refund from the refund-time clock would land in the next window.
+  Two refunds of one charge while other charges stand cannot be told apart
+  without a per-charge token, so each caller refunds a charge at most once.
+- **No Lua, no MULTI.** The ACL this repo ships (`+@read +@write -@dangerous`)
+  grants neither `EVAL` nor `MULTI`; either would fail every call and, because
+  the limiter fails open, silently disable it. Widening the ACL is an
+  operations decision that needs its own review.
+- **Unchanged:** fail-open on a Redis failure, the 429 / `Retry-After` shape,
+  the in-process fallback, and the auth anti-oracle policy.
+- **Old TTL-less keys.** Inspect with a cursor scan of the key prefix, never
+  `KEYS` or `FLUSHDB`: `redis-cli --scan --pattern 'awcms:rate-limit:*'` and
+  `PTTL` on each result; a key reporting `-1` can be bounded with
+  `PEXPIRE <key> 120000 NX`. Such keys hold only an old window's count and are
+  safe to leave or expire.
+- Tests: `tests/shared-rate-limit.test.ts` (fake client, runs in CI) and
+  `tests/shared-rate-limit-redis.test.ts` (real Redis; skipped unless
+  `REDIS_TEST_URL` is set, since CI has no Redis service).
+
 ## 7. Uses forbidden without a new design
 
 Redis must not be used directly as:

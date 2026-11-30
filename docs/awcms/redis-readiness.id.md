@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](redis-readiness.md)
 
-<!-- i18n-source-hash: sha256:21935a18faeaf4484f5b8f8249c47e0dbc342c522b2a315b5e7f4de89f0293b9 -->
+<!-- i18n-source-hash: sha256:50b44348f56837627b4e4bb5792b650aabbf7014e82e0b7d9958c08befe353c5 -->
 
 # Redis Readiness — Kapabilitas Opsional Native Bun
 
@@ -176,6 +176,42 @@ cache generik. Rate limiting harus atomic dan memiliki kebijakan fail-open atau
 fail-closed per endpoint. Lock harus memakai ownership token, TTL, atomic release,
 dan fencing token untuk dampak tinggi. Constraint PostgreSQL, unique index, row
 lock, dan serialisasi transaksi tetap menjadi kontrol utama.
+
+#### Siklus hidup counter rate-limit bersama (Issue #1540, ADR-0066)
+
+`checkSharedRateLimit` menyimpan counter fixed-window per `key:window` di Redis.
+
+- **Umur terbatas.** `INCR` dan `PEXPIRE <window> NX` dikirim dalam tick yang
+  sama, sehingga auto-pipelining klien menulisnya sebagai satu batch yang
+  dijalankan server berurutan. TTL tidak lagi bergantung pada putaran kedua yang
+  ber-timeout sendiri (bentuk lama bisa meninggalkan counter yang tak pernah
+  kedaluwarsa). `NX` memasang TTL hanya bila kunci belum punya: klien yang terus
+  menekan tidak dapat menggeser jendela, dan kunci tanpa TTL peninggalan bentuk
+  lama pulih pada hit berikutnya. Tanpa flush dan tanpa migrasi kunci; kunci
+  lama hanyalah counter biasa dan tetap dihitung.
+- **Refund** (`refundSharedRateLimit`) hanya mengurangi counter yang ada dan di
+  atas nol, tidak pernah membuat kunci, dan tidak pernah meninggalkannya di
+  bawah nol. Pemanggil mengoper saat ia **menagih** sebagai `now`, karena jendela
+  adalah bagian dari kunci: refund dari jam saat-refund akan mendarat di jendela
+  berikutnya. Dua refund untuk satu tagihan sementara tagihan lain masih berdiri
+  tidak dapat dibedakan tanpa token per-tagihan, sehingga setiap pemanggil
+  me-refund satu tagihan paling banyak sekali.
+- **Tanpa Lua, tanpa MULTI.** ACL yang dikirim repo ini
+  (`+@read +@write -@dangerous`) tidak memberi `EVAL` maupun `MULTI`; keduanya
+  akan gagal di setiap panggilan dan, karena limiter fail-open, mematikannya
+  diam-diam. Melebarkan ACL adalah keputusan operasional yang perlu tinjauan
+  sendiri.
+- **Tidak berubah:** fail-open saat Redis gagal, bentuk 429 / `Retry-After`,
+  fallback in-process, dan kebijakan anti-oracle autentikasi.
+- **Kunci lama tanpa TTL.** Periksa dengan pemindaian berkursor atas prefiks
+  kunci, jangan `KEYS` atau `FLUSHDB`:
+  `redis-cli --scan --pattern 'awcms:rate-limit:*'` lalu `PTTL` pada tiap hasil;
+  kunci yang melapor `-1` dapat dibatasi dengan `PEXPIRE <kunci> 120000 NX`.
+  Kunci itu hanya memuat hitungan jendela lama dan aman dibiarkan atau
+  dikedaluwarsakan.
+- Tes: `tests/shared-rate-limit.test.ts` (klien palsu, jalan di CI) dan
+  `tests/shared-rate-limit-redis.test.ts` (Redis nyata; dilewati kecuali
+  `REDIS_TEST_URL` diset, karena CI tidak punya layanan Redis).
 
 ## 7. Penggunaan yang dilarang tanpa desain baru
 
