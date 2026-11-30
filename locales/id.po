@@ -11636,8 +11636,8 @@ msgstr "Kosongkan filter agar cocok dengan apa saja. Peristiwa prospek ditugaska
 msgid "The task"
 msgstr "Tugasnya"
 
-msgid "The person's id. They must be an active user of this organisation."
-msgstr "ID orangnya. Ia harus pengguna aktif organisasi ini."
+msgid "Only people who can work follow-up tasks are listed."
+msgstr "Hanya orang yang dapat mengerjakan tugas tindak lanjut yang ditampilkan."
 
 msgid "Due after (working time)"
 msgstr "Jatuh tempo setelah (waktu kerja)"
@@ -11657,8 +11657,8 @@ msgstr "Eskalasi setelah, jam"
 msgid "Escalates after, minutes"
 msgstr "Eskalasi setelah, menit"
 
-msgid "Optional: the person's id. Blank still escalates the task, but no escalation notice is sent."
-msgstr "Opsional: ID orangnya. Bila kosong tugas tetap dieskalasi, tetapi tidak ada pemberitahuan eskalasi yang dikirim."
+msgid "Optional. Blank still escalates the task, but no escalation notice is sent."
+msgstr "Opsional. Bila kosong tugas tetap dieskalasi, tetapi tidak ada pemberitahuan eskalasi yang dikirim."
 
 msgid "Notify when assigned"
 msgstr "Beri tahu saat ditugaskan"
@@ -11678,8 +11678,20 @@ msgstr "Satu tanggal per baris, berformat YYYY-MM-DD."
 msgid "Sample event for the simulation"
 msgstr "Peristiwa contoh untuk simulasi"
 
-msgid "Pipeline id"
-msgstr "ID pipeline"
+msgid "Loading the list…"
+msgstr "Memuat daftar…"
+
+msgid "Could not load the list. Please try again."
+msgstr "Tidak dapat memuat daftar. Silakan coba lagi."
+
+msgid "Nobody is available to pick."
+msgstr "Tidak ada orang yang dapat dipilih."
+
+msgid "There is no active pipeline."
+msgstr "Tidak ada pipeline aktif."
+
+msgid "Saved selection"
+msgstr "Pilihan tersimpan"
 
 msgid "Stage category"
 msgstr "Kategori tahap"

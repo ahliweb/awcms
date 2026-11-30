@@ -235,6 +235,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-follow-up/rules/eligible-staff:
+    get:
+      operationId: listCrmFollowUpEligibleStaff
+      tags:
+        - CRM Follow-up
+      summary: List the staff the rule editor may offer as assignee or escalation recipient
+      description: "Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 400
+      responses:
+        "200":
+          description: One page of eligible staff.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrmFollowUpEligibleStaffList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-follow-up/rules/pipeline-options:
+    get:
+      operationId: listCrmFollowUpPipelineOptions
+      tags:
+        - CRM Follow-up
+      summary: List the pipelines the rule editor's trigger filter may name
+      description: "Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The active pipelines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrmFollowUpPipelineOptionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   "/api/v1/crm-follow-up/rules/{id}":
     get:
       operationId: getCrmFollowUpRule
@@ -1045,6 +1111,62 @@ components:
           type: string
           format: uuid
           nullable: true
+    CrmFollowUpEligibleStaffList:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  tenantUserId:
+                    type: string
+                    format: uuid
+                  displayName:
+                    type: string
+                required:
+                  - tenantUserId
+                  - displayName
+            nextCursor:
+              type: string
+              nullable: true
+        meta:
+          type: object
+    CrmFollowUpPipelineOptionList:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  code:
+                    type: string
+                  name:
+                    type: string
+                required:
+                  - id
+                  - code
+                  - name
+        meta:
+          type: object
     CrmFollowUpSimulation:
       type: object
       properties:

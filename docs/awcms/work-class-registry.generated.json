@@ -727,7 +727,17 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-follow-up/rules/eligible-staff.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-follow-up/rules/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-follow-up/rules/pipeline-options.ts",
       "workClass": "interactive",
       "source": "factory"
     },

@@ -11693,7 +11693,7 @@ msgstr ""
 msgid "The task"
 msgstr ""
 
-msgid "The person's id. They must be an active user of this organisation."
+msgid "Only people who can work follow-up tasks are listed."
 msgstr ""
 
 msgid "Due after (working time)"
@@ -11714,7 +11714,7 @@ msgstr ""
 msgid "Escalates after, minutes"
 msgstr ""
 
-msgid "Optional: the person's id. Blank still escalates the task, but no escalation notice is sent."
+msgid "Optional. Blank still escalates the task, but no escalation notice is sent."
 msgstr ""
 
 msgid "Notify when assigned"
@@ -11735,7 +11735,19 @@ msgstr ""
 msgid "Sample event for the simulation"
 msgstr ""
 
-msgid "Pipeline id"
+msgid "Loading the list…"
+msgstr ""
+
+msgid "Could not load the list. Please try again."
+msgstr ""
+
+msgid "Nobody is available to pick."
+msgstr ""
+
+msgid "There is no active pipeline."
+msgstr ""
+
+msgid "Saved selection"
 msgstr ""
 
 msgid "Stage category"

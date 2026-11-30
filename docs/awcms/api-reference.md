@@ -18041,6 +18041,53 @@ Tasks already created keep the revision that created them. An identical definiti
 | 422    | `USER_NOT_FOUND`.                                                                            | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).              | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-follow-up/rules/eligible-staff` — List the staff the rule editor may offer as assignee or escalation recipient
+
+- **operationId**: `listCrmFollowUpEligibleStaff`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`).
+
+**Parameters**
+
+| Name               | In     | Required | Type    | Description |
+| ------------------ | ------ | -------- | ------- | ----------- |
+| `X-Correlation-ID` | header | no       | string  |             |
+| `limit`            | query  | no       | integer |             |
+| `cursor`           | query  | no       | string  |             |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                 |
+| ------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 200    | One page of eligible staff.                                                     | [`CrmFollowUpEligibleStaffList`](#schema-crmfollowupeligiblestafflist) |
+| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope)                                 |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                 |
+
+### `GET /api/v1/crm-follow-up/rules/pipeline-options` — List the pipelines the rule editor's trigger filter may name
+
+- **operationId**: `listCrmFollowUpPipelineOptions`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                   |
+| ------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 200    | The active pipelines.                                                           | [`CrmFollowUpPipelineOptionList`](#schema-crmfollowuppipelineoptionlist) |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                   |
+
 ### `POST /api/v1/crm-follow-up/rules/simulate` — Dry-run a draft revision against a sample trigger
 
 - **operationId**: `simulateCrmFollowUpRule`
@@ -19539,6 +19586,58 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
     "workEndMinute": 1,
     "holidays": ["2026-01-01"]
   }
+}
+```
+
+### Schema: CrmFollowUpEligibleStaffList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "tenantUserId": "00000000-0000-0000-0000-000000000000",
+        "displayName": "string"
+      }
+    ],
+    "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: CrmFollowUpPipelineOptionList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "code": "string",
+        "name": "string"
+      }
+    ]
+  },
+  "meta": "(operation-specific payload)"
 }
 ```
 
