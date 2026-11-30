@@ -27,6 +27,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const ALGORITHM = "aes-256-gcm";
 const KEY_BYTE_LENGTH = 32;
 const IV_BYTE_LENGTH = 12;
+const TAG_BYTE_LENGTH = 16;
 const FORMAT_VERSION = "v1";
 
 export const SUBSCRIBER_ENCRYPTION_KEY_ENV =
@@ -110,7 +111,8 @@ export function decryptSubscriberEmail(encoded: string, key: Buffer): string {
   const decipher = createDecipheriv(
     ALGORITHM,
     key,
-    Buffer.from(ivPart, "base64")
+    Buffer.from(ivPart, "base64"),
+    { authTagLength: TAG_BYTE_LENGTH }
   );
   decipher.setAuthTag(Buffer.from(tagPart, "base64"));
 

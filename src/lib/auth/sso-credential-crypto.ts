@@ -18,6 +18,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const ALGORITHM = "aes-256-gcm";
 const KEY_BYTE_LENGTH = 32;
 const IV_BYTE_LENGTH = 12;
+const TAG_BYTE_LENGTH = 16;
 const FORMAT_VERSION = "v1";
 
 /**
@@ -77,7 +78,9 @@ export function decryptSsoClientSecret(encoded: string, key: Buffer): string {
   const authTag = Buffer.from(tagPart!, "base64");
   const ciphertext = Buffer.from(ciphertextPart!, "base64");
 
-  const decipher = createDecipheriv(ALGORITHM, key, iv);
+  const decipher = createDecipheriv(ALGORITHM, key, iv, {
+    authTagLength: TAG_BYTE_LENGTH
+  });
   decipher.setAuthTag(authTag);
 
   return Buffer.concat([
