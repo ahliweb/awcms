@@ -52,6 +52,10 @@ family:
 # FAMILY_OWNED_CONTRACT_VERSIONS in src/modules/_shared/family-contract.ts and
 # given teeth by a SEMANTIC contract test that goes RED if the control drifts.
 contracts:
+  # 4.11.0 sejak Issue #1461: field opsional `clientAssetAllowance` DITAMBAHKAN
+  # (penambahan murni, jadi MINOR). Jatah bobot aset klien per-modul yang
+  # dijumlahkan gerbang `build:asset-budget:check` di bawah plafon pusat.
+  #
   # 4.10.0 sejak Issue #1524: field opsional
   # `publicFormChallengeProviders[].sharedBurnLedger` DITAMBAHKAN (penambahan
   # murni, MINOR): provider yang `verify`-nya tidak menolak pemakaian kedua
@@ -150,7 +154,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.10.0"
+  moduleDescriptorContractVersion: "4.11.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base

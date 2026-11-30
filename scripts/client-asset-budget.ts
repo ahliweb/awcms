@@ -81,6 +81,8 @@
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { listModules } from "../src/modules";
+import type { ModuleClientAssetAllowance } from "../src/modules/_shared/module-contract";
 import {
   BRAND_OVERRIDE_FILE,
   parseBrandOverride,
@@ -1580,8 +1582,24 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 422,905 B, so this branch's own raise
  * (+1,734 B, written against 406,260 B) is stacked on it, giving
  * 424,639 B; the gate re-measures the combined bundle.
+ *
+ * **Issue #1461 (per-module allowances).** The effective APP budget is
+ * `APP_BUDGET_BYTES` PLUS the `clientAssetAllowance.appBytes` the registered
+ * modules declare on their descriptors (see `collectModuleAllowances`), so a
+ * module that ships a screen script stops editing THIS number and the rebase
+ * notes above stop colliding. This figure fell by 7,356 B (406,995 ->
+ * 399,639) when two raises moved onto their owners: `website_engagement`
+ * (+5,360 B, #1477) and `omnichannel_inbox` (+1,996 B = 735 B for #1164 +
+ * 1,261 B for #1486). The sum is unchanged, 406,995 B, which
+ * `tests/client-asset-budget.test.ts` pins. The remaining history above is
+ * left in place; migrating more raises is a per-module follow-up that must keep
+ * that sum.
+ *
+ * Rebase note: `main` had moved to 424,639 B, so this branch's own raise
+ * (+-7,356 B, written against 406,995 B) is stacked on it, giving
+ * 417,283 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 424_639;
+export const APP_BUDGET_BYTES = 417_283;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
@@ -1715,6 +1733,102 @@ export const FONT_BUDGET_BYTES = 112_000;
  * `css/public-content.css` — which readers do download — would go uncounted
  * against anything at all.
  */
+/**
+ * Issue #1461 — the central CEILINGS on what module descriptors may add to the
+ * APP budget through `clientAssetAllowance`.
+ *
+ * A descriptor can only ADD room under these; neither is reachable from a
+ * descriptor, so a module cannot widen its own cap. They bound the two ways a
+ * declaration could swallow the gate: one module declaring an absurd figure,
+ * and many modest declarations summing to a budget that detects nothing.
+ * Raising either is a reviewed edit HERE, with a reason.
+ *
+ * What an allowance can NOT touch: the READER budget (ADR-0101: what a public
+ * visitor downloads stays as tight as ever), the FONT budget, and the per-file
+ * ceilings. Only the APP audience (admin, auth, landing) has module-level room.
+ */
+export const MODULE_ASSET_ALLOWANCE_CEILING_BYTES = 12_000;
+export const TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES = 120_000;
+
+/** Shortest accepted `reason`: long enough to name the screen/feature. */
+export const MODULE_ASSET_ALLOWANCE_MIN_REASON_LENGTH = 20;
+
+export type AllowanceModule = {
+  key: string;
+  clientAssetAllowance?: ModuleClientAssetAllowance;
+};
+
+export type AllowanceSummary = {
+  /** Sum of every VALID declared allowance. */
+  totalBytes: number;
+  /** One line per refused declaration; the gate fails when non-empty. */
+  problems: string[];
+};
+
+/**
+ * Sums the registered modules' allowances, refusing a malformed or over-ceiling
+ * declaration. A refused declaration contributes NOTHING (fail closed: the
+ * budget stays as tight as it would be without it) and is reported.
+ *
+ * Pure and exported so the tests drive it with planted modules.
+ */
+export function collectModuleAllowances(
+  modules: readonly AllowanceModule[],
+  ceilings: {
+    perModuleBytes: number;
+    totalBytes: number;
+  } = {
+    perModuleBytes: MODULE_ASSET_ALLOWANCE_CEILING_BYTES,
+    totalBytes: TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES
+  }
+): AllowanceSummary {
+  const problems: string[] = [];
+  let totalBytes = 0;
+
+  for (const module of modules) {
+    const allowance = module.clientAssetAllowance;
+    if (allowance === undefined) continue;
+
+    const { appBytes, reason } = allowance;
+
+    if (!Number.isSafeInteger(appBytes) || appBytes <= 0) {
+      problems.push(
+        `module ${module.key}: clientAssetAllowance.appBytes must be a positive integer, got ${String(appBytes)}.`
+      );
+      continue;
+    }
+
+    if (appBytes > ceilings.perModuleBytes) {
+      problems.push(
+        `module ${module.key}: clientAssetAllowance.appBytes ${appBytes} exceeds the per-module ceiling of ${ceilings.perModuleBytes} (MODULE_ASSET_ALLOWANCE_CEILING_BYTES in scripts/client-asset-budget.ts). A descriptor cannot raise its own cap.`
+      );
+      continue;
+    }
+
+    if (
+      typeof reason !== "string" ||
+      reason.trim().length < MODULE_ASSET_ALLOWANCE_MIN_REASON_LENGTH
+    ) {
+      problems.push(
+        `module ${module.key}: clientAssetAllowance.reason must say what the weight bought (at least ${MODULE_ASSET_ALLOWANCE_MIN_REASON_LENGTH} characters).`
+      );
+      continue;
+    }
+
+    totalBytes += appBytes;
+  }
+
+  if (totalBytes > ceilings.totalBytes) {
+    problems.push(
+      `the module allowances sum to ${totalBytes} B, over the central ceiling of ${ceilings.totalBytes} B (TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES). Many modest declarations must not add up to a budget that detects nothing.`
+    );
+    // Over the sum ceiling the allowances count for nothing at all.
+    totalBytes = 0;
+  }
+
+  return { totalBytes, problems };
+}
+
 export type Audience = "reader" | "app" | "font";
 
 export type ClientAsset = { path: string; bytes: number };
@@ -1727,6 +1841,13 @@ export type Budget = {
   fontBudgetBytes: number;
   perFileBudgetBytes: number;
   perFileCssBudgetBytes: number;
+  /**
+   * Issue #1461 — module-declared room for the APP audience, from
+   * `collectModuleAllowances`. Omitted = 0 = exactly the budget as it was.
+   */
+  moduleAppAllowanceBytes?: number;
+  /** Refused allowance declarations; any entry fails the gate. */
+  moduleAllowanceProblems?: readonly string[];
 };
 
 export type BudgetReport = {
@@ -1738,6 +1859,10 @@ export type BudgetReport = {
   overReader: boolean;
   overApp: boolean;
   overFont: boolean;
+  /** `appBudgetBytes` plus the module allowances actually applied. */
+  effectiveAppBudgetBytes: number;
+  moduleAppAllowanceBytes: number;
+  moduleAllowanceProblems: string[];
   /** Each carries the budget it broke, so the message can name the right one. */
   oversizedFiles: (ClientAsset & { budgetBytes: number })[];
   /** `public/` files present in the build but absent from the registry. */
@@ -1892,7 +2017,11 @@ export function evaluateBudget(
   );
 
   const overReader = readerBytes > budget.readerBudgetBytes;
-  const overApp = appBytes > budget.appBudgetBytes;
+  const moduleAppAllowanceBytes = budget.moduleAppAllowanceBytes ?? 0;
+  const moduleAllowanceProblems = [...(budget.moduleAllowanceProblems ?? [])];
+  const effectiveAppBudgetBytes =
+    budget.appBudgetBytes + moduleAppAllowanceBytes;
+  const overApp = appBytes > effectiveAppBudgetBytes;
   const overFont = fontBytes > budget.fontBudgetBytes;
 
   /*
@@ -1921,6 +2050,7 @@ export function evaluateBudget(
       !overReader &&
       !overApp &&
       !overFont &&
+      moduleAllowanceProblems.length === 0 &&
       oversizedFiles.length === 0 &&
       undeclared.length === 0 &&
       missing.length === 0,
@@ -1931,6 +2061,9 @@ export function evaluateBudget(
     overReader,
     overApp,
     overFont,
+    effectiveAppBudgetBytes,
+    moduleAppAllowanceBytes,
+    moduleAllowanceProblems,
     oversizedFiles,
     undeclared,
     missing,
@@ -1976,11 +2109,18 @@ export function formatFailure(
   if (report.overApp) {
     lines.push(
       `  - APP assets ${formatBytes(report.appBytes)} exceed the budget of ` +
-        `${formatBytes(budget.appBudgetBytes)}. That is the admin, auth and ` +
-        "landing surface. Before raising APP_BUDGET_BYTES, check whether the " +
+        `${formatBytes(report.effectiveAppBudgetBytes)} (${formatBytes(budget.appBudgetBytes)} central + ` +
+        `${formatBytes(report.moduleAppAllowanceBytes)} declared by modules). That is the admin, auth and ` +
+        "landing surface. A module that ships a screen script declares its own " +
+        "room with `clientAssetAllowance` on its descriptor (Issue #1461) " +
+        "instead of editing the central figure. Before raising either, check whether the " +
         "growth is per-screen duplication — Issue #552 recovered 22,700 B by " +
         "moving a hand-copied lifecycle into src/lib/ui/admin-form-client.ts."
     );
+  }
+
+  for (const problem of report.moduleAllowanceProblems) {
+    lines.push(`  - ${problem}`);
   }
 
   if (report.overFont) {
@@ -2049,13 +2189,27 @@ function isMissingDirectory(error: unknown): boolean {
   );
 }
 
+/** The registered modules' allowances, as the two `Budget` fields (Issue #1461). */
+function moduleAllowanceBudget(): Pick<
+  Budget,
+  "moduleAppAllowanceBytes" | "moduleAllowanceProblems"
+> {
+  const summary = collectModuleAllowances(listModules());
+
+  return {
+    moduleAppAllowanceBytes: summary.totalBytes,
+    moduleAllowanceProblems: summary.problems
+  };
+}
+
 async function main(): Promise<void> {
   const budget: Budget = {
     readerBudgetBytes: READER_BUDGET_BYTES,
     appBudgetBytes: APP_BUDGET_BYTES,
     fontBudgetBytes: FONT_BUDGET_BYTES,
     perFileBudgetBytes: PER_FILE_BUDGET_BYTES,
-    perFileCssBudgetBytes: PER_FILE_CSS_BUDGET_BYTES
+    perFileCssBudgetBytes: PER_FILE_CSS_BUDGET_BYTES,
+    ...moduleAllowanceBudget()
   };
 
   let measurement: Measurement;
@@ -2093,7 +2247,9 @@ async function main(): Promise<void> {
       `${formatBytes(report.readerBytes)} within ` +
       `${formatBytes(budget.readerBudgetBytes)}; app ` +
       `${formatBytes(report.appBytes)} within ` +
-      `${formatBytes(budget.appBudgetBytes)}; fonts ` +
+      `${formatBytes(report.effectiveAppBudgetBytes)} (central ` +
+      `${formatBytes(budget.appBudgetBytes)} + module allowances ` +
+      `${formatBytes(report.moduleAppAllowanceBytes)}); fonts ` +
       `${formatBytes(report.fontBytes)} within ` +
       `${formatBytes(budget.fontBudgetBytes)}; largest script within ` +
       `${formatBytes(budget.perFileBudgetBytes)} and largest stylesheet ` +
