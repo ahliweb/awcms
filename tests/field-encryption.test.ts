@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import {
   FieldEncryptionError,
@@ -196,6 +197,42 @@ describe("encryptField / decryptField", () => {
         expect(message).not.toContain(key.key.toString("hex"));
       }
     }
+  });
+});
+
+describe("auth tag length", () => {
+  test("a full 16-byte tag decrypts; truncated or extended tags are rejected", () => {
+    const r = ring("k1");
+    const parts = encryptField(SECRET, ctx, r).split(":");
+    const tag = Buffer.from(parts[3]!, "base64url");
+    expect(tag.length).toBe(16);
+
+    const withTag = (t: Buffer) =>
+      [...parts.slice(0, 3), t.toString("base64url"), parts[4]].join(":");
+
+    expect(decryptFieldToString(withTag(tag), ctx, r)).toBe(SECRET);
+    for (const bad of [
+      tag.subarray(0, 12),
+      tag.subarray(0, 4),
+      Buffer.concat([tag, Buffer.from([0])])
+    ]) {
+      // The envelope parser rejects the wrong length first; the cipher is
+      // pinned to 16 bytes as well, so either layer alone still refuses it.
+      expect(codeOf(() => decryptField(withTag(bad), ctx, r))).not.toBe(
+        "NO_THROW"
+      );
+    }
+  });
+
+  test("the decipher call itself pins authTagLength (source pin; Bun already rejects other lengths at runtime, Node does not)", () => {
+    const source = readFileSync(
+      new URL("../src/lib/security/field-encryption.ts", import.meta.url),
+      "utf8"
+    );
+    const call =
+      /createDecipheriv\([^;]*?\{\s*authTagLength:\s*TAG_BYTE_LENGTH\s*\}\s*\)/s;
+    expect(call.test(source)).toBe(true);
+    expect(/const TAG_BYTE_LENGTH = 16;/.test(source)).toBe(true);
   });
 });
 

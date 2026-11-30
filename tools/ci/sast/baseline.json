@@ -31,24 +31,10 @@
     },
     {
       "rule": "javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "src/lib/auth/mfa-secret-crypto.ts",
-      "fingerprint": "cd834333a8c32c95eaeca827641e94d6ac6c4740d64fe848f2d364b869badf86",
-      "alasan": "temuan lama saat adopsi 2026-11-26",
-      "baris": 79
-    },
-    {
-      "rule": "javascript.node-crypto.security.gcm-no-tag-length",
       "path": "src/lib/auth/sso-credential-crypto.ts",
       "fingerprint": "3cccb755861d1274f368a017fa1f995e1e24fd9fdacf072447a289511926d7b3",
       "alasan": "temuan lama saat adopsi 2026-11-26",
       "baris": 80
-    },
-    {
-      "rule": "javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "src/lib/security/field-encryption.ts",
-      "fingerprint": "d9de6e839d11bbc96593dff5a9d06fe2da05bbdbf8fc0532998eb2c259afb465",
-      "alasan": "temuan lama saat adopsi 2026-11-26",
-      "baris": 349
     },
     {
       "rule": "javascript.node-crypto.security.gcm-no-tag-length",
