@@ -1,8 +1,8 @@
-🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0173-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md)
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md)
 
 <!-- i18n-source-hash: sha256:1226b8303f263c9a41721218a3bbdeb89136b87512c149bec04d7cae88082ef4 -->
 
-# ADR-0173 — Batas payroll pindah ke allow-list: fungsi SECURITY DEFINER yang dipatok, badan atomik yang dibaca, tabel bersidik jari
+# ADR-0175 — Batas payroll pindah ke allow-list: fungsi SECURITY DEFINER yang dipatok, badan atomik yang dibaca, tabel bersidik jari
 
 - **Status:** Diterima
 - **Tanggal:** 2026-11-24 (diusulkan dan diterima pada hari yang sama)
@@ -85,4 +85,4 @@ Badan atomik hasil deparse dihasilkan oleh deparser server, bukan disimpan apa a
 
 ## Bukti
 
-Setiap aturan dibuktikan dengan mutasi: tiap kontrol dirusak di penganalisis, dan tes unit serta tes integrasi terhadap katalog termigrasi memerah (angka di PR #1436, termasuk tindak lanjut audit independen H1, M1 sampai M4, dan L1 sampai L3). Probe di `tests/fixtures/payroll-boundary-probes.ts` (`adr0173-*`, `audit1436-*`) dan blok "ADR-0173 allow-lists" di `tests/integration/payroll-catalog-boundary.integration.test.ts`; tes unit di `tests/payroll-allow-lists-1436.test.ts`.
+Setiap aturan dibuktikan dengan mutasi: tiap kontrol dirusak di penganalisis, dan tes unit serta tes integrasi terhadap katalog termigrasi memerah (angka di PR #1436, termasuk tindak lanjut audit independen H1, M1 sampai M4, dan L1 sampai L3). Probe di `tests/fixtures/payroll-boundary-probes.ts` (`adr0175-*`, `audit1436-*`) dan blok "ADR-0175 allow-lists" di `tests/integration/payroll-catalog-boundary.integration.test.ts`; tes unit di `tests/payroll-allow-lists-1436.test.ts`.

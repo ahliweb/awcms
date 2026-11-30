@@ -258,7 +258,7 @@ export const PAYROLL_OWNER_REFERENCE_TABLE = "awcms_schema_migrations";
 
 /**
  * The STABLE FINGERPRINT of each required payroll table (Issue #1436,
- * ADR-0173): what the table IS, independent of what it is called.
+ * ADR-0175): what the table IS, independent of what it is called.
  *
  * - `columns`: every column as `name:type` (`format_type` without typmod), as
  *   a set. A migration that adds, drops, renames or retypes a column of a
@@ -517,7 +517,7 @@ export const PAYROLL_REQUIRED_FOREIGN_KEYS: readonly {
 
 /**
  * Non-family SECURITY DEFINER functions accepted although their owner can
- * reach a payroll relation (Issue #1436, ADR-0173). The allow-list replaces
+ * reach a payroll relation (Issue #1436, ADR-0175). The allow-list replaces
  * "prove the body does not read payroll" with "every function that runs with
  * payroll-reaching rights is a reviewed entry".
  *
@@ -546,7 +546,7 @@ export const PAYROLL_REQUIRED_FOREIGN_KEYS: readonly {
  * drift (fail-closed; re-pin it). `PAYROLL_CATALOG_EXEMPTIONS` does NOT cover these two
  * codes: this list is the only route.
  *
- * Who may add an entry is ADR-0173 (Q1). EMPTY today.
+ * Who may add an entry is ADR-0175 (Q1). EMPTY today.
  */
 export type PayrollSecurityDefinerAllowEntry = {
   /** Why this function needs payroll-reaching rights (at least 40 characters). */
@@ -893,7 +893,7 @@ export function assertNonPayrollExceptionsValid(
 
 assertNonPayrollExceptionsValid(NON_PAYROLL_TABLE_NAME_EXCEPTIONS);
 
-/** Load-time consistency of the ADR-0173 registries (Issue #1436). */
+/** Load-time consistency of the ADR-0175 registries (Issue #1436). */
 function assertPayrollAllowListsValid(): void {
   const problems = validatePayrollSecurityDefinerAllowlist(
     PAYROLL_SECURITY_DEFINER_ALLOWLIST
@@ -911,7 +911,7 @@ function assertPayrollAllowListsValid(): void {
 
   if (problems.length > 0) {
     throw new Error(
-      `payroll allow-lists are invalid (ADR-0173): ${problems.join("; ")}`
+      `payroll allow-lists are invalid (ADR-0175): ${problems.join("; ")}`
     );
   }
 }

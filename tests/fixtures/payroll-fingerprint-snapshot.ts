@@ -1,6 +1,6 @@
 /**
  * The parts of a hand-built catalog snapshot that make the required payroll
- * tables match their pinned fingerprints (Issue #1436, ADR-0173): every
+ * tables match their pinned fingerprints (Issue #1436, ADR-0175): every
  * column, every required trigger with its function, `tgtype` and neutral shape
  * (no WHEN, no UPDATE OF, no arguments, not deferrable), every foreign key with
  * its columns, actions and state, and the trigger functions themselves.

@@ -362,7 +362,7 @@ describe("catalog analyser", () => {
     );
 
     // The SECURITY DEFINER function is owned by the migration owner, which
-    // reaches payroll, and is not allow-listed (ADR-0173, Issue #1436).
+    // reaches payroll, and is not allow-listed (ADR-0175, Issue #1436).
     expect(found).toEqual([
       "function-payroll-row-type",
       "function-reads-payroll",

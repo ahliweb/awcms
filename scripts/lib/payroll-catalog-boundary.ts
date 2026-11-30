@@ -45,7 +45,7 @@
  * | `payroll-foreign-table`         | `pg_foreign_table`                                | a foreign table wears a payroll name or its options name a payroll table                                       |
  * | `dependent-on-payroll`          | `pg_depend` over policies, constraints, defaults, indexes, statistics, columns of a row type | such an object sits on a non-family table and depends on a payroll relation, function or row type |
  *
- * Issue #1436 (ADR-0173) moved three of them from deny-list scanning to
+ * Issue #1436 (ADR-0175) moved three of them from deny-list scanning to
  * allow-lists; a `PAYROLL_CATALOG_EXEMPTIONS` entry does not silence these:
  *
  * | Code                                | Source of truth                                  | Fails when                                                                                                   |
@@ -180,7 +180,7 @@ export type CatalogFunction = {
   volatility?: string;
   strict?: boolean;
   leakproof?: boolean;
-  /** An extension member (only read for SECURITY DEFINER, rule 1 of ADR-0173). */
+  /** An extension member (only read for SECURITY DEFINER, rule 1 of ADR-0175). */
   extensionMember?: boolean;
 };
 
@@ -439,7 +439,7 @@ export async function loadPayrollCatalogSnapshot(
       AND n.nspname !~ '^pg_(toast|temp)'
       AND p.prokind <> 'a'
       -- Extension members are read only when SECURITY DEFINER: rule 1 of
-      -- ADR-0173 holds them to the allow-list too (Issue #1436 audit, L1).
+      -- ADR-0175 holds them to the allow-list too (Issue #1436 audit, L1).
       AND (
         p.prosecdef
         OR NOT EXISTS (
@@ -979,7 +979,7 @@ export type AnalyseOptions = {
 };
 
 /**
- * Finding codes of the ADR-0173 allow-lists (Issue #1436). They are answered
+ * Finding codes of the ADR-0175 allow-lists (Issue #1436). They are answered
  * only by their own registries (`PAYROLL_SECURITY_DEFINER_ALLOWLIST`,
  * `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`); a `PAYROLL_CATALOG_EXEMPTIONS` entry
  * for the same object does not silence them.
@@ -1684,7 +1684,7 @@ export function analysePayrollCatalog(
     }
   }
 
-  // ADR-0173 (Issue #1436), rule 1: a non-family SECURITY DEFINER function
+  // ADR-0175 (Issue #1436), rule 1: a non-family SECURITY DEFINER function
   // whose OWNER can reach payroll runs with payroll-reaching rights whatever its
   // body says. It is a reviewed allow-list entry, pinned to its owner and body,
   // or a finding. The scans above try to prove a body harmless; this rule does
@@ -1746,7 +1746,7 @@ export function analysePayrollCatalog(
         add(
           "security-definer-allowlist-drift",
           signature,
-          `${signature} is in PAYROLL_SECURITY_DEFINER_ALLOWLIST (${entry.approvedIn}) but is no longer the object that was reviewed: owner ${fn.owner} (pinned ${entry.owner}), definition sha256 ${digest} (pinned ${entry.definitionSha256}), EXECUTE ${grantees} (pinned ${pinnedGrantees}). Review it again and update the entry in the same PR (ADR-0173).`
+          `${signature} is in PAYROLL_SECURITY_DEFINER_ALLOWLIST (${entry.approvedIn}) but is no longer the object that was reviewed: owner ${fn.owner} (pinned ${entry.owner}), definition sha256 ${digest} (pinned ${entry.definitionSha256}), EXECUTE ${grantees} (pinned ${pinnedGrantees}). Review it again and update the entry in the same PR (ADR-0175).`
         );
       }
 
@@ -1757,12 +1757,12 @@ export function analysePayrollCatalog(
       add(
         "security-definer-not-allow-listed",
         signature,
-        `${signature} is SECURITY DEFINER outside the payroll family and its owner ${fn.owner} can reach a payroll relation${everyoneReaches ? " (PUBLIC holds a payroll privilege)" : ""}, so it runs with payroll-reaching rights whatever its body says. Own it with a dedicated NOLOGIN role that holds no payroll privilege, or add a reviewed entry to PAYROLL_SECURITY_DEFINER_ALLOWLIST (ADR-0173).`
+        `${signature} is SECURITY DEFINER outside the payroll family and its owner ${fn.owner} can reach a payroll relation${everyoneReaches ? " (PUBLIC holds a payroll privilege)" : ""}, so it runs with payroll-reaching rights whatever its body says. Own it with a dedicated NOLOGIN role that holds no payroll privilege, or add a reviewed entry to PAYROLL_SECURITY_DEFINER_ALLOWLIST (ADR-0175).`
       );
     }
   }
 
-  // ADR-0173 rule 3: each required payroll table is pinned by what it IS.
+  // ADR-0175 rule 3: each required payroll table is pinned by what it IS.
   for (const [table, fingerprint] of Object.entries(fingerprints)) {
     const qualified = `public.${table}`;
 
@@ -1869,7 +1869,7 @@ export function analysePayrollCatalog(
       add(
         "payroll-fingerprint-drift",
         qualified,
-        `${qualified} no longer matches its pinned fingerprint (PAYROLL_REQUIRED_TABLE_FINGERPRINTS): ${drift.join("; ")}. A schema change to a required payroll table updates the fingerprint in the same PR; anything else is the table rebuilt or replaced (ADR-0173).`
+        `${qualified} no longer matches its pinned fingerprint (PAYROLL_REQUIRED_TABLE_FINGERPRINTS): ${drift.join("; ")}. A schema change to a required payroll table updates the fingerprint in the same PR; anything else is the table rebuilt or replaced (ADR-0175).`
       );
     }
 
@@ -1892,7 +1892,7 @@ export function analysePayrollCatalog(
         add(
           "payroll-fingerprint-match",
           entry.relation,
-          `${entry.relation} is not in the payroll family but lacks only ${missingTypes} of the ${pinnedTypes.length} column types of ${qualified} (tolerance ${fingerprint.nameFreeTolerance}, names ignored, extra columns not counted, domains as their base type): it is that table under another name (ADR-0173).`
+          `${entry.relation} is not in the payroll family but lacks only ${missingTypes} of the ${pinnedTypes.length} column types of ${qualified} (tolerance ${fingerprint.nameFreeTolerance}, names ignored, extra columns not counted, domains as their base type): it is that table under another name (ADR-0175).`
         );
       }
     }

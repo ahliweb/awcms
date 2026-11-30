@@ -1,6 +1,6 @@
-🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0173-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.id.md)
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.id.md)
 
-# ADR-0173 — The payroll boundary moves to allow-lists: pinned SECURITY DEFINER functions, read atomic bodies, fingerprinted tables
+# ADR-0175 — The payroll boundary moves to allow-lists: pinned SECURITY DEFINER functions, read atomic bodies, fingerprinted tables
 
 - **Status:** Accepted
 - **Date:** 2026-11-24 (proposed and accepted the same day)
@@ -83,4 +83,4 @@ A deparsed atomic body is produced by the server's deparser, not stored verbatim
 
 ## Evidence
 
-Every rule was proven by mutation: each control was broken in the analyser and the unit tests and the integration tests against a migrated catalog went red (numbers in the PR of #1436, including the independent audit's follow-ups H1, M1 to M4 and L1 to L3). Probes in `tests/fixtures/payroll-boundary-probes.ts` (`adr0173-*`, `audit1436-*`) and the "ADR-0173 allow-lists" block of `tests/integration/payroll-catalog-boundary.integration.test.ts`; unit tests in `tests/payroll-allow-lists-1436.test.ts`.
+Every rule was proven by mutation: each control was broken in the analyser and the unit tests and the integration tests against a migrated catalog went red (numbers in the PR of #1436, including the independent audit's follow-ups H1, M1 to M4 and L1 to L3). Probes in `tests/fixtures/payroll-boundary-probes.ts` (`adr0175-*`, `audit1436-*`) and the "ADR-0175 allow-lists" block of `tests/integration/payroll-catalog-boundary.integration.test.ts`; unit tests in `tests/payroll-allow-lists-1436.test.ts`.

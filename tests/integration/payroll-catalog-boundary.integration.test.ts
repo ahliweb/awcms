@@ -221,7 +221,7 @@ suite("payroll catalog boundary (Issue #1015)", () => {
     return { me, snapshots };
   }
 
-  describe("ADR-0173 allow-lists against the migrated catalog (Issue #1436)", () => {
+  describe("ADR-0175 allow-lists against the migrated catalog (Issue #1436)", () => {
     test("baseline: every required table matches its pinned fingerprint, and each name-free tolerance keeps a margin of more than twice itself", async () => {
       const snapshot = await loadPayrollCatalogSnapshot(
         getAdminSql() as unknown as Tag

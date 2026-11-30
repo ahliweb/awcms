@@ -1376,7 +1376,7 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   finite; a non-family table with RLS off that is granted to `awcms_worker` or
   `PUBLIC` is not flagged in general (too many legitimate global tables), only
   when it looks like a required payroll table; a column-for-column rebuild that
-  changes more than 30% of the ledger's column NAMES evades the 70% look-alike check, but no longer the name-free fingerprint unless the copy also lacks more than two of the ledger's column TYPES (extra columns and domains do not help; ADR-0173, below); PostgreSQL logical
+  changes more than 30% of the ledger's column NAMES evades the 70% look-alike check, but no longer the name-free fingerprint unless the copy also lacks more than two of the ledger's column TYPES (extra columns and domains do not help; ADR-0175, below); PostgreSQL logical
   replication SLOTS are not read (a slot with a decoding plugin reads WAL, so
   every payroll row, without a publication or an ACL entry; the slots belong to
   the operator and are not in the catalog layer); and a superuser is trusted by
@@ -1397,7 +1397,7 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   the audit call is in the file, not on every handler path.
   Exemptions are `PAYROLL_CATALOG_EXEMPTIONS` (empty; the way out is the payroll
   family name).
-- _Allow-lists instead of deny-list scanning (Issue #1436, ADR-0173, Accepted
+- _Allow-lists instead of deny-list scanning (Issue #1436, ADR-0175, Accepted
   2026-11-24)._ Three catalog rules no longer depend on proving a body
   harmless. (1) A non-family `SECURITY DEFINER` function, extension members
   included, whose OWNER reaches payroll (the owner of a payroll relation or
@@ -1440,7 +1440,7 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   contained in ordinary event tables, so it has no name-free tolerance and
   stays held by its foreign key to the ledger and its trigger. The static
   layer also refuses `CREATE OR REPLACE TRIGGER` on a payroll table or a
-  required trigger. Known gaps are listed in ADR-0173.
+  required trigger. Known gaps are listed in ADR-0175.
 - _Masked mutation results (Issue #1095, owner decision K3 of 2026-11-22)._
   `POST /api/v1/hr-commission/accruals/{id}/approve|release|pay|void` and the
   in-process `CommissionAccrualPort` (contract `commission_accrual` **2.0.0**, a

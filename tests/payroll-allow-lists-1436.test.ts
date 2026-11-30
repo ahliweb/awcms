@@ -1,8 +1,8 @@
 /**
  * The payroll boundary moves from deny-list scanning to allow-lists (Issue
- * #1436, ADR-0173). No database; the same rules run against a migrated catalog
+ * #1436, ADR-0175). No database; the same rules run against a migrated catalog
  * in `tests/integration/payroll-catalog-boundary.integration.test.ts` (the
- * `adr0173-*` probes and the "ADR-0173 allow-lists" block).
+ * `adr0175-*` probes and the "ADR-0175 allow-lists" block).
  *
  * Three rules:
  *
@@ -470,7 +470,7 @@ describe("rule 1: non-family SECURITY DEFINER functions in payroll's reach are a
   describe("the registry itself", () => {
     const valid: PayrollSecurityDefinerAllowEntry = {
       reason: "a reviewed SECURITY DEFINER function, with the reason why",
-      approvedIn: "ADR-0173",
+      approvedIn: "ADR-0175",
       owner: "awcms_probe_definer_owner",
       definitionSha256: "a".repeat(64),
       executeGrantees: ["awcms_probe_definer_owner"]

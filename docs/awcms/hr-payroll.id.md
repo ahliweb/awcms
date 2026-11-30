@@ -1429,7 +1429,7 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   ulang kolom-demi-kolom yang mengubah lebih dari 30% NAMA kolom ledger lolos dari
   pemeriksaan tiruan 70%, tetapi tidak lagi dari sidik jari tanpa-nama kecuali
   salinannya juga kekurangan lebih dari dua TIPE kolom ledger (kolom tambahan
-  dan domain tidak menolong; ADR-0173, di bawah); SLOT replikasi logis PostgreSQL tidak dibaca (slot dengan plugin
+  dan domain tidak menolong; ADR-0175, di bawah); SLOT replikasi logis PostgreSQL tidak dibaca (slot dengan plugin
   decoding membaca WAL, jadi setiap baris payroll, tanpa publication maupun entri
   ACL; slot milik operator dan tidak ada di lapisan katalog); dan superuser
   dipercaya secara definisi. Selain itu: katalog tidak membaca objek
@@ -1450,7 +1450,7 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   berkas, bukan di setiap jalur handler.
   Pengecualian ada di `PAYROLL_CATALOG_EXEMPTIONS` (kosong; jalan keluarnya
   adalah nama keluarga payroll).
-- _Allow-list sebagai ganti pemindaian deny-list (Issue #1436, ADR-0173,
+- _Allow-list sebagai ganti pemindaian deny-list (Issue #1436, ADR-0175,
   Diterima 2026-11-24)._ Tiga aturan katalog tidak lagi bergantung pada
   pembuktian bahwa sebuah badan fungsi tidak berbahaya. (1) Fungsi
   `SECURITY DEFINER` non-keluarga, termasuk anggota ekstensi, yang PEMILIK-nya
@@ -1495,7 +1495,7 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   biasa, jadi ia tidak punya toleransi tanpa-nama dan tetap dijaga oleh
   foreign key-nya ke ledger dan trigger-nya. Lapisan statis juga menolak
   `CREATE OR REPLACE TRIGGER` pada tabel payroll atau trigger wajib. Celah yang
-  diketahui dicatat di ADR-0173.
+  diketahui dicatat di ADR-0175.
 - _Hasil mutasi tersamar (Issue #1095, keputusan pemilik K3 22 Nov 2026)._
   `POST /api/v1/hr-commission/accruals/{id}/approve|release|pay|void` dan
   `CommissionAccrualPort` in-process (kontrak `commission_accrual` **2.0.0**,

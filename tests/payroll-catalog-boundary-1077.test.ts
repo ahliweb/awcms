@@ -343,7 +343,7 @@ describe("M2 - helpers whose body never names the table", () => {
       )
     ).toEqual([]);
     // Owned by a dedicated role that holds no payroll privilege, so the
-    // ADR-0173 reach rule has nothing to say and the exemption covers the rest.
+    // ADR-0175 reach rule has nothing to say and the exemption covers the rest.
     expect(
       analysePayrollCatalog(
         snapshot({

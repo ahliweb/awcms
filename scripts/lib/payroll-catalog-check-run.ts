@@ -24,7 +24,7 @@ export type PayrollCatalogRunOptions = {
   /** Fail loudly (with its own message) when owners cannot be accounted for and `PAYROLL_EXPECTED_OWNERS` is empty. */
   requireOwnersOnSplitRole?: boolean;
   /**
-   * The ADR-0173 registries, defaulting to the registered ones. A parameter so
+   * The ADR-0175 registries, defaulting to the registered ones. A parameter so
    * a test can prove the stale-entry verdict without registering a function
    * (Issue #1436 audit, L2).
    */
@@ -74,7 +74,7 @@ export function evaluatePayrollCatalog(
       : { fingerprints: options.fingerprints })
   });
   const stale = staleCatalogExemptions(snapshot);
-  // ADR-0173: an allow-list entry for a function that is gone is stale too.
+  // ADR-0175: an allow-list entry for a function that is gone is stale too.
   const staleDefiners =
     options.securityDefinerAllowlist === undefined
       ? staleSecurityDefinerAllowlist(snapshot)
