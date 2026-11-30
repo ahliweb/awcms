@@ -59,5 +59,14 @@ export interface ChannelTokenExchanger {
   exchange(input: TokenExchangeInput): Promise<TokenExchangeResult>;
 }
 
+/**
+ * Providers whose grant must be turned into one connection per subject and
+ * never activated as a grant of its own (ADR-0174 section 2, owner decisions
+ * Q2 and Q3): for Facebook the grant's own token is the USER token. sql/482
+ * refuses `pending -> active` and any refresh token for them as well; this
+ * list is the job's half (security audit L1 of PR #1638).
+ */
+export const SUBJECT_DERIVATION_PROVIDERS: readonly string[] = ["facebook"];
+
 /** The closed shape every exchange failure code must have (sql/482 audit bound). */
 export const EXCHANGE_FAILURE_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;

@@ -145,7 +145,10 @@ let stateSeq = 0;
 /** A callback hand-off as `completeOAuthCallback` leaves it: a consumed state with its verifier, a pending connection with its code. */
 async function seedHandoff(
   tenantId: string,
-  provider = "facebook"
+  // YouTube: since sql/482 a Facebook hand-off is never activated as a grant
+  // of its own (security audit L1 of PR #1638), only closed after deriving
+  // its Pages (tests/integration/social-token-exchange.integration.test.ts).
+  provider = "youtube"
 ): Promise<{ connectionId: string; codeId: string; pkceId: string }> {
   const admin = getAdminSql();
   const pkceId = await putSecret(tenantId, "oauth_pkce_verifier", "verifier");
@@ -1157,10 +1160,10 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
       );
 
       expect([first, second, third, fourth]).toEqual([
-        { connectionsRevoked: 3 },
-        { connectionsRevoked: 3 },
-        { connectionsRevoked: 1 },
-        { connectionsRevoked: 0 }
+        { connectionsRevoked: 3, errors: 0 },
+        { connectionsRevoked: 3, errors: 0 },
+        { connectionsRevoked: 1, errors: 0 },
+        { connectionsRevoked: 0, errors: 0 }
       ]);
 
       const states = (await getAdminSql()`

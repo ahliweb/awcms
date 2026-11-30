@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](social-publishing.md)
 
-<!-- i18n-source-hash: sha256:8ca6a068d45c99176af0aed3e14ade9a4bfd604897e0aed9aad84e8c2fc78d08 -->
+<!-- i18n-source-hash: sha256:fd39437ec7f62e76d3783cd3cd7a2f38c2d174204ab8a10091765521cc3acc04 -->
 
 # Penerbitan sosial (`social_publishing`)
 
@@ -81,7 +81,7 @@ Trigger database menegakkan: snapshot dan identitas tidak pernah berubah; job `p
 
 `SOCIAL_PUBLISHING_ENABLED` (mati secara default). Ia membutuhkan `CHANNEL_ACCOUNTS_ENABLED=true` dan `SOCIAL_PUBLISHING_DATABASE_URL` sebagai login yang berbeda dari login app dan worker (`config:validate` menolak kombinasi lain), dan `CHANNEL_SECRETS_ENCRYPTION_KEYS` untuk dispatcher. `SOCIAL_PUBLISHING_FACEBOOK_ENABLED` (mati secara default, memerlukan saklar modul) mendaftarkan konektor Facebook Pages dan menyusun jalur kredensial. `APP_URL` harus `https` agar event artikel membawa tautan; bila tidak, event dicatat sebagai publikasi yang ditolak (`LINK_INVALID`).
 
-Job pertukaran token (ADR-0174 slice S2): `SOCIAL_TOKEN_DATABASE_URL` adalah login role `awcms_social_token` (ber-scope job, tanpa fallback; bila kosong job tidak melakukan apa pun), berbeda dari setiap login lain termasuk milik dispatcher (`config:validate` menolak user yang sama). `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED` (mati secara default, ditolak dengan `APP_ENV=production` sampai Meta app review, ADR-0174 Q10) menyusun pertukaran Facebook dengan `SOCIAL_META_APP_ID` yang publik dan `SOCIAL_META_APP_SECRET` yang hanya milik job, yang ditolak `config:validate` di lingkungan aplikasi dan ditolak dispatcher di lingkungannya sendiri (Q5, Q6). Rincian: `src/modules/channel-accounts/README.id.md`, "Job pertukaran token".
+Job pertukaran token (ADR-0174 slice S2): `SOCIAL_TOKEN_DATABASE_URL` adalah login role `awcms_social_token` (ber-scope job, tanpa fallback; bila kosong job tidak melakukan apa pun), berbeda dari setiap login lain termasuk milik dispatcher (`config:validate` menolak user yang sama). `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED` (mati secara default, ditolak kecuali `APP_ENV` secara eksplisit `development` atau `test`, sampai Meta app review, ADR-0174 Q10) menyusun pertukaran Facebook dengan `SOCIAL_META_APP_ID` yang publik dan `SOCIAL_META_APP_SECRET` yang hanya milik job, yang ditolak `config:validate` di lingkungan aplikasi dan ditolak dispatcher di lingkungannya sendiri (Q5, Q6). Rincian: `src/modules/channel-accounts/README.id.md`, "Job pertukaran token".
 
 ## 8. Matriks akseptansi (issue #1145) dan tesnya
 

@@ -27,6 +27,7 @@
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   EXCHANGE_FAILURE_CODE,
+  SUBJECT_DERIVATION_PROVIDERS,
   type ChannelTokenExchanger,
   type TokenExchangeResult
 } from "../domain/channel-token-exchange";
@@ -142,6 +143,15 @@ async function finalise(
     };
 
     if (result.outcome === "failed") return fail(result.code);
+
+    // Security audit L1 of PR #1638: the shape of the result must match the
+    // provider. A derivation provider's own grant token is the user token, so
+    // a `grant` for it is refused, and so are `subjects` for any other.
+    const derives = SUBJECT_DERIVATION_PROVIDERS.includes(handoff.provider);
+
+    if ((result.outcome === "grant") === derives) {
+      return fail("EXCHANGE_SHAPE_REFUSED");
+    }
 
     if (result.outcome === "subjects") {
       const derived = await deriveConnectionsFromGrant(
@@ -330,9 +340,9 @@ export async function runTokenExchangeForTenant(
 
   // 3. The scheduled unclaimed-Page sweep, against the database clock (the
   // transition guard of sql/482 measures the 24 hours with it).
-  result.connectionsRevoked = await inTenantWork(sql, tenantId, async (tx) => {
+  const swept = await inTenantWork(sql, tenantId, async (tx) => {
     const clockRows = (await tx`SELECT now() AS now`) as { now: Date }[];
-    const swept = await sweepUnclaimedConnections(
+    return sweepUnclaimedConnections(
       tx,
       options.store,
       tenantId,
@@ -340,9 +350,10 @@ export async function runTokenExchangeForTenant(
       options.unclaimedSweepLimit ?? DEFAULT_UNCLAIMED_SWEEP_LIMIT,
       { includeFailed: false, correlationId: options.correlationId }
     );
-
-    return swept.connectionsRevoked;
   });
+
+  result.connectionsRevoked = swept.connectionsRevoked;
+  result.errors += swept.errors;
 
   return result;
 }

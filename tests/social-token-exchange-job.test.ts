@@ -29,6 +29,7 @@ import {
 import { createFacebookTokenExchanger } from "../src/modules/social-publishing/infrastructure/facebook-token-exchange";
 import { composeTokenExchangers } from "../src/modules/social-publishing/infrastructure/social-token-exchangers";
 import { tokenExchangeExitCode } from "../scripts/social-publishing-token-exchange";
+import { assertStartupConfig } from "../src/lib/server/standalone-entry";
 import {
   FAKE_LONG_USER_TOKEN,
   FAKE_SHORT_USER_TOKEN,
@@ -157,12 +158,17 @@ describe("config:validate keeps the app secret out of the application", () => {
       SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED: "true",
       SOCIAL_PUBLISHING_ENABLED: "true",
       SOCIAL_TOKEN_DATABASE_URL: TOKEN_LOGIN,
-      SOCIAL_META_APP_ID: "123456"
+      SOCIAL_META_APP_ID: "123456",
+      APP_ENV: "development"
     };
 
     expect(socialTokenExchangeProblems(ready)).toEqual([]);
     expect(
       socialTokenExchangeProblems({ ...ready, APP_ENV: "production" })
+    ).toHaveLength(1);
+    // Security audit L5 of PR #1638: unset counts as production.
+    expect(
+      socialTokenExchangeProblems({ ...ready, APP_ENV: undefined })
     ).toHaveLength(1);
     expect(
       socialTokenExchangeProblems({ ...ready, SOCIAL_TOKEN_DATABASE_URL: "" })
@@ -190,12 +196,20 @@ describe("composition: every connector off by default", () => {
     const on = {
       SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED: "true",
       SOCIAL_META_APP_ID: "123456",
-      SOCIAL_META_APP_SECRET: APP_SECRET
+      SOCIAL_META_APP_SECRET: APP_SECRET,
+      APP_ENV: "development"
     };
 
     expect(
       composeTokenExchangers(http, { ...on, APP_ENV: "production" }).exchangers
     ).toEqual([]);
+    // Security audit L5 of PR #1638: an unset or unknown APP_ENV is production.
+    for (const appEnv of [undefined, "", "staging"]) {
+      const refused = composeTokenExchangers(http, { ...on, APP_ENV: appEnv });
+
+      expect(refused.exchangers, String(appEnv)).toEqual([]);
+      expect(refused.refused, String(appEnv)).toHaveLength(1);
+    }
     expect(
       composeTokenExchangers(http, { ...on, SOCIAL_META_APP_SECRET: "" })
         .refused
@@ -345,6 +359,56 @@ describe("the Facebook exchanger against a fake Graph (needs verification upstre
       code: "FB_TOO_MANY_PAGES",
       unknown: false
     });
+  });
+});
+
+describe("security audit follow-ups of PR #1638", () => {
+  test("I4: a Page token equal to a user token is refused, never stored as a Page", async () => {
+    for (const userToken of [FAKE_SHORT_USER_TOKEN, FAKE_LONG_USER_TOKEN]) {
+      const result = await createFacebookTokenExchanger({
+        appId: "123456",
+        appSecret: APP_SECRET,
+        http: fakeFacebookGraph({
+          pages: [
+            { id: "1001", accessToken: PAGE_TOKEN_A },
+            { id: "1002", accessToken: userToken }
+          ]
+        }).http
+      }).exchange(input);
+
+      expect(result).toEqual({
+        outcome: "failed",
+        code: "FB_PAGE_TOKEN_IS_USER_TOKEN",
+        unknown: false
+      });
+    }
+  });
+
+  test("L5: the web process refuses to start with token-minting authority, in every APP_ENV", () => {
+    for (const name of [
+      "SOCIAL_META_APP_SECRET",
+      "SOCIAL_META_APP_SECRET_NEXT",
+      "SOCIAL_TOKEN_DATABASE_URL"
+    ]) {
+      for (const appEnv of ["development", "test"]) {
+        expect(() =>
+          assertStartupConfig({ APP_ENV: appEnv, [name]: APP_SECRET })
+        ).toThrow(name);
+      }
+    }
+
+    try {
+      assertStartupConfig({
+        APP_ENV: "development",
+        SOCIAL_META_APP_SECRET: APP_SECRET
+      });
+    } catch (error) {
+      expect(String(error)).not.toContain(APP_SECRET);
+    }
+
+    expect(() =>
+      assertStartupConfig({ APP_ENV: "development", SOCIAL_META_APP_ID: "1" })
+    ).not.toThrow();
   });
 });
 

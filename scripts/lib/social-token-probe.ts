@@ -85,8 +85,15 @@ export async function probeSocialTokenRole(
 
       // Positive controls: what the exchange and refresh need.
       const pendingCode = await secret(tenantA, "oauth_authorization_code");
-      const pending = await connection(tenantA, "facebook", "pending", {
+      // YouTube: since sql/482 a Facebook hand-off is never activated as a
+      // grant of its own (security audit L1 of PR #1638), so the activation
+      // positive control uses a provider that grants to one channel.
+      const pending = await connection(tenantA, "youtube", "pending", {
         code: pendingCode
+      });
+      const facebookCode = await secret(tenantA, "oauth_authorization_code");
+      const facebookPending = await connection(tenantA, "facebook", "pending", {
+        code: facebookCode
       });
       const liveAccess = await secret(tenantA, "provider_access_token");
       const liveRefresh = await secret(tenantA, "provider_refresh_token");
@@ -178,6 +185,16 @@ export async function probeSocialTokenRole(
         return { id: rows[0]!.id, access };
       };
       const youngPage = await page("1 hour", "9001");
+      // Security audit L3 of PR #1638: a WhatsApp account bound to its
+      // connection; the role must not see that row at all.
+      await tx`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, connection_id)
+        VALUES (${tenantA}, 'whatsapp_cloud', 'phone_number',
+                ${`probe-${crypto.randomUUID()}`}, 'probe', 'oauth2',
+                'connected', ${whatsappLive})
+      `;
       const claimedPage = await page("3 days", "9002");
       const freePage = await page("3 days", "9003");
 
@@ -568,6 +585,61 @@ export async function probeSocialTokenRole(
         }
       );
       await tx`SET CONSTRAINTS awcms_channel_secrets_social_token_referenced DEFERRED`;
+
+      // Security audit L1 of PR #1638: the user token of a Facebook grant has
+      // nowhere to land: no activation of the hand-off, no refresh token.
+      await refused(
+        "activate a Facebook hand-off as a grant of its own (the user token)",
+        async (sp) => {
+          await sp`DELETE FROM awcms_channel_secrets WHERE id = ${facebookCode}`;
+
+          const fresh = (
+            (await sp`
+              INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+              VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
+              RETURNING id
+            `) as { id: string }[]
+          )[0]!.id;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET grant_state = 'active', access_secret_id = ${fresh},
+                scope_list_hash = 'sha256:' || encode(sha256(''::bytea), 'hex'),
+                version = version + 1, updated_at = now()
+            WHERE id = ${facebookPending} RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "store a refresh token on a Facebook connection",
+        async (sp) => {
+          const fresh = (
+            (await sp`
+              INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+              VALUES (${tenantA}, 'provider_refresh_token', ${ENVELOPE}, 'probe')
+              RETURNING id
+            `) as { id: string }[]
+          )[0]!.id;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_secret_id = ${fresh}, version = version + 1,
+                updated_at = now()
+            WHERE id = ${youngPage.id} RETURNING id
+          `) as unknown[];
+        }
+      );
+
+      const whatsappClaims = (await tx`
+        SELECT connection_id FROM awcms_channel_accounts
+        WHERE connection_id = ${whatsappLive}
+      `) as unknown[];
+
+      if (whatsappClaims.length > 0) {
+        findings.push(
+          "the token role can read a WhatsApp account's connection binding"
+        );
+      }
 
       const claimColumns = (await tx`
         SELECT connection_id FROM awcms_channel_accounts

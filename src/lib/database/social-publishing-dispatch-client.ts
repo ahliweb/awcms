@@ -24,6 +24,7 @@
  *     not BYPASSRLS (a URL pointing at another login, or a member login that
  *     `SET ROLE`s to it, is refused).
  */
+import { mintingAuthorityNamesIn } from "../security/minting-authority-placement";
 import {
   assertConnectedAsDedicatedRole,
   buildDedicatedRoleClient
@@ -65,25 +66,10 @@ export function assertNoSharedLogins(
  * put token minting and publish-time decryption in one process (owner
  * decisions Q5 and Q6). Matched by name, so the value is never read.
  */
-/**
- * Spelled by construction, like {@link SHARED_LOGIN_ENV_NAMES}: the job-env
- * tracer reads a quoted literal of a scoped secret's name as "this job reads
- * it" and would then demand that the dispatcher be GRANTED the very secret this
- * file exists to refuse.
- */
-const APP_SECRET_PREFIX = ["SOCIAL", "META", "APP", "SECRET"].join("_");
-const TOKEN_LOGIN_NAME = ["SOCIAL", "TOKEN", "DATABASE", "URL"].join("_");
-
 export function assertNoMintingAuthority(
   env: Record<string, string | undefined> = process.env
 ): void {
-  const present = Object.keys(env)
-    .filter(
-      (name) =>
-        (name.startsWith(APP_SECRET_PREFIX) || name === TOKEN_LOGIN_NAME) &&
-        (env[name] ?? "").trim() !== ""
-    )
-    .sort();
+  const present = mintingAuthorityNamesIn(env);
 
   if (present.length > 0) {
     throw new Error(

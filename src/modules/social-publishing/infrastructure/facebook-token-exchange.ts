@@ -286,6 +286,18 @@ export function createFacebookTokenExchanger(
             Array.isArray(record.tasks) &&
             record.tasks.includes("CREATE_CONTENT");
 
+          // Security audit I4 of PR #1638: a "Page token" that is the user
+          // token itself would store the user token under a Page (Q2).
+          if (
+            record.access_token === shortToken ||
+            record.access_token === userToken
+          ) {
+            return fail({
+              code: "FB_PAGE_TOKEN_IS_USER_TOKEN",
+              unknown: false
+            });
+          }
+
           if (
             typeof record.id === "string" &&
             FACEBOOK_PAGE_ID.test(record.id) &&

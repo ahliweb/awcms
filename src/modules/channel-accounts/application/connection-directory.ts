@@ -307,7 +307,7 @@ export async function sweepUnclaimedConnections(
   now: Date,
   limit = 50,
   options: { includeFailed?: boolean; correlationId?: string } = {}
-): Promise<{ connectionsRevoked: number }> {
+): Promise<{ connectionsRevoked: number; errors: number }> {
   void store;
   const includeFailed = options.includeFailed ?? true;
   const cutoff = new Date(now.getTime() - UNCLAIMED_CONNECTION_SECONDS * 1000);
@@ -330,17 +330,43 @@ export async function sweepUnclaimedConnections(
     LIMIT ${limit}
   `) as { id: string }[];
   let connectionsRevoked = 0;
+  let errors = 0;
 
+  // Security audit L4 of PR #1638: each row in its own savepoint, so one row
+  // the database refuses (or whose tokens cannot all be erased) is rolled
+  // back ALONE, audited, counted, and skipped; the rest of the batch is
+  // revoked. The next sweep retries it.
   for (const row of unclaimed) {
-    const outcome = await revokeUnclaimedConnection(tx, tenantId, row.id, now, {
-      includeFailed,
-      correlationId: options.correlationId
-    });
+    try {
+      // Every caller passes its open transaction (the OAuth start route, the
+      // token job's tenant pass); `savepoint` exists only on that type.
+      const outcome = await (tx as Bun.TransactionSQL).savepoint((sp) =>
+        revokeUnclaimedConnection(sp, tenantId, row.id, now, {
+          includeFailed,
+          correlationId: options.correlationId
+        })
+      );
 
-    if (outcome === "revoked") connectionsRevoked += 1;
+      if (outcome === "revoked") connectionsRevoked += 1;
+    } catch {
+      // tx-swallow-ok: the failed row ran inside its own savepoint, which is
+      // rolled back; the outer transaction is healthy.
+      errors += 1;
+      await recordAuditEvent(tx, {
+        tenantId,
+        moduleKey: "channel_accounts",
+        action: "channel_accounts.connection.unclaimed_revoke_failed",
+        resourceType: "channel_provider_connection",
+        resourceId: row.id,
+        severity: "warning",
+        message: UNCLAIMED_REVOKE_FAILED_MESSAGE,
+        attributes: {},
+        correlationId: options.correlationId
+      });
+    }
   }
 
-  return { connectionsRevoked };
+  return { connectionsRevoked, errors };
 }
 
 /**
@@ -460,6 +486,8 @@ export const EXCHANGE_COMPLETED_MESSAGE =
   "A provider connection hand-off was exchanged and its tokens stored.";
 export const EXCHANGE_FAILED_MESSAGE =
   "A provider connection hand-off could not be exchanged; the person must authorise again.";
+export const UNCLAIMED_REVOKE_FAILED_MESSAGE =
+  "An unclaimed provider connection could not be revoked; the next sweep retries it.";
 export const UNCLAIMED_REVOKED_MESSAGE =
   "A provider connection that no account claimed within 24 hours was revoked and its tokens erased.";
 

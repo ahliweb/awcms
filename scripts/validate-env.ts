@@ -1327,9 +1327,13 @@ export function socialTokenExchangeProblems(env: EnvBag): string[] {
 
   if (env.SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED !== "true") return problems;
 
-  if (env.APP_ENV === "production") {
+  const appEnv = env.APP_ENV?.trim();
+
+  // Security audit L5 of PR #1638: fail closed, an unset APP_ENV counts as
+  // production for this switch.
+  if (appEnv !== "development" && appEnv !== "test") {
     problems.push(
-      "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED=true ditolak di produksi: konektor belum siap produksi sampai Meta app review dan business verification selesai serta perilaku provider yang ditandai needs verification di ADR-0174 dikonfirmasi (keputusan pemilik Q10)."
+      "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED=true ditolak di produksi (APP_ENV yang tidak diset dianggap produksi): konektor belum siap produksi sampai Meta app review dan business verification selesai serta perilaku provider yang ditandai needs verification di ADR-0174 dikonfirmasi (keputusan pemilik Q10)."
     );
   }
 

@@ -795,6 +795,191 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     }
   });
 
+  describe("security audit follow-ups of PR #1638", () => {
+    test("L1: a Facebook hand-off is never activated as a grant (the user token) nor given a refresh token", async () => {
+      const handoff = await seedHandoff(TENANT_A, ACTOR_A);
+
+      await getAdminSql()`DELETE FROM awcms_channel_secrets WHERE id = ${handoff.codeId}`;
+
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, async (tx) => {
+            const token = await store.put(tx, {
+              tenantId: TENANT_A,
+              purpose: "provider_access_token",
+              plaintext: FAKE_LONG_USER_TOKEN,
+              createdBy: null
+            });
+
+            await tx`
+              UPDATE awcms_channel_provider_connections
+              SET grant_state = 'active', access_secret_id = ${token.secretId},
+                  issued_at = now(),
+                  scope_list_hash = 'sha256:' || encode(sha256(''::bytea), 'hex'),
+                  version = version + 1, updated_at = now()
+              WHERE id = ${handoff.connectionId}`;
+          })
+        )
+      ).toBe("23514");
+
+      const page = await seedPage(TENANT_A, "4242", "1 hour");
+
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, async (tx) => {
+            const token = await store.put(tx, {
+              tenantId: TENANT_A,
+              purpose: "provider_refresh_token",
+              plaintext: "R-user",
+              createdBy: null
+            });
+
+            await tx`
+              UPDATE awcms_channel_provider_connections
+              SET refresh_secret_id = ${token.secretId},
+                  version = version + 1, updated_at = now()
+              WHERE id = ${page.connectionId}`;
+          })
+        )
+      ).toBe("23514");
+      expect(
+        (await connectionsOf(TENANT_A)).find(
+          (row) => row.id === handoff.connectionId
+        )?.grant_state
+      ).toBe("pending");
+    });
+
+    test("L1: the job refuses a `grant` for Facebook and `subjects` for another provider", async () => {
+      const facebook = await seedHandoff(TENANT_A, ACTOR_A, {
+        createdAgo: "3 minutes"
+      });
+      const youtube = await seedHandoff(TENANT_A, ACTOR_A, {
+        provider: "youtube",
+        createdAgo: "2 minutes"
+      });
+      const grantShaped = scripted("facebook", () => ({
+        outcome: "grant",
+        accessToken: FAKE_LONG_USER_TOKEN,
+        refreshToken: "R-user-0000000000000000",
+        expiresAt: null,
+        refreshExpiresAt: null,
+        grantedScopes: ["pages_manage_posts"]
+      }));
+      const subjectShaped = scripted("youtube", () => ({
+        outcome: "subjects",
+        subjects: [
+          {
+            externalSubjectId: "UC1",
+            accessToken: "ya29-subject-000000000001",
+            expiresAt: null
+          }
+        ],
+        grantedScopes: []
+      }));
+
+      const summary = await runJob([grantShaped, subjectShaped]);
+
+      expect(summary.totals).toMatchObject({
+        claimed: 2,
+        failed: 2,
+        errors: 0
+      });
+
+      const rows = await connectionsOf(TENANT_A);
+
+      expect(rows.map((row) => [row.id, row.grant_state])).toEqual([
+        [facebook.connectionId, "failed"],
+        [youtube.connectionId, "failed"]
+      ]);
+      expect(await allPlaintexts(TENANT_A)).toEqual([]);
+      expect(
+        (await auditOf(TENANT_A)).map((row) => row.attributes.code)
+      ).toEqual(["EXCHANGE_SHAPE_REFUSED", "EXCHANGE_SHAPE_REFUSED"]);
+    });
+
+    test("L3: the role sees no WhatsApp account's connection binding", async () => {
+      const wa = (await getAdminSql()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state)
+        VALUES (${TENANT_A}, 'whatsapp_cloud', 'api_token', 'pending')
+        RETURNING id
+      `) as { id: string }[];
+
+      await getAdminSql()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, connection_id)
+        VALUES (${TENANT_A}, 'whatsapp_cloud', 'phone_number', 'wa-1473',
+                'wa', 'api_token', 'connected', ${wa[0]!.id})
+      `;
+
+      const page = await seedPage(TENANT_A, "4343", "3 days");
+
+      await getAdminSql()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, connection_id)
+        VALUES (${TENANT_A}, 'facebook', 'page', '4343', 'Page', 'oauth2',
+                'connected', ${page.connectionId})
+      `;
+
+      const seen = await asRole(TENANT_A, async (tx) =>
+        (
+          (await tx`SELECT connection_id FROM awcms_channel_accounts`) as {
+            connection_id: string;
+          }[]
+        ).map((row) => row.connection_id)
+      );
+
+      expect(seen).toEqual([page.connectionId]);
+    });
+
+    test("L4: one unclaimed row that cannot be revoked is skipped, audited and counted; the others are revoked", async () => {
+      // A Page connection whose refresh column names an ACCESS token (written
+      // by a broader role): the token role cannot see it to erase it, so its
+      // revocation must fail, alone.
+      const misfiled = await putSecret(TENANT_A, "provider_access_token", "x1");
+      const bad = await seedPage(TENANT_A, "5000", "5 days");
+
+      await getAdminSql()`
+        UPDATE awcms_channel_provider_connections SET refresh_secret_id = ${misfiled}
+        WHERE id = ${bad.connectionId}
+      `;
+
+      const good = [
+        await seedPage(TENANT_A, "5001", "4 days"),
+        await seedPage(TENANT_A, "5002", "3 days")
+      ];
+      const summary = await runJob([], { unclaimedSweepLimit: 10 });
+
+      expect(summary.failedTenants).toBe(0);
+      expect(summary.totals.connectionsRevoked).toBe(2);
+      expect(summary.totals.errors).toBe(1);
+
+      const rows = await connectionsOf(TENANT_A);
+      const stateOf = (id: string) =>
+        rows.find((row) => row.id === id)?.grant_state;
+
+      expect(stateOf(bad.connectionId)).toBe("active");
+      expect(await secretExists(bad.accessId)).toBe(true);
+
+      for (const page of good) {
+        expect(stateOf(page.connectionId)).toBe("revoked");
+        expect(await secretExists(page.accessId)).toBe(false);
+      }
+
+      expect(
+        (await auditOf(TENANT_A))
+          .filter(
+            (row) =>
+              row.action ===
+              "channel_accounts.connection.unclaimed_revoke_failed"
+          )
+          .map((row) => row.resource_id)
+      ).toEqual([bad.connectionId]);
+    });
+  });
+
   describe("what the role must not write is refused, on a real login", () => {
     /** A claimed hand-off (code gone) whose Page rows the role may derive. */
     async function claimedHandoff() {
@@ -1101,7 +1286,20 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
         "awcms_channel_accounts",
         "awcms_channel_accounts_social_token_read",
         (text) =>
-          text.replace("USING (connection_id IS NOT NULL)", "USING (true)")
+          text.replace(
+            "USING (\n    connection_id IS NOT NULL",
+            "USING (\n    true OR connection_id IS NOT NULL"
+          )
+      ],
+      [
+        "account read: the provider bound dropped (L3)",
+        "awcms_channel_accounts",
+        "awcms_channel_accounts_social_token_read",
+        (text) =>
+          text.replace(
+            "connection_id IS NOT NULL\n    AND provider IN (\n      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin'\n    )",
+            "connection_id IS NOT NULL"
+          )
       ],
       [
         "audit insert: a free attribute admitted",

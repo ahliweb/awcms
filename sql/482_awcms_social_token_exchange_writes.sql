@@ -30,8 +30,14 @@
 --   * not a second connection for the same Page of the same grant, and at
 --     most 50 Pages per grant (`MAX_DERIVED_CONNECTIONS_PER_GRANT`).
 --
--- The user token itself is never written (owner decision Q2 (a)): it lives in
--- the job's memory only, and the role has no purpose to store it under.
+-- The user token itself is never written (owner decision Q2 (a)), and the
+-- database enforces it rather than trusting the job (security audit L1 of PR
+-- #1638): a Facebook hand-off can only be CLOSED after deriving Page
+-- connections, never activated as a grant of its own (`pending -> active` is
+-- refused for `facebook`, which is where a user token would land), and no
+-- Facebook connection ever gets a refresh token from this role (a Page token
+-- has none). The Page rows themselves carry no refresh column in the role's
+-- INSERT grant.
 --
 -- ## 2. The hand-off closes (pending -> revoked)
 --
@@ -57,9 +63,13 @@
 --
 -- To see whether an account claims a connection the role may read FOUR
 -- columns of the accounts (`tenant_id`, `connection_id`, `status`,
--- `deleted_at`) of accounts bound to a connection: never an id, a name, an
--- external id or a credential (ADR-0174 "cannot read the account list beyond
--- the columns it needs"). The ciphertext of the revoked tokens is deleted in
+-- `deleted_at`) of the six social providers' accounts bound to a connection
+-- (security audit L3 of PR #1638: never a WhatsApp, Mailketing or Telegram
+-- account): never an id, a name, an external id or a credential (ADR-0174
+-- "cannot read the account list beyond the columns it needs"). An account is
+-- bound only to a connection of its own provider (`registerAccount`,
+-- CONNECTION_MISMATCH), so a social connection's claims are all visible. The
+-- ciphertext of the revoked tokens is deleted in
 -- the SAME statement that clears the references (a writable CTE: the delete
 -- still sees the tokens through the references, and the foreign key is
 -- checked at the end of the statement), so no ciphertext is orphaned.
@@ -82,7 +92,9 @@
 --
 -- The role writes the audit rows of what it does: an exchange completed
 -- (info), an exchange failed (warning), an unclaimed connection revoked
--- (warning). RESTRICTIVE WITH CHECK fixes the module, the three actions, their
+-- (warning), and an unclaimed connection that could not be revoked and was
+-- skipped (warning; security audit L4 of PR #1638: one bad row never blocks
+-- the batch). RESTRICTIVE WITH CHECK fixes the module, the four actions, their
 -- messages, the resource type, a uuid resource id, no actor and only closed
 -- attribute values (no token, code or provider text can fit).
 --
@@ -186,7 +198,12 @@ CREATE POLICY awcms_channel_accounts_social_token_read
   AS RESTRICTIVE
   FOR SELECT
   TO awcms_social_token
-  USING (connection_id IS NOT NULL);
+  USING (
+    connection_id IS NOT NULL
+    AND provider IN (
+      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin'
+    )
+  );
 
 DROP POLICY IF EXISTS awcms_audit_events_social_token_insert
   ON awcms_audit_events;
@@ -222,6 +239,11 @@ CREATE POLICY awcms_audit_events_social_token_insert
         action = 'channel_accounts.connection.unclaimed_revoked'
         AND severity = 'warning'
         AND message = 'A provider connection that no account claimed within 24 hours was revoked and its tokens erased.'
+      )
+      OR (
+        action = 'channel_accounts.connection.unclaimed_revoke_failed'
+        AND severity = 'warning'
+        AND message = 'An unclaimed provider connection could not be revoked; the next sweep retries it.'
       )
     )
     AND jsonb_typeof(attributes) = 'object'
@@ -324,6 +346,13 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  IF NEW.provider = 'facebook'
+     AND NEW.refresh_secret_id IS NOT NULL
+     AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id THEN
+    RAISE EXCEPTION 'the social token role never stores a refresh token for a Facebook connection'
+      USING ERRCODE = '23514';
+  END IF;
+
   IF NEW.refresh_secret_id IS NOT NULL
      AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id
      AND NOT EXISTS (
@@ -339,6 +368,11 @@ BEGIN
   END IF;
 
   IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN
+    IF OLD.provider = 'facebook' THEN
+      RAISE EXCEPTION 'a Facebook hand-off yields Page connections, never an active grant of its own'
+        USING ERRCODE = '23514';
+    END IF;
+
     IF NEW.pending_code_secret_id IS NOT NULL
        OR NEW.access_secret_id IS NULL THEN
       RAISE EXCEPTION 'the social token role activates a grant only with its hand-off erased and an access token'

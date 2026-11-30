@@ -31,7 +31,7 @@
  *
  * ## One run at a time, and failures stay local
  *
- * A session advisory lock on one reserved connection makes the run exclusive
+ * A session advisory lock (`src/lib/jobs/advisory-lock.ts`) makes the run exclusive
  * across hosts: while it is held no other run is mid-exchange, which is what
  * lets step 1 treat a claimed, unfinished hand-off as an orphan. A tenant
  * whose pass throws is logged for THAT tenant and the others continue (audit
@@ -45,6 +45,10 @@ import {
   getSocialTokenDatabaseClient,
   isSocialTokenLoginConfigured
 } from "../src/lib/database/social-token-client";
+import {
+  acquireAdvisoryLock,
+  type AdvisoryLockHandle
+} from "../src/lib/jobs/advisory-lock";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { defaultSecretStore } from "../src/modules/channel-accounts/application/secret-store";
 import {
@@ -59,8 +63,8 @@ import {
   isSocialTokenFacebookExchangeEnabled
 } from "../src/modules/social-publishing/infrastructure/social-token-exchangers";
 
-/** The run-wide advisory lock key (an arbitrary constant owned by this job). */
-export const TOKEN_EXCHANGE_LOCK_KEY = 1_473_000_002;
+/** The run-wide lock name (`src/lib/jobs/advisory-lock.ts` derives the key). */
+export const TOKEN_EXCHANGE_LOCK_NAME = "social-publishing:token-exchange";
 
 const PROVIDER_CALL_TIMEOUT_MS = 15_000;
 
@@ -196,14 +200,14 @@ async function main(): Promise<void> {
   }
 
   const correlationId = crypto.randomUUID();
-  const lock = await sql.reserve();
+  let lock: AdvisoryLockHandle | null = null;
 
   try {
-    const held = (await lock`
-      SELECT pg_try_advisory_lock(${TOKEN_EXCHANGE_LOCK_KEY}::bigint) AS held
-    `) as { held: boolean }[];
+    // The shared job lock helper (security audit I5 of PR #1638), the same
+    // one `job-runner.ts` uses, instead of a hand-rolled reserved session.
+    lock = await acquireAdvisoryLock(sql, TOKEN_EXCHANGE_LOCK_NAME);
 
-    if (!held[0]?.held) {
+    if (lock === null) {
       console.log(
         "social-publishing:token-exchange skipped — another run holds the lock"
       );
@@ -242,12 +246,12 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   } finally {
     try {
-      await lock`SELECT pg_advisory_unlock(${TOKEN_EXCHANGE_LOCK_KEY}::bigint)`;
+      await lock?.release();
     } catch {
-      // The lock dies with the session anyway.
+      // tx-swallow-ok: no transaction is open here (the lock's own session);
+      // a session advisory lock dies with its session anyway.
     }
 
-    lock.release();
     await sql.close({ timeout: 1 });
   }
 }

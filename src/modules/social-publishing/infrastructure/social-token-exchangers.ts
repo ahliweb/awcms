@@ -22,6 +22,19 @@ export function isSocialTokenFacebookExchangeEnabled(
   return env.SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED === "true";
 }
 
+/**
+ * Security audit L5 of PR #1638: the Q10 gate fails closed. Only an
+ * EXPLICIT non-production `APP_ENV` (`development` or `test`) lets a connector
+ * be composed; unset, blank or any other value counts as production.
+ */
+export function isExplicitlyNonProduction(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  const appEnv = env.APP_ENV?.trim();
+
+  return appEnv === "development" || appEnv === "test";
+}
+
 export type ComposedExchangers = {
   exchangers: ChannelTokenExchanger[];
   /** Closed reasons a switched-on connector was NOT composed (logged by the job, which then exits non-zero). */
@@ -38,9 +51,9 @@ export function composeTokenExchangers(
     const appId = env.SOCIAL_META_APP_ID?.trim() ?? "";
     const appSecret = env.SOCIAL_META_APP_SECRET?.trim() ?? "";
 
-    if (env.APP_ENV === "production") {
+    if (!isExplicitlyNonProduction(env)) {
       composed.refused.push(
-        "facebook: not production-ready (ADR-0174 Q10: Meta app review and business verification, and the needs-verification items, come first)"
+        "facebook: not production-ready (ADR-0174 Q10: Meta app review and business verification, and the needs-verification items, come first); refused unless APP_ENV is explicitly development or test"
       );
     } else if (!/^[0-9]{1,32}$/.test(appId) || appSecret === "") {
       composed.refused.push(
