@@ -2,9 +2,9 @@
 
 # ADR-0174 — Social token ingress runs as its own database role, derives one least-privilege token per Page, and discards the user token
 
-- **Status:** Proposed. Docs only. Every security decision below is a recommendation marked for the owner (section "Open questions"); none is taken until the owner answers it. Connector flags stay OFF until this ADR is Accepted and the implementing slices have passed the independent security review `AGENTS.md` requires for secret-handling code.
+- **Status:** Accepted (2026-12-01). Docs only: the owner's decisions are recorded in the "Owner decisions" section below. Connector flags stay OFF until the implementing slices have passed the independent security review `AGENTS.md` requires for secret-handling code.
 - **Date:** 2026-12-01
-- **Decision maker:** ahliweb (owner). Not yet decided.
+- **Decision maker:** ahliweb (owner). Decided 2026-12-01.
 - **Resolves:** Issue [#1473](https://github.com/ahliweb/awcms/issues/1473) (finding M3 of the #1145 credential-path review, 23 November 2026). The issue names four things to decide; sections 1 to 4 below answer them in that order.
 - **Blocks:** connectors leaving the flag: #1146, #1147, #1157, #1151, #1149, #1148.
 - **Extends:** [ADR-0157](0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.md) section 6 (the dispatcher's credential path and the separate `awcms_social_dispatch` role), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) I10 and section 5 (provider I/O outside transactions; secrets by reference).
@@ -133,3 +133,18 @@ Each has a recommendation; none is taken.
 | Q8  | Where does the connector code live?                                     | (a) `social_publishing/infrastructure` for provider I/O, grants owned by `channel_accounts`; (b) all in `channel_accounts` | (a): provider knowledge belongs to the connector, the control plane stays provider-neutral.   |
 | Q9  | Window before an unclaimed Page connection is revoked                   | 1 hour, 24 hours, 7 days                                                                                                   | 24 hours.                                                                                     |
 | Q10 | Is the Meta app review and business verification a hard gate for #1146? | (a) yes, recorded in `omnichannel-foundation.md`; (b) no                                                                   | (a): a flag-off connector needs no review; leaving the flag does.                             |
+
+### Owner decisions, 2026-12-01
+
+Keputusan pemilik 2026-12-01 (owner dialogue, recorded by the orchestrator on PR #1575). The option analysis above is kept as the record of what was weighed.
+
+- **Q1:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) a new `awcms_social_token` role; `awcms_app` and a widened `awcms_social_dispatch` are not used.
+- **Q2:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) the user token lives in memory only and is discarded at once.
+- **Q3:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) one connection per Page.
+- **Q4:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) platform-owned app now; tenant BYO is a later ADR.
+- **Q5:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) the app secret lives in the environment of the two token jobs only, with dual-value rotation.
+- **Q6:** Keputusan pemilik 2026-12-01: `appsecret_proof` stays OFF for the publishing app, so the dispatcher never holds the app secret. The app setting must be verified before #1146.
+- **Q7:** Keputusan pemilik 2026-12-01: 14 days and hourly retry are the initial values, **configurable**, to be reviewed after a measured baseline.
+- **Q8:** Keputusan pemilik 2026-12-01: recommendation accepted, (a) provider I/O in `social_publishing/infrastructure`, grants owned by `channel_accounts`.
+- **Q9:** Keputusan pemilik 2026-12-01: recommendation accepted, 24 hours.
+- **Q10:** Keputusan pemilik 2026-12-01: Meta app review plus business verification is a **hard gate** before #1146 and #1147 are production-ready.

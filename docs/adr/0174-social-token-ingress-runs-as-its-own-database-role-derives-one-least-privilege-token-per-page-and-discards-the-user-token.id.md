@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:18a05de046c05f25b440aed113849dd255a1c5d4ecb294fab38996dc71afb9ed -->
+<!-- i18n-source-hash: sha256:9e315f18d90e70c7e78fba7e95469953819777a5f28e97cf8921a9716b12ed2b -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
-- **Status:** Diusulkan (Proposed). Hanya dokumen. Setiap keputusan keamanan di bawah adalah rekomendasi yang ditandai untuk pemilik (bagian "Pertanyaan terbuka"); belum ada yang diambil sampai pemilik menjawabnya. Flag konektor tetap MATI sampai ADR ini Diterima dan slice implementasinya lulus review keamanan independen yang diwajibkan `AGENTS.md` untuk kode penanganan secret.
+- **Status:** Diterima (Accepted, 2026-12-01). Hanya dokumen: keputusan pemilik tercatat di bagian "Keputusan pemilik" di bawah. Flag konektor tetap MATI sampai slice implementasi lulus review keamanan independen yang diwajibkan `AGENTS.md` untuk kode penanganan secret.
 - **Tanggal:** 2026-12-01
-- **Pengambil keputusan:** ahliweb (pemilik). Belum diputuskan.
+- **Pengambil keputusan:** ahliweb (pemilik). Diputuskan 2026-12-01.
 - **Menyelesaikan:** Issue [#1473](https://github.com/ahliweb/awcms/issues/1473) (temuan M3 review jalur kredensial #1145, 23 November 2026). Issue menyebut empat hal untuk diputuskan; bagian 1 sampai 4 di bawah menjawabnya berurutan.
 - **Memblokir:** konektor yang keluar dari flag: #1146, #1147, #1157, #1151, #1149, #1148.
 - **Memperluas:** [ADR-0157](0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.id.md) bagian 6 (jalur kredensial dispatcher dan role terpisah `awcms_social_dispatch`), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) I10 dan bagian 5 (I/O provider di luar transaksi; secret lewat referensi).
@@ -135,3 +135,18 @@ Masing-masing punya rekomendasi; belum ada yang diambil.
 | Q8  | Di mana kode konektor berada?                                                  | (a) `social_publishing/infrastructure` untuk I/O provider, grant dimiliki `channel_accounts`; (b) semua di `channel_accounts` | (a): pengetahuan provider milik konektor, control plane tetap netral provider.                                        |
 | Q9  | Jendela sebelum koneksi Page tak terklaim dicabut                              | 1 jam, 24 jam, 7 hari                                                                                                         | 24 jam.                                                                                                               |
 | Q10 | Apakah app review Meta dan verifikasi bisnis adalah gerbang keras untuk #1146? | (a) ya, tercatat di `omnichannel-foundation.md`; (b) tidak                                                                    | (a): konektor berflag-mati tak butuh review; keluar dari flag butuh.                                                  |
+
+### Keputusan pemilik, 2026-12-01
+
+Keputusan pemilik 2026-12-01 (dialog pemilik, dicatat orchestrator pada PR #1575). Analisis opsi di atas dipertahankan sebagai catatan apa yang dipertimbangkan.
+
+- **Q1:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) role baru `awcms_social_token`; `awcms_app` dan `awcms_social_dispatch` yang dilebarkan tidak dipakai.
+- **Q2:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) token pengguna hanya di memori dan dibuang seketika.
+- **Q3:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) satu koneksi per Page.
+- **Q4:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) app milik platform sekarang; BYO tenant adalah ADR berikutnya.
+- **Q5:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) app secret hanya di environment kedua job token, dengan rotasi dua-nilai.
+- **Q6:** Keputusan pemilik 2026-12-01: `appsecret_proof` tetap MATI untuk app publishing, sehingga dispatcher tak pernah memegang app secret. Setelan app wajib diverifikasi sebelum #1146.
+- **Q7:** Keputusan pemilik 2026-12-01: 14 hari dan retry per jam adalah nilai awal yang **dapat dikonfigurasi**, ditinjau setelah baseline terukur.
+- **Q8:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) I/O provider di `social_publishing/infrastructure`, grant dimiliki `channel_accounts`.
+- **Q9:** Keputusan pemilik 2026-12-01: rekomendasi diterima, 24 jam.
+- **Q10:** Keputusan pemilik 2026-12-01: app review Meta plus verifikasi bisnis adalah **gerbang keras** sebelum #1146 dan #1147 siap produksi.
