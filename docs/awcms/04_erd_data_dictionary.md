@@ -168,6 +168,18 @@ Constraint: partial unique `(principal_id, factor_type) WHERE status <> 'disable
 
 Constraint: unique `(principal_id, code_hash)` — **not** a global `code_hash`, because a 40-bit collision between two unrelated humans would surface as 23505 → 500, and that error is itself a faint cross-account signal.
 
+### `awcms_principal_passkeys`
+
+**Implemented, no caller yet** (`sql/472`, [ADR-0168](../adr/0168-passkeys-webauthn-are-a-principal-owned-phishing-resistant-factor-that-yields-aal2-with-self-implemented-attestation-none-verification.md) slice S2b). A passkey (WebAuthn credential) belongs to the **human**, like the MFA factor above. **GLOBAL — no `tenant_id`, no RLS**, on the same four substitute controls; `awcms_app` holds `SELECT` and column-level `INSERT`/`UPDATE` only, no `DELETE`.
+
+Important columns: `principal_id`, `credential_id` (globally unique, revoked rows included), `public_key` (COSE, never returned by an API), `cose_alg` (−7/−8/−257), `sign_count`, `backup_eligible`/`backup_state`, `rp_id`, `label`, `gate_eligible_at` (recovery cool-down, A2), `revoked_at`/`revoked_reason`, `clone_suspected_at`, `disabled_by_tenant_id`.
+
+Guard trigger: `sign_count` never goes down, `gate_eligible_at` is only extended, a clone suspicion is never cleared, a revoked row is frozen, stamps come from the database clock.
+
+### `awcms_passkey_challenges`
+
+**Implemented, no caller yet** (`sql/472`, ADR-0168 S2b). One passkey ceremony attempt in one tenant: **tenant-scoped, FORCE RLS**. Important columns: `identity_id`, `session_id`, `mfa_challenge_id`, `purpose` (`register`/`authenticate`/`step_up`), `challenge_hash` (SHA-256, 32 bytes, unique), `expires_at` (at most 15 minutes after `created_at`), `consumed_at`. Single-use and otherwise immutable (guard trigger); purged by the data-lifecycle engine on `expires_at`.
+
 ### `awcms_identity_mfa_factors` / `awcms_identity_mfa_recovery_codes`
 
 **SUPERSEDED** by the two tables above (`sql/114`, ADR-0087). Kept **populated as history** following the ADR-0079 precedent, and `awcms_app` privileges are downgraded to `SELECT` only (`RETIRED_TENANT_TABLE_PRIVILEGES`). That privilege downgrade is what makes the supersession real: an old factor table that is still WRITABLE is a second place to enroll a factor, and one human with two second factors of which only one is checked at login is worse than either table alone.

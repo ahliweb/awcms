@@ -1004,6 +1004,26 @@ export const identityAccessModule = defineModule({
       redactedColumns: ["challenge_token_hash"]
     },
     {
+      key: "identity_access.passkey_challenges",
+      tableName: "awcms_passkey_challenges",
+      ownerModuleKey: "identity_access",
+      // The tenant identity, not the principal: a tenant-scoped descriptor may
+      // not name the global principal (ADR-0094 Decision 1), which is why
+      // `sql/472` binds a challenge to the identity in the first place.
+      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      exportable: false,
+      // NOT `hard_delete`, although nothing cites a challenge as evidence:
+      // `sql/472` withholds DELETE from `awcms_app` on purpose, so the process
+      // that issues and consumes challenges can never remove a consumed one
+      // (the record that keeps an insert-on-consume design replay-safe, A9).
+      // Retention (`awcms_worker`) deletes it within a day of expiry anyway;
+      // until then the identity it names is the anonymised one.
+      erasure: "severed_with_subject_row",
+      rationale:
+        "ADR-0168 S2b. One passkey ceremony attempt, valid for at most fifteen minutes and purged a day after it expires. Not exported for the reason an MFA challenge is not: it says nothing about the person that outlives the ceremony, and its digest is challenge material. Severed rather than deleted because the runtime holds no DELETE on it by design; the row names only the identity, which the erasure anonymises, and retention removes it within a day.",
+      redactedColumns: ["challenge_hash"]
+    },
+    {
       key: "identity_access.oidc_auth_requests",
       tableName: "awcms_oidc_auth_requests",
       ownerModuleKey: "identity_access",
@@ -1268,6 +1288,19 @@ export const identityAccessModule = defineModule({
         "ADR-0095 — the human's UI locale and colour theme. Personal data (it is a statement about a person), and global for the reason ADR-0095 §\"Keputusan 1\" gives: the language someone reads is a property of them, not of one membership, and ADR-0088's tenant-selection screen renders before any tenant exists to scope it to. Held back from a per-tenant answer on the same boundary as the three rows above — a tenant that could erase this would silently change how the same human reads every OTHER tenant's admin, and one that could export it would be handing over a choice the person made to the platform rather than to them. The row is not, however, a secret: it holds no hash, token or address, so nothing here is redacted, and a platform-level request could answer it in full whenever ADR-0094's deliberate omission of one is revisited."
     },
 
+    {
+      key: "identity_access.principal_passkeys",
+      tableName: "awcms_principal_passkeys",
+      ownerModuleKey: "identity_access",
+      tenantColumn: null,
+      subjectColumns: [{ column: "principal_id", references: "principal" }],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "ADR-0168 S2b — passkeys belong to the global principal, like the MFA factors above, and for the same reason sit outside a per-tenant answer: a tenant that could delete them could lock a person out of every other tenant, and a revoked row is kept so its credential id can never be attached to anyone again. The label a person typed is personal data; the public key is not a secret but never leaves the store. What an erasure may keep (only a credential-id digest, K16 Low) needs the platform-level request ADR-0094 deliberately does not create.",
+      redactedColumns: ["credential_id", "public_key"]
+    },
+
     // ---- Reaching nobody ---------------------------------------------------
     //
     // Six tables in this module have no person on them at all: rules, policies
@@ -1451,6 +1484,57 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring an old backup can revive tokens that were already expired at backup time — they stay unusable, because expiry is evaluated against the clock, not against a flag.",
+      executionMode: "generic"
+    },
+    /**
+     * `awcms_passkey_challenges` (sql/472, ADR-0168 S2b, A9). `generic` on
+     * `expires_at`: a challenge has no status worth keeping once its window has
+     * closed. The one-day FLOOR is a security property, not a convenience: it
+     * is far above the fifteen-minute TTL ceiling `sql/472` enforces at INSERT,
+     * so a digest always outlives the window in which it could be presented —
+     * which is what keeps an insert-on-consume design (A9) replay-safe. The
+     * floor rests on `expires_at`, which the guard trigger makes immutable
+     * after INSERT, and the purging role can write nothing but DELETE.
+     */
+    {
+      key: "identity_access.passkey_challenges",
+      tableName: "awcms_passkey_challenges",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per passkey ceremony a signed-in person starts — bounded by people and their gestures, purged within a day — nowhere near the volume profile partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A spent or expired challenge digest is not a business record, and the raw challenge was never stored. The ceremony's outcome is an audit event; archiving the digest would preserve challenge material for nobody."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change a challenge has, and there is nothing to anonymize: the only identifying column is the identity FK the identity tables hold anyway."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_passkey_challenges_tenant_expires_idx (sql/472) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ?), the `expires_at` index ADR-0168 A9 asks for."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive challenges that had not expired at backup time — harmless: the guard trigger refuses to consume one whose `expires_at` has passed, against the database clock.",
       executionMode: "generic"
     },
     /**

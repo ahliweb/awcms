@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:a098cb7a6c49cf4a04011f4f7ad3c0b8b1c40bb87d9017739801e8dacdc8ce53 -->
+<!-- i18n-source-hash: sha256:5320dab9235417e6256b2e104cfde02a3c4d16128b23fa5e6fc0f258494cfa85 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -42,14 +42,15 @@ Diturunkan dari skema nyata, bukan dari ingatan.
 
 ### 2.1 Identitas dan kredensial
 
-| Data                        | Di mana                                                                  | Catatan                                                                                            |
-| --------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| alamat login (email)        | `awcms_identities.login_identifier`, `awcms_principals.email_normalized` | Sejak ADR-0085 alamatnya juga hidup **global** — satu manusia, satu baris principal, lintas tenant |
-| hash kata sandi             | `awcms_principals.password_hash`                                         | Hash, tidak pernah plaintext. Kolom per-tenant menjadi peninggalan                                 |
-| nama tampilan / nama legal  | `awcms_profiles.display_name`, `legal_name`                              | Diisi manusia; template tidak memvalidasi bentuknya                                                |
-| rahasia MFA + recovery code | `awcms_principal_mfa_factors`, `awcms_principal_mfa_recovery_codes`      | Terenkripsi (konstruksi `sql/024`), global sejak ADR-0087                                          |
+| Data                          | Di mana                                                                  | Catatan                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| alamat login (email)          | `awcms_identities.login_identifier`, `awcms_principals.email_normalized` | Sejak ADR-0085 alamatnya juga hidup **global** — satu manusia, satu baris principal, lintas tenant    |
+| hash kata sandi               | `awcms_principals.password_hash`                                         | Hash, tidak pernah plaintext. Kolom per-tenant menjadi peninggalan                                    |
+| nama tampilan / nama legal    | `awcms_profiles.display_name`, `legal_name`                              | Diisi manusia; template tidak memvalidasi bentuknya                                                   |
+| rahasia MFA + recovery code   | `awcms_principal_mfa_factors`, `awcms_principal_mfa_recovery_codes`      | Terenkripsi (konstruksi `sql/024`), global sejak ADR-0087                                             |
+| passkey (belum ada pemanggil) | `awcms_principal_passkeys`                                               | Kunci publik + label yang diketik orangnya, global (ADR-0168 S2b); tidak ada kunci privat di mana pun |
 
-**Konsekuensi yang harus dibaca operator:** tiga tabel di atas **GLOBAL, tanpa
+**Konsekuensi yang harus dibaca operator:** tabel global di atas **GLOBAL, tanpa
 RLS** (ADR-0085/0087). Isolasinya bukan RLS melainkan empat kontrol pengganti,
 salah satunya gerbang `identity:principal-access:check` yang membatasi berkas
 mana boleh menyebut tabel itu sama sekali.

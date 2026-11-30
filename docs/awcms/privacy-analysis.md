@@ -46,8 +46,9 @@ Derived from the real schema, not from memory.
 | password hash              | `awcms_principals.password_hash`                                         | A hash, never plaintext. The per-tenant column becomes a leftover                                 |
 | display name / legal name  | `awcms_profiles.display_name`, `legal_name`                              | Filled in by humans; the template does not validate its shape                                     |
 | MFA secret + recovery code | `awcms_principal_mfa_factors`, `awcms_principal_mfa_recovery_codes`      | Encrypted (`sql/024` construction), global since ADR-0087                                         |
+| passkey (no caller yet)    | `awcms_principal_passkeys`                                               | Public key + the label a person typed, global (ADR-0168 S2b); no private key exists anywhere      |
 
-**The consequence the operator must read:** the three tables above are **GLOBAL, without
+**The consequence the operator must read:** the global tables above are **GLOBAL, without
 RLS** (ADR-0085/0087). Their isolation is not RLS but four substitute controls,
 one of them the `identity:principal-access:check` gate that limits which files
 may mention those tables at all.
