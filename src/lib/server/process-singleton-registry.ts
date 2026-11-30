@@ -308,10 +308,9 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
       "Warn-once memo; one notice per process.",
       "Memo peringatan-sekali; satu pemberitahuan per proses."
     ),
-  "src/modules/identity-access/application/policy-cache.ts#cache": coord(
-    "ABAC policy cache invalidated per process with no TTL was a stale-allow defect across processes. Resolved by the exact per-request version check of #1482 (PR #1487, owner decision K19.19); listed until that merges and the gate row can become bounded_staleness.",
-    "Cache kebijakan ABAC yang diinvalidasi per proses tanpa TTL adalah cacat stale-allow lintas proses. Diselesaikan oleh pemeriksaan versi per-request yang tepat di #1482 (PR #1487, keputusan pemilik K19.19); dicatat sampai itu merge dan baris ini dapat menjadi bounded_staleness.",
-    "#1482 (PR #1487)"
+  "src/modules/identity-access/application/policy-cache.ts#cache": bounded(
+    "Each authorization compares the entry with the tenant's policy version in the database (exact, one cheap query, #1482 / PR #1487, owner decision K19.19); a change on another process is honoured on the very next request. The 5-minute max age is only the backstop.",
+    "Setiap otorisasi membandingkan entri dengan versi kebijakan tenant di database (tepat, satu query murah, #1482 / PR #1487, keputusan pemilik K19.19); perubahan di proses lain dihormati pada request berikutnya. Usia maks 5 menit hanyalah cadangan."
   ),
   "src/modules/identity-access/domain/mfa-required-permissions.ts#cached": pure(
     "Derived from module descriptors, build-time constant.",

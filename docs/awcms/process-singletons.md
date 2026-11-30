@@ -30,12 +30,11 @@ gate's scanner, which uses a wider definition (below), found **89** on
 1 December 2026: 44 collections and 45 reassignable `let`s. The difference is
 the definition, not growth.
 
-## Needs coordination today (five rows)
+## Needs coordination today (four rows)
 
 | Singleton                                  | Effect with N processes                                                       | Follow-up                                                 |
 | ------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `rate-limit.ts#buckets`                    | Every limit multiplied by N without Redis                                     | ADR-0066 and #1503: Redis required above one process      |
-| `policy-cache.ts#cache`                    | Stale-allow of a disabled ABAC policy                                         | #1482 (PR #1487): exact per-request version check         |
 | `public-form-challenge.ts#burned`          | One challenge token can be redeemed once per process                          | PENDING: new issue (shared burn store)                    |
 | `client-fingerprint.ts#ephemeralIpHashKey` | Without `AUTH_IP_HASH_SECRET` the same address hashes differently per process | PENDING: new issue (require the secret above one process) |
 | `timing-token.ts#ephemeralTimingSecret`    | Without the timing secret a token issued by one process fails on another      | PENDING: new issue (require the secret above one process) |

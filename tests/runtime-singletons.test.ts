@@ -157,8 +157,7 @@ describe("the repository", () => {
   test("the known cross-process hazards stay classified needs_coordination with a follow-up", () => {
     for (const key of [
       "src/lib/security/rate-limit.ts#buckets",
-      "src/lib/security/public-form-challenge.ts#burned",
-      "src/modules/identity-access/application/policy-cache.ts#cache"
+      "src/lib/security/public-form-challenge.ts#burned"
     ]) {
       expect(PROCESS_SINGLETONS[key]?.class, key).toBe("needs_coordination");
       expect(PROCESS_SINGLETONS[key]?.followUp, key).toBeTruthy();

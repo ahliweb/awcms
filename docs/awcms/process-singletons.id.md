@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](process-singletons.md)
 
-<!-- i18n-source-hash: sha256:d3138ee0b549793fe59bcb1e3d6aa82edd0960828258fefbd857466f5194e61d -->
+<!-- i18n-source-hash: sha256:458b01e5bb81ac63952552b475f3845f2b02011e3cd0ac1aaff1d2c88327c50d -->
 
 # Singleton tingkat-proses dan gerbang klasifikasinya
 
@@ -33,15 +33,14 @@ Pemindai gerbang, yang memakai definisi lebih luas (di bawah), menemukan **89**
 pada 1 Desember 2026: 44 koleksi dan 45 `let` yang dapat ditugaskan ulang.
 Selisihnya adalah definisinya, bukan pertumbuhan.
 
-## Perlu koordinasi hari ini (lima baris)
+## Perlu koordinasi hari ini (empat baris)
 
-| Singleton                                  | Efek dengan N proses                                                         | Tindak lanjut                                              |
-| ------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `rate-limit.ts#buckets`                    | Setiap batas dikalikan N tanpa Redis                                         | ADR-0066 dan #1503: Redis wajib di atas satu proses        |
-| `policy-cache.ts#cache`                    | Stale-allow kebijakan ABAC yang dinonaktifkan                                | #1482 (PR #1487): pemeriksaan versi per-request yang tepat |
-| `public-form-challenge.ts#burned`          | Satu token tantangan dapat ditebus sekali per proses                         | PENDING: isu baru (penyimpanan burn bersama)               |
-| `client-fingerprint.ts#ephemeralIpHashKey` | Tanpa `AUTH_IP_HASH_SECRET` alamat yang sama di-hash berbeda per proses      | PENDING: isu baru (wajibkan secret di atas satu proses)    |
-| `timing-token.ts#ephemeralTimingSecret`    | Tanpa secret timing, token yang diterbitkan satu proses gagal di proses lain | PENDING: isu baru (wajibkan secret di atas satu proses)    |
+| Singleton                                  | Efek dengan N proses                                                         | Tindak lanjut                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `rate-limit.ts#buckets`                    | Setiap batas dikalikan N tanpa Redis                                         | ADR-0066 dan #1503: Redis wajib di atas satu proses     |
+| `public-form-challenge.ts#burned`          | Satu token tantangan dapat ditebus sekali per proses                         | PENDING: isu baru (penyimpanan burn bersama)            |
+| `client-fingerprint.ts#ephemeralIpHashKey` | Tanpa `AUTH_IP_HASH_SECRET` alamat yang sama di-hash berbeda per proses      | PENDING: isu baru (wajibkan secret di atas satu proses) |
+| `timing-token.ts#ephemeralTimingSecret`    | Tanpa secret timing, token yang diterbitkan satu proses gagal di proses lain | PENDING: isu baru (wajibkan secret di atas satu proses) |
 
 ## Apa yang dilihat gerbang
 
