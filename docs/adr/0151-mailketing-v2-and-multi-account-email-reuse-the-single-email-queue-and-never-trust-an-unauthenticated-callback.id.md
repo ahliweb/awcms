@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0151-mailketing-v2-and-multi-account-email-reuse-the-single-email-queue-and-never-trust-an-unauthenticated-callback.md)
 
-<!-- i18n-source-hash: sha256:390468c12804de2c47f8cb2fb814de76ab701476e3a1bf3fc7a1d9e4d8293de5 -->
+<!-- i18n-source-hash: sha256:b5f23909678d2b0eb4044fc706f5b4b00d6a0739f9431625c2cca0e9a64ceca9 -->
 
 # ADR-0151 — Mailketing v2 dan email multi-akun memakai ulang satu antrean `email`, dan callback provider tanpa autentikasi tidak pernah mengubah state pelanggan
 
