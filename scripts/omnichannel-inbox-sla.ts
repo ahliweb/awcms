@@ -44,7 +44,7 @@ async function main() {
       {
         name: "omnichannel-inbox:sla",
         description:
-          "Unassigns inbox assignees who are no longer eligible, stamps SLA breaches once and notifies each affected assignee through the e-mail outbox. Database-only: no provider call.",
+          "Unassigns inbox assignees who are no longer eligible, stamps SLA breaches once, notifies each affected assignee, and once a day tells the people who may assign how many unassigned conversations are breached, all through the e-mail outbox. Database-only: no provider call.",
         handler: async (ctx) => {
           const run = await runSlaJob(
             sql,
@@ -65,7 +65,8 @@ async function main() {
                 ? "inert (OMNICHANNEL_INBOX_ENABLED is off: nothing touched)"
                 : `tenants=${run.tenantsChecked} skipped=${run.tenantsSkipped} ` +
                   `errored=${run.tenantsErrored} revoked=${run.totals.revoked} ` +
-                  `breached=${run.totals.breached} notified=${run.totals.notified}`) +
+                  `breached=${run.totals.breached} notified=${run.totals.notified} ` +
+                  `summarised=${run.totals.summarised} summaryQueued=${run.totals.summaryQueued}`) +
               (ctx.dryRun ? " (dry-run: nothing was changed)" : "")
           );
 
