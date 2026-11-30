@@ -17,6 +17,7 @@ import { readFile } from "node:fs/promises";
 import {
   currentVcpuCount,
   describeAppProcessCountProblem,
+  effectiveInstanceCount,
   parseAppProcessCount
 } from "../src/lib/server/app-process-count";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
@@ -1941,19 +1942,18 @@ export function validateEnv(
   // Multi-instance wajib punya rate limiter bersama (#1285, ADR-0066): tanpa
   // Redis tiap instance menghitung jendelanya sendiri sehingga setiap batas
   // menjadi N kali lipat. Ini error, bukan peringatan.
-  const instanceCount = Number.parseInt(
-    (env.APP_INSTANCE_COUNT ?? "").trim(),
-    10
-  );
+  // Instance efektif = replika (`APP_INSTANCE_COUNT`) x proses per replika
+  // (`APP_PROCESS_COUNT`, #1503, ADR-0172 Keputusan 3.2): tiap proses menghitung
+  // jendelanya sendiri, jadi 1 replika x 2 proses sama saja dengan 2 replika.
+  const instanceCount = effectiveInstanceCount(env);
 
   if (
-    Number.isInteger(instanceCount) &&
     instanceCount > 1 &&
     ((env.REDIS_ENABLED ?? "").trim().toLowerCase() !== "true" ||
       (env.REDIS_URL ?? "").trim() === "")
   ) {
     problems.push(
-      `APP_INSTANCE_COUNT=${instanceCount} (lebih dari satu instance) tetapi Redis belum dikonfigurasi: set REDIS_ENABLED=true dan REDIS_URL agar rate limiter dipakai bersama. Tanpa itu tiap instance menghitung sendiri dan setiap batas menjadi ${instanceCount} kali lipat (ADR-0066).`
+      `APP_INSTANCE_COUNT x APP_PROCESS_COUNT = ${instanceCount} (lebih dari satu instance efektif) tetapi Redis belum dikonfigurasi: set REDIS_ENABLED=true dan REDIS_URL agar rate limiter dipakai bersama. Tanpa itu tiap instance/proses menghitung sendiri dan setiap batas menjadi ${instanceCount} kali lipat (ADR-0066, ADR-0172).`
     );
   }
 

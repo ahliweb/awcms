@@ -1,4 +1,5 @@
 import { log } from "../logging/logger";
+import { effectiveInstanceCount } from "../server/app-process-count";
 import { getRedisClient, withRedisCommandTimeout } from "../redis/client";
 import { buildRedisKey } from "../redis/config";
 
@@ -316,16 +317,16 @@ export function resolveClientIp(
 }
 
 /**
- * Instances the deployment declares (`APP_INSTANCE_COUNT`, default 1). A
- * malformed or sub-1 value reads as 1 here; `config:validate` is what rejects
- * it, so a typo cannot make the limiter look multi-instance by accident.
+ * Independent counters the deployment declares: replicas
+ * (`APP_INSTANCE_COUNT`, default 1) x processes per replica
+ * (`APP_PROCESS_COUNT`, default 1; ADR-0172, #1503). A malformed or sub-1 value
+ * reads as 1 here; `config:validate` is what rejects it, so a typo cannot make
+ * the limiter look multi-instance by accident.
  */
 export function declaredInstanceCount(
   env: Readonly<Record<string, string | undefined>> = process.env
 ): number {
-  const parsed = Number.parseInt(env.APP_INSTANCE_COUNT?.trim() ?? "", 10);
-
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+  return effectiveInstanceCount(env);
 }
 
 let warnedMultiInstanceWithoutRedis = false;
@@ -342,7 +343,7 @@ function warnIfMultiInstanceWithoutRedis(): void {
   log("error", "security.rate_limit.multi_instance_without_redis", {
     instances,
     reason:
-      "APP_INSTANCE_COUNT > 1 but Redis is not configured: each instance counts its own window, so every rate limit is effectively multiplied by the instance count. Set REDIS_ENABLED=true and REDIS_URL (ADR-0066, #1285)."
+      "APP_INSTANCE_COUNT x APP_PROCESS_COUNT > 1 but Redis is not configured: each instance counts its own window, so every rate limit is effectively multiplied by the instance count. Set REDIS_ENABLED=true and REDIS_URL (ADR-0066, #1285)."
   });
 }
 
