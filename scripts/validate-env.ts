@@ -31,6 +31,7 @@ import {
 } from "../src/modules/channel-accounts/domain/channel-accounts-config";
 import {
   MAILKETING_V2_UNVERIFIED_WARNING,
+  mailketingV1DeprecationNotice,
   isMailketingTokenHeaderSafe,
   isMailketingV2Verified,
   resolveMailketingV2BaseUrl
@@ -539,6 +540,12 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     warnings.push(
       "EMAIL_SENDER_ROUTING_ENABLED=true tanpa EMAIL_SENDERS_VERIFY_DATABASE_URL: job email:senders:verify menolak berjalan tanpa role awcms_email_senders_verify (sql/460), sehingga verifikasi sender kedaluwarsa dan surel sender tenant ditahan."
     );
+  }
+
+  const v1Notice = mailketingV1DeprecationNotice(env as NodeJS.ProcessEnv);
+
+  if (v1Notice !== null) {
+    warnings.push(v1Notice);
   }
 
   return warnings;

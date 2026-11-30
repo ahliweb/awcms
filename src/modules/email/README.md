@@ -193,25 +193,35 @@ rewrite a queued row's recipient, subject, variables, template or category
 
 ## Configuration
 
-| Var                             | Required        | Default | Function                      |
-| ------------------------------- | --------------- | ------- | ----------------------------- |
-| `EMAIL_ENABLED`                 | –               | `false` | Enable the email module       |
-| `EMAIL_PROVIDER`                | when enabled    | –       | `"mailketing"` or `"log"`     |
-| `EMAIL_FROM_ADDRESS`            | when enabled    | –       | Default sender address        |
-| `EMAIL_FROM_NAME`               | –               | `AWCMS` | Default sender name           |
-| `EMAIL_SEND_TIMEOUT_MS`         | –               | `10000` | Per-attempt send timeout      |
-| `EMAIL_SEND_MAX_RETRIES`        | –               | `5`     | Retry ceiling before `failed` |
-| `EMAIL_MAILKETING_ACCOUNT_ID`   | when mailketing | –       | Operator label (never sent)   |
-| `EMAIL_MAILKETING_API_TOKEN`    | when mailketing | –       | Mailketing API token (secret) |
-| `EMAIL_MAILKETING_API_BASE_URL` | when mailketing | –       | Mailketing API base URL       |
-| `EMAIL_MAILKETING_API_VERSION`  | –               | `v1`    | `v1` (default) or `v2`        |
-| `EMAIL_MAILKETING_V2_VERIFIED`  | –               | unset   | Stage-2 acknowledgement flag  |
+| Var                                      | Required        | Default | Function                      |
+| ---------------------------------------- | --------------- | ------- | ----------------------------- |
+| `EMAIL_ENABLED`                          | –               | `false` | Enable the email module       |
+| `EMAIL_PROVIDER`                         | when enabled    | –       | `"mailketing"` or `"log"`     |
+| `EMAIL_FROM_ADDRESS`                     | when enabled    | –       | Default sender address        |
+| `EMAIL_FROM_NAME`                        | –               | `AWCMS` | Default sender name           |
+| `EMAIL_SEND_TIMEOUT_MS`                  | –               | `10000` | Per-attempt send timeout      |
+| `EMAIL_SEND_MAX_RETRIES`                 | –               | `5`     | Retry ceiling before `failed` |
+| `EMAIL_MAILKETING_ACCOUNT_ID`            | when mailketing | –       | Operator label (never sent)   |
+| `EMAIL_MAILKETING_API_TOKEN`             | when mailketing | –       | Mailketing API token (secret) |
+| `EMAIL_MAILKETING_API_BASE_URL`          | when mailketing | –       | Mailketing API base URL       |
+| `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (default) or `v2`        |
+| `EMAIL_MAILKETING_V2_VERIFIED`           | –               | unset   | Stage-2 acknowledgement flag  |
+| `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | unset   | Opt-in v1 deprecation warning |
 
 **Production v2 is NOT approved** until the live stage-2 check (send-body field
 names, auth scheme, `/credits` shape) is done. Until `EMAIL_MAILKETING_V2_VERIFIED=true`
 is set, `config:validate`, `email:provider:health`, `email:dispatch` and every
 dispatch pass print/log "Mailketing v2 contract UNVERIFIED". The flag only
 silences that warning; it changes no behaviour.
+
+**v1 deprecation notice (opt-in).** `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE=true`
+makes `config:validate`, `email:dispatch` and each dispatch pass warn
+"Mailketing v1 is DEPRECATED" while `EMAIL_PROVIDER=mailketing` runs on v1
+(unset or explicit). It is a warning only: v1 stays the default, nothing
+switches silently, no message is affected. It is silent for v2, other providers
+and unknown versions (those are configuration errors reported elsewhere).
+Flipping the default to v2 and removing v1 remain owner decisions (ADR-0151
+stages 3-4) after the live stage-2 check.
 
 **A configuration error never fails a message.** A missing token, an unknown
 version, a bad base URL or a token that cannot be a header value makes the
