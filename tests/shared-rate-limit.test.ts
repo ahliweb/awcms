@@ -8,9 +8,12 @@
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
+import { buildRedisKey } from "../src/lib/redis/config";
 import {
   checkSharedRateLimit,
   declaredInstanceCount,
+  refundSharedRateLimit,
+  resetRateLimitForTests,
   resetMultiInstanceWarningForTests
 } from "../src/lib/security/rate-limit";
 
@@ -21,19 +24,50 @@ const NOW = 1_800_000_000_000;
 function fakeRedis() {
   const store = new Map<string, number>();
   const expires: string[] = [];
+  const withTtl = new Set<string>();
+  const log: string[] = [];
 
   return {
     store,
     expires,
+    withTtl,
+    log,
     client: {
       async send(command: string, args: string[]): Promise<unknown> {
+        log.push(command);
+
+        if (command === "SET") {
+          // `SET key v NX PX ms`: create with TTL only if absent.
+          if (store.has(args[0]!)) return null;
+
+          store.set(args[0]!, Number(args[1]));
+          withTtl.add(args[0]!);
+          expires.push(args[0]!);
+          return "OK";
+        }
+
         if (command === "INCR") {
           const next = (store.get(args[0]!) ?? 0) + 1;
           store.set(args[0]!, next);
           return next;
         }
 
+        if (command === "GET") {
+          const found = store.get(args[0]!);
+          return found === undefined ? null : String(found);
+        }
+
+        if (command === "DECR") {
+          const next = (store.get(args[0]!) ?? 0) - 1;
+          store.set(args[0]!, next);
+          return next;
+        }
+
         if (command === "PEXPIRE") {
+          // `NX` (Redis >= 7.0): arm the TTL only if the key has none.
+          if (args[2] === "NX" && withTtl.has(args[0]!)) return 0;
+
+          withTtl.add(args[0]!);
           expires.push(args[0]!);
           return 1;
         }
@@ -81,7 +115,7 @@ describe("shared counting", () => {
     expect([...redis.store.values()]).toEqual([1, 1]);
   });
 
-  test("the TTL is set once, on the first hit of a window", async () => {
+  test("the key is created with its TTL once, on the first hit of a window", async () => {
     const redis = fakeRedis();
     const call = () =>
       checkSharedRateLimit("k", CONFIG, NOW, {
@@ -133,6 +167,184 @@ describe("failure behaviour", () => {
     expect((await call()).allowed).toBe(true);
     expect((await call()).allowed).toBe(true);
     expect((await call()).allowed).toBe(false);
+  });
+});
+
+describe("counter lifecycle and refunds, without a Redis server (#1540)", () => {
+  const dep = (redis: ReturnType<typeof fakeRedis>) => ({
+    client: redis.client,
+    buildKey: (raw: string) => raw
+  });
+
+  test("a new counter is created with its TTL by SET NX PX, ordered before INCR, in the same tick", async () => {
+    const redis = fakeRedis();
+    const releases: (() => void)[] = [];
+    const slow = {
+      send(command: string, args: string[]): Promise<unknown> {
+        // Hold every reply until released: if the INCR is only sent after the
+        // SET replies, it will not appear in the log yet.
+        return new Promise((resolve, reject) => {
+          releases.push(() =>
+            redis.client.send(command, args).then(resolve, reject)
+          );
+        });
+      }
+    };
+
+    const pending = checkSharedRateLimit("k", CONFIG, NOW, {
+      client: slow,
+      buildKey: (raw) => raw
+    });
+
+    await Promise.resolve();
+    expect(releases).toHaveLength(2);
+
+    for (const release of releases) release();
+    await pending;
+
+    expect(redis.log).toEqual(["SET", "INCR"]);
+    expect(redis.expires).toHaveLength(1);
+  });
+
+  test("a refund never creates a key, never goes below zero", async () => {
+    const redis = fakeRedis();
+
+    await refundSharedRateLimit("missing", CONFIG, NOW, dep(redis));
+    expect(redis.store.size).toBe(0);
+
+    await checkSharedRateLimit("floor", CONFIG, NOW, dep(redis));
+    for (let i = 0; i < 4; i += 1) {
+      await refundSharedRateLimit("floor", CONFIG, NOW, dep(redis));
+    }
+
+    const [value] = [...redis.store.values()];
+
+    expect(value).toBe(0);
+  });
+
+  test("a refund is applied to the window it was charged in", async () => {
+    const redis = fakeRedis();
+    const next = NOW + CONFIG.windowMs;
+
+    await checkSharedRateLimit("w", CONFIG, NOW, dep(redis));
+    await checkSharedRateLimit("w", CONFIG, next, dep(redis));
+    await checkSharedRateLimit("w", CONFIG, next, dep(redis));
+    await refundSharedRateLimit("w", CONFIG, NOW, dep(redis));
+
+    const counts = [...redis.store.entries()];
+
+    expect(counts.map(([, v]) => v).sort()).toEqual([0, 2]);
+  });
+
+  test("a failing Redis allows the request and does not throw on refund", async () => {
+    const broken = {
+      async send(): Promise<unknown> {
+        throw new Error("down");
+      }
+    };
+
+    expect(
+      (
+        await checkSharedRateLimit("x", CONFIG, NOW, {
+          client: broken,
+          buildKey: (raw) => raw
+        })
+      ).allowed
+    ).toBe(true);
+    await refundSharedRateLimit("x", CONFIG, NOW, {
+      client: broken,
+      buildKey: (raw) => raw
+    });
+  });
+
+  test("local mode: a refund charged in an older window cannot reduce the newer window's bucket", async () => {
+    resetRateLimitForTests();
+
+    const key = `local-refund-${NOW}`;
+    const w1 = NOW;
+    const w2 = NOW + CONFIG.windowMs + 1;
+    const local = { client: null };
+
+    await checkSharedRateLimit(key, CONFIG, w1, local);
+    for (let i = 0; i < 3; i += 1) {
+      expect((await checkSharedRateLimit(key, CONFIG, w2, local)).allowed).toBe(
+        true
+      );
+    }
+
+    await refundSharedRateLimit(key, CONFIG, w1, local);
+
+    expect((await checkSharedRateLimit(key, CONFIG, w2, local)).allowed).toBe(
+      false
+    );
+    resetRateLimitForTests();
+  });
+
+  test("the documented SCAN pattern matches the keys the limiter builds", async () => {
+    const written: string[] = [];
+
+    await checkSharedRateLimit("ip:1.2.3.4", CONFIG, NOW, {
+      client: {
+        async send(command: string, args: string[]): Promise<unknown> {
+          written.push(args[0]!);
+          return command === "SET" ? "OK" : 1;
+        }
+      },
+      buildKey: (raw) =>
+        buildRedisKey(
+          { namespace: "rate-limit", key: raw },
+          { keyPrefix: "awcms" }
+        )
+    });
+
+    const docs = [
+      await Bun.file("docs/awcms/redis-readiness.md").text(),
+      await Bun.file("docs/awcms/redis-readiness.id.md").text()
+    ];
+
+    for (const doc of docs) {
+      const match = /--pattern '([^']+)'/.exec(doc);
+
+      expect(match).not.toBeNull();
+
+      // `{prefix}` follows REDIS_KEY_PREFIX; the default prefix is "awcms".
+      const glob = new RegExp(
+        `^${match![1]!.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`
+      );
+
+      expect(written.every((key) => glob.test(key))).toBe(true);
+      expect(written.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("refund callers pass the CHARGE instant (#1540)", () => {
+  test("every refundSharedRateLimit call ends with a charge-time argument", async () => {
+    // The window is part of the Redis key: a refund computed from the refund
+    // time lands in the next window when the request straddles a boundary.
+    const offenders: string[] = [];
+    let seen = 0;
+
+    for (const entry of await Array.fromAsync(
+      new Bun.Glob("**/*.{ts,astro}").scan({ cwd: "src" })
+    )) {
+      if (entry === "lib/security/rate-limit.ts") continue;
+
+      const source = await Bun.file(`src/${entry}`).text();
+
+      for (const match of source.matchAll(
+        /refundSharedRateLimit\(([\s\S]*?)\);/g
+      )) {
+        seen += 1;
+
+        if (!/[cC]hargedAt\s*\)?\s*$/.test(match[1]!.trim())) {
+          offenders.push(`${entry}: ${match[0].replace(/\s+/g, " ")}`);
+        }
+      }
+    }
+
+    expect(seen).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
   });
 });
 

@@ -150,8 +150,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           process.env.TELEGRAM_WEBHOOK_SECRET ?? ""
         );
 
+  // The charge instant: a refund must land in the window it was charged in.
+  const chatChargedAt = Date.now();
+
   if (chatBucketKey !== null) {
-    const chatLimit = await checkSharedRateLimit(chatBucketKey, chatBucket);
+    const chatLimit = await checkSharedRateLimit(
+      chatBucketKey,
+      chatBucket,
+      chatChargedAt
+    );
 
     if (!chatLimit.allowed) {
       recordWebhookRejection("chat_rate_limited");
@@ -178,7 +185,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     // work, so give it back: otherwise the retries burn the chat's allowance
     // and a later `/start` is dropped with no PIN (audit L1).
     if (chatBucketKey !== null) {
-      await refundSharedRateLimit(chatBucketKey, chatBucket);
+      await refundSharedRateLimit(chatBucketKey, chatBucket, chatChargedAt);
     }
 
     return refuse(429, "RATE_LIMITED", "Too many requests.", {

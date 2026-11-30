@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+security(rate-limit): the shared Redis rate-limit counter is now created together with its TTL, and refunds can no longer create keys or go below zero (Issue #1540). A new counter is created by `SET <key> 0 NX PX <window>` followed in the same batch by `INCR`, so a counter key always has a lifetime; keys written by the earlier form are not modified (they keep counting; docs describe a safe SCAN-based inspection). `refundSharedRateLimit` only decrements an existing counter above zero, and its four callers pass the instant they charged so a refund cannot land in the next window; the in-process refund likewise only touches a bucket whose window began at or before the charge. Plain `@write` commands only: the shipped Redis ACL (`+@read +@write -@dangerous`) denies EVAL and MULTI. Refunds are not idempotent per charge (callers refund each charge at most once). Fail-open, 429 shape, local mode and auth anti-oracle are unchanged. The real-Redis test file is skipped unless `REDIS_TEST_URL` is set.

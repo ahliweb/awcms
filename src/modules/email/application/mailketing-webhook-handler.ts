@@ -113,7 +113,13 @@ export async function handleMailketingWebhook(
     maxAttempts: EMAIL_WEBHOOK_DENIED_RATE_PER_MINUTE,
     windowMs: 60_000
   };
-  const charge = await checkSharedRateLimit(failureBucket, failureBudget);
+  // The charge instant: a refund must land in the window it was charged in.
+  const chargedAt = Date.now();
+  const charge = await checkSharedRateLimit(
+    failureBucket,
+    failureBudget,
+    chargedAt
+  );
 
   if (!charge.allowed) {
     rejected("denied_rate_limited");
@@ -166,7 +172,7 @@ export async function handleMailketingWebhook(
     if (!callback) return denied("proof_mismatch");
 
     // Verified: not a failure, so it does not stay charged.
-    await refundSharedRateLimit(failureBucket, failureBudget);
+    await refundSharedRateLimit(failureBucket, failureBudget, chargedAt);
 
     const callbackLimit = await checkSharedRateLimit(
       `email-webhook-callback:${callback.subscriptionId}`,

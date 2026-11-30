@@ -108,11 +108,13 @@ const attemptBucketKey = (tenant: string, client: string) =>
 
 async function attemptAllowed(
   tenant: string,
-  client: string
+  client: string,
+  chargedAt: number
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
   const limit = await checkSharedRateLimit(
     attemptBucketKey(tenant, client),
-    ATTEMPT_BUCKET
+    ATTEMPT_BUCKET,
+    chargedAt
   );
 
   return limit.allowed
@@ -170,7 +172,13 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   const client = resolveClientIp(request, clientAddress);
   const token = parseChannelCallbackToken(params.token);
   const tenant = bucketTenant(token);
-  const ipGate = await checkSharedRateLimit(ipBucketKey(client), IP_BUCKET);
+  // The charge instant: a refund must land in the window it was charged in.
+  const chargedAt = Date.now();
+  const ipGate = await checkSharedRateLimit(
+    ipBucketKey(client),
+    IP_BUCKET,
+    chargedAt
+  );
 
   if (!ipGate.allowed) {
     return refuse(429, "RATE_LIMITED", "Too many requests.", {
@@ -178,7 +186,7 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
     });
   }
 
-  const attempt = await attemptAllowed(tenant, client);
+  const attempt = await attemptAllowed(tenant, client, chargedAt);
 
   if (!attempt.allowed) {
     return refuse(429, "RATE_LIMITED", "Too many requests.", {
@@ -229,7 +237,7 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
       // tenant 429 every other tenant's genuine deliveries from the same Meta
       // address; it is charged to the tenant's own denial bucket instead.
       if (TOKEN_MATCHED_REFUSALS.has(outcome.reason)) {
-        await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET);
+        await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
       }
 
       return denied(tenant, client);
@@ -237,13 +245,14 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
 
     // Verified: this request does not count against the address's
     // unverified allowance (M-2).
-    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET);
+    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
 
     // #1298 L6: nor, when it was new work, against the tenant's own volume.
     if (!outcome.result.duplicate) {
       await refundSharedRateLimit(
         attemptBucketKey(token.tenantId, client),
-        ATTEMPT_BUCKET
+        ATTEMPT_BUCKET,
+        chargedAt
       );
     }
 
@@ -285,7 +294,13 @@ export const GET: APIRoute = async ({
   const client = resolveClientIp(request, clientAddress);
   const token = parseChannelCallbackToken(params.token);
   const tenant = bucketTenant(token);
-  const ipGate = await checkSharedRateLimit(ipBucketKey(client), IP_BUCKET);
+  // The charge instant: a refund must land in the window it was charged in.
+  const chargedAt = Date.now();
+  const ipGate = await checkSharedRateLimit(
+    ipBucketKey(client),
+    IP_BUCKET,
+    chargedAt
+  );
 
   if (!ipGate.allowed) {
     return refuse(429, "RATE_LIMITED", "Too many requests.", {
@@ -293,7 +308,7 @@ export const GET: APIRoute = async ({
     });
   }
 
-  const attempt = await attemptAllowed(tenant, client);
+  const attempt = await attemptAllowed(tenant, client, chargedAt);
 
   if (!attempt.allowed) {
     return refuse(429, "RATE_LIMITED", "Too many requests.", {
@@ -329,7 +344,7 @@ export const GET: APIRoute = async ({
       return refuse(403, "FORBIDDEN", "Forbidden.");
     }
 
-    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET);
+    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
 
     return new Response(challenge, {
       status: 200,

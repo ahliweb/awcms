@@ -177,6 +177,44 @@ release, and a fencing token for high-impact cases. PostgreSQL constraints,
 unique indexes, row locks, and transaction serialisation remain the primary
 controls.
 
+#### Shared rate-limit counter lifecycle (Issue #1540, ADR-0066)
+
+`checkSharedRateLimit` keeps a fixed-window counter per `key:window` in Redis.
+
+- **Bounded lifetime.** A new counter is created by `SET <key> 0 NX PX <window>`
+  immediately followed, in the same tick, by `INCR <key>`; the client's
+  auto-pipelining writes them as one ordered batch. The creating command carries
+  the TTL, so a counter key always has a lifetime and nothing depends on a second
+  timed-out round trip. Later hits find the key and the `SET` is a no-op, so a
+  steady client cannot slide the window. If the key expires between the two
+  commands, the `INCR` re-creates it and a plain `PEXPIRE` bounds it. Keys
+  written by the earlier form are left alone: they keep counting, no flush and no
+  key migration is needed, and they are covered by the inspection note below.
+- **Window anchors differ.** The in-process fallback anchors a window at the
+  first hit of a key; the shared (Redis) limiter anchors it at
+  `epoch / windowMs`. A local refund is applied only to a bucket whose window
+  began at or before the charge.
+- **Refunds** (`refundSharedRateLimit`) only decrement a counter that exists and
+  is above zero, never create a key, and never leave one below zero. Callers
+  pass the instant they **charged** as `now`, because the window is part of the
+  key: a refund from the refund-time clock would land in the next window.
+  Two refunds of one charge while other charges stand cannot be told apart
+  without a per-charge token, so each caller refunds a charge at most once.
+- **No Lua, no MULTI.** The ACL this repo ships (`+@read +@write -@dangerous`)
+  grants neither `EVAL` nor `MULTI`; either would fail every call and, because
+  the limiter fails open, silently disable it. Widening the ACL is an
+  operations decision that needs its own review.
+- **Unchanged:** fail-open on a Redis failure, the 429 / `Retry-After` shape,
+  the in-process fallback, and the auth anti-oracle policy.
+- **Old TTL-less keys.** Inspect with a cursor scan of the key prefix, never
+  `KEYS` or `FLUSHDB`: `redis-cli --scan --pattern 'awcms:v1:rate-limit:*'` (`awcms` follows `REDIS_KEY_PREFIX`) and
+  `PTTL` on each result; a key reporting `-1` can be bounded with
+  `PEXPIRE <key> 120000 NX`. Such keys hold only an old window's count and are
+  safe to leave or expire.
+- Tests: `tests/shared-rate-limit.test.ts` (fake client, runs in CI) and
+  `tests/shared-rate-limit-redis.test.ts` (real Redis; skipped unless
+  `REDIS_TEST_URL` is set, since CI has no Redis service).
+
 ## 7. Uses forbidden without a new design
 
 Redis must not be used directly as:
