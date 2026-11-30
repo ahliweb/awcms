@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 299   |
-| `awcms_*` tables                    | 279   |
-| Tables with `FORCE` RLS             | 260   |
+| Migrations                          | 300   |
+| `awcms_*` tables                    | 280   |
+| Tables with `FORCE` RLS             | 261   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 951   |
-| Route files                         | 702   |
+| Test files                          | 953   |
+| Route files                         | 703   |
 | ADR                                 | 350   |
 
 ### Modules
@@ -364,6 +364,7 @@
 | 297 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
 | 298 | `sql/443_awcms_session_step_up_method.sql`                             |
 | 299 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
+| 300 | `sql/468_awcms_email_test_send.sql`                                    |
 
 ### Tables & Row-Level Security
 
@@ -464,6 +465,7 @@
 | `awcms_email_sender_policies`                  | `sql/346_awcms_email_sender_routing.sql`                   | yes | yes   |
 | `awcms_email_suppression_list`                 | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
 | `awcms_email_templates`                        | `sql/014_awcms_email_schema.sql`                           | yes | yes   |
+| `awcms_email_test_recipients`                  | `sql/468_awcms_email_test_send.sql`                        | yes | yes   |
 | `awcms_email_worker_categories`                | `sql/410_awcms_email_worker_categories_allow_list.sql`     | no  | no    |
 | `awcms_engagement_source_domains`              | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
 | `awcms_engagement_sources`                     | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
@@ -653,16 +655,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 700        |
+| `(root)`      | 701        |
 | `e2e`         | 34         |
-| `integration` | 215        |
+| `integration` | 216        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 572   |
+| `/api/v1/**`    | 573   |
 | `/admin/**`     | 99    |
 | publik / anonim | 31    |
 

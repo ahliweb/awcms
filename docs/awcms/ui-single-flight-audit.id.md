@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:327870dbd88eb4b0cbfb636de367895d5a404e07d8e707b44411c138f398ec05 -->
+<!-- i18n-source-hash: sha256:9969186bcfa1822369ba5df0f7e22a0b0d45db501e8c7a81b8ad0ded36ae75e5 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-262 titik masuk di 86 berkas; 252 mengirim request yang mengubah data dan 10 tidak. Sebelum #1224 ke-252 itu dijaga `lockElement`/`mutateAndReload` pada 233, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 258 dari 262 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+263 titik masuk di 86 berkas; 253 mengirim request yang mengubah data dan 10 tidak. Sebelum #1224 ke-253 itu dijaga `lockElement`/`mutateAndReload` pada 234, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 259 dari 263 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -182,6 +182,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/email-queue.astro`                | `.js-email-message-cancel`                     | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/email-senders.astro`              | `.js-email-use-deployment-sender`              | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/email-senders.astro`              | `.js-email-default-sender`                     | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/email-senders.astro`              | `email-test-send-form`                         | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/email-suppression.astro`          | `add-suppression-form`                         | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/email-suppression.astro`          | `.js-remove-suppression`                       | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/email-templates.astro`            | `email-template-create-form`                   | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
