@@ -52,7 +52,7 @@ export const GET = defineTenantRoute<ListContactLinksQuery>({
     return ok({
       items: page.items,
       nextCursor: page.nextCursor
-        ? encodeContactLinkCursor(page.nextCursor)
+        ? encodeContactLinkCursor(page.nextCursor.createdAt, page.nextCursor.id)
         : null
     });
   }

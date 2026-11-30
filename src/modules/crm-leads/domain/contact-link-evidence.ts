@@ -16,6 +16,11 @@
  * Pure module: no database, no I/O.
  */
 import {
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+  type KeysetCursor
+} from "../../_shared/keyset-pagination";
+import {
   isUuid,
   type FieldError,
   type Validated
@@ -46,7 +51,13 @@ export const CALLER_REVOKE_REASONS: readonly ContactLinkRevokeReason[] = [
 ];
 
 const REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
-const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+/**
+ * Four minutes, one inside the database's five-minute CHECK
+ * (`occurred_at <= recorded_at + interval '5 minutes'`): the validator answers
+ * `400` for every instant the CHECK would refuse, even with a clock that runs
+ * a little behind the database's, so the CHECK is never what a caller meets.
+ */
+const MAX_FUTURE_SKEW_MS = 4 * 60 * 1000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -208,24 +219,18 @@ export function validateRevokeContactLink(
       };
 }
 
-export type ContactLinkCursor = { recordedAt: string; id: string };
+/**
+ * The keyset cursor over `(recorded_at, id)` is the SHARED one (Issue #158):
+ * `createdAt` here carries `recorded_at` as full-precision microsecond TEXT,
+ * never a JS `Date`, which would floor it to milliseconds and skip every row
+ * sharing that millisecond past page one.
+ */
+export type ContactLinkCursor = KeysetCursor;
 
-export function encodeContactLinkCursor(cursor: ContactLinkCursor): string {
-  return Buffer.from(`${cursor.recordedAt}|${cursor.id}`, "utf8").toString(
-    "base64url"
-  );
-}
+export const encodeContactLinkCursor = encodeKeysetCursor;
 
 export function decodeContactLinkCursor(raw: string): ContactLinkCursor | null {
-  if (raw.length > 200) return null;
-
-  const decoded = Buffer.from(raw, "base64url").toString("utf8");
-  const [recordedAt, id, extra] = decoded.split("|");
-
-  if (extra !== undefined || !recordedAt || !isUuid(id)) return null;
-  if (Number.isNaN(new Date(recordedAt).getTime())) return null;
-
-  return { recordedAt, id: id.toLowerCase() };
+  return raw.length > 200 ? null : decodeKeysetCursor(raw);
 }
 
 export type ListContactLinksQuery = {
@@ -288,4 +293,20 @@ export function validateListContactLinksQuery(
           limit
         }
       };
+}
+
+/**
+ * The only form of a contact reference that leaves the API (owner decision,
+ * 1 December 2026): the whole value never does. A reference of more than eight
+ * characters keeps its first four and last four around an ellipsis; a shorter
+ * one is masked entirely, with a fixed mask that does not reveal its length.
+ */
+export function maskContactRef(ref: string | null): string | null {
+  if (ref === null) return null;
+
+  const chars = Array.from(ref);
+
+  return chars.length > 8
+    ? `${chars.slice(0, 4).join("")}…${chars.slice(-4).join("")}`
+    : "****";
 }

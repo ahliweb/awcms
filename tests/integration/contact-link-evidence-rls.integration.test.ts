@@ -257,7 +257,40 @@ suite(
       ).toContain("keeps what was recorded");
     });
 
-    test("the worker role reads three metadata columns and nothing else", async () => {
+    test("the TRUNCATE trigger refuses a role that holds the privilege (a superuser operator is exempt)", async () => {
+      const probe = `awcms_trunc_probe_${Date.now()}`;
+      const admin = getAdminSql();
+
+      await admin.unsafe(`CREATE ROLE "${probe}" NOLOGIN`);
+
+      try {
+        await admin.unsafe(
+          `GRANT TRUNCATE ON awcms_contact_link_evidence TO "${probe}"`
+        );
+
+        const message = await refused(() =>
+          admin.begin(async (tx) => {
+            await tx.unsafe(`SET LOCAL ROLE "${probe}"`);
+            await tx.unsafe("TRUNCATE awcms_contact_link_evidence");
+          })
+        );
+
+        expect(message).toContain("never deleted");
+
+        const kept = (await admin`
+          SELECT count(*)::int AS n FROM awcms_contact_link_evidence
+        `) as { n: number }[];
+
+        expect(kept[0]!.n).toBe(1);
+      } finally {
+        await admin.unsafe(
+          `REVOKE ALL ON awcms_contact_link_evidence FROM "${probe}"`
+        );
+        await admin.unsafe(`DROP ROLE IF EXISTS "${probe}"`);
+      }
+    });
+
+    test("the worker role reads two metadata columns (tenant, cursor) and nothing else", async () => {
       if (!workerRoleActivated) {
         console.warn("SKIP awcms_worker grant assertion: role not activated.");
         return;
@@ -280,6 +313,7 @@ suite(
       expect(counted[0]!.n).toBe(1);
 
       for (const statement of [
+        "SELECT id FROM awcms_contact_link_evidence",
         "SELECT contact_ref FROM awcms_contact_link_evidence",
         "SELECT lead_id FROM awcms_contact_link_evidence",
         "SELECT provenance_ref FROM awcms_contact_link_evidence",

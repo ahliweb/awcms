@@ -16,6 +16,7 @@ import {
   CONTACT_LINK_REVOKE_REASONS,
   decodeContactLinkCursor,
   encodeContactLinkCursor,
+  maskContactRef,
   validateListContactLinksQuery,
   validateRecordContactLink,
   validateRevokeContactLink
@@ -115,13 +116,20 @@ describe("contact_link_evidence contract (Issue #1500)", () => {
 
     expect(validateRecordContactLink("x", NOW).valid).toBe(false);
     expect(validateRecordContactLink(null, NOW).valid).toBe(false);
-    // Five minutes of skew is accepted, as in the CHECK.
+    // Four minutes of skew is accepted, one inside the CHECK's five, so a
+    // clock slightly behind the database's never meets the CHECK.
     expect(
       validateRecordContactLink(
         { ...VALID, occurredAt: "2026-12-01T10:04:00.000Z" },
         NOW
       ).valid
     ).toBe(true);
+    expect(
+      validateRecordContactLink(
+        { ...VALID, occurredAt: "2026-12-01T10:04:01.000Z" },
+        NOW
+      ).valid
+    ).toBe(false);
   });
 
   test("revoke reasons are closed; `lead_anonymized` belongs to the erasure alone", () => {
@@ -175,13 +183,18 @@ describe("contact_link_evidence contract (Issue #1500)", () => {
     expect(code).toContain(
       "REVOKE ALL ON awcms_contact_link_evidence FROM awcms_worker"
     );
-    // The only worker grant: three metadata columns, no contact reference.
+    // The only worker grant: two metadata columns, no key, no contact reference.
     expect(
       [...code.matchAll(/GRANT [^;]*TO awcms_worker/g)].map((m) => m[0])
     ).toEqual([
-      "GRANT SELECT (id, tenant_id, recorded_at) ON awcms_contact_link_evidence TO awcms_worker"
+      "GRANT SELECT (tenant_id, recorded_at) ON awcms_contact_link_evidence TO awcms_worker"
     ]);
     expect(code).toContain("BEFORE UPDATE OR DELETE");
+    // TRUNCATE is a statement event: it needs its own statement-level trigger.
+    expect(code).toMatch(
+      /CREATE TRIGGER awcms_contact_link_evidence_no_truncate\s+BEFORE TRUNCATE ON awcms_contact_link_evidence\s+FOR EACH STATEMENT EXECUTE FUNCTION awcms_contact_link_evidence_guard\(\)/
+    );
+    expect(code).toContain("IF TG_OP IN ('DELETE', 'TRUNCATE')");
 
     for (const column of [
       "note",
@@ -251,11 +264,13 @@ describe("contact_link_evidence contract (Issue #1500)", () => {
   });
 
   test("cursor and list query parsing", () => {
-    const cursor = { recordedAt: "2026-12-01T10:00:00.000Z", id: LEAD };
+    const cursor = { createdAt: "2026-12-01T10:00:00.029058+00:00", id: LEAD };
 
-    expect(decodeContactLinkCursor(encodeContactLinkCursor(cursor))).toEqual(
-      cursor
-    );
+    expect(
+      decodeContactLinkCursor(
+        encodeContactLinkCursor(cursor.createdAt, cursor.id)
+      )
+    ).toEqual(cursor);
     expect(decodeContactLinkCursor("###")).toBeNull();
     expect(decodeContactLinkCursor("x".repeat(201))).toBeNull();
 
@@ -276,5 +291,44 @@ describe("contact_link_evidence contract (Issue #1500)", () => {
         validateListContactLinksQuery(new URLSearchParams(query)).valid
       ).toBe(false);
     }
+  });
+
+  test("the cursor keeps microseconds (the shared keyset helper), never a JS Date", () => {
+    const text = "2026-12-01T10:00:00.029058+00:00";
+    const decoded = decodeContactLinkCursor(
+      encodeContactLinkCursor(text, LEAD)
+    );
+
+    expect(decoded?.createdAt).toBe(text);
+
+    const directory = read(
+      "src/modules/crm-leads/application/contact-link-evidence-directory.ts"
+    );
+
+    expect(directory).toContain('utcMicrosecondTextSql("recorded_at")');
+    // The cursor is built from the microsecond text, not from the row's Date.
+    expect(directory).toContain("createdAt: last.recorded_at_cursor!");
+    expect(directory).not.toMatch(/createdAt: last\.recorded_at\.toISOString/);
+  });
+
+  test("contactRef is masked: first four, an ellipsis, last four; up to eight characters fully masked", () => {
+    expect(maskContactRef(null)).toBeNull();
+    expect(maskContactRef("contact:secretref-zebra-9")).toBe("cont…ra-9");
+    expect(maskContactRef("abcdefghi")).toBe("abcd…fghi");
+    expect(maskContactRef("abcdefgh")).toBe("****");
+    expect(maskContactRef("a")).toBe("****");
+    expect(maskContactRef("")).toBe("****");
+
+    for (const ref of ["contact:secretref-zebra-9", "abcdefghi", "short"]) {
+      expect(maskContactRef(ref)).not.toBe(ref);
+      expect(maskContactRef(ref)!.length).toBeLessThan(ref.length + 1);
+    }
+
+    // The mask is applied where rows become API views.
+    expect(
+      read(
+        "src/modules/crm-leads/application/contact-link-evidence-directory.ts"
+      )
+    ).toContain("contactRef: maskContactRef(row.contact_ref)");
   });
 });

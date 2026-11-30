@@ -12,8 +12,10 @@
  * the contact reference (`severContactLinksOfLead`, called by the anonymising
  * erasure inside its transaction).
  */
+import { utcMicrosecondTextSql } from "../../_shared/keyset-pagination";
 import {
   CONTACT_LINK_METHODS,
+  maskContactRef,
   type ContactLinkCursor,
   type ContactLinkMethod,
   type ContactLinkRevokeReason,
@@ -37,12 +39,14 @@ type EvidenceRow = {
   revoked_by: string | null;
   revoke_reason: string | null;
   erased_at: Date | null;
+  recorded_at_cursor?: string;
 };
 
 export type ContactLinkView = {
   id: string;
   leadId: string;
   channelAccountId: string;
+  /** MASKED (first 4 + ellipsis + last 4; fully masked up to 8 characters); null once erased. */
   contactRef: string | null;
   method: ContactLinkMethod;
   provenanceRef: string;
@@ -60,7 +64,7 @@ function toView(row: EvidenceRow): ContactLinkView {
     id: row.id,
     leadId: row.lead_id,
     channelAccountId: row.channel_account_id,
-    contactRef: row.contact_ref,
+    contactRef: maskContactRef(row.contact_ref),
     method: row.method as ContactLinkMethod,
     provenanceRef: row.provenance_ref,
     occurredAt: row.occurred_at.toISOString(),
@@ -216,15 +220,16 @@ export async function listContactLinks(
   const rows = (await tx`
     SELECT id, lead_id, channel_account_id, contact_ref, method, provenance_ref,
            occurred_at, recorded_at, recorded_by, revoked_at, revoked_by,
-           revoke_reason, erased_at
+           revoke_reason, erased_at,
+           ${tx.unsafe(utcMicrosecondTextSql("recorded_at"))} AS recorded_at_cursor
     FROM awcms_contact_link_evidence
     WHERE tenant_id = ${tenantId}
       AND (${filter.leadId}::uuid IS NULL OR lead_id = ${filter.leadId}::uuid)
       AND (${filter.status}::text = 'all'
            OR (${filter.status}::text = 'live' AND revoked_at IS NULL)
            OR (${filter.status}::text = 'revoked' AND revoked_at IS NOT NULL))
-      AND (${filter.cursor?.recordedAt ?? null}::timestamptz IS NULL
-           OR (recorded_at, id) < (${filter.cursor?.recordedAt ?? null}::timestamptz,
+      AND (${filter.cursor?.createdAt ?? null}::timestamptz IS NULL
+           OR (recorded_at, id) < (${filter.cursor?.createdAt ?? null}::timestamptz,
                                    ${filter.cursor?.id ?? null}::uuid))
     ORDER BY recorded_at DESC, id DESC
     LIMIT ${filter.limit + 1}
@@ -236,7 +241,7 @@ export async function listContactLinks(
     items: page.map(toView),
     nextCursor:
       rows.length > filter.limit && last
-        ? { recordedAt: last.recorded_at.toISOString(), id: last.id }
+        ? { createdAt: last.recorded_at_cursor!, id: last.id }
         : null
   };
 }

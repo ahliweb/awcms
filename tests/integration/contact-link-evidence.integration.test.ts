@@ -533,10 +533,17 @@ suite("contact_link_evidence HTTP surface (Issue #1500)", () => {
       id,
       leadId: a.id,
       channelAccountId: account,
-      contactRef: SECRET_REF,
+      contactRef: "cont…ra-9",
       method: "first_party_form",
       revokedAt: null
     });
+
+    // The whole reference never leaves the API: not in the detail, not in a list.
+    const listed = await call(listLinks, { path: LINKS, query: "status=all" });
+
+    expect(JSON.stringify(detail.body)).not.toContain(SECRET_REF);
+    expect(JSON.stringify(listed.body)).not.toContain(SECRET_REF);
+    expect(listed.body.data.items[0].contactRef).toBe("cont…ra-9");
 
     // Revoke in place; a second revoke is a conflict; the row is kept.
     const revoked = await call(revokeLink, {
@@ -803,6 +810,43 @@ suite("contact_link_evidence HTTP surface (Issue #1500)", () => {
     expect(
       (await call(listLinks, { path: LINKS, query: "limit=500" })).status
     ).toBe(400);
+  });
+
+  test("keyset pages are complete when many rows share one recorded_at, to the microsecond", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const account = await newAccount(env.tenantId);
+    // Seven rows with the SAME microsecond-precision recorded_at: a cursor that
+    // went through a JS Date (milliseconds) would skip the rest of them.
+    await admin()`
+      INSERT INTO awcms_contact_link_evidence
+        (tenant_id, lead_id, channel_account_id, contact_ref, method,
+         provenance_ref, occurred_at, recorded_at, recorded_by)
+      SELECT ${env.tenantId}, ${lead.id}, ${account}, 'contact:same-' || g,
+             'first_party_form', 'form:' || g,
+             '2026-01-01T00:00:00Z', '2026-12-01T10:00:00.029058Z', u.id
+      FROM generate_series(1, 7) g,
+           (SELECT id FROM awcms_tenant_users WHERE tenant_id = ${env.tenantId} LIMIT 1) u
+    `;
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+
+    for (let page = 0; page < 10; page += 1) {
+      const res: any = await call(listLinks, {
+        path: LINKS,
+        query: `status=all&limit=2${cursor ? `&cursor=${cursor}` : ""}`
+      });
+
+      expect(res.status).toBe(200);
+      seen.push(...res.body.data.items.map((item: { id: string }) => item.id));
+      cursor = res.body.data.nextCursor;
+
+      if (!cursor) break;
+    }
+
+    expect(seen).toHaveLength(7);
+    expect(new Set(seen).size).toBe(7);
   });
 
   test("the tenant switch stops recording but never revoking; the deployment switch answers 503", async () => {

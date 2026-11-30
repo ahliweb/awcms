@@ -143,11 +143,11 @@ REVOKE ALL ON awcms_contact_link_evidence FROM awcms_worker;
 -- The data_lifecycle dry-run snapshot counts rows by (tenant, cursor) for the
 -- retained descriptor. Column-only: the worker can read no contact reference,
 -- no provenance, no lead, and it holds no write of any kind.
-GRANT SELECT (id, tenant_id, recorded_at) ON awcms_contact_link_evidence TO awcms_worker;
+GRANT SELECT (tenant_id, recorded_at) ON awcms_contact_link_evidence TO awcms_worker;
 
 -- ---------------------------------------------------------------------------
 -- Integrity guard. A trigger, unlike the REVOKEs above, also binds the table
--- owner. Allowed after insert: stamp the revocation ONCE, and null
+-- owner (DELETE, UPDATE and, short of a superuser, TRUNCATE). Allowed after insert: stamp the revocation ONCE, and null
 -- `contact_ref` (stamping `erased_at`) on a revoked row. Nothing else changes,
 -- and nothing is ever deleted.
 -- ---------------------------------------------------------------------------
@@ -157,7 +157,15 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
 BEGIN
-  IF TG_OP = 'DELETE' THEN
+  -- A superuser TRUNCATE is an operator act (the integration harness resets
+  -- every table this way, and sql/169 removed its own trigger for that reason);
+  -- every other role, owner included, is refused.
+  IF TG_OP = 'TRUNCATE'
+     AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user AND rolsuper) THEN
+    RETURN NULL;
+  END IF;
+
+  IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
     RAISE EXCEPTION 'contact link evidence is never deleted; revoke it instead'
       USING ERRCODE = '23514';
   END IF;
@@ -199,6 +207,13 @@ $function$;
 CREATE TRIGGER awcms_contact_link_evidence_guard
   BEFORE UPDATE OR DELETE ON awcms_contact_link_evidence
   FOR EACH ROW EXECUTE FUNCTION awcms_contact_link_evidence_guard();
+
+-- TRUNCATE is a statement, not a row event: a separate statement-level trigger.
+-- The REVOKE above stops the runtime role; this one also stops a non-superuser
+-- owner (a superuser TRUNCATE stays possible: it is an operator act).
+CREATE TRIGGER awcms_contact_link_evidence_no_truncate
+  BEFORE TRUNCATE ON awcms_contact_link_evidence
+  FOR EACH STATEMENT EXECUTE FUNCTION awcms_contact_link_evidence_guard();
 
 COMMENT ON TABLE awcms_contact_link_evidence IS
   'Issue #1500 / ADR-0148 section 6 -- evidence that a platform contact was linked to a CRM person (a lead): a method from the CLOSED deterministic list, opaque contact and provenance references, who and when, and a soft revocation. No free text, no message content. Never deleted by the runtime; the contact reference is erased when the person is anonymised.';

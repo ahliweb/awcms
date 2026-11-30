@@ -16940,7 +16940,7 @@ The reusable lead/prospect pipeline (crm_leads module, Issue #1166, ADR-0153): a
 - **operationId**: `listCrmContactLinkEvidence`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. Requires `crm_leads.contact_links.read`.
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
 
 **Parameters**
 
@@ -16996,7 +16996,7 @@ The ONE audited path by which a platform contact is linked to a CRM person (ADR-
 - **operationId**: `getCrmContactLinkEvidence`
 - **Security**: bearerAuth + tenantHeader
 
-An id in another tenant answers like a missing one. Requires `crm_leads.contact_links.read`.
+An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
 
 **Parameters**
 
@@ -20099,14 +20099,14 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmRecordContactLinkRequest
 
-| Field              | Type                                                   | Required | Nullable | Description                                                                                  |
-| ------------------ | ------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------- |
-| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                              |
-| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                              |
-| `contactRef`       | string                                                 | yes      | no       |                                                                                              |
-| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                              |
-| `provenanceRef`    | string                                                 | yes      | no       |                                                                                              |
-| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (5 minutes of skew). |
+| Field              | Type                                                   | Required | Nullable | Description                                                                                                               |
+| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `contactRef`       | string                                                 | yes      | no       |                                                                                                                           |
+| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                           |
+| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                           |
+| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5). |
 
 **Example**
 
