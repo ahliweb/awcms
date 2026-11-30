@@ -390,7 +390,9 @@ describe("multi-instance rate limiter (#1285)", () => {
   const has = (env: Record<string, string | undefined>) =>
     validateEnv({ ...base, ...env }).some(
       (p) =>
-        p.includes("APP_INSTANCE_COUNT") && !p.includes("AUTH_IP_HASH_SECRET")
+        p.includes("APP_INSTANCE_COUNT") &&
+        !p.includes("AUTH_IP_HASH_SECRET") &&
+        !p.includes("COMMENTS_TIMING_SECRET")
     );
 
   test("one instance (or unset) needs no Redis", () => {
@@ -458,6 +460,51 @@ describe("IP hash secret with more than one effective instance (#1577)", () => {
         ...redis,
         APP_INSTANCE_COUNT: "2",
         AUTH_IP_HASH_SECRET: "a-real-shared-secret-value"
+      })
+    ).toBe(false);
+  });
+});
+
+describe("comments timing secret with more than one effective instance (#1578)", () => {
+  const redis = {
+    REDIS_ENABLED: "true",
+    REDIS_URL: "redis://redis:6379"
+  };
+  const has = (env: Record<string, string | undefined>) =>
+    validateEnv({ ...base, ...env }).some((p) =>
+      p.includes("COMMENTS_TIMING_SECRET kosong")
+    );
+
+  test("one effective instance does not need the secret", () => {
+    expect(has({})).toBe(false);
+    expect(has({ APP_INSTANCE_COUNT: "1" })).toBe(false);
+  });
+
+  test("more than one instance without the secret fails closed", () => {
+    expect(has({ ...redis, APP_INSTANCE_COUNT: "2" })).toBe(true);
+    expect(
+      has({ ...redis, APP_INSTANCE_COUNT: "2", COMMENTS_TIMING_SECRET: "  " })
+    ).toBe(true);
+  });
+
+  test("every placeholder the runtime rejects counts as unset", () => {
+    for (const value of ["change-me", "changeme", "secret", "Replace-Me"]) {
+      expect(
+        has({
+          ...redis,
+          APP_INSTANCE_COUNT: "2",
+          COMMENTS_TIMING_SECRET: value
+        })
+      ).toBe(true);
+    }
+  });
+
+  test("more than one instance with a real secret passes", () => {
+    expect(
+      has({
+        ...redis,
+        APP_INSTANCE_COUNT: "2",
+        COMMENTS_TIMING_SECRET: "a-real-shared-secret-value"
       })
     ).toBe(false);
   });

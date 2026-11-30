@@ -1988,6 +1988,27 @@ export function validateEnv(
     }
   }
 
+  // Secret token timing komentar (#1578, ADR-0172 Keputusan 3.2): tanpa
+  // `COMMENTS_TIMING_SECRET` (atau placeholder, himpunan yang sama dengan
+  // `timing-token.ts`) tiap proses menandatangani token dengan kunci acaknya
+  // sendiri, jadi token dari satu proses ditolak proses lain. Gagal-tertutup
+  // bila instance efektif > 1; satu instance tetap seperti sebelumnya.
+  if (instanceCount > 1) {
+    const timingSecret = (env.COMMENTS_TIMING_SECRET ?? "")
+      .trim()
+      .toLowerCase();
+
+    if (
+      timingSecret === "" ||
+      PLACEHOLDER_SECRETS.has(timingSecret) ||
+      timingSecret === "replace-me"
+    ) {
+      problems.push(
+        `APP_INSTANCE_COUNT x APP_PROCESS_COUNT = ${instanceCount} (lebih dari satu instance efektif) tetapi COMMENTS_TIMING_SECRET kosong/placeholder: tiap proses menandatangani token timing komentar dengan kunci acaknya sendiri sehingga token dari satu proses ditolak proses lain. Set nilai rahasia yang sama untuk semua instance (#1578, ADR-0172).`
+      );
+    }
+  }
+
   // `TRUSTED_PROXY_HOP_COUNT` hanya berarti bila headernya dipercaya sama
   // sekali. Menyetelnya sambil `TRUSTED_PROXY_ENABLED=false` adalah operator
   // yang mengira sudah menyetel sesuatu — persis kelas kesalahan yang
