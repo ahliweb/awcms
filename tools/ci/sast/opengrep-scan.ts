@@ -26,23 +26,69 @@ import {
 } from "node:fs";
 import { arch, homedir, platform, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  bacaCatatanVerifikasi,
+  pasangAlat,
+  type Pengunduh
+} from "../l1/pasang-alat-l1";
+import {
+  verifikasiArtefak,
+  type HasilVerifikasi,
+  type JalankanAnak,
+  type PemverifikasiBiner,
+  type SpekCosignBlobCert
+} from "../l1/verifikasi-tanda-tangan";
 
 // ---------------------------------------------------------------- pin (ubah sengaja, lihat README)
 
 /** Naikkan hanya lewat prosedur README: unduh, cek digest release, uji, perbarui pin. */
 export const OPENGREP_VERSION = "v2.1.0";
 export const OPENGREP_ASSETS: Readonly<
-  Record<string, { asset: string; sha256: string }>
+  Record<
+    string,
+    { asset: string; sha256: string; sigSha256: string; certSha256: string }
+  >
 > = {
   x64: {
     asset: "opengrep_linux_x86",
-    sha256: "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974"
+    sha256: "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974",
+    sigSha256:
+      "762eb7481a63cee1b545ac960892e34ee7e09295d8234dff9a290df161c2acda",
+    certSha256:
+      "79521096561c52bb71c911fc0ed3533a9cea3a98f2ca2cc4c5c15f9708611b56"
   },
   arm64: {
     asset: "opengrep_linux_aarch64",
-    sha256: "3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092"
+    sha256: "3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092",
+    sigSha256:
+      "7d7188d32fcc16a2631477ab0ebe3f2e82e3b4c22143e26f2e1dd1fbd9786169",
+    certSha256:
+      "dc796cc000eb47e71c7e7408e8602fab9b46e0a01a79579d52dd58fc5ed23c11"
   }
 };
+/**
+ * Identitas penandatangan OpenGrep (aturan 17, dicocokkan PERSIS): workflow rolling-release di cabang main milik opengrep,
+ * penerbit OIDC GitHub Actions. Teramati dari sertifikat `.cert` rilis v2.1.0 (laporan riset §11a).
+ */
+export const OPENGREP_IDENTITAS =
+  "https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main";
+export const OPENGREP_PENERBIT = "https://token.actions.githubusercontent.com";
+
+/** Spek verifikasi cosign untuk aset OpenGrep terpin. */
+export function spekOpengrep(pin: {
+  asset: string;
+  sigSha256: string;
+  certSha256: string;
+}): SpekCosignBlobCert {
+  const dasar = `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}`;
+  return {
+    jenis: "cosign-blob-cert",
+    sig: { url: `${dasar}.sig`, sha256: pin.sigSha256 },
+    cert: { url: `${dasar}.cert`, sha256: pin.certSha256 },
+    identitas: OPENGREP_IDENTITAS,
+    penerbit: OPENGREP_PENERBIT
+  };
+}
 export const RULES_REPO = "https://github.com/opengrep/opengrep-rules.git";
 export const RULES_COMMIT = "f1d2b562b414783763fd02a6ed2736eaed622efa";
 /** `yaml/github-actions` menggantikan cakupan analisis workflow (keputusan pemilik 2026-11-27). */
@@ -396,8 +442,33 @@ export function opengrepCacheDir(override?: string): string {
   return join(base, "opengrep", OPENGREP_VERSION);
 }
 
-/** Pastikan binary terpin ada dan terverifikasi. Unduh ke `.part`, verifikasi, baru rename. */
-export async function ensureOpengrep(cacheOverride?: string): Promise<string> {
+async function unduhBerkas(url: string): Promise<Uint8Array> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(10 * 60 * 1000),
+    redirect: "follow"
+  });
+  if (!res.ok) throw new Error(`Unduh gagal: ${res.status} ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export interface OpsiEnsure {
+  unduh?: Pengunduh;
+  jalankan?: JalankanAnak;
+  /** Pemverifikasi cosign terpin; bawaan: dipasang dari pin L1 (butuh jaringan sekali). */
+  cosign?: PemverifikasiBiner;
+  /** Cache cosign (bukan cache OpenGrep). */
+  cacheCosign?: string;
+}
+
+/**
+ * Pastikan binary terpin ada dan terverifikasi. Unduh ke `.part`, cek sha256, verifikasi tanda tangan cosign
+ * (identitas persis; gagal = Error, binary tidak masuk cache), baru rename. Cache hit hanya memeriksa ulang sha256;
+ * hasil verifikasi pemasangan terdahulu dibaca dari catatan di samping binary (terikat sha256).
+ */
+export async function ensureOpengrep(
+  cacheOverride?: string,
+  opsi: OpsiEnsure = {}
+): Promise<string> {
   const pin = platform() === "linux" ? OPENGREP_ASSETS[arch()] : undefined;
   if (!pin)
     throw new Error(
@@ -406,16 +477,30 @@ export async function ensureOpengrep(cacheOverride?: string): Promise<string> {
   const dir = opengrepCacheDir(cacheOverride);
   const exe = join(dir, "opengrep");
   // Binary di cache dipercaya hanya setelah diverifikasi ulang.
-  if (existsSync(exe) && (await sha256File(exe)) === pin.sha256) return exe;
+  if (existsSync(exe) && (await sha256File(exe)) === pin.sha256) {
+    const c = bacaCatatanVerifikasi(dir, pin.sha256);
+    console.log(
+      c && !("tercatat" in c)
+        ? `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; tanda tangan terverifikasi saat pemasangan (${c.mode}, ${c.identitas})`
+        : `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; catatan verifikasi tanda tangan tidak ada di cache`
+    );
+    return exe;
+  }
 
   mkdirSync(dir, { recursive: true });
   const part = `${exe}.part`;
   rmSync(part, { force: true });
   rmSync(exe, { force: true });
   const url = `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(20 * 60 * 1000) });
-  if (!res.ok) throw new Error(`Unduh OpenGrep gagal: ${res.status} ${url}`);
-  await Bun.write(part, res);
+  if (opsi.unduh) {
+    await Bun.write(part, await opsi.unduh(url));
+  } else {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(20 * 60 * 1000)
+    });
+    if (!res.ok) throw new Error(`Unduh OpenGrep gagal: ${res.status} ${url}`);
+    await Bun.write(part, res);
+  }
   const actual = await sha256File(part);
   if (actual !== pin.sha256) {
     rmSync(part, { force: true });
@@ -423,8 +508,44 @@ export async function ensureOpengrep(cacheOverride?: string): Promise<string> {
       `Checksum OpenGrep tidak cocok: harap ${pin.sha256}, dapat ${actual}. Binary ditolak.`
     );
   }
+  let hasil: HasilVerifikasi;
+  try {
+    const cosign =
+      opsi.cosign ??
+      (await pasangAlat("cosign", {
+        cache: opsi.cacheCosign,
+        unduh: opsi.unduh,
+        jalankan: opsi.jalankan
+      }));
+    hasil = await verifikasiArtefak(spekOpengrep(pin), {
+      berkasArtefak: part,
+      namaAset: pin.asset,
+      cosign,
+      unduh: opsi.unduh ?? unduhBerkas,
+      jalankan: opsi.jalankan
+    });
+  } catch (e) {
+    rmSync(part, { force: true });
+    throw e;
+  }
+  console.log(
+    `OpenGrep ${OPENGREP_VERSION}: tanda tangan cosign terverifikasi (${hasil.mode}); identitas ${hasil.identitas}; penerbit ${hasil.penerbit}; cosign ${hasil.pemverifikasi.versi}`
+  );
   chmodSync(part, 0o755);
   renameSync(part, exe);
+  writeFileSync(
+    join(dir, "verifikasi.json"),
+    JSON.stringify(
+      {
+        binerSha256: pin.sha256,
+        versi: OPENGREP_VERSION,
+        diverifikasi: new Date().toISOString(),
+        hasil
+      },
+      null,
+      2
+    ) + "\n"
+  );
   return exe;
 }
 

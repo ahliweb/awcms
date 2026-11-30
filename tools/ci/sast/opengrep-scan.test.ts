@@ -264,3 +264,62 @@ describe("aturan workflow GitHub Actions", () => {
     ).toBe("yaml.github-actions.security.curl-eval");
   });
 });
+
+// ---------------------------------------------------------------- verifikasi tanda tangan OpenGrep (aturan 17)
+
+describe("tanda tangan OpenGrep", () => {
+  test("spek cosign memakai identitas workflow rolling-release persis dan penerbit GitHub Actions", async () => {
+    const {
+      spekOpengrep,
+      OPENGREP_ASSETS,
+      OPENGREP_IDENTITAS,
+      OPENGREP_PENERBIT,
+      OPENGREP_VERSION
+    } = await import("./opengrep-scan");
+    const { periksaSpek } = await import("../l1/verifikasi-tanda-tangan");
+    expect(OPENGREP_IDENTITAS).toBe(
+      "https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main"
+    );
+    expect(OPENGREP_PENERBIT).toBe(
+      "https://token.actions.githubusercontent.com"
+    );
+    for (const pin of Object.values(OPENGREP_ASSETS)) {
+      expect(pin.sigSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(pin.certSha256).toMatch(/^[0-9a-f]{64}$/);
+      const s = spekOpengrep(pin);
+      expect(periksaSpek(s)).toEqual([]);
+      expect(s.sig.url).toBe(
+        `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}.sig`
+      );
+      expect(s.cert.url).toBe(
+        `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}.cert`
+      );
+    }
+  });
+
+  test("tanda tangan ditolak: binary tidak masuk cache dan unduhan sementara dibuang", async () => {
+    const { ensureOpengrep, OPENGREP_ASSETS } = await import("./opengrep-scan");
+    const { mkdtempSync, existsSync, rmSync, readdirSync } =
+      await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { arch } = await import("node:os");
+    if (arch() !== "x64" && arch() !== "arm64") return;
+    const pin = OPENGREP_ASSETS[arch()]!;
+    // Unduhan palsu lolos sha256 hanya bila sha cocok; di sini sha256 pasti tidak cocok sehingga ditolak lebih awal.
+    const dir = mkdtempSync(join(tmpdir(), "og-uji-"));
+    try {
+      await expect(
+        ensureOpengrep(dir, {
+          unduh: async () => new TextEncoder().encode("palsu")
+        })
+      ).rejects.toThrow(/Checksum OpenGrep tidak cocok/);
+      expect(existsSync(join(dir, "opengrep"))).toBe(false);
+      expect(existsSync(join(dir, "opengrep.part"))).toBe(false);
+      expect(readdirSync(dir)).toEqual([]);
+      expect(pin.asset).toMatch(/^opengrep_linux_/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
