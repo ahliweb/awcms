@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:78fbe0e9c9a136ba2c480fb7dc8d059d6dbd8010f5d3fde89d2641d7a2275398 -->
+<!-- i18n-source-hash: sha256:1b8664ff25fa7a25328332416340843abd7b9508db5a5a1e95b04c8bfef40265 -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -81,3 +81,13 @@ Kami mengusulkan hal berikut.
 - **Mempertahankan target rps absolut (misalnya "jutaan rps").** Ditolak: tidak bisa diuji tanpa rasio hit dan batas latensi, dan mendorong arsitektur yang dirancang untuk angka yang tidak bisa dibuktikan siapa pun.
 - **Tidak berbuat apa-apa sampai trafik menuntut.** Ditolak: cache tepi baru aktif setelah beban datang, purge tidak bisa meng-invalidasi CDN, dan batasnya belum terukur, sehingga lonjakan nyata pertama akan menjadi uji pertama.
 - **Komputasi di tepi sebagai pengganti cache.** Ditolak untuk halaman publik: komputasi tepi per request ditagih per request dan bukan pengganti cache hit.
+
+## Amandemen 2026-12-01: target origin per node dibuktikan sebagai rps origin pada rasio hit tepi yang dinyatakan
+
+Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini menyatakan ulang cara membuktikan baris **"Origin dinamis, per node"** pada §2, mengikuti keputusan pemilik K19.21 atas [ADR-0172](0172-more-than-one-application-process-per-node-is-supervised-inside-the-image-behind-an-opt-in-count-and-is-gated-on-the-state-that-assumes-one-process.id.md) Q5 (Issue [#1509](https://github.com/ahliweb/awcms/issues/1509)).
+
+- **Alasan.** Pengukuran di balik Konteks 3 ADR-0172 menunjukkan proses saja tidak dapat mencapai 2.000 rps **tanpa cache** pada node 2 vCPU: dua thread memberi plafon sekitar 950 sampai 1.400 tampilan/dtk pada utilisasi 100% (angka LOKAL, satu host yang padat), dan baseline di [`capacity-baseline-2026-11-22.id.md`](../awcms/capacity-baseline-2026-11-22.id.md) hanya mencapai sekitar 15% target tanpa cache. Target yang tidak dapat dipenuhi tanpa cache, dan tidak menyebut keadaan cache saat dipenuhi, bukan NFR yang sah menurut §1.
+- **Target yang dinyatakan ulang.** Angka per node adalah **rps origin per node 2 vCPU pada p95 < 500 ms, diukur dengan cache tepi aktif pada rasio hit tepi yang dinyatakan** (baris halaman publik pada §2 menetapkan batas bawah **>= 99%**; sebuah uji menyebut rasio yang benar-benar terjadi). Angka awal tetap 2.000 rps origin per node 2 vCPU dan tetap nilai "awal" yang direvisi setelah baseline pertama dengan cache aktif (§2). Hubungannya sama dengan di ADR: rps origin = rps tepi x (1 - rasio hit), sehingga angka origin yang sama setara dengan laju tepi sebesar rps origin / (1 - rasio hit) untuk halaman publik yang dapat di-cache.
+- **Angka tanpa cache tetap dilaporkan, tidak digerbangi.** Uji tanpa cache tetap dicatat sebagai **plafon kasus terburuk** terukur (batas cache dingin dan cache dilewati; respons terautentikasi dan ber-scope tenant tetap tidak dapat di-cache menurut §6). Ia bukan lulus/gagal baris ini.
+- **Tidak ada invarian yang dilonggarkan.** Cacheability tetap daftar izin fail-closed per permukaan (§6, ADR-0042). Menaikkan `APP_PROCESS_COUNT` di atas 1 tetap digerbangi ADR-0172 dan bukan pengganti rasio hit maupun penurunan CPU per request.
+- **Tempat perbandingan didokumentasikan.** [`load-testing.id.md`](../awcms/load-testing.id.md) (tabel "Membandingkan dengan ADR-0161") memuat kalimat yang sepadan.
