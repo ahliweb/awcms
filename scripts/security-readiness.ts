@@ -3958,7 +3958,10 @@ export async function pinPolicyExpression(
   return null;
 }
 
-/** `null` when the trigger exists, is enabled, fires BEFORE INSERT OR UPDATE per row, runs the pinned function, and the function body equals the pin. */
+/**
+ * `null` when the trigger exists, is enabled (`tgenabled = 'O'`: it fires under
+ * the default `session_replication_role = origin`; `'R'` ENABLE REPLICA and `'D'`
+ * do not, and `'A'` ALWAYS is not what any pinned guard means), fires BEFORE INSERT OR UPDATE per row, runs the pinned function, and the function body equals the pin. */
 export async function pinTriggerFunction(
   db: Bun.SQL,
   pin: PinnedTrigger
@@ -3974,7 +3977,7 @@ export async function pinTriggerFunction(
         : 1 | 2 | 4 | 16;
   const shapeWant = exactEvents !== null ? 1 | 2 | exactEvents : shapeMask;
   const rows = (await db`
-    SELECT t.tgenabled <> 'D' AS enabled,
+    SELECT t.tgenabled = 'O' AS enabled,
            (t.tgtype & ${shapeMask}) = ${shapeWant} AS shape_ok,
            t.tgfoid = to_regproc(${pin.fn}) AS fn_ok,
            p.prosrc AS body
@@ -4003,6 +4006,127 @@ export async function pinTriggerFunction(
   }
 
   return null;
+}
+
+/**
+ * Issue #1613: the EXACT set of non-internal triggers on a guarded table. A
+ * pinned guard proves one trigger; it does not prove that no other trigger is
+ * ordered after it (BEFORE triggers fire by name) and rewrites `NEW` once the
+ * guard has passed. Every trigger on these tables is listed, so a new one is a
+ * finding until it is reviewed and added here in the migration's own PR.
+ */
+export type PinnedTriggerSet = {
+  table: string;
+  /** Every non-internal trigger the table carries, any order. */
+  triggers: readonly string[];
+};
+
+export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
+  {
+    table: "awcms_email_provider_events",
+    triggers: [
+      "awcms_email_provider_events_delete_floor",
+      "awcms_email_provider_events_guard"
+    ]
+  },
+  {
+    table: "awcms_email_messages",
+    triggers: [
+      "awcms_email_messages_sender_guard",
+      "awcms_email_messages_worker_guard"
+    ]
+  },
+  {
+    table: "awcms_email_sender_policies",
+    triggers: [
+      "awcms_email_sender_policies_guard",
+      "awcms_email_sender_policies_no_delete"
+    ]
+  },
+  {
+    table: "awcms_whatsapp_messages",
+    triggers: [
+      "awcms_whatsapp_messages_sender_guard",
+      "awcms_whatsapp_messages_wake_insert",
+      "awcms_whatsapp_messages_wake_update",
+      "awcms_whatsapp_messages_worker_guard",
+      "awcms_whatsapp_messages_worker_insert_guard"
+    ]
+  },
+  {
+    table: "awcms_whatsapp_webhook_receipts",
+    triggers: ["awcms_whatsapp_webhook_receipts_clock"]
+  },
+  {
+    table: "awcms_whatsapp_service_windows",
+    triggers: ["awcms_whatsapp_service_windows_clock"]
+  },
+  {
+    table: "awcms_social_publish_jobs",
+    triggers: [
+      "awcms_social_publish_jobs_dedupe_flag_guard",
+      "awcms_social_publish_jobs_guard",
+      "awcms_social_publish_jobs_insert_guard",
+      "awcms_social_publish_jobs_terminal_stamp"
+    ]
+  },
+  {
+    table: "awcms_social_publications",
+    triggers: [
+      "awcms_social_publications_snapshot_guard",
+      "awcms_social_publications_terminal_stamp"
+    ]
+  },
+  {
+    table: "awcms_identities",
+    triggers: ["awcms_identities_principal_link_once"]
+  },
+  {
+    table: "awcms_channel_provider_risk_acknowledgements",
+    triggers: ["awcms_channel_provider_risk_acks_guard"]
+  },
+  {
+    table: "awcms_channel_accounts",
+    triggers: [
+      "awcms_channel_accounts_access_mode_guard",
+      "awcms_channel_accounts_claim_basis_guard",
+      "awcms_channel_accounts_identity_guard",
+      "awcms_channel_accounts_risk_ack_guard"
+    ]
+  }
+];
+
+/** `null` when the table's non-internal triggers are exactly the pinned set, all `ENABLE`d (`tgenabled = 'O'`); else a finding. A missing table is not this pin's finding (its own pins report it). */
+export async function pinTriggerSet(
+  db: Bun.SQL,
+  pin: PinnedTriggerSet
+): Promise<string | null> {
+  const rows = (await db`
+    SELECT t.tgname::text AS name, t.tgenabled::text AS enabled
+    FROM pg_trigger t
+    WHERE t.tgrelid = to_regclass(${pin.table}) AND NOT t.tgisinternal
+  `) as { name: string; enabled: string }[];
+  const unexpected = rows
+    .filter((row) => !pin.triggers.includes(row.name))
+    .map((row) => row.name)
+    .sort();
+  const notEnabled = rows
+    .filter((row) => pin.triggers.includes(row.name) && row.enabled !== "O")
+    .map((row) => `${row.name} (tgenabled ${row.enabled})`)
+    .sort();
+
+  if (unexpected.length === 0 && notEnabled.length === 0) return null;
+
+  const parts: string[] = [];
+
+  if (unexpected.length > 0) {
+    parts.push(`unreviewed trigger(s) ${unexpected.join(", ")}`);
+  }
+  if (notEnabled.length > 0) {
+    parts.push(`not firing under origin: ${notEnabled.join(", ")}`);
+  }
+
+  return `${pin.table} trigger set differs from the reviewed one: ${parts.join("; ")} (a later-ordered trigger can rewrite NEW after a pinned guard passed)`;
 }
 
 class RollbackProbe extends Error {}
@@ -8577,7 +8701,7 @@ export async function checkWorkerSetupRoleGrants(
             SELECT 1 FROM pg_trigger t
             WHERE t.tgrelid = to_regclass('awcms_identities')
               AND t.tgname = 'awcms_identities_principal_link_once'
-              AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+              AND NOT t.tgisinternal AND t.tgenabled = 'O'
           ) AS has_trigger,
           EXISTS (
             SELECT 1 FROM pg_policy p
@@ -9218,6 +9342,14 @@ export async function checkWorkerSetupRoleGrants(
       if (!tokenProbe.ran) skippedProbes.push("social token role (sql/479)");
     }
 
+    // Issue #1613: the trigger SET of every guarded table is exact, and every
+    // member fires under the default session_replication_role.
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
     // Issue #1160 audit L3: the two triggers that make an email sender snapshot
     // mean something (sql/346), pinned like the sql/340 risk-ack triggers. Without
     // the first a queued message could be re-pointed at another sender, carry a
@@ -9230,7 +9362,7 @@ export async function checkWorkerSetupRoleGrants(
           SELECT 1 FROM pg_trigger t
           WHERE t.tgrelid = to_regclass('awcms_email_messages')
             AND t.tgname = 'awcms_email_messages_sender_guard'
-            AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+            AND NOT t.tgisinternal AND t.tgenabled = 'O'
             AND (t.tgtype & 2) = 2 AND (t.tgtype & 1) = 1
             AND (t.tgtype & 4) = 4 AND (t.tgtype & 16) = 16
             AND t.tgfoid = to_regproc('awcms_email_messages_sender_guard')
@@ -9241,7 +9373,7 @@ export async function checkWorkerSetupRoleGrants(
           SELECT 1 FROM pg_trigger t
           WHERE t.tgrelid = to_regclass('awcms_email_sender_policies')
             AND t.tgname = 'awcms_email_sender_policies_no_delete'
-            AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+            AND NOT t.tgisinternal AND t.tgenabled = 'O'
             AND (t.tgtype & 2) = 2 AND (t.tgtype & 1) = 1
             AND (t.tgtype & 8) = 8
             AND t.tgfoid = to_regproc('awcms_email_sender_policies_no_delete')
@@ -9275,7 +9407,7 @@ export async function checkWorkerSetupRoleGrants(
           SELECT 1 FROM pg_trigger t
           WHERE t.tgrelid = to_regclass('awcms_channel_accounts')
             AND t.tgname = 'awcms_channel_accounts_risk_ack_guard'
-            AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+            AND NOT t.tgisinternal AND t.tgenabled = 'O'
             AND (t.tgtype & 2) = 2 AND (t.tgtype & 1) = 1
             AND (t.tgtype & 4) = 4 AND (t.tgtype & 16) = 16
             AND t.tgfoid = to_regproc('awcms_channel_accounts_risk_ack_guard')
@@ -9286,7 +9418,7 @@ export async function checkWorkerSetupRoleGrants(
           SELECT 1 FROM pg_trigger t
           WHERE t.tgrelid = to_regclass('awcms_channel_provider_risk_acknowledgements')
             AND t.tgname = 'awcms_channel_provider_risk_acks_guard'
-            AND NOT t.tgisinternal AND t.tgenabled <> 'D'
+            AND NOT t.tgisinternal AND t.tgenabled = 'O'
             AND (t.tgtype & 2) = 2 AND (t.tgtype & 1) = 1
             AND (t.tgtype & 4) = 4 AND (t.tgtype & 8) = 8
             AND (t.tgtype & 16) = 16
