@@ -31,8 +31,11 @@
 --         `provider_refresh_token` = the `refresh_secret_id`, of an `active`
 --         or `expired` social connection.
 --     Never a webhook secret, bot token, API token or device key, never a
---     WhatsApp, Mailketing or Telegram credential, never an unreferenced row,
---     never a token reached through the wrong column.
+--     WhatsApp, Mailketing or Telegram credential, never a token reached
+--     through the wrong column. The one unreferenced token row it sees is a
+--     token THIS transaction created (`created_by IS NULL`, `created_at =
+--     now()`), which it needs to point a connection at it (security audit
+--     M1, below).
 --   * the tenant list and the module switches (the per-tenant job loop).
 --   * NOTHING of `awcms_channel_accounts` or its capabilities: the role runs no
 --     operator action and sees no account list (ADR-0174 "No ambient
@@ -52,7 +55,6 @@
 --     (column grant), only on rows it can see, never moving a row out of its
 --     own view (WITH CHECK mirrors USING), and only along the legal
 --     transitions, enforced by the BEFORE UPDATE trigger below:
---       pending -> pending (clear the code reference, nothing else),
 --       pending -> active (hand-off erased, an access token pointed to),
 --       pending -> failed (hand-off erased, no token),
 --       active  -> active (lease, refresh, swap; scopes and issue time fixed),
@@ -60,12 +62,31 @@
 --     `expired`, `failed` and `revoked` are terminal for this role. The trigger
 --     also refuses any change of tenant, provider, auth mode, business scope,
 --     `connected_by`, state reference, external subject id, label, revocation
---     stamp or creation stamp, a version jump other than +1, and an
---     `updated_at` other than the transaction clock.
+--     stamp or creation stamp; it requires the version to move by exactly
+--     one and `updated_at` to be the transaction clock (audit L3); it bounds
+--     `expires_at` and `refresh_expires_at` to one year ahead, a newly written
+--     `issued_at` to the present, and a lease to two hours; an activation
+--     records only scopes the OAuth state requested, with the matching
+--     `scope_list_hash`. The code reference of a pending connection clears
+--     itself when its ciphertext is deleted (sql/478), so the role makes no
+--     `pending -> pending` update at all.
+--   * Security audit M1 (proved before the fix: the role pointed a live
+--     social connection at a WhatsApp Cloud token of the same purpose and
+--     read its ciphertext, and the dispatcher's view followed the pointer):
+--     a NEW `access_secret_id` / `refresh_secret_id` may name only a secret of
+--     the matching purpose that this transaction created, with no
+--     `created_by`, and sql/478's unique indexes keep two connections from
+--     sharing one. A credential of any other connection or account was
+--     created by an earlier transaction and is refused.
 --   * No INSERT of a connection (the per-Page rows of ADR-0174 section 2 are
 --     slice S2, reviewed with the exchange job), no write of an account, no
---     UPDATE of a secret (the refresh swap of section 4 inserts the new
---     ciphertext and deletes the old one; slice S3).
+--     UPDATE of a secret. The refresh swap of ADR-0174 section 4 is slice S3,
+--     and it cannot be "insert + delete" as written: the old token is still
+--     referenced while it is live (the foreign key refuses the delete), and
+--     once the pointer moves the old row is no longer visible to the role, so
+--     it would be orphaned. S3 must design the swap (for example an
+--     `ON DELETE SET NULL` delete-first order or a reviewed definer) with its
+--     own review.
 --
 -- Every policy is pinned to its EXACT canonical expression and probed
 -- behaviourally in a rolled-back transaction by `security:readiness`.
@@ -129,12 +150,16 @@ GRANT UPDATE (
 ) ON awcms_channel_provider_connections TO awcms_social_token;
 
 -- `eraseHandoffSecrets` joins the state for its PKCE verifier reference.
-GRANT SELECT (id, tenant_id, pkce_secret_id)
+-- `requested_scopes`: the transition guard bounds the granted scopes of an
+-- activation by what the person was asked for.
+GRANT SELECT (id, tenant_id, pkce_secret_id, requested_scopes)
   ON awcms_channel_oauth_states TO awcms_social_token;
 
 -- The secret store's `resolve`, `put` and `remove`. No UPDATE: `replace` is
--- not this role's (slice S3 swaps by insert + delete).
-GRANT SELECT (id, tenant_id, purpose, ciphertext)
+-- not this role's (the S3 swap is still to be designed, see above).
+-- `created_by` and `created_at`: the transition guard admits a new token
+-- pointer only to a secret this transaction created (security audit M1).
+GRANT SELECT (id, tenant_id, purpose, ciphertext, created_by, created_at)
   ON awcms_channel_secrets TO awcms_social_token;
 GRANT INSERT (id, tenant_id, purpose, ciphertext, key_id, created_by)
   ON awcms_channel_secrets TO awcms_social_token;
@@ -265,6 +290,11 @@ CREATE POLICY awcms_channel_secrets_social_token_read
           )
       )
     )
+    OR (
+      purpose IN ('provider_access_token', 'provider_refresh_token')
+      AND created_by IS NULL
+      AND created_at = now()
+    )
   );
 
 DROP POLICY IF EXISTS awcms_channel_secrets_social_token_insert
@@ -344,6 +374,11 @@ CREATE POLICY awcms_channel_secrets_social_token_delete
           )
       )
     )
+    OR (
+      purpose IN ('provider_access_token', 'provider_refresh_token')
+      AND created_by IS NULL
+      AND created_at = now()
+    )
   );
 
 -- ---------------------------------------------------------------------------
@@ -352,13 +387,24 @@ CREATE POLICY awcms_channel_secrets_social_token_delete
 -- clears a deleted code reference) is unaffected.
 -- ---------------------------------------------------------------------------
 
+-- Security audit M1 (the two pointer checks below): a NEW token pointer may
+-- name only a secret of the matching purpose that THIS transaction created (no
+-- operator stamp, created at the transaction clock, a column the role cannot
+-- write). An existing credential of any other connection or account was
+-- created by an earlier transaction and is refused; the unique indexes of
+-- sql/478 keep two connections from sharing one.
 CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
+DECLARE
+  v_requested text[];
 BEGIN
-  IF current_user <> 'awcms_social_token' THEN
+  IF NOT pg_has_role(current_user, 'awcms_social_token', 'USAGE')
+     OR EXISTS (
+       SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper
+     ) THEN
     RETURN NEW;
   END IF;
 
@@ -378,43 +424,77 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  IF NEW.version IS DISTINCT FROM OLD.version
-     AND NEW.version IS DISTINCT FROM OLD.version + 1 THEN
-    RAISE EXCEPTION 'the social token role moves a connection version by one'
+  IF NEW.version IS DISTINCT FROM OLD.version + 1
+     OR NEW.updated_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'the social token role moves a connection version by exactly one and stamps the transaction clock'
       USING ERRCODE = '23514';
   END IF;
 
-  IF NEW.updated_at IS DISTINCT FROM OLD.updated_at
-     AND NEW.updated_at IS DISTINCT FROM now() THEN
-    RAISE EXCEPTION 'the social token role stamps updated_at with the transaction clock'
+  IF (NEW.expires_at IS NOT NULL AND NEW.expires_at > now() + interval '1 year')
+     OR (NEW.refresh_expires_at IS NOT NULL
+         AND NEW.refresh_expires_at > now() + interval '1 year')
+     OR (NEW.issued_at IS NOT NULL
+         AND NEW.issued_at IS DISTINCT FROM OLD.issued_at
+         AND (NEW.issued_at > now() + interval '5 minutes'
+              OR NEW.issued_at < now() - interval '1 hour'))
+     OR (NEW.refresh_lease_until IS NOT NULL
+         AND NEW.refresh_lease_until > now() + interval '2 hours') THEN
+    RAISE EXCEPTION 'the social token role writes a time outside its bounds'
       USING ERRCODE = '23514';
   END IF;
 
-  IF OLD.grant_state = 'pending' AND NEW.grant_state = 'pending' THEN
-    IF (NEW.pending_code_secret_id IS NOT NULL
-        AND NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id)
-       OR NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id
-       OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id
-       OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes
-       OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash
-       OR NEW.issued_at IS DISTINCT FROM OLD.issued_at
-       OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
-       OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at
-       OR NEW.refresh_lease_until IS DISTINCT FROM OLD.refresh_lease_until
-       OR NEW.refresh_failure_count IS DISTINCT FROM OLD.refresh_failure_count THEN
-      RAISE EXCEPTION 'the social token role only clears the hand-off of a pending connection'
-        USING ERRCODE = '23514';
-    END IF;
-  ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN
+  IF NEW.access_secret_id IS NOT NULL
+     AND NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id
+     AND NOT EXISTS (
+       SELECT 1 FROM awcms_channel_secrets s
+       WHERE s.tenant_id = NEW.tenant_id
+         AND s.id = NEW.access_secret_id
+         AND s.purpose = 'provider_access_token'
+         AND s.created_by IS NULL
+         AND s.created_at = now()
+     ) THEN
+    RAISE EXCEPTION 'the social token role points a connection only at an access token it just stored'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.refresh_secret_id IS NOT NULL
+     AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id
+     AND NOT EXISTS (
+       SELECT 1 FROM awcms_channel_secrets s
+       WHERE s.tenant_id = NEW.tenant_id
+         AND s.id = NEW.refresh_secret_id
+         AND s.purpose = 'provider_refresh_token'
+         AND s.created_by IS NULL
+         AND s.created_at = now()
+     ) THEN
+    RAISE EXCEPTION 'the social token role points a connection only at a refresh token it just stored'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN
     IF NEW.pending_code_secret_id IS NOT NULL
        OR NEW.access_secret_id IS NULL THEN
       RAISE EXCEPTION 'the social token role activates a grant only with its hand-off erased and an access token'
         USING ERRCODE = '23514';
     END IF;
+
+    SELECT st.requested_scopes INTO v_requested
+    FROM awcms_channel_oauth_states st
+    WHERE st.tenant_id = OLD.tenant_id AND st.id = OLD.oauth_state_id;
+
+    IF NOT (NEW.granted_scopes <@ COALESCE(v_requested, '{}'::text[]))
+       OR NEW.scope_list_hash IS DISTINCT FROM
+          'sha256:' || encode(sha256(convert_to(
+            array_to_string(NEW.granted_scopes, ' '), 'UTF8')), 'hex') THEN
+      RAISE EXCEPTION 'the social token role records only scopes the person was asked for'
+        USING ERRCODE = '23514';
+    END IF;
   ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'failed' THEN
     IF NEW.pending_code_secret_id IS NOT NULL
        OR NEW.access_secret_id IS NOT NULL
-       OR NEW.refresh_secret_id IS NOT NULL THEN
+       OR NEW.refresh_secret_id IS NOT NULL
+       OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes
+       OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash THEN
       RAISE EXCEPTION 'the social token role fails a grant only with its hand-off erased and no token'
         USING ERRCODE = '23514';
     END IF;

@@ -151,9 +151,11 @@ async function seedHandoff(
   const state = (await admin`
     INSERT INTO awcms_channel_oauth_states
       (tenant_id, provider, state_hash, initiated_by, pkce_secret_id,
-       redirect_uri_hash, expires_at, consumed_at)
+       redirect_uri_hash, requested_scopes, expires_at, consumed_at)
     VALUES (${tenantId}, ${provider}, ${hash((stateSeq += 1))}, ${ACTOR},
-            ${pkceId}, ${hash(999)}, now() + interval '10 minutes', now())
+            ${pkceId}, ${hash(999)},
+            ARRAY['pages_manage_posts', 'pages_read_engagement'],
+            now() + interval '10 minutes', now())
     RETURNING id
   `) as { id: string }[];
   const connection = (await admin`
@@ -349,11 +351,11 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         {
           accessToken: "EAAG-page-token",
           refreshToken: "refresh-token",
-          expiresAt: new Date("2031-08-01T00:00:00Z"),
+          expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000),
           refreshExpiresAt: null,
           grantedScopes: ["pages_manage_posts"]
         },
-        NOW
+        new Date()
       )
     );
 
@@ -396,7 +398,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
 
     // The lease and a transient refresh failure, as the role.
     const lease = await asRole(TENANT_A, (tx) =>
-      acquireRefreshLease(tx, TENANT_A, handoff.connectionId, NOW)
+      acquireRefreshLease(tx, TENANT_A, handoff.connectionId, new Date())
     );
 
     expect(lease.acquired).toBe(true);
@@ -408,7 +410,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         handoff.connectionId,
         lease.acquired ? lease.leaseVersion : -1,
         { permanent: false },
-        NOW
+        new Date()
       )
     );
 
@@ -512,11 +514,30 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         "grant_state = 'revoked', access_secret_id = NULL, refresh_secret_id = NULL"
       ],
       ["active -> pending", live.connectionId, "grant_state = 'pending'"],
-      ["a version jump", live.connectionId, "version = version + 7"],
+      [
+        "a version jump",
+        live.connectionId,
+        "version = version + 7, updated_at = now()"
+      ],
+      [
+        "no version step (audit L3)",
+        live.connectionId,
+        "refresh_failure_count = 1, updated_at = now()"
+      ],
+      [
+        "an expiry ten years ahead (audit L3)",
+        live.connectionId,
+        "expires_at = now() + interval '10 years'"
+      ],
+      [
+        "a refresh lease parked for a week (audit L3)",
+        live.connectionId,
+        "refresh_lease_until = now() + interval '7 days'"
+      ],
       [
         "a forged updated_at",
         live.connectionId,
-        "updated_at = '2000-01-01T00:00:00Z'"
+        "version = version + 1, updated_at = '2000-01-01T00:00:00Z'"
       ],
       [
         "a live grant losing its access token",
@@ -529,11 +550,17 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         "granted_scopes = ARRAY['ads_management']"
       ]
     ] as const) {
+      // Each carries a legitimate version step and clock, so the refusal is
+      // the control named in the label, not the version rule.
+      const stamped = /version|updated_at/.test(set)
+        ? set
+        : `${set}, version = version + 1, updated_at = now()`;
+
       expect(
         await sqlState(() =>
           asRole(TENANT_A, (tx) =>
             tx.unsafe(
-              `UPDATE awcms_channel_provider_connections SET ${set} WHERE id = $1`,
+              `UPDATE awcms_channel_provider_connections SET ${stamped} WHERE id = $1`,
               [id]
             )
           )
@@ -607,6 +634,211 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     expect(result.status, result.evidence).toBe("pass");
     expect(result.evidence).toContain(ROLE);
     expect(result.evidence).not.toContain("WARNING");
+  });
+
+  describe("security audit M1: the role cannot widen its own view through a token pointer", () => {
+    test("pointing a live social connection at a WhatsApp token, then reading it, is refused", async () => {
+      const live = await seedLive(TENANT_A);
+      const other = await seedLive(TENANT_A, { provider: "instagram" });
+      const whatsapp = await seedLive(TENANT_A, { provider: "whatsapp_cloud" });
+      const numberToken = await putSecret(
+        TENANT_A,
+        "provider_access_token",
+        "EAAG-whatsapp-number"
+      );
+
+      await getAdminSql()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, secret_id)
+        VALUES (${TENANT_A}, 'whatsapp_cloud', 'phone_number', '628111473',
+                'WA', 'oauth2', 'connected', ${numberToken})
+      `;
+
+      for (const [label, set] of [
+        [
+          "a WhatsApp connection's access token",
+          `access_secret_id = '${whatsapp.accessId}'`
+        ],
+        [
+          "a WhatsApp connection's refresh token",
+          `refresh_secret_id = '${whatsapp.refreshId}'`
+        ],
+        [
+          "a WhatsApp number's own token",
+          `access_secret_id = '${numberToken}'`
+        ],
+        [
+          "another social connection's token",
+          `access_secret_id = '${other.accessId}'`
+        ]
+      ] as const) {
+        expect(
+          await sqlState(() =>
+            asRole(TENANT_A, (tx) =>
+              tx.unsafe(
+                `UPDATE awcms_channel_provider_connections SET ${set}, version = version + 1, updated_at = now() WHERE id = $1`,
+                [live.connectionId]
+              )
+            )
+          ),
+          label
+        ).toBe("23514");
+      }
+
+      const read = await asRole(
+        TENANT_A,
+        (tx) => tx`
+        SELECT id FROM awcms_channel_secrets
+        WHERE id IN (${whatsapp.accessId}, ${whatsapp.refreshId}, ${numberToken})
+      `
+      );
+
+      expect(read).toEqual([]);
+
+      const pointer = (await getAdminSql()`
+        SELECT access_secret_id, refresh_secret_id
+        FROM awcms_channel_provider_connections WHERE id = ${live.connectionId}
+      `) as { access_secret_id: string; refresh_secret_id: string }[];
+
+      expect(pointer[0]).toEqual({
+        access_secret_id: live.accessId,
+        refresh_secret_id: live.refreshId
+      });
+      expect(await probeSocialDispatchSecretVisibility(getAdminSql())).toEqual({
+        ran: true
+      });
+    });
+
+    test("a token the role stores in the same transaction is the only pointer target", async () => {
+      const live = await seedLive(TENANT_A);
+      const fresh = await asRole(TENANT_A, async (tx) => {
+        const stored = await store.put(tx, {
+          tenantId: TENANT_A,
+          purpose: "provider_access_token",
+          plaintext: "EAAG-rotated",
+          createdBy: null
+        });
+
+        await tx`
+          UPDATE awcms_channel_provider_connections
+          SET access_secret_id = ${stored.secretId},
+              version = version + 1, updated_at = now()
+          WHERE id = ${live.connectionId}
+        `;
+
+        return stored.secretId;
+      });
+
+      // Stored in an EARLIER transaction: no longer a valid target.
+      const stale = await putSecret(TENANT_A, "provider_access_token", "x");
+      const late = await asRole(TENANT_A, async (tx) => {
+        const stored = await store.put(tx, {
+          tenantId: TENANT_A,
+          purpose: "provider_access_token",
+          plaintext: "EAAG-late",
+          createdBy: null
+        });
+
+        return stored.secretId;
+      });
+
+      expect(fresh).toBeTruthy();
+      for (const id of [stale, late]) {
+        expect(
+          await sqlState(() =>
+            asRole(
+              TENANT_A,
+              (tx) => tx`
+              UPDATE awcms_channel_provider_connections
+              SET access_secret_id = ${id}, version = version + 1, updated_at = now()
+              WHERE id = ${live.connectionId}
+            `
+            )
+          )
+        ).toBe("23514");
+      }
+    });
+
+    test("an activation records only requested scopes with their hash", async () => {
+      const handoff = await seedHandoff(TENANT_A);
+
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            activateConnectionGrant(
+              tx,
+              store,
+              TENANT_A,
+              handoff.connectionId,
+              {
+                accessToken: "EAAG-wide",
+                refreshToken: null,
+                expiresAt: null,
+                refreshExpiresAt: null,
+                grantedScopes: ["pages_manage_posts", "ads_management"]
+              },
+              new Date()
+            )
+          )
+        )
+      ).toBe("23514");
+    });
+
+    test("two connections cannot share one credential (unique index), and the migration names an existing duplicate", async () => {
+      const live = await seedLive(TENANT_A);
+
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+          INSERT INTO awcms_channel_provider_connections
+            (tenant_id, provider, auth_mode, grant_state, access_secret_id)
+          VALUES (${TENANT_A}, 'facebook', 'oauth2', 'active', ${live.accessId})
+        `
+        )
+      ).toBe("23505");
+
+      const text = await Bun.file(
+        "sql/478_awcms_channel_connection_external_subject.sql"
+      ).text();
+      const from = text.indexOf("DO $$\nDECLARE\n  v_access bigint;");
+      const to = text.indexOf("END\n$$;", from) + "END\n$$;".length;
+      const precheck = text.slice(from, to);
+
+      expect(precheck).toContain("shared by more than one provider connection");
+
+      try {
+        // The harness database (the readiness helpers above check the schema
+        // only; this one needs the seeded tenant), always rolled back.
+        await getAdminSql().begin(async (tx) => {
+          await tx.unsafe(
+            "DROP INDEX awcms_channel_provider_connections_access_secret_unique"
+          );
+          await tx`
+            INSERT INTO awcms_channel_provider_connections
+              (tenant_id, provider, auth_mode, grant_state, access_secret_id)
+            VALUES (${TENANT_A}, 'facebook', 'oauth2', 'active', ${live.accessId})
+          `;
+
+          let message = "";
+
+          try {
+            await tx.savepoint((sp) => sp.unsafe(precheck));
+          } catch (error) {
+            message = error instanceof Error ? error.message : String(error);
+          }
+
+          expect(message).toContain(
+            "1 access and 0 refresh credential(s) are shared by more than one provider connection"
+          );
+          throw new Error("rollback");
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "rollback") {
+          throw error;
+        }
+      }
+    });
   });
 
   describe("readiness pins every new control exactly (mutations FAIL, restore passes)", () => {
@@ -761,6 +993,26 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         `ALTER ROLE ${ROLE} SET transaction_timeout = '30s'`
       ],
       [
+        "the access-token unique index dropped (M1)",
+        "DROP INDEX awcms_channel_provider_connections_access_secret_unique",
+        "CREATE UNIQUE INDEX awcms_channel_provider_connections_access_secret_unique ON awcms_channel_provider_connections (tenant_id, access_secret_id) WHERE access_secret_id IS NOT NULL"
+      ],
+      [
+        "the refresh-token unique index widened to a non-unique one (M1)",
+        "DROP INDEX awcms_channel_provider_connections_refresh_secret_unique; CREATE INDEX awcms_channel_provider_connections_refresh_secret_unique ON awcms_channel_provider_connections (tenant_id, refresh_secret_id) WHERE refresh_secret_id IS NOT NULL",
+        "DROP INDEX awcms_channel_provider_connections_refresh_secret_unique; CREATE UNIQUE INDEX awcms_channel_provider_connections_refresh_secret_unique ON awcms_channel_provider_connections (tenant_id, refresh_secret_id) WHERE refresh_secret_id IS NOT NULL"
+      ],
+      [
+        "the guard set to fire only in replica mode (L1)",
+        "ALTER TABLE awcms_channel_provider_connections ENABLE REPLICA TRIGGER awcms_channel_provider_connections_social_token_guard",
+        "ALTER TABLE awcms_channel_provider_connections ENABLE TRIGGER awcms_channel_provider_connections_social_token_guard"
+      ],
+      [
+        "an unreviewed BEFORE UPDATE trigger on the connections (L1)",
+        "CREATE TRIGGER awcms_channel_provider_connections_zz_extra BEFORE UPDATE ON awcms_channel_provider_connections FOR EACH ROW EXECUTE FUNCTION awcms_channel_provider_connections_identity_guard()",
+        "DROP TRIGGER awcms_channel_provider_connections_zz_extra ON awcms_channel_provider_connections"
+      ],
+      [
         "an extra policy naming the role",
         `CREATE POLICY awcms_channel_accounts_social_token_extra ON awcms_channel_accounts AS RESTRICTIVE FOR SELECT TO ${ROLE} USING (true)`,
         "DROP POLICY awcms_channel_accounts_social_token_extra ON awcms_channel_accounts"
@@ -775,6 +1027,40 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
         expect(outcome.restored, `${label} restored`).toBe("pass");
       });
     }
+
+    test("WITHOUT the M1 fix (no pointer checks, no unique indexes) the probe's M1 canaries go red", async () => {
+      const original = await Bun.file(ROLE_FILE).text();
+      const from = original.indexOf(
+        "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
+      );
+      const to = original.indexOf("$function$;", from) + "$function$;".length;
+      const create = original.slice(from, to);
+      const a = create.indexOf("  IF NEW.access_secret_id IS NOT NULL");
+      const b = create.indexOf(
+        "  IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active'"
+      );
+
+      expect(a).toBeGreaterThan(0);
+      expect(b).toBeGreaterThan(a);
+
+      const unfixed = create.slice(0, a) + create.slice(b);
+      const indexes =
+        "CREATE UNIQUE INDEX awcms_channel_provider_connections_access_secret_unique ON awcms_channel_provider_connections (tenant_id, access_secret_id) WHERE access_secret_id IS NOT NULL; CREATE UNIQUE INDEX awcms_channel_provider_connections_refresh_secret_unique ON awcms_channel_provider_connections (tenant_id, refresh_secret_id) WHERE refresh_secret_id IS NOT NULL";
+      const outcome = await readinessAround(
+        `DROP INDEX awcms_channel_provider_connections_access_secret_unique; DROP INDEX awcms_channel_provider_connections_refresh_secret_unique; ${unfixed}`,
+        `${create} ${indexes}`
+      );
+      const joined = outcome.probeFindings.join(" | ");
+
+      expect(outcome.broken.status).toBe("fail");
+      expect(joined).toContain(
+        "point a social connection at a WhatsApp connection's token"
+      );
+      expect(joined).toContain(
+        "point a social connection at a WhatsApp number's own token"
+      );
+      expect(outcome.restored).toBe("pass");
+    });
 
     test("a hollowed transition guard FAILS readiness, by the pin and by the probe", async () => {
       const original = await Bun.file(ROLE_FILE).text();

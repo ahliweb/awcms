@@ -58,8 +58,10 @@ export async function probeSocialTokenRole(
       const secret = async (tenantId: string, purpose: string) =>
         (
           (await tx`
-            INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
-            VALUES (${tenantId}, ${purpose}, ${ENVELOPE}, 'probe')
+            INSERT INTO awcms_channel_secrets
+              (tenant_id, purpose, ciphertext, key_id, created_at)
+            VALUES (${tenantId}, ${purpose}, ${ENVELOPE}, 'probe',
+                    now() - interval '1 minute')
             RETURNING id
           `) as { id: string }[]
         )[0]!.id;
@@ -123,6 +125,30 @@ export async function probeSocialTokenRole(
         "active",
         { access: whatsappAccess }
       );
+      // A WhatsApp Cloud number's OWN token (account `secret_id`), the shape
+      // security audit M1 aimed a social connection at.
+      const whatsappAccountToken = await secret(
+        tenantA,
+        "provider_access_token"
+      );
+
+      await tx`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, secret_id)
+        VALUES (${tenantA}, 'whatsapp_cloud', 'phone_number',
+                ${`probe-${crypto.randomUUID()}`}, 'probe', 'oauth2',
+                'connected', ${whatsappAccountToken})
+      `;
+
+      const whatsappRefresh = await secret(tenantA, "provider_refresh_token");
+
+      await tx`
+        UPDATE awcms_channel_provider_connections
+        SET refresh_secret_id = ${whatsappRefresh}
+        WHERE id = ${whatsappLive}
+      `;
+
       const unreferencedAccess = await secret(tenantA, "provider_access_token");
       const botToken = await secret(tenantA, "bot_token");
       const webhookSecret = await secret(tenantA, "webhook_signing_secret");
@@ -146,6 +172,8 @@ export async function probeSocialTokenRole(
         "the token of an active -> failed connection": failedAccess,
         "a WhatsApp pending code": whatsappCode,
         "a WhatsApp access token": whatsappAccess,
+        "a WhatsApp number's own token": whatsappAccountToken,
+        "a WhatsApp refresh token": whatsappRefresh,
         "an unreferenced access token": unreferencedAccess,
         "a bot token": botToken,
         "a webhook signing secret": webhookSecret,
@@ -188,6 +216,10 @@ export async function probeSocialTokenRole(
       // Writes that must be refused: either no row is affected (a USING
       // policy hides it) or the statement fails (a WITH CHECK policy, a
       // trigger or a missing grant); each in a savepoint so the probe goes on.
+      // Audit L5: only the refusals the controls raise count as a refusal
+      // (privilege or RLS 42501, the guard 23514, a unique index 23505); any
+      // other error (a broken fixture, a missing column) is a finding, so a
+      // probe that fails for the wrong reason cannot pass.
       const refused = async (
         what: string,
         run: (sp: Bun.SQL) => Promise<unknown[]>
@@ -196,8 +228,14 @@ export async function probeSocialTokenRole(
           const rows = await tx.savepoint((sp) => run(sp));
 
           if (rows.length > 0) findings.push(`the token role could ${what}`);
-        } catch {
-          // Refused by the database: the expectation.
+        } catch (error) {
+          const state = String((error as { errno?: unknown }).errno ?? "");
+
+          if (!["42501", "23514", "23505"].includes(state)) {
+            findings.push(
+              `the attempt to ${what} failed for an unexpected reason (SQLSTATE ${state || "none"}); the control is unproven`
+            );
+          }
         }
       };
 
@@ -226,7 +264,8 @@ export async function probeSocialTokenRole(
       await refused(
         "revive an expired grant",
         (sp) => sp`
-        UPDATE awcms_channel_provider_connections SET grant_state = 'active'
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'active', version = version + 1, updated_at = now()
         WHERE id IN (SELECT id FROM awcms_channel_provider_connections
                      WHERE grant_state = 'expired')
         RETURNING id
@@ -235,7 +274,8 @@ export async function probeSocialTokenRole(
       await refused(
         "revive a failed grant",
         (sp) => sp`
-        UPDATE awcms_channel_provider_connections SET grant_state = 'active'
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'active', version = version + 1, updated_at = now()
         WHERE id = ${failed} RETURNING id
       `
       );
@@ -244,7 +284,7 @@ export async function probeSocialTokenRole(
         (sp) => sp`
         UPDATE awcms_channel_provider_connections
         SET grant_state = 'revoked', access_secret_id = NULL,
-            refresh_secret_id = NULL
+            refresh_secret_id = NULL, version = version + 1, updated_at = now()
         WHERE id = ${live} RETURNING id
       `
       );
@@ -252,7 +292,8 @@ export async function probeSocialTokenRole(
         "activate a pending grant whose hand-off is not erased",
         (sp) => sp`
         UPDATE awcms_channel_provider_connections
-        SET grant_state = 'active', access_secret_id = ${liveAccess}
+        SET grant_state = 'active', access_secret_id = ${liveAccess},
+            version = version + 1, updated_at = now()
         WHERE id = ${pending} RETURNING id
       `
       );
@@ -260,7 +301,8 @@ export async function probeSocialTokenRole(
         "change a live grant's scopes",
         (sp) => sp`
         UPDATE awcms_channel_provider_connections
-        SET granted_scopes = ARRAY['pages_manage_posts', 'ads_management']
+        SET granted_scopes = ARRAY['pages_manage_posts', 'ads_management'],
+            version = version + 1, updated_at = now()
         WHERE id = ${live} RETURNING id
       `
       );
@@ -271,6 +313,75 @@ export async function probeSocialTokenRole(
         WHERE id = ${live} RETURNING id
       `
       );
+      // Security audit M1: aim a live social connection at a credential that
+      // is not its own, then read it. Every pointer target below exists and
+      // has the right purpose; only freshness and uniqueness refuse it.
+      for (const [what, set] of [
+        [
+          "point a social connection at a WhatsApp connection's token",
+          { access: whatsappAccess }
+        ],
+        [
+          "point a social connection at a WhatsApp number's own token",
+          { access: whatsappAccountToken }
+        ],
+        [
+          "point a social connection at an unreferenced token",
+          { access: unreferencedAccess }
+        ],
+        [
+          "point a social connection at a WhatsApp refresh token",
+          { refresh: whatsappRefresh }
+        ],
+        [
+          "point a social connection at another social connection's token",
+          { access: expiredAccess }
+        ]
+      ] as const) {
+        await refused(what, async (sp) => {
+          const moved = (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET access_secret_id = ${"access" in set ? set.access : liveAccess},
+                refresh_secret_id = ${"refresh" in set ? set.refresh : liveRefresh},
+                version = version + 1, updated_at = now()
+            WHERE id = ${live} RETURNING id
+          `) as unknown[];
+          const target = "access" in set ? set.access : set.refresh;
+          const read = (await sp`
+            SELECT ciphertext FROM awcms_channel_secrets WHERE id = ${target}
+          `) as unknown[];
+
+          return moved.length > 0 || read.length > 0 ? [what] : [];
+        });
+      }
+
+      await refused(
+        "set an expiry ten years ahead",
+        (sp) => sp`
+        UPDATE awcms_channel_provider_connections
+        SET expires_at = now() + interval '10 years',
+            version = version + 1, updated_at = now()
+        WHERE id = ${live} RETURNING id
+      `
+      );
+      await refused(
+        "park a refresh lease for a week",
+        (sp) => sp`
+        UPDATE awcms_channel_provider_connections
+        SET refresh_lease_until = now() + interval '7 days',
+            version = version + 1, updated_at = now()
+        WHERE id = ${live} RETURNING id
+      `
+      );
+      await refused(
+        "update without moving the version",
+        (sp) => sp`
+        UPDATE awcms_channel_provider_connections
+        SET refresh_failure_count = 1
+        WHERE id = ${live} RETURNING id
+      `
+      );
+
       await refused(
         "move a connection to another provider",
         (sp) => sp`
@@ -329,10 +440,14 @@ export async function probeSocialTokenRole(
       // Positive write controls: the legitimate statements still succeed.
       try {
         await tx.savepoint(async (sp) => {
-          await sp`
-            INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
-            VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
-          `;
+          // A token this transaction stores is the only pointer target.
+          const fresh = (
+            (await sp`
+              INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+              VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
+              RETURNING id
+            `) as { id: string }[]
+          )[0]!.id;
 
           const leased = (await sp`
             UPDATE awcms_channel_provider_connections
@@ -347,7 +462,8 @@ export async function probeSocialTokenRole(
 
           const activated = (await sp`
             UPDATE awcms_channel_provider_connections
-            SET grant_state = 'active', access_secret_id = ${expiredAccess},
+            SET grant_state = 'active', access_secret_id = ${fresh},
+                scope_list_hash = 'sha256:' || encode(sha256(''::bytea), 'hex'),
                 version = version + 1, updated_at = now()
             WHERE id = ${pending} RETURNING pending_code_secret_id
           `) as { pending_code_secret_id: string | null }[];

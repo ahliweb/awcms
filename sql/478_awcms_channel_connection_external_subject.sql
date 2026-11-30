@@ -69,3 +69,50 @@ CREATE INDEX IF NOT EXISTS awcms_channel_provider_connections_unclaimed_idx
   ON awcms_channel_provider_connections (tenant_id, created_at, id)
   WHERE external_subject_id IS NOT NULL
     AND grant_state IN ('active', 'expired', 'failed');
+
+-- ## One credential, one connection (security audit M1 of PR #1609)
+--
+-- A token secret belongs to exactly one connection. No code path in this
+-- repository ever points two connections at one secret (each activation and
+-- each refresh stores its own row), but nothing in the schema said so: a role
+-- that may move a token pointer (`awcms_social_token`, sql/479) could aim a
+-- social connection at another connection's credential and read it through
+-- its own policy, and so could the dispatcher. These unique indexes, with the
+-- sql/479 guard that a new pointer names only a secret its own transaction
+-- created, close that.
+--
+-- A deployment that already holds a shared pointer (it would have been
+-- written by hand) must resolve it first: the check below names the count
+-- and the remedy instead of failing on a raw index error.
+DO $$
+DECLARE
+  v_access bigint;
+  v_refresh bigint;
+BEGIN
+  SELECT count(*) INTO v_access FROM (
+    SELECT tenant_id, access_secret_id
+    FROM awcms_channel_provider_connections
+    WHERE access_secret_id IS NOT NULL
+    GROUP BY tenant_id, access_secret_id HAVING count(*) > 1
+  ) d;
+  SELECT count(*) INTO v_refresh FROM (
+    SELECT tenant_id, refresh_secret_id
+    FROM awcms_channel_provider_connections
+    WHERE refresh_secret_id IS NOT NULL
+    GROUP BY tenant_id, refresh_secret_id HAVING count(*) > 1
+  ) d;
+
+  IF v_access > 0 OR v_refresh > 0 THEN
+    RAISE EXCEPTION 'sql/478: % access and % refresh credential(s) are shared by more than one provider connection; each connection must hold its own token. Revoke the extra connections (POST /api/v1/channel-accounts/connections/{id}/revoke) or re-authorise them, then re-run the migration.', v_access, v_refresh
+      USING ERRCODE = '23505';
+  END IF;
+END
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS awcms_channel_provider_connections_access_secret_unique
+  ON awcms_channel_provider_connections (tenant_id, access_secret_id)
+  WHERE access_secret_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS awcms_channel_provider_connections_refresh_secret_unique
+  ON awcms_channel_provider_connections (tenant_id, refresh_secret_id)
+  WHERE refresh_secret_id IS NOT NULL;
