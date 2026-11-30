@@ -119,3 +119,45 @@ jobs:
             echo "- **NOT analysed:** ${ASTRO} \`.astro\` files (${ASTRO_LINES:-0} lines) — OpenGrep has no Astro parser."
             echo "- **Excluded:** \`design/\` (reference-only, vendored, never shipped)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Pilot Betterleaks (internal cross-portfolio standard DL-122, rule 19). INFORMATIONAL:
+  # gitleaks in the job above stays the only gate. This job is deliberately NOT a required
+  # check of the `main` ruleset, and it never exits non-zero because of findings (only on a
+  # tool or integrity error: checksum mismatch, download failure). Active validation is OFF
+  # (`--validation=false`), so no finding is ever sent to a secret provider. Findings are
+  # redacted and reduced to counts and file:line in the job summary. Pin and sha256 live in
+  # tools/ci/secrets/betterleaks-pilot.ts (verified before execution).
+  pilot-betterleaks:
+    name: keamanan / pilot-betterleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Betterleaks pilot (pinned, verified checksum, informational)
+        env:
+          KEJADIAN: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SEBELUM: ${{ github.event.before }}
+          SESUDAH: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Same commit range as the gitleaks step, so the two results are comparable.
+          if [ "$KEJADIAN" = "pull_request" ]; then
+            rentang="${PR_BASE}..${PR_HEAD}"
+          elif [ -n "$SEBELUM" ] && ! printf '%s' "$SEBELUM" | grep -Eq '^0+$'; then
+            rentang="${SEBELUM}..${SESUDAH}"
+          else
+            rentang="-1 ${SESUDAH}"
+          fi
+          bun tools/ci/secrets/betterleaks-pilot.ts --rentang "$rentang"
