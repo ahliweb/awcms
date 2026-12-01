@@ -154,7 +154,12 @@ const messages = {
     "Archive this rule? It creates no new task from now on. Tasks it already created keep running, and an archived rule cannot be restored."
   ),
   busy: t("Please wait…"),
-  fallback: t("Could not save the change. Please try again.")
+  fallback: t("Could not save the change. Please try again."),
+  pickerLoading: t("Loading the list…"),
+  pickerError: t("Could not load the list. Please try again."),
+  pickerEmpty: t("Nobody is available to pick."),
+  pickerEmptyPipelines: t("There is no active pipeline."),
+  savedSelection: t("Saved selection")
 };
 
 /** What the form's controls are called in a "please correct" sentence. */
@@ -654,13 +659,25 @@ function durationText(totalMinutes: number): string {
             </select>
             <div id="rule-filters">
               <label for="rule-pipeline-id">{t("Only for pipeline")}</label>
-              <input
+              <select
                 id="rule-pipeline-id"
-                type="text"
-                value={form.pipelineId}
-                autocomplete="off"
+                data-picker="pipeline"
+                data-current={form.pipelineId}
                 aria-describedby="rule-filters-hint"
-              />
+              >
+                <option value="">{t("Any")}</option>
+                {form.pipelineId !== "" && (
+                  <option value={form.pipelineId} selected>
+                    {t("Saved selection")}
+                  </option>
+                )}
+              </select>
+              <p
+                class="form-hint"
+                id="rule-pipeline-id-status"
+                role="status"
+                aria-live="polite"
+              ></p>
               <label for="rule-stage-category">
                 {t("Only for stage category")}
               </label>
@@ -713,18 +730,37 @@ function durationText(totalMinutes: number): string {
             </select>
             <div id="rule-assignee-user-box">
               <label for="rule-assignee-user">{t("Person")}</label>
-              <input
+              <select
                 id="rule-assignee-user"
-                type="text"
-                value={form.assigneeUser}
-                autocomplete="off"
+                data-picker="staff"
+                data-picker-live={canConfigure ? "true" : "false"}
+                data-current={form.assigneeUser}
                 aria-describedby="rule-person-hint"
-              />
-              <p class="form-hint" id="rule-person-hint">
-                {t(
-                  "The person's id. They must be an active user of this organisation."
+              >
+                <option value="">{t("None")}</option>
+                {form.assigneeUser !== "" && (
+                  <option value={form.assigneeUser} selected>
+                    {t("Saved selection")}
+                  </option>
                 )}
+              </select>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                id="rule-assignee-user-more"
+                hidden
+              >
+                {t("Load more")}
+              </button>
+              <p class="form-hint" id="rule-person-hint">
+                {t("Only people who can work follow-up tasks are listed.")}
               </p>
+              <p
+                class="form-hint"
+                id="rule-assignee-user-status"
+                role="status"
+                aria-live="polite"
+              ></p>
             </div>
             <p class="form-legend">{t("Due after (working time)")}</p>
             <label for="rule-due-hours">{t("Hours")}</label>
@@ -790,18 +826,39 @@ function durationText(totalMinutes: number): string {
             <label for="rule-escalation-recipient">
               {t("Escalation recipient")}
             </label>
-            <input
+            <select
               id="rule-escalation-recipient"
-              type="text"
-              value={form.escalationRecipient}
-              autocomplete="off"
+              data-picker="staff"
+              data-picker-live={canConfigure ? "true" : "false"}
+              data-current={form.escalationRecipient}
               aria-describedby="rule-recipient-hint"
-            />
+            >
+              <option value="">{t("None")}</option>
+              {form.escalationRecipient !== "" && (
+                <option value={form.escalationRecipient} selected>
+                  {t("Saved selection")}
+                </option>
+              )}
+            </select>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              id="rule-escalation-recipient-more"
+              hidden
+            >
+              {t("Load more")}
+            </button>
             <p class="form-hint" id="rule-recipient-hint">
               {t(
-                "Optional: the person's id. Blank still escalates the task, but no escalation notice is sent."
+                "Optional. Blank still escalates the task, but no escalation notice is sent."
               )}
             </p>
+            <p
+              class="form-hint"
+              id="rule-escalation-recipient-status"
+              role="status"
+              aria-live="polite"
+            ></p>
             <label class="checkbox-label" for="rule-notify-assign">
               <input
                 id="rule-notify-assign"
@@ -889,8 +946,20 @@ function durationText(totalMinutes: number): string {
             <legend>{t("Sample event for the simulation")}</legend>
             <label for="rule-sample-at">{t("When it happened")}</label>
             <input id="rule-sample-at" type="datetime-local" />
-            <label for="rule-sample-pipeline">{t("Pipeline id")}</label>
-            <input id="rule-sample-pipeline" type="text" autocomplete="off" />
+            <label for="rule-sample-pipeline">{t("Pipeline")}</label>
+            <select
+              id="rule-sample-pipeline"
+              data-picker="pipeline"
+              data-current=""
+            >
+              <option value="">{t("None")}</option>
+            </select>
+            <p
+              class="form-hint"
+              id="rule-sample-pipeline-status"
+              role="status"
+              aria-live="polite"
+            ></p>
             <label for="rule-sample-category">{t("Stage category")}</label>
             <select id="rule-sample-category">
               <option value="">{t("None")}</option>
@@ -971,6 +1040,14 @@ function durationText(totalMinutes: number): string {
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
   import { switchBody } from "../../../lib/ui/crm-follow-up-screen";
   import {
+    keepCurrent,
+    mergeOptions,
+    pageQuery,
+    pickerOptionsFrom,
+    type PickerKind,
+    type PickerOption
+  } from "../../../lib/ui/crm-follow-up-picker";
+  import {
     archiveBody,
     createBody,
     publishBody,
@@ -1044,6 +1121,106 @@ function durationText(totalMinutes: number): string {
   const messages = carried("messages");
   const fieldLabels = carried("fieldLabels");
   const simLabels = carried("simLabels");
+
+  // The pickers (Issue #1486): the staff and pipeline lists come from the
+  // permission-scoped endpoints, one page at a time. A name is written with
+  // `textContent`, never as markup, and the value a saved rule already holds is
+  // kept in the list so saving never drops it silently.
+  const PICKER_URLS: Record<PickerKind, string> = {
+    staff: `${BASE}/rules/eligible-staff`,
+    pipeline: `${BASE}/rules/pipeline-options`
+  };
+
+  function writeOptions(select: HTMLSelectElement, options: PickerOption[]) {
+    const keep = select.value;
+    const none = select.options[0];
+
+    select.replaceChildren(...(none ? [none] : []));
+
+    for (const option of options) {
+      const element = document.createElement("option");
+
+      element.value = option.value;
+      element.textContent = option.label;
+      select.append(element);
+    }
+
+    select.value = keep;
+  }
+
+  async function initPicker(select: HTMLSelectElement, kind: PickerKind) {
+    const status = document.getElementById(`${select.id}-status`);
+    const more = document.getElementById(`${select.id}-more`);
+    const current = select.dataset.current ?? "";
+    let loaded: PickerOption[] = [];
+    let cursor: string | null = null;
+
+    function say(text: string) {
+      if (status) status.textContent = text;
+    }
+
+    async function load(): Promise<void> {
+      say(messages.pickerLoading ?? "");
+
+      try {
+        const response = await fetch(
+          `${PICKER_URLS[kind]}${pageQuery(cursor)}`,
+          {
+            credentials: "same-origin"
+          }
+        );
+        const payload = (await response.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { items?: unknown[]; nextCursor?: string | null };
+        } | null;
+
+        if (!response.ok || payload?.success !== true || !payload.data) {
+          say(messages.pickerError ?? "");
+
+          return;
+        }
+
+        loaded = mergeOptions(
+          loaded,
+          pickerOptionsFrom(kind, payload.data.items ?? [])
+        );
+        cursor = payload.data.nextCursor ?? null;
+        writeOptions(
+          select,
+          keepCurrent(
+            loaded,
+            select.value !== "" ? select.value : current,
+            messages.savedSelection ?? ""
+          ).filter((option) => option.value !== "")
+        );
+        if (more) more.hidden = cursor === null;
+        say(
+          loaded.length === 0
+            ? ((kind === "pipeline"
+                ? messages.pickerEmptyPipelines
+                : messages.pickerEmpty) ?? "")
+            : ""
+        );
+      } catch {
+        say(messages.pickerError ?? "");
+      }
+    }
+
+    more?.addEventListener("click", () => void load());
+    await load();
+  }
+
+  for (const select of document.querySelectorAll<HTMLSelectElement>(
+    "select[data-picker]"
+  )) {
+    const kind = select.dataset.picker === "staff" ? "staff" : "pipeline";
+
+    // A reader may simulate but not list staff: the select keeps the one value
+    // it holds and the endpoint is not called.
+    if (kind === "staff" && select.dataset.pickerLive !== "true") continue;
+
+    void initPicker(select, kind);
+  }
 
   function describe(errorCode: string | null, fields: RejectedField[]): string {
     if (errorCode === "VALIDATION_ERROR") {

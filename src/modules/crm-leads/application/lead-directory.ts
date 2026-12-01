@@ -24,6 +24,7 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { severContactLinksOfLead } from "./contact-link-evidence-directory";
 import {
   encryptField,
   keyedHashCandidates,
@@ -1118,6 +1119,9 @@ export async function anonymizeLead(
     RETURNING id
   `) as { id: string }[];
 
+  // The contact-link evidence of this person (#1500): revoked, and the contact
+  // reference erased. The rows stay as proof that a link existed and how.
+  await severContactLinksOfLead(tx, tenantId, actor, leadId);
   await tx`
     UPDATE awcms_crm_lead_transitions SET reason = NULL
     WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND reason IS NOT NULL

@@ -14,6 +14,13 @@
  */
 import { readFile } from "node:fs/promises";
 
+import {
+  currentVcpuCount,
+  describeAppProcessCountProblem,
+  effectiveInstanceCount,
+  parseAppProcessCount
+} from "../src/lib/server/app-process-count";
+import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -38,6 +45,8 @@ import {
   resolveCrmLeadsEncryptionRingUnchecked,
   resolveCrmLeadsHashRingUnchecked
 } from "../src/modules/crm-leads/domain/crm-leads-config";
+import { readPayrollAddendumFromEnv } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import { resolveTelegramEngagementRing } from "../src/modules/telegram-engagement/domain/telegram-engagement-config";
 import { parseFcmCredentialsBase64 } from "../src/modules/push-delivery/domain/fcm-credentials";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
@@ -132,6 +141,12 @@ const RULES: readonly Rule[] = [
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },
+  // Processes per node inside one container (#1502, ADR-0172). The shape and the
+  // vCPU cap are checked by the cross-rule below via `parseAppProcessCount`, the
+  // same function the entrypoint calls at boot, so the two cannot disagree.
+  { name: "APP_PROCESS_COUNT", required: false, type: "string" },
+  // Hard timeout of the drain (#1505, ADR-0172); bounds checked by the cross-rule below.
+  { name: "APP_SHUTDOWN_TIMEOUT_MS", required: false, type: "string" },
   { name: "TRUSTED_PROXY_ENABLED", required: false, type: "bool" },
   { name: "TRUSTED_PROXY_HOP_COUNT", required: false, type: "int", min: 1 },
   {
@@ -1275,7 +1290,11 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   return warnings;
 }
 
-export function validateEnv(env: EnvBag): string[] {
+export function validateEnv(
+  env: EnvBag,
+  /** Injected only by tests; production reads the node's own vCPU count. */
+  vcpus: number = currentVcpuCount()
+): string[] {
   const problems: string[] = [];
   const isProduction = env.APP_ENV === "production";
 
@@ -1910,22 +1929,43 @@ export function validateEnv(env: EnvBag): string[] {
     );
   }
 
+  // `APP_PROCESS_COUNT` (#1502, ADR-0172): bilangan bulat positif desimal dan
+  // tidak melebihi jumlah vCPU node. Nilai tak sah DITOLAK, bukan dibulatkan ke 1.
+  {
+    const rawProcessCount = env.APP_PROCESS_COUNT;
+    const processCount = parseAppProcessCount(rawProcessCount, vcpus);
+
+    if (!processCount.ok) {
+      problems.push(
+        describeAppProcessCountProblem(rawProcessCount, processCount)
+      );
+    }
+  }
+
+  // `APP_SHUTDOWN_TIMEOUT_MS` (#1505, ADR-0172): batas keras drain, 1000-120000 ms.
+  {
+    const shutdownTimeout = parseShutdownTimeoutMs(env.APP_SHUTDOWN_TIMEOUT_MS);
+
+    if (!shutdownTimeout.ok) {
+      problems.push(shutdownTimeout.message);
+    }
+  }
+
   // Multi-instance wajib punya rate limiter bersama (#1285, ADR-0066): tanpa
   // Redis tiap instance menghitung jendelanya sendiri sehingga setiap batas
   // menjadi N kali lipat. Ini error, bukan peringatan.
-  const instanceCount = Number.parseInt(
-    (env.APP_INSTANCE_COUNT ?? "").trim(),
-    10
-  );
+  // Instance efektif = replika (`APP_INSTANCE_COUNT`) x proses per replika
+  // (`APP_PROCESS_COUNT`, #1503, ADR-0172 Keputusan 3.2): tiap proses menghitung
+  // jendelanya sendiri, jadi 1 replika x 2 proses sama saja dengan 2 replika.
+  const instanceCount = effectiveInstanceCount(env);
 
   if (
-    Number.isInteger(instanceCount) &&
     instanceCount > 1 &&
     ((env.REDIS_ENABLED ?? "").trim().toLowerCase() !== "true" ||
       (env.REDIS_URL ?? "").trim() === "")
   ) {
     problems.push(
-      `APP_INSTANCE_COUNT=${instanceCount} (lebih dari satu instance) tetapi Redis belum dikonfigurasi: set REDIS_ENABLED=true dan REDIS_URL agar rate limiter dipakai bersama. Tanpa itu tiap instance menghitung sendiri dan setiap batas menjadi ${instanceCount} kali lipat (ADR-0066).`
+      `APP_INSTANCE_COUNT x APP_PROCESS_COUNT = ${instanceCount} (lebih dari satu instance efektif) tetapi Redis belum dikonfigurasi: set REDIS_ENABLED=true dan REDIS_URL agar rate limiter dipakai bersama. Tanpa itu tiap instance/proses menghitung sendiri dan setiap batas menjadi ${instanceCount} kali lipat (ADR-0066, ADR-0172).`
     );
   }
 
@@ -1940,6 +1980,17 @@ export function validateEnv(env: EnvBag): string[] {
     problems.push(
       "TRUSTED_PROXY_HOP_COUNT diset tetapi TRUSTED_PROXY_ENABLED bukan `true` — X-Forwarded-For tidak dibaca sama sekali, jadi nilainya tidak berpengaruh."
     );
+  }
+
+  // Issue #1449 — the payroll DPIA-addendum gate. Shape only here (this
+  // function is pure); the artifact itself is verified by `main` below and by
+  // `security:readiness`. Unset is valid (payroll off); HALF set is not.
+  const addendum = readPayrollAddendumFromEnv(env);
+
+  if (!addendum.ok && addendum.configured) {
+    for (const problem of addendum.problems) {
+      problems.push(`Payroll DPIA addendum: ${problem}`);
+    }
   }
 
   return problems;
@@ -1961,6 +2012,13 @@ if (import.meta.main) {
   }
 
   const problems = validateEnv(env);
+
+  // The addendum artifact is read from the checkout, which `validateEnv` (pure)
+  // cannot do. Only when the shape is already valid: otherwise the shape
+  // problems above are the whole story.
+  if (readPayrollAddendumFromEnv(env).ok) {
+    problems.push(...(await checkPayrollAddendumArtifact(env)).problems);
+  }
 
   for (const warning of collectEnvWarnings(env)) {
     console.warn(`  ! PERINGATAN: ${warning}`);

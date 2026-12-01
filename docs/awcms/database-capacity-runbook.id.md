@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:03c14a9d7311f3ebdb61f0083a145bbb169e38505b183bf0ba4d4553cfa9e7a6 -->
+<!-- i18n-source-hash: sha256:9b44a32eef49380cb3df455ab9a27650a9492f9eab03a309dd5b68be22e77dd5 -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -144,6 +144,42 @@ satu-instance — validator `capacity-config.ts` yang mendasarinya lolos
 tanpa satu pun di-set (diverifikasi hari ini dengan memanggil validator
 secara langsung; lewat `bun run database:capacity:check` begitu CLI
 wrapper itu ada).
+
+## Proses per instance (`APP_PROCESS_COUNT`, ADR-0172 Keputusan 3.3)
+
+Satu instance `app` boleh menjalankan beberapa proses aplikasi di balik satu port
+(`APP_PROCESS_COUNT`, Issue #1502). Setiap proses membuka pool-nya SENDIRI dan
+punya gerbang work-class-nya SENDIRI, sehingga angka seluruh node adalah hasil kali:
+
+```text
+koneksi app          = instance x APP_PROCESS_COUNT x pool_max      (per jenis klien)
+slot interactive     = instance x APP_PROCESS_COUNT x 8             (ukuran gerbang tetap per proses)
+```
+
+`bun run database:capacity:check` membaca `APP_PROCESS_COUNT` dari environment yang
+sama dengan aplikasi dan mencetak hasil kali yang dihitungnya, per kelas, sebagai
+`instance x proses x pool_max = koneksi` (misalnya `app 1x2x20=40`) di bawah satu
+baris legenda rumus, agar operator dapat mengulangnya dengan tangan. Hanya kelas
+`app` yang dikalikan: skrip `worker` dan pemanggilan `setup` sekali jalan adalah
+proses terpisah yang dihitung dengan jumlah instance-nya sendiri. `APP_PROCESS_COUNT`
+yang rusak menjadi temuan gagal (`app_process_count_invalid`), tidak pernah dibaca
+sebagai 1, karena membacanya sebagai 1 akan menghitung kurang tepat yang sedang
+diperiksa. Pemeriksaan ini tidak membatasi jumlah dengan vCPU mesin lokal (sering
+dijalankan di workstation atau runner CI); batas vCPU ditegakkan di node oleh
+`config:validate` dan boot.
+
+**Keputusan tentang bawaan `DATABASE_POOL_MAX` per proses: tetap 20.** Dasar:
+(1) mengubahnya akan diam-diam mengubah setiap deployment satu-proses, yang tidak
+boleh dilakukan isu ini; (2) gerbang work-class per proses dan tak dapat disetel,
+dan PR #1472 mengukur bahwa gerbang atau pool yang lebih besar hanya mengantrekan
+beban pada batas CPU yang sama (p50 1 dtk pada 800 view/dtk, LOKAL), sehingga pool
+per proses yang lebih kecil bukan kemunduran kinerja jalur permintaan; (3) anggaran
+seluruh node kini diperiksa sebagai hasil kali dan gagal-tertutup, jadi deployment
+yang menyetel `APP_PROCESS_COUNT` di atas 1 harus menurunkan `DATABASE_POOL_MAX`
+sampai hasil kali muat. Dengan bawaan (pool 20, worker 20, setup 20, disetujui 100,
+cadangan 5) N = 2 muat (`2x20 + 20 + 20 = 80 <= 95`) dan N = 3 tidak (`100 > 95`).
+Tinjau ulang keputusan ini setelah pengukuran #1508 dan baseline mirip-produksi
+(#1281) ada.
 
 ## Contoh terkerjakan — menakar untuk scale-out 4 instance
 

@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 303   |
-| `awcms_*` tables                    | 281   |
-| Tables with `FORCE` RLS             | 262   |
+| Migrations                          | 308   |
+| `awcms_*` tables                    | 282   |
+| Tables with `FORCE` RLS             | 263   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 963   |
-| Route files                         | 708   |
-| ADR                                 | 352   |
+| Test files                          | 978   |
+| Route files                         | 713   |
+| ADR                                 | 354   |
 
 ### Modules
 
@@ -362,12 +362,17 @@
 | 295 | `sql/428_awcms_social_dispatch_session_timeouts.sql`                   |
 | 296 | `sql/430_awcms_crm_leads_deleted_list_index.sql`                       |
 | 297 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
-| 298 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
-| 299 | `sql/443_awcms_session_step_up_method.sql`                             |
-| 300 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
-| 301 | `sql/460_awcms_email_senders_verify_role.sql`                          |
-| 302 | `sql/461_awcms_email_sender_dns_evidence.sql`                          |
-| 303 | `sql/468_awcms_email_test_send.sql`                                    |
+| 298 | `sql/436_awcms_telegram_dispatch_health_report_function.sql`           |
+| 299 | `sql/437_awcms_telegram_dispatch_session_timeouts.sql`                 |
+| 300 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
+| 301 | `sql/443_awcms_session_step_up_method.sql`                             |
+| 302 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
+| 303 | `sql/460_awcms_email_senders_verify_role.sql`                          |
+| 304 | `sql/461_awcms_email_sender_dns_evidence.sql`                          |
+| 305 | `sql/464_awcms_contact_link_evidence_schema.sql`                       |
+| 306 | `sql/465_awcms_contact_link_evidence_permissions.sql`                  |
+| 307 | `sql/466_awcms_crm_follow_up_retention.sql`                            |
+| 308 | `sql/468_awcms_email_test_send.sql`                                    |
 
 ### Tables & Row-Level Security
 
@@ -431,6 +436,7 @@
 | `awcms_comments_reports`                       | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_comments_settings`                      | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_comments_threads`                       | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
+| `awcms_contact_link_evidence`                  | `sql/464_awcms_contact_link_evidence_schema.sql`           | yes | yes   |
 | `awcms_crm_follow_up_notifications`            | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_follow_up_rule_revisions`           | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_follow_up_rules`                    | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
@@ -659,16 +665,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 709        |
+| `(root)`      | 719        |
 | `e2e`         | 34         |
-| `integration` | 218        |
+| `integration` | 223        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 573   |
+| `/api/v1/**`    | 578   |
 | `/admin/**`     | 104   |
 | publik / anonim | 31    |
 

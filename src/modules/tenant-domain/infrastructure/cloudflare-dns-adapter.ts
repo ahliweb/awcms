@@ -47,6 +47,7 @@
  *   with the same type/name/content and returns `{ ok: true, alreadyExists:
  *   true }` without a second write if a match is already present.
  */
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTimeout } from "../../../lib/integration/timeout";
 import { normalizePublicHost } from "../../../lib/tenant/public-host-tenant-resolver";
@@ -448,6 +449,8 @@ export function createCloudflareDnsProvider(
     } catch {
       body = undefined;
     }
+
+    recordProviderHttpStatusClass(PROVIDER_KEY, response.status);
 
     return { status: response.status, body };
   }

@@ -167,6 +167,8 @@ latency comes from k6 only.
 | Spike 10x in 60 s, 5xx at most 1%                            | `spike` profile: thresholds pass and the 5xx rate stays within bound                                             |
 | Hit ratio 99% or more                                        | CDN analytics during a CDN run; not measurable in the ephemeral setup                                            |
 
+Per the ADR-0161 amendment of 2026-12-01 (Issue #1509), the first row is proven as origin rps per 2-vCPU node with the edge cache engaged at a stated hit ratio (99% or more for public pages). An uncached run is recorded as the worst-case ceiling, not as a pass or fail of that row.
+
 Record, for each value, whether it holds or needs revising, with the date, the
 hardware of the app host and the generators, and the run id.
 

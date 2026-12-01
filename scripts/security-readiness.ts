@@ -135,6 +135,8 @@ import {
   loadCdnPurgeConfig
 } from "../src/lib/edge-cache/cdn-purge-config";
 import { validateEnv } from "./validate-env";
+import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
+import { PAYROLL_ADDENDUM_GATED_MODULE_KEYS } from "../src/modules/_shared/payroll-dpia-addendum-gate";
 
 export type CheckSeverity = "critical" | "warning" | "info";
 export type CheckStatus = "pass" | "fail";
@@ -828,6 +830,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_crm_lead_assignments: ["SELECT", "INSERT"],
   awcms_crm_lead_conversions: ["SELECT", "INSERT", "UPDATE"],
   awcms_crm_lead_merges: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/464` (Issue #1500). NOT retired -- the shared contact link evidence,
+  // actively written. DELETE is removed (a link is revoked in place, never
+  // removed; a trigger also refuses it, and TRUNCATE) and the worker reads only
+  // the tenant and cursor columns (a count for the lifecycle dry-run).
+  awcms_contact_link_evidence: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0152 / `sql/350` (Issue #1156). NOT retired -- the customer Telegram
   // endpoints, contacts, consent evidence, inbound receipts and outbound queue,
   // all actively written. Narrowed by removing DELETE everywhere (an endpoint is
@@ -2050,16 +2057,20 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // consumer (in `domain-events:dispatch`) and `crm-follow-up:dispatch` both run
   // as `awcms_worker`: they READ the configuration (settings, rules, revisions;
   // never written by the worker), create and settle tasks and notices, and
-  // append actions and stop signals. No DELETE anywhere; the triggers of
+  // append actions and stop signals. DELETE only on tasks, actions and
+  // notifications, added by `sql/466` (Issue #1485) for
+  // `crm-follow-up:retention:purge` and bounded by RESTRICTIVE row policies and
+  // delete-floor triggers to closed/settled rows older than 365 days (pinned
+  // below); never on settings, rules, revisions or stop signals. The triggers of
   // sql/369 keep actions and stop signals append-only and a closed task or a
   // settled notice frozen.
   awcms_crm_follow_up_settings: ["SELECT"],
   awcms_crm_follow_up_rules: ["SELECT"],
   awcms_crm_follow_up_rule_revisions: ["SELECT"],
-  awcms_crm_follow_up_tasks: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_follow_up_task_actions: ["SELECT", "INSERT"],
+  awcms_crm_follow_up_tasks: ["DELETE", "SELECT", "INSERT", "UPDATE"],
+  awcms_crm_follow_up_task_actions: ["DELETE", "SELECT", "INSERT"],
   awcms_crm_follow_up_stop_signals: ["SELECT", "INSERT"],
-  awcms_crm_follow_up_notifications: ["SELECT", "INSERT", "UPDATE"]
+  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"]
   // `awcms_hr_commission_intake_settings` is deliberately absent: the worker
   // holds only a COLUMN-level SELECT on (tenant_id, commission_intake_enabled)
   // (see WORKER_COLUMN_GRANTS), which the port and the intake insert trigger read.
@@ -2321,6 +2332,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   awcms_telegram_engagement_messages: {
     SELECT: ["id", "tenant_id", "created_at"]
+  },
+  // sql/464 (Issue #1500): the lifecycle dry-run count of the retained
+  // descriptor needs the tenant and the cursor only (a count, no key): no contact
+  // reference, provenance, lead or actor.
+  awcms_contact_link_evidence: {
+    SELECT: ["tenant_id", "recorded_at"]
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it
@@ -3041,6 +3058,86 @@ export const SOCIAL_TERMINAL_STAMP_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/** sql/466 (Issue #1485): the worker's retention DELETE on closed follow-up tasks, their actions and their settled notifications, each pinned to its EXACT canonical expression. */
+export const CRM_FOLLOW_UP_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    policy: "awcms_crm_follow_up_tasks_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (terminal_at < (now() - '365 days'::interval)))"
+  },
+  {
+    table: "awcms_crm_follow_up_task_actions",
+    policy: "awcms_crm_follow_up_task_actions_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE ((t.tenant_id = awcms_crm_follow_up_task_actions.tenant_id) AND (t.id = awcms_crm_follow_up_task_actions.task_id) AND (t.status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (t.terminal_at < (now() - '365 days'::interval)))))"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    policy: "awcms_crm_follow_up_notifications_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status <> 'pending'::text) AND (terminal_at < (now() - '365 days'::interval)) AND (EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE ((t.tenant_id = awcms_crm_follow_up_notifications.tenant_id) AND (t.id = awcms_crm_follow_up_notifications.task_id) AND (t.status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (t.terminal_at < (now() - '365 days'::interval))))))"
+  }
+];
+
+/**
+ * sql/466: the only writers of `terminal_at` (the stamp the floors rest on) and
+ * the role-independent DELETE floors that hold where the restrictive policy does
+ * not bind (an owner, or a single-role deployment).
+ */
+export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    // sql/466 narrowed this trigger from UPDATE OR DELETE to UPDATE only (the
+    // DELETE half became the delete floor below): the action history is still
+    // never changed, and `events: "update"` is EXACT, so a DELETE bit coming
+    // back (or the trigger vanishing) is a finding.
+    table: "awcms_crm_follow_up_task_actions",
+    trigger: "awcms_crm_follow_up_task_actions_immutable",
+    fn: "awcms_crm_follow_up_immutable_row_guard",
+    events: "update",
+    body: "BEGIN RAISE EXCEPTION '% is append-only: rows are never changed or removed', TG_TABLE_NAME USING ERRCODE = '23514'; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_terminal_stamp",
+    fn: "awcms_crm_follow_up_tasks_terminal_stamp",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.terminal_at := CASE WHEN NEW.status IN ('completed', 'cancelled') THEN now() ELSE NULL END; ELSIF NEW.status NOT IN ('completed', 'cancelled') THEN NEW.terminal_at := NULL; ELSIF OLD.status IN ('completed', 'cancelled') THEN NEW.terminal_at := OLD.terminal_at; ELSE NEW.terminal_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    trigger: "awcms_crm_follow_up_notifications_terminal_stamp",
+    fn: "awcms_crm_follow_up_notifications_terminal_stamp",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.terminal_at := CASE WHEN NEW.status <> 'pending' THEN now() ELSE NULL END; ELSIF NEW.status = 'pending' THEN NEW.terminal_at := NULL; ELSIF OLD.status <> 'pending' THEN NEW.terminal_at := OLD.terminal_at; ELSE NEW.terminal_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_delete_floor",
+    fn: "awcms_crm_follow_up_tasks_delete_floor",
+    events: "delete",
+    body: "BEGIN IF OLD.status NOT IN ('completed', 'cancelled') OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task is deleted only by retention, once closed for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_task_actions",
+    trigger: "awcms_crm_follow_up_task_actions_delete_floor",
+    fn: "awcms_crm_follow_up_task_actions_delete_floor",
+    events: "delete",
+    body: "BEGIN IF NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: an action is deleted only with its task, by retention' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    trigger: "awcms_crm_follow_up_notifications_delete_floor",
+    fn: "awcms_crm_follow_up_notifications_delete_floor",
+    events: "delete",
+    body: "BEGIN IF OLD.status = 'pending' OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' OR NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a notification is deleted only with its closed task, by retention, once settled for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
 /**
  * `null` when the policy exists, is RESTRICTIVE, has exactly the pinned command
  * and role, no WITH CHECK, and its canonical expression equals the pin; else a
@@ -3448,6 +3545,188 @@ export async function probeEmailProviderEventRetentionFloor(
     return {
       ran: true,
       finding: `awcms_worker deleted ${gone.size} of 4 probe rows from awcms_email_provider_events where exactly the 2 past their retention window were expected (the floor no longer protects young or pending quarantine rows, or the purge can no longer remove expired ones)`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * The behavioural half of the sql/466 pins (Issue #1485). In ONE transaction
+ * that is always rolled back: seed a throwaway tenant with follow-up tasks,
+ * actions and notifications whose `terminal_at` is back-dated (the stamp
+ * triggers would write `now()`, and the foreign keys would want parents, so
+ * triggers are suspended for the seed via `session_replication_role`, superuser
+ * only), `SET LOCAL ROLE awcms_worker`, try to delete each row in its own
+ * savepoint, and require that exactly three go: the action and the settled
+ * notification of a task closed 400 days ago, and that task, deleted after
+ * them. Never a task closed 100 days ago, an open task of 400 days, a pending
+ * or recently settled notification, a task one of those still hangs on, a childless
+ * young or open task, or the children of a young task.
+ *
+ * Skipped (and said so) on a connection that is not a superuser or cannot
+ * assume the worker role; the exact pins above are then the guard.
+ */
+export async function probeCrmFollowUpRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const expectedGone = new Set<string>();
+  const gone = new Set<string>();
+  let seeded = 0;
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+      await tx`SET LOCAL session_replication_role = replica`;
+
+      const task = async (
+        status: "open" | "completed",
+        ageDays: number
+      ): Promise<string> => {
+        const closed = status === "completed";
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_tasks
+            (tenant_id, lead_id, rule_id, rule_revision_id, source_event_id,
+             trigger_kind, title, status, assignee_mode, due_at, outcome,
+             closed_at, terminal_at)
+          VALUES
+            (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+             ${crypto.randomUUID()}, ${crypto.randomUUID()}, 'lead_created',
+             'probe', ${status}, 'lead_owner', now(),
+             ${closed ? "other" : null},
+             ${closed ? new Date() : null},
+             ${closed ? tx`now() - make_interval(days => ${ageDays})` : null})
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const action = async (taskId: string): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_task_actions
+            (tenant_id, task_id, action, to_status)
+          VALUES (${tenant}, ${taskId}, 'created', 'open')
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const notification = async (
+        taskId: string,
+        kind: "assigned" | "due",
+        settledDaysAgo: number | null
+      ): Promise<string> => {
+        const settled = settledDaysAgo !== null;
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_notifications
+            (tenant_id, task_id, kind, recipient_tenant_user_id, scheduled_at,
+             status, settled_at, terminal_at)
+          VALUES
+            (${tenant}, ${taskId}, ${kind}, ${crypto.randomUUID()}, now(),
+             ${settled ? "enqueued" : "pending"},
+             ${settled ? new Date() : null},
+             ${settled ? tx`now() - make_interval(days => ${settledDaysAgo})` : null})
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const oldTask = await task("completed", 400);
+      const busyOldTask = await task("completed", 400);
+      const youngTask = await task("completed", 100);
+      const openTask = await task("open", 400);
+      // Childless, so only the floor (not a foreign key) can keep them.
+      const youngLoneTask = await task("completed", 100);
+      const openLoneTask = await task("open", 400);
+      const oldAction = await action(oldTask);
+      const oldNotification = await notification(oldTask, "assigned", 400);
+      const youngAction = await action(youngTask);
+      const youngNotification = await notification(youngTask, "assigned", 400);
+      const pendingNotification = await notification(openTask, "due", null);
+      const recentNotification = await notification(busyOldTask, "due", 10);
+
+      // The only three rows the retention rule lets go, children first.
+      expectedGone.add(oldAction);
+      expectedGone.add(oldNotification);
+      expectedGone.add(oldTask);
+
+      await tx`SET LOCAL session_replication_role = origin`;
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const attempts: [string, string][] = [
+        ["awcms_crm_follow_up_task_actions", youngAction],
+        ["awcms_crm_follow_up_notifications", youngNotification],
+        ["awcms_crm_follow_up_notifications", pendingNotification],
+        ["awcms_crm_follow_up_notifications", recentNotification],
+        ["awcms_crm_follow_up_tasks", youngTask],
+        ["awcms_crm_follow_up_tasks", openTask],
+        ["awcms_crm_follow_up_tasks", youngLoneTask],
+        ["awcms_crm_follow_up_tasks", openLoneTask],
+        // Old, but a recent notification still hangs on it (a foreign key).
+        ["awcms_crm_follow_up_tasks", busyOldTask],
+        ["awcms_crm_follow_up_task_actions", oldAction],
+        ["awcms_crm_follow_up_notifications", oldNotification],
+        ["awcms_crm_follow_up_tasks", oldTask]
+      ];
+
+      for (const [table, id] of attempts) {
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const deleted = (await savepoint.unsafe(
+              `DELETE FROM ${table} WHERE id = $1 RETURNING id`,
+              [id]
+            )) as { id: string }[];
+
+            if (deleted.length > 0) gone.add(id);
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the trigger or policy refusing an
+          // ineligible row rolls back to the savepoint only; the probe
+          // records "not gone".
+        }
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the crm_follow_up retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  const same =
+    gone.size === expectedGone.size &&
+    [...gone].every((id) => expectedGone.has(id));
+
+  if (!same) {
+    return {
+      ran: true,
+      finding: `awcms_worker deleted ${gone.size} of ${seeded} crm_follow_up probe rows where exactly ${expectedGone.size} past their retention window were expected (the floors no longer protect young, open or pending rows, or the purge can no longer remove expired ones)`
     };
   }
 
@@ -4953,7 +5232,8 @@ export async function checkWorkerSetupRoleGrants(
     {
       role: SOCIAL_CREDENTIAL_REPORT_ROLE,
       grants: SOCIAL_CREDENTIAL_REPORT_ROLE_GRANTS
-    }
+    },
+    { role: TELEGRAM_HEALTH_REPORT_ROLE, grants: {} }
   ];
 
   try {
@@ -5065,6 +5345,10 @@ export async function checkWorkerSetupRoleGrants(
         columns:
           policy?.socialCredentialReportColumns ??
           SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS
+      },
+      {
+        role: TELEGRAM_HEALTH_REPORT_ROLE,
+        columns: TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS
       }
     ]) {
       if (!present.includes(role)) {
@@ -5230,6 +5514,27 @@ export async function checkWorkerSetupRoleGrants(
 
         if (finding) findings.push(finding);
       }
+
+      // sql/466 (Issue #1485): the same shape for closed follow-up tasks, their
+      // actions and settled notifications -- three RESTRICTIVE floors pinned to
+      // their exact canonical expressions, the two `terminal_at` stamp triggers
+      // and the three role-independent delete floors, then PROBED on back-dated
+      // rows in a rolled-back transaction.
+      for (const pin of CRM_FOLLOW_UP_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const followUpProbe = await probeCrmFollowUpRetentionFloors(sql);
+
+      if (followUpProbe.finding) findings.push(followUpProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the
@@ -6186,7 +6491,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // dispatcher's "credential rejected" report; column privileges on the account
   // status columns and the health row, nothing else.
   "awcms_social_credential_report",
-  "awcms_telegram_bootstrap"
+  "awcms_telegram_bootstrap",
+  // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
+  // report; column privileges on the account status columns and the health
+  // row, nothing else.
+  "awcms_telegram_engagement_health_report"
 ];
 
 export async function checkDefinerOwnerRolesNoLogin(
@@ -6524,6 +6833,106 @@ export function checkEnvConfigValid(
     evidence:
       "validateEnv() (the same rules `bun run config:validate` enforces) reports no problem for the current environment."
   };
+}
+
+// ---------------------------------------------------------------------------
+// Payroll DPIA addendum on record (Issue #1449, DPIA residuals R-11 / R-13)
+// ---------------------------------------------------------------------------
+
+/**
+ * Two halves. The artifact half: when the deployment names an addendum, the file
+ * exists, hashes to the recorded digest and carries an approved gate record
+ * (`scripts/lib/payroll-addendum-artifact.ts`). The state half: no tenant may
+ * hold an ENABLED `hr_payroll` row unless the artifact half is approved. The
+ * runtime refuses such a tenant anyway (chokepoint); this reports it, because a
+ * row written by hand, a restore from another deployment or a dropped variable
+ * is exactly how a payroll tenant ends up "enabled" without an addendum.
+ *
+ * `listEnabledRows` is injectable so a test can drive both outcomes without a
+ * database.
+ */
+export async function checkPayrollAddendumOnRecord(
+  env: NodeJS.ProcessEnv = process.env,
+  options: {
+    root?: string;
+    listEnabledRows?: () => Promise<number>;
+  } = {}
+): Promise<SecurityCheckResult> {
+  const name = "Payroll DPIA addendum is on record before payroll is enabled";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    const deploy = await checkPayrollAddendumArtifact(env, {
+      root: options.root
+    });
+
+    if (deploy.state === "invalid") {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `The deployment names a payroll DPIA addendum that is not acceptable: ${deploy.problems.join("; ")}.`
+      };
+    }
+
+    if (deploy.state === "approved") {
+      return {
+        name,
+        severity,
+        status: "pass",
+        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved and signed off.`
+      };
+    }
+
+    const enabled = options.listEnabledRows
+      ? await options.listEnabledRows()
+      : await countEnabledGatedModuleRows();
+
+    return enabled > 0
+      ? {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but no approved DPIA addendum is recorded (the runtime refuses them; the rows should not exist).`
+        }
+      : {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "No addendum is recorded and no tenant has a payroll-gated module enabled: payroll is off and fails closed."
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the payroll DPIA addendum gate: ${errorMessage(error)}.`
+    };
+  }
+}
+
+async function countEnabledGatedModuleRows(): Promise<number> {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not set.");
+  }
+
+  // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter arrives
+  // as comma-joined text, not as an array.
+  const sql = getDatabaseClient();
+  let total = 0;
+
+  for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
+    const rows = (await sql`
+      SELECT count(*)::int AS n
+      FROM awcms_tenant_modules
+      WHERE enabled AND module_key = ${moduleKey}
+    `) as { n: number }[];
+
+    total += rows[0]?.n ?? 0;
+  }
+
+  return total;
 }
 
 // ---------------------------------------------------------------------------
@@ -8432,39 +8841,10 @@ export const TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS: Record<
       "updated_at",
       "version",
       "deleted_at"
-    ],
-    UPDATE: ["status", "status_reason", "connected_at", "updated_at", "version"]
-  },
-  awcms_channel_account_health: {
-    SELECT: [
-      "tenant_id",
-      "account_id",
-      "state",
-      "reason_code",
-      "checked_at",
-      "token_expires_at",
-      "quota_remaining",
-      "quota_limit"
-    ],
-    INSERT: [
-      "tenant_id",
-      "account_id",
-      "state",
-      "reason_code",
-      "checked_at",
-      "token_expires_at",
-      "quota_remaining",
-      "quota_limit"
-    ],
-    UPDATE: [
-      "state",
-      "reason_code",
-      "checked_at",
-      "token_expires_at",
-      "quota_remaining",
-      "quota_limit",
-      "updated_at"
     ]
+    // sql/436 (defence in depth): NO direct write on the account and NO
+    // grant on awcms_channel_account_health; the health report is the
+    // fixed-body definer `awcms_telegram_engagement_report_bot_health`.
   },
   awcms_channel_account_capabilities: {
     SELECT: [
@@ -8617,9 +8997,6 @@ export type PinnedRolePolicy = {
   check: string | null;
 };
 
-const LIVE_BOT_ACCOUNT =
-  "(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_account_health.tenant_id)and(a.id=awcms_channel_account_health.account_id)and(a.provider='telegram')and(a.account_kind='bot')and(a.deleted_atisnull))))";
-
 /**
  * EVERY policy that names `awcms_telegram_engagement_dispatch`, exactly
  * (audits M-A and M-B of PR #1260). All RESTRICTIVE, all `TO` that role only.
@@ -8635,22 +9012,6 @@ export const TELEGRAM_ENGAGEMENT_DISPATCH_POLICIES: readonly PinnedRolePolicy[] 
       using:
         "(((purpose='bot_token')and(exists(select1from(awcms_channel_accountsajoinawcms_telegram_engagement_endpointseon(((e.tenant_id=a.tenant_id)and(e.account_id=a.id))))where((a.tenant_id=awcms_channel_secrets.tenant_id)and(a.secret_id=awcms_channel_secrets.id)and(a.provider='telegram')and(a.account_kind='bot')and(a.auth_mode='bot_token')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded']))and((e.state<>'revoked')or(e.provider_action='delete'))))))or((purpose='webhook_signing_secret')and(exists(select1from(awcms_telegram_engagement_endpointsejoinawcms_channel_accountsaon(((a.tenant_id=e.tenant_id)and(a.id=e.account_id))))where((e.tenant_id=awcms_channel_secrets.tenant_id)and(e.secret_id=awcms_channel_secrets.id)and(e.state<>'revoked')and(a.provider='telegram')and(a.account_kind='bot')and(a.deleted_atisnull)and(a.status=any(array['pending','connected','degraded'])))))))",
       check: null
-    },
-    {
-      table: "awcms_channel_accounts",
-      name: "awcms_channel_accounts_telegram_engagement_dispatch_update",
-      cmd: "w",
-      using:
-        "((provider='telegram')and(account_kind='bot')and(deleted_atisnull)and(status=any(array['pending','connected','degraded'])))",
-      check:
-        "((provider='telegram')and(account_kind='bot')and(deleted_atisnull)and(status=any(array['connected','degraded'])))"
-    },
-    {
-      table: "awcms_channel_account_health",
-      name: "awcms_channel_account_health_telegram_engagement_dispatch",
-      cmd: "*",
-      using: LIVE_BOT_ACCOUNT,
-      check: LIVE_BOT_ACCOUNT
     },
     {
       table: "awcms_telegram_engagement_consents",
@@ -8685,6 +9046,87 @@ export const TELEGRAM_ENGAGEMENT_DISPATCH_POLICIES: readonly PinnedRolePolicy[] 
       check: null
     }
   ];
+
+/** sql/436: the NOLOGIN, memberless owner of the Telegram dispatcher's health report. */
+export const TELEGRAM_HEALTH_REPORT_ROLE =
+  "awcms_telegram_engagement_health_report";
+
+export const TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS =
+  {
+    awcms_channel_accounts: {
+      SELECT: [
+        "tenant_id",
+        "id",
+        "provider",
+        "account_kind",
+        "status",
+        "deleted_at",
+        "connected_at",
+        "version"
+      ],
+      UPDATE: [
+        "status",
+        "status_reason",
+        "connected_at",
+        "updated_at",
+        "version"
+      ]
+    },
+    awcms_channel_account_health: {
+      SELECT: [
+        "tenant_id",
+        "account_id",
+        "state",
+        "reason_code",
+        "checked_at",
+        "token_expires_at",
+        "quota_remaining",
+        "quota_limit"
+      ],
+      INSERT: [
+        "tenant_id",
+        "account_id",
+        "state",
+        "reason_code",
+        "checked_at",
+        "token_expires_at",
+        "quota_remaining",
+        "quota_limit"
+      ],
+      UPDATE: [
+        "state",
+        "reason_code",
+        "checked_at",
+        "token_expires_at",
+        "quota_remaining",
+        "quota_limit",
+        "updated_at"
+      ]
+    }
+  };
+
+/** sql/436: the one account/health write of the Telegram dispatcher, pinned exactly. */
+export const TELEGRAM_DISPATCH_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
+  [
+    {
+      signature: "awcms_telegram_engagement_report_bot_health(uuid,uuid,text)",
+      owner: TELEGRAM_HEALTH_REPORT_ROLE,
+      executors: [TELEGRAM_ENGAGEMENT_DISPATCH_ROLE],
+      volatility: "v",
+      body: "DECLARE v_status text; v_result text; v_constraint text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_telegram_engagement_report_bot_health: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_verdict IS NULL OR p_verdict NOT IN ('OK', 'TOKEN_REJECTED', 'BOT_IDENTITY_MISMATCH') THEN RAISE EXCEPTION 'awcms_telegram_engagement_report_bot_health: unknown verdict' USING ERRCODE = '22023'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND a.provider = 'telegram' AND a.account_kind = 'bot' AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_BOT'; END IF; IF p_verdict = 'OK' THEN IF v_status IN ('pending', 'degraded') THEN BEGIN UPDATE awcms_channel_accounts SET status = 'connected', status_reason = NULL, connected_at = COALESCE(connected_at, now()), updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status IN ('pending', 'degraded') AND deleted_at IS NULL; v_result := 'CONNECTED'; EXCEPTION WHEN unique_violation THEN GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME; IF v_constraint IS DISTINCT FROM 'awcms_channel_accounts_live_external_key' THEN RAISE; END IF; v_result := 'LOST'; END; ELSIF v_status = 'connected' THEN v_result := 'UNCHANGED'; ELSE v_result := 'INACTIVE'; END IF; ELSIF v_status = 'connected' THEN UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = p_verdict, updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; v_result := 'DEGRADED'; ELSE v_result := 'UNCHANGED'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at, token_expires_at, quota_remaining, quota_limit) VALUES (p_tenant_id, p_account_id, CASE WHEN p_verdict = 'OK' AND v_result <> 'LOST' THEN 'ok' ELSE 'failing' END, CASE WHEN v_result = 'LOST' THEN 'ACCOUNT_ALREADY_REGISTERED' WHEN p_verdict = 'OK' THEN NULL ELSE p_verdict END, now(), NULL, NULL, NULL) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, token_expires_at = EXCLUDED.token_expires_at, quota_remaining = EXCLUDED.quota_remaining, quota_limit = EXCLUDED.quota_limit, updated_at = now(); RETURN v_result; END;"
+    }
+  ];
+
+/** sql/436: the dispatch role's contact `version` is always OLD + 1. */
+export const TELEGRAM_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_telegram_engagement_contacts",
+    trigger: "awcms_telegram_engagement_contacts_dispatch_version",
+    fn: "awcms_telegram_engagement_contacts_dispatch_version",
+    events: "update",
+    body: "BEGIN IF current_user = 'awcms_telegram_engagement_dispatch' THEN NEW.version := OLD.version + 1; END IF; RETURN NEW; END;"
+  }
+];
 
 /**
  * The customer Telegram dispatcher's role holds no table-level privilege, the
@@ -8866,6 +9308,44 @@ export async function checkTelegramEngagementDispatchRole(options?: {
     // The #1145 credential-path review, MEDIUM-2 (same helper as the social
     // dispatcher): a member of no role, and no unlisted member.
     findings.push(...(await findDedicatedRoleMembershipFindings(sql, role)));
+    // sql/437: the role's own session timeouts.
+    findings.push(...(await findDedicatedRoleTimeoutFindings(sql, role)));
+
+    // sql/436: the health report definer and the contact version trigger,
+    // pinned exactly; and the closure of definer functions the role can reach
+    // (directly, through PUBLIC or a membership) is exactly the reviewed one.
+    for (const pin of TELEGRAM_DISPATCH_DEFINER_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of TELEGRAM_DISPATCH_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    const reviewedTelegramFunctions = new Set(
+      TELEGRAM_DISPATCH_DEFINER_FUNCTIONS.map((pin) => pin.signature)
+    );
+    const reachableTelegram = (await sql`
+      SELECT p.oid::regprocedure::text AS signature,
+             pg_get_userbyid(p.proowner) AS owner
+      FROM pg_proc p
+      WHERE p.proowner = to_regrole(${TELEGRAM_HEALTH_REPORT_ROLE})::oid
+         OR (p.prosecdef
+             AND has_function_privilege(${role}, p.oid, 'EXECUTE'))
+      ORDER BY 1
+    `) as { signature: string; owner: string }[];
+
+    for (const row of reachableTelegram) {
+      if (!reviewedTelegramFunctions.has(row.signature)) {
+        findings.push(
+          `function ${row.signature} (owner ${row.owner}) is reachable by ${role} or owned by ${TELEGRAM_HEALTH_REPORT_ROLE} and is not a reviewed pin`
+        );
+      }
+    }
 
     // ...and what the policies DO, as the role, in a rolled-back transaction.
     const probe = await probeTelegramEngagementDispatchRole(sql);
@@ -8877,7 +9357,7 @@ export async function checkTelegramEngagementDispatchRole(options?: {
           name,
           severity,
           status: "pass",
-          evidence: `${role} holds no table-level privilege, exactly its pinned column grants on ${Object.keys(columns).length} table(s), exactly its ${TELEGRAM_ENGAGEMENT_DISPATCH_POLICIES.length} pinned restrictive policies (secret view, account/health/contact/consent/outbox writes), and a rolled-back probe as the role confirms what they allow and refuse.`
+          evidence: `${role} holds no table-level privilege, exactly its pinned column grants on ${Object.keys(columns).length} table(s), exactly its ${TELEGRAM_ENGAGEMENT_DISPATCH_POLICIES.length} pinned restrictive policies (secret view, contact/consent/outbox writes; the account and its health only through the sql/436 definer), its session timeouts, no role membership, and a rolled-back probe as the role confirms what they allow and refuse.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -9523,6 +10003,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkAuditLogTableReachable(),
     await checkPlatformTenantIdentifiable(),
     checkEnvConfigValid(),
+    await checkPayrollAddendumOnRecord(),
     checkSyncHmacSecretNotDefault(),
     checkMfaEncryptionKeyConfigured(),
     checkSsoCredentialEncryptionKeyConfigured(),

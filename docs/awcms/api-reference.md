@@ -4655,7 +4655,7 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 - **operationId**: `emailListWebhookCallbacks`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is always `strict` (events are quarantined, never applied). Requires `email.webhook.read`.
+Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is `strict` (default: events are quarantined, never applied) or `restrictive-only` (a bounce bound to a provider message id may only ADD an audited, reversible suppression (an unsubscribe only with `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`); K19.3, `EMAIL_WEBHOOK_MODE`). Requires `email.webhook.read`.
 
 **Responses**
 
@@ -4725,7 +4725,7 @@ Issue #1161. The URL stops verifying at once and is never re-activated. Requires
 - **operationId**: `emailReceiveMailketingWebhook`
 - **Security**: none (public endpoint)
 
-Issue #1161, ADR-0151 section 5 (`strict` mode). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
+Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. In `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft past the threshold) bound to a provider message id of this account ADDS a suppression by itself; an unsubscribe does so only when `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default off; it binds by recipient, so the callback-URL holder could suppress any recipient mailed in 30 days) (`source: provider_report`, never blocks security mail, audited as `email_provider_event.auto_confirmed` with ids only, reversible by deleting the suppression, capped per tenant per hour by `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays pending); it never creates consent, a subscriber or a customer. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
 
 Order of work: (1) `404` when `EMAIL_WEBHOOK_ENABLED` is not `true`; (2) every request is charged to a per-address bucket of FAILED proofs (30 per minute) before any parsing or database work, and refunded once it verifies, so legitimate traffic from shared addresses never fills it (`429` once an address has failed too often); (3) the token shape and a 32 KiB body cap, still without the database; (4) the token verified in constant time inside the tenant it names, on a live callback of a connected Mailketing account with `email` enabled (every failure the same `401`); (5) a per-callback bucket for verified traffic, then the events.
 
@@ -16935,6 +16935,116 @@ Prospective: a publication keeps the approval requirement it was created with, s
 
 The reusable lead/prospect pipeline (crm_leads module, Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. Tenant-defined pipelines with a VERSIONED, immutable stage catalog (closed stage categories, edges with closed declarative guards), idempotent intake on the source key, an immutable first source touch, masked contact points (ciphertext plus per-tenant keyed hash), append-only transition history decided under a row lock with optimistic concurrency, identity candidates by exact hash inside one tenant, human-verified undoable merges, conversions recorded from the customer authority (an opaque external reference) or a flagged manual path and reversed by event, soft delete and anonymising erasure that keeps funnel counts. Ships inert behind CRM_LEADS_ENABLED, Module Management and a per-tenant switch.
 
+### `GET /api/v1/crm-leads/contact-link-evidence` — The tenant's contact link evidence, newest first
+
+- **operationId**: `listCrmContactLinkEvidence`
+- **Security**: bearerAuth + tenantHeader
+
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type                           | Description |
+| ------------------ | ------ | -------- | ------------------------------ | ----------- |
+| `X-Correlation-ID` | header | no       | string                         |             |
+| `leadId`           | query  | no       | string (uuid)                  |             |
+| `status`           | query  | no       | enum(`live`, `revoked`, `all`) |             |
+| `cursor`           | query  | no       | string                         |             |
+| `limit`            | query  | no       | integer                        |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of contact link evidence.                                            | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/contact-link-evidence` — Record that a platform contact was linked to a lead
+
+- **operationId**: `recordCrmContactLink`
+- **Security**: bearerAuth + tenantHeader
+
+The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmRecordContactLinkRequest`](#schema-crmrecordcontactlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                 |
+| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The existing live link (`duplicate: true`).                                     | object                                 |
+| 201    | The new link.                                                                   | object                                 |
+| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).     | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/contact-link-evidence/{id}` — One contact link evidence row
+
+- **operationId**: `getCrmContactLinkEvidence`
+- **Security**: bearerAuth + tenantHeader
+
+An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The evidence row.                                                           | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/contact-link-evidence/{id}/revoke` — Revoke a contact link
+
+- **operationId**: `revokeCrmContactLink`
+- **Security**: bearerAuth + tenantHeader
+
+Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (nothing deletes it). Not gated by the tenant switch: revoking is the safe direction. A second revoke is `409 ALREADY_REVOKED`. High-risk, audited at warning. Requires `crm_leads.contact_links.revoke`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmRevokeContactLinkRequest`](#schema-crmrevokecontactlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The link was revoked.                                                       | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `ALREADY_REVOKED`.                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/conversions/{id}/reverse` — Record a conversion reversal
 
 - **operationId**: `reverseCrmLeadConversion`
@@ -18040,6 +18150,53 @@ Tasks already created keep the revision that created them. An identical definiti
 | 409    | Conflict: `VERSION_CONFLICT`, `RULE_ARCHIVED`, `REVISION_UNCHANGED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
 | 422    | `USER_NOT_FOUND`.                                                                            | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).              | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-follow-up/rules/eligible-staff` — List the staff the rule editor may offer as assignee or escalation recipient
+
+- **operationId**: `listCrmFollowUpEligibleStaff`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`).
+
+**Parameters**
+
+| Name               | In     | Required | Type    | Description |
+| ------------------ | ------ | -------- | ------- | ----------- |
+| `X-Correlation-ID` | header | no       | string  |             |
+| `limit`            | query  | no       | integer |             |
+| `cursor`           | query  | no       | string  |             |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                 |
+| ------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 200    | One page of eligible staff.                                                     | [`CrmFollowUpEligibleStaffList`](#schema-crmfollowupeligiblestafflist) |
+| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope)                                 |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                 |
+
+### `GET /api/v1/crm-follow-up/rules/pipeline-options` — List the pipelines the rule editor's trigger filter may name
+
+- **operationId**: `listCrmFollowUpPipelineOptions`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                   |
+| ------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 200    | The active pipelines.                                                           | [`CrmFollowUpPipelineOptionList`](#schema-crmfollowuppipelineoptionlist) |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                   |
 
 ### `POST /api/v1/crm-follow-up/rules/simulate` — Dry-run a draft revision against a sample trigger
 
@@ -19352,6 +19509,18 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 }
 ```
 
+### Schema: CrmContactLinkMethod
+
+The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+
+Enum values: `first_party_form`, `reply_to_addressed_message`.
+
+**Example**
+
+```json
+"first_party_form"
+```
+
 ### Schema: CrmContactPointInput
 
 | Field      | Type                                  | Required | Nullable | Description                                       |
@@ -19539,6 +19708,58 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
     "workEndMinute": 1,
     "holidays": ["2026-01-01"]
   }
+}
+```
+
+### Schema: CrmFollowUpEligibleStaffList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "tenantUserId": "00000000-0000-0000-0000-000000000000",
+        "displayName": "string"
+      }
+    ],
+    "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: CrmFollowUpPipelineOptionList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "code": "string",
+        "name": "string"
+      }
+    ]
+  },
+  "meta": "(operation-specific payload)"
 }
 ```
 
@@ -19876,6 +20097,30 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmRecordContactLinkRequest
+
+| Field              | Type                                                   | Required | Nullable | Description                                                                                                               |
+| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `contactRef`       | string                                                 | yes      | no       |                                                                                                                           |
+| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                           |
+| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                           |
+| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5). |
+
+**Example**
+
+```json
+{
+  "leadId": "00000000-0000-0000-0000-000000000000",
+  "channelAccountId": "00000000-0000-0000-0000-000000000000",
+  "contactRef": "string",
+  "method": "first_party_form",
+  "provenanceRef": "string",
+  "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
 ### Schema: CrmReverseConversionRequest
 
 | Field         | Type               | Required | Nullable | Description |
@@ -19891,6 +20136,20 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
   "evidenceRef": "string",
   "reason": "string",
   "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: CrmRevokeContactLinkRequest
+
+| Field    | Type                                                        | Required | Nullable | Description |
+| -------- | ----------------------------------------------------------- | -------- | -------- | ----------- |
+| `reason` | enum(`wrong_person`, `customer_request`, `no_longer_valid`) | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "reason": "wrong_person"
 }
 ```
 

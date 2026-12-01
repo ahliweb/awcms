@@ -27,8 +27,9 @@
  * One query at a time: `tx` is one reserved connection.
  */
 import {
-  EMAIL_WEBHOOK_MODE,
-  isEmailWebhookEnabled
+  isEmailWebhookEnabled,
+  resolveEmailWebhookMode,
+  type EmailWebhookMode
 } from "../domain/email-webhook-config";
 import { resolveSoftBounceThreshold } from "../domain/suppression-policy";
 import {
@@ -103,7 +104,7 @@ export type EmailWebhooksScreen = {
   channelAccountsEnabled: boolean;
   /** `EMAIL_WEBHOOK_ENABLED`. Off means the public callback answers nothing. */
   webhookEnabled: boolean;
-  mode: typeof EMAIL_WEBHOOK_MODE;
+  mode: EmailWebhookMode;
   softBounceThreshold: number;
   canConfigure: boolean;
   canApprove: boolean;
@@ -134,7 +135,7 @@ export async function resolveEmailWebhooksScreen(
   const env = options.env ?? process.env;
   const base = {
     webhookEnabled: isEmailWebhookEnabled(env),
-    mode: EMAIL_WEBHOOK_MODE,
+    mode: resolveEmailWebhookMode(env),
     softBounceThreshold: resolveSoftBounceThreshold(),
     reviewStatus: query.reviewStatus
   };

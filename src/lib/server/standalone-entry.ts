@@ -71,6 +71,11 @@ import { resolveIdempotencyHmacKey } from "../security/idempotency-hmac";
 import { buildSecurityHeaders } from "../security/security-headers";
 import { isTurnstileRequired } from "../security/turnstile";
 import { isVideoEmbedEnabled } from "../security/video-embed";
+import { resolveAppProcessCount } from "./app-process-count";
+import {
+  installGracefulShutdown,
+  resolveShutdownTimeoutMs
+} from "./graceful-shutdown";
 import { runWithResponsePressure } from "./response-pressure";
 
 const DEFAULT_PORT = 4321;
@@ -146,8 +151,48 @@ export function assertStartupConfig(
   resolveIdempotencyHmacKey(env);
 }
 
+/**
+ * Decide whether THIS process becomes the supervisor (Issue #1502, ADR-0172).
+ *
+ * Returns `true` when the caller must stop (the primary of an
+ * `APP_PROCESS_COUNT` above 1 started its workers and serves nothing itself).
+ * At the default count of 1 `loadSupervisor` is never called, so
+ * `app-supervisor.ts` and `node:cluster` are never evaluated and the boot is
+ * today's. A WORKER (`isPrimaryProcess()` false) falls through and serves.
+ * An invalid count throws before anything binds.
+ */
+export async function maybeSupervise(
+  env: NodeJS.ProcessEnv = process.env,
+  loadSupervisor: () => Promise<typeof import("./app-supervisor")> = () =>
+    import("./app-supervisor")
+): Promise<boolean> {
+  const count = resolveAppProcessCount(env);
+
+  if (count === 1) {
+    return false;
+  }
+
+  const supervisor = await loadSupervisor();
+
+  if (!supervisor.isPrimaryProcess()) {
+    return false;
+  }
+
+  supervisor.runSupervisor({
+    count,
+    log,
+    shutdownTimeoutMs: resolveShutdownTimeoutMs(env)
+  });
+
+  return true;
+}
+
 async function main(): Promise<void> {
   assertStartupConfig();
+
+  if (await maybeSupervise()) {
+    return;
+  }
 
   // Must precede the import below: the adapter's built entry calls
   // `startServer()` at module scope unless this is set, which would bind the
@@ -173,6 +218,21 @@ async function main(): Promise<void> {
           listener
         )
       : http.createServer(listener);
+
+  // Drain on SIGTERM ONLY in a worker of a multi-process node (Issue #1505,
+  // ADR-0172). `maybeSupervise` returned false for a count above 1 only when
+  // this is a worker, so the count is the discriminator; at 1 no handler is
+  // added and the one-process boot stays exactly today's.
+  if (resolveAppProcessCount() > 1) {
+    installGracefulShutdown({
+      server,
+      // Dynamic: the one-process boot and the primary never load the pool module for this.
+      closeResources: async () =>
+        (await import("../database/client")).closeDatabaseClients(),
+      timeoutMs: resolveShutdownTimeoutMs(),
+      log
+    });
+  }
 
   server.listen(port, host, () => {
     log("info", "server.listening", { host, port });

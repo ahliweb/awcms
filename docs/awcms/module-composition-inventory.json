@@ -138,7 +138,7 @@
       ],
       "permissionCount": 5,
       "navigationCount": 2,
-      "jobCount": 1,
+      "jobCount": 2,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -159,7 +159,7 @@
       ],
       "capabilitiesProvided": ["crm_lead"],
       "capabilitiesConsumed": [],
-      "permissionCount": 11,
+      "permissionCount": 14,
       "navigationCount": 4,
       "jobCount": 0,
       "hasHealthCheck": false,

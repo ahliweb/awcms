@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:78c3aa1bd58458d571c7e1b91252855197af7288e3939bdf9960bd299bf1ef1e -->
+<!-- i18n-source-hash: sha256:1b73267734152673a3ffd39fdbcbcb0a2e244a7b2f9959ca7af1fa6e383946c3 -->
 
 # `crm_leads`
 
@@ -34,8 +34,24 @@
 | `pipeline.configure`   | `crm_leads.pipelines.configure` (juga sakelar tenant)             |
 | `conversion.confirm`   | `crm_leads.conversions.approve`                                   |
 | `conversion.manual`    | `crm_leads.manual_conversions.create`                             |
+| (tautan kontak, #1500) | `crm_leads.contact_links.read` / `.create` / `.revoke`            |
 | `leads.export`         | tidak di-seed: ekspor ditunda (tidak ada route yang memeriksanya) |
 | `milestones.configure` | tidak di-seed: milestone ditunda                                  |
+
+## Bukti tautan kontak (Issue #1500, ADR-0148 bagian 6, I7)
+
+`awcms_contact_link_evidence` (`sql/464`, permission `sql/465`) adalah **satu-satunya jalur teraudit** untuk menautkan kontak platform (chat id, user id per halaman, nomor pada satu akun kanal) ke orang CRM (sebuah lead). Tidak boleh ada tautan tanpa baris di sini; setiap adapter kanal memanggil jalur ini, bukan menggabungkan id sendiri.
+
+- **Daftar metode tertutup.** `first_party_form` (pelanggan mengetik identifier di formulir pihak pertama) dan `reply_to_addressed_message` (pelanggan membalas pesan yang dialamatkan ke nomor yang mereka berikan). Ditegakkan validator dan `CHECK` di database; `tests/contact-link-evidence-contract.test.ts` mengunci daftar persisnya, sehingga metode ketiga menggagalkan build sampai ADR-0148 bagian 6 diamandemen. Pencocokan fuzzy, probabilistik, lintas-platform, atau berbasis pengayaan tidak diadmisi, dan username, nama tampilan, pesan terusan, atau follow tidak pernah menjadi bukti.
+- **Hanya referensi opak.** `channelAccountId` (referensi opak yang sama dengan yang disimpan source touch), `contactRef` (adapter menyerahkan id baris kontaknya sendiri, tak pernah id penyedia mentah, nomor, atau e-mail), dan `provenanceRef` (pengiriman formulir atau pesan yang dibalas pelanggan). Tanpa teks bebas, tanpa isi pesan, tanpa nama. Respons mutasi, baris audit, dan body idempotency tersimpan tak pernah membawa `contactRef`, dan bacaan hanya mengembalikannya TERSAMAR (keputusan pemilik, 1 Desember 2026): empat karakter awal, elipsis, dan empat karakter akhir untuk nilai lebih dari delapan karakter, `****` tetap untuk yang lebih pendek (`maskContactRef`); nilai utuh tak pernah keluar lewat API.
+- **API** (`/api/v1/crm-leads/contact-link-evidence`): `GET` daftar (cursor keyset, `status=live|revoked|all`, `leadId`), `GET /{id}`, `POST` catat, `POST /{id}/revoke`. Permission `crm_leads.contact_links.read`, `.create`, `.revoke`. Mencatat dan mencabut berisiko tinggi: `Idempotency-Key`, hanya orang yang masuk, diaudit pada tingkat warning dengan id dan kode. Mencatat menghormati saklar tenant (`409 CRM_LEADS_TENANT_DISABLED`); mencabut tidak (mencabut adalah arah yang aman).
+- **Penolakan seragam.** Lead yang tidak ada di tenant, lead terhapus atau teranonimkan, dan akun kanal yang bukan milik tenant menjawab `404` yang sama. `404` seragam punya dua pengecualian sengaja, keduanya hal yang boleh sudah diketahui pemanggil berwenang: `409 LEAD_MERGED` (lead sudah digabung; tautkan survivor) dan `409 CONTACT_ALREADY_LINKED`. Kontak yang sudah hidup pada lead lain adalah `409 CONTACT_ALREADY_LINKED` (satu tautan hidup per kontak per akun kanal, indeks unik parsial); mengarahkan ulang adalah cabut lalu tautan baru, yang menyimpan kedua fakta.
+- **Cabut, tak pernah hapus.** Tautan dicabut di tempat dengan kode alasan tertutup (`wrong_person`, `customer_request`, `no_longer_valid`; `lead_anonymized` hanya ditulis oleh penghapusan). Tak ada role yang boleh `DELETE` dan trigger juga mengikat pemilik tabel; setelah insert hanya stempel pencabutan (sekali) dan penghapusan `contact_ref` yang dapat berubah.
+- **Penghapusan.** Penghapusan anonimisasi sebuah lead mencabut tautannya dan mengosongkan `contact_ref` dalam transaksi yang sama. Barisnya tetap sebagai bukti bahwa tautan pernah ada dan dengan metode apa; ia tak lagi menyebut kontaknya. `subjectData` menyatakan `contact_ref` sebagai kolom yang disunting.
+- **Retensi.** Deskriptor `dataLifecycle` `crm_leads.contact_link_evidence` (dipertahankan, 2555 sampai 3650 hari, delegated, tanpa purge berbasis umur): ia bukti mengapa sebuah tautan identitas dibenarkan, hanya ditulis oleh tindakan sengaja yang teraudit, sehingga batasnya adalah jumlah tautan yang dicatat orang.
+- **Runbook, lead terhapus dan digabung.** Tautan TIDAK dipindah ketika lead-nya di-soft-delete, dipulihkan, atau digabung: tautan pada lead terhapus tetap padanya (lead terhapus tak dapat menerima tautan baru), dan tautan pada lead yang diserap tetap bersama lead itu. Operator yang ingin survivor memiliki kontak itu mencabut tautan lama (`no_longer_valid`) lalu mencatat yang baru pada survivor.
+- **Pencabutan menyimpan rujukan.** Mencabut hanya menstempel baris; `contact_ref` tidak dihapus. Hanya penghapusan anonimisasi lead yang menghapusnya. Purge bukti yang dicabut adalah keputusan retensi terbuka di bawah. Role worker hanya membaca `tenant_id` dan `recorded_at` (hitungan untuk dry-run lifecycle), dan `TRUNCATE` ditolak trigger statement selain oleh grant.
+- **Belum dibangun:** adapter per kanal (tiap isu kanal memanggil jalur ini); layar operator (ketiga permission tetap di `NOT_YET_SCREENED`); bukti untuk lead yang digabung tidak diarahkan ulang (tautan ke lead yang diserap tetap bersamanya).
 
 ## Ditunda (dicatat, tidak dibangun di irisan ini)
 
@@ -60,3 +76,4 @@
 - Merge hanya diizinkan di dalam satu pipeline (lebih ketat dari "business scope yang sama").
 - Lead terkonversi tidak dapat diserap merge; pembalikan tidak memerlukan edge yang diizinkan (itu koreksi), dan lead yang dianonimkan atau di-merge mempertahankan tahapnya saat pembalikan.
 - Tidak ada endpoint dekripsi/reveal: staf hanya melihat titik kontak tersamar sampai maintainer mengadmisi satu dengan permission-nya sendiri.
+- Bukti tautan kontak (#1500): tautan hanya boleh dicatat terhadap lead yang terbuka dan hidup serta akun kanal hidup milik tenant yang sama; aktornya selalu orang yang masuk (adapter yang mencatat tautan tanpa orang, misalnya setelah jabat tangan kode terautentikasi pelanggan, butuh keputusan model aktor dan migrasi yang melonggarkan `recorded_by`). Jendela purge bukti yang dicabut melewati cakrawala bukti adalah keputusan pengendali, dicatat terbuka; sampai itu tak ada yang memurgenya.

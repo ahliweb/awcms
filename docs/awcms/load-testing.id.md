@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](load-testing.md)
 
-<!-- i18n-source-hash: sha256:6748b085a9debb62ec2930074a1ee9d842c043804c5f4d800bc38cd0b8032aeb -->
+<!-- i18n-source-hash: sha256:43587023df964468b626fd8c0b33899a59d14f906c1481530c64caa91df5d07e -->
 
 # Uji beban terdistribusi (Issue #1283, ADR-0161)
 
@@ -173,6 +173,8 @@ dari k6.
 | Baca admin p95 paling banyak 500 ms, tulis paling banyak 900 ms   | p95 `admin-read` dan `api-write` pada konkurensi yang dinyatakan                           |
 | Lonjakan 10x dalam 60 detik, 5xx paling banyak 1%                 | Profil `spike`: threshold lolos dan laju 5xx tetap dalam batas                             |
 | Hit ratio 99% atau lebih                                          | Analitik CDN saat run lewat CDN; tidak terukur di setup sementara                          |
+
+Menurut amandemen ADR-0161 tanggal 2026-12-01 (Issue #1509), baris pertama dibuktikan sebagai rps origin per node 2 vCPU dengan cache tepi aktif pada rasio hit yang dinyatakan (99% atau lebih untuk halaman publik). Uji tanpa cache dicatat sebagai plafon kasus terburuk, bukan lulus atau gagal baris itu.
 
 Catat, untuk tiap nilai, apakah ia bertahan atau perlu direvisi, beserta
 tanggal, perangkat keras host app dan generator, dan run id.

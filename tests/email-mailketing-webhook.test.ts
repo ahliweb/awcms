@@ -31,7 +31,10 @@ import {
 import {
   EMAIL_WEBHOOK_DENIED_RATE_PER_MINUTE,
   isEmailWebhookEnabled,
+  resolveEmailWebhookAutoSuppressPerHour,
+  resolveEmailWebhookAutoUnsubscribe,
   resolveEmailWebhookMaxPending,
+  resolveEmailWebhookMode,
   resolveEmailWebhookRatePerMinute
 } from "../src/modules/email/domain/email-webhook-config";
 import { isRequestReservedEmailCategory } from "../src/modules/email/domain/email-sender";
@@ -338,6 +341,67 @@ describe("switches and the session boundary", () => {
     expect(
       resolveEmailWebhookMaxPending({ EMAIL_WEBHOOK_MAX_PENDING: "200" })
     ).toBe(200);
+  });
+
+  test("#1478: the mode is strict unless exactly restrictive-only; the hourly cap is bounded", () => {
+    expect(resolveEmailWebhookMode({})).toBe("strict");
+
+    for (const value of [
+      "authenticated",
+      "Restrictive-Only",
+      " restrictive-only",
+      "true",
+      ""
+    ]) {
+      expect(resolveEmailWebhookMode({ EMAIL_WEBHOOK_MODE: value })).toBe(
+        "strict"
+      );
+    }
+
+    expect(
+      resolveEmailWebhookMode({ EMAIL_WEBHOOK_MODE: "restrictive-only" })
+    ).toBe("restrictive-only");
+
+    expect(resolveEmailWebhookAutoUnsubscribe({})).toBe(false);
+
+    for (const value of [
+      "",
+      "TRUE",
+      "True",
+      " true",
+      "1",
+      "yes",
+      "false",
+      "x"
+    ]) {
+      expect(
+        resolveEmailWebhookAutoUnsubscribe({
+          EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE: value
+        })
+      ).toBe(false);
+    }
+
+    expect(
+      resolveEmailWebhookAutoUnsubscribe({
+        EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE: "true"
+      })
+    ).toBe(true);
+
+    expect(resolveEmailWebhookAutoSuppressPerHour({})).toBe(200);
+
+    for (const value of ["0", "10001", "x", "1.5", ""]) {
+      expect(
+        resolveEmailWebhookAutoSuppressPerHour({
+          EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR: value
+        })
+      ).toBe(200);
+    }
+
+    expect(
+      resolveEmailWebhookAutoSuppressPerHour({
+        EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR: "7"
+      })
+    ).toBe(7);
   });
 
   test("only the callback path is session-free; its neighbours are not", () => {

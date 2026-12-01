@@ -107,11 +107,16 @@ describe("crm_leads contract (Issue #1166)", () => {
     }
   });
 
-  test("every declared permission is seeded by sql/343, and nothing else is", () => {
-    const seed = readFileSync(
-      join(ROOT, "sql/343_awcms_crm_leads_permissions.sql"),
-      "utf8"
-    );
+  test("every declared permission is seeded by sql/343 or sql/465, and nothing else is", () => {
+    const seed =
+      readFileSync(
+        join(ROOT, "sql/343_awcms_crm_leads_permissions.sql"),
+        "utf8"
+      ) +
+      readFileSync(
+        join(ROOT, "sql/465_awcms_contact_link_evidence_permissions.sql"),
+        "utf8"
+      );
     const seeded = [
       ...seed.matchAll(/\('crm_leads', '([a-z_]+)', '([a-z_]+)',/g)
     ].map((m) => `${m[1]}.${m[2]}`);

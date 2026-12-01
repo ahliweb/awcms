@@ -89,6 +89,13 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # sends anything to a lead.
 * * * * * /usr/bin/flock -n $AWCMS_LOCK/crm-follow-up-dispatch.lock $AWCMS_RUN_JOB crm-follow-up:dispatch >> $AWCMS_JOB_LOG/crm-follow-up-dispatch.log 2>&1
 
+# crm_follow_up — Delete whole CLOSED follow-up tasks (actions, then
+# notifications, then the task) that have been closed for the retention window
+# (default and minimum 365 days, owner decision K19.8), for every tenant
+# (legal-hold gated, bounded batches). Never deletes an open or escalated
+# task, a stop signal, a rule or a revision.
+45 4 * * * /usr/bin/flock -n $AWCMS_LOCK/crm-follow-up-retention-purge.lock $AWCMS_RUN_JOB crm-follow-up:retention:purge >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log 2>&1
+
 # data_lifecycle — Archive (where applicable) and purge rows past retention
 # for every registered generic-execution descriptor; record a dry-run backlog
 # snapshot for every delegated (existing-adopter) descriptor.

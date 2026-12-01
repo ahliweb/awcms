@@ -91,6 +91,9 @@ export function formatCapacityReport(
     : "direct PostgreSQL";
 
   lines.push(`database:capacity:check — profile: ${profile}`);
+  lines.push(
+    "  formula: instances x processes x pool_max per class (processes = APP_PROCESS_COUNT for app, 1 otherwise; ADR-0172)"
+  );
 
   for (const [label, usage] of [
     ["expected", report.expected],
@@ -99,7 +102,7 @@ export function formatCapacityReport(
     const parts = usage.perClass
       .map(
         (entry) =>
-          `${entry.processClass} ${entry.instanceCount}x${entry.poolMax}=${entry.connections}`
+          `${entry.processClass} ${entry.instanceCount}x${entry.processesPerInstance}x${entry.poolMax}=${entry.connections}`
       )
       .join(", ");
 

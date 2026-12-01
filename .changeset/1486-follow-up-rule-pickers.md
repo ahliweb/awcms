@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(crm_follow_up): staff and pipeline pickers in the rule editor (Issue #1486). Two new read endpoints: `GET /api/v1/crm-follow-up/rules/eligible-staff` (`rules.configure`; the shared `listEligibleStaff` query of `identity-access`: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not scope-confined, keyset-paginated, display name + id only, never a staff directory) and `GET /api/v1/crm-follow-up/rules/pipeline-options` (`rules.read`, not `crm_leads` access; active pipelines as `{ id, code, name }`, at most 200, read through one new `listPipelineOptions` statement in `crm_leads`). `/admin/crm-follow-up/rules` replaces the typed-id boxes for the fixed assignee, the escalation recipient, the pipeline filter and the simulation's sample pipeline with selects over them (names written as text, a saved value the list lacks stays selectable, a reader does not call the staff list). The inbox half of #1486 ("assign to another person") already merged in #1488. No migration. Four new msgids and three reworded (en/id); `Pipeline id` retired.

@@ -216,6 +216,18 @@ export const METRIC_DEFINITIONS = {
       "Same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  provider_call_http_class_total: {
+    name: "provider_call_http_class_total",
+    type: "counter",
+    description:
+      "Count of provider HTTP responses by provider family and a closed status class (Issue #1412): 429 (rate limited), 5xx (provider fault), 4xx (other client error), other. Complements provider_call_total, which only knows success/failure; this is the provider-outage versus our-own-fault signal. Only emitted by call sites that actually see an HTTP status (telegram, cloudflare dns today).",
+    allowedLabelKeys: ["provider", "statusClass"],
+    approxCardinality:
+      "At most ~10 provider families x 4 code-defined status classes (429, 5xx, 4xx, other) = ~40 series bound; 2xx/3xx are deliberately NOT emitted (provider_call_total covers success).",
+    privacyNote:
+      "`statusClass` is produced by `classifyProviderHttpStatus` and can only be one of four literals — never the raw status, a body, a header or a provider retry hint. `provider` follows the same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   provider_circuit_state: {
     name: "provider_circuit_state",
     type: "gauge",

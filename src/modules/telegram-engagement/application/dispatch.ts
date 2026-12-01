@@ -79,6 +79,7 @@ import {
   botCapabilityAllowed,
   fetchBotAccount,
   recordBotHealth,
+  type BotHealthVerdict,
   resolveBotToken,
   resolveWebhookSeed
 } from "../infrastructure/channel-accounts-bridge";
@@ -158,6 +159,20 @@ type ClaimedEndpoint = {
 };
 
 /**
+/**
+ * The connector's terminal codes that are a fact about the BOT (`health: true`)
+ * map onto the closed verdicts of `sql/436`; anything else is a programming
+ * error, refused before the database is asked.
+ */
+function toHealthVerdict(code: string): BotHealthVerdict {
+  if (code === "TOKEN_REJECTED" || code === "BOT_IDENTITY_MISMATCH") {
+    return code;
+  }
+
+  throw new Error(`telegram-engagement: ${code} is not a bot health verdict`);
+}
+
+/**
  * The CLAIM step (ADR-0170, audit L1): after `getMe` proved the token belongs to
  * the account's bot and BEFORE `setWebhook`, report the account healthy, which
  * is the moment a `verification`-basis account claims its bot id globally. Only
@@ -165,6 +180,14 @@ type ClaimedEndpoint = {
  * same bot first) never calls Telegram again, so it cannot overwrite the
  * winner's webhook with its own. An endpoint revoked or rotated while `getMe`
  * was in flight is `skipped`: nothing is claimed for it.
+ *
+ * The report goes through the `sql/436` definer (the dispatch role holds no
+ * direct write on the account), which takes the claim under the same sql/416
+ * index and answers `LOST` instead of `recordAccountHealth`'s
+ * `claim: "lost"`. Only an answer that leaves the account HOLDING the claim
+ * (`CONNECTED`, or `UNCHANGED` for an already `connected` bot) is a win; a
+ * revoked, disabled or vanished account (`INACTIVE`, `NOT_A_BOT`) is
+ * `skipped`, fail closed: no `setWebhook` for an account that holds nothing.
  */
 async function connectorClaim(
   sql: Bun.SQL,
@@ -184,12 +207,18 @@ async function connectorClaim(
 
       if (live.length === 0) return "skipped";
 
-      const health = await recordBotHealth(tx, tenantId, endpoint.account_id, {
-        state: "ok",
-        reasonCode: null
-      });
+      const report = await recordBotHealth(
+        tx,
+        tenantId,
+        endpoint.account_id,
+        "OK"
+      );
 
-      return health.claim === "lost" ? "lost" : "won";
+      if (report === "LOST") return "lost";
+
+      return report === "CONNECTED" || report === "UNCHANGED"
+        ? "won"
+        : "skipped";
     },
     { workClass: "background_sync" }
   );
@@ -264,10 +293,12 @@ async function connectorFinalize(
       `;
 
       if (patch.kind === "failed" && patch.health) {
-        await recordBotHealth(tx, tenantId, endpoint.account_id, {
-          state: "failing",
-          reasonCode: code
-        });
+        await recordBotHealth(
+          tx,
+          tenantId,
+          endpoint.account_id,
+          toHealthVerdict(code)
+        );
       }
     },
     { workClass: "background_sync" }
@@ -833,10 +864,12 @@ async function finalizeMessage(
             WHERE tenant_id = ${tenantId} AND account_id = ${message.account_id}
               AND state = 'active'
           `;
-          await recordBotHealth(tx, tenantId, message.account_id, {
-            state: "failing",
-            reasonCode: "TOKEN_REJECTED"
-          });
+          await recordBotHealth(
+            tx,
+            tenantId,
+            message.account_id,
+            "TOKEN_REJECTED"
+          );
 
           return;
       }
