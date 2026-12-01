@@ -132,7 +132,14 @@ describe("each screen gates on the permission of the endpoint behind its control
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    const seed = read("sql/343_awcms_crm_leads_permissions.sql");
+    // The catalogue is seeded by two migrations: the lead pipeline (sql/343)
+    // and the contact-link evidence follow-up (sql/465, Issue #1500).
+    const seed = [
+      "sql/343_awcms_crm_leads_permissions.sql",
+      "sql/465_awcms_contact_link_evidence_permissions.sql"
+    ]
+      .map(read)
+      .join("\n");
 
     for (const guard of Object.values(CRM_LEADS_GUARDS)) {
       expect(

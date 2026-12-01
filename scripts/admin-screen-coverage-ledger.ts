@@ -293,6 +293,13 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "social_publishing.rules.configure",
   "social_publishing.rules.read",
   "social_publishing.settings.configure",
+  // crm_leads.contact_links (3) — Issue #1500. API-first: the shared contact
+  // link evidence is recorded and revoked through the API; its screen (an
+  // evidence list on the lead detail) is the recorded follow-up. SYSTEM admin,
+  // built here.
+  "crm_leads.contact_links.create",
+  "crm_leads.contact_links.read",
+  "crm_leads.contact_links.revoke",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

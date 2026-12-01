@@ -830,6 +830,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_crm_lead_assignments: ["SELECT", "INSERT"],
   awcms_crm_lead_conversions: ["SELECT", "INSERT", "UPDATE"],
   awcms_crm_lead_merges: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/464` (Issue #1500). NOT retired -- the shared contact link evidence,
+  // actively written. DELETE is removed (a link is revoked in place, never
+  // removed; a trigger also refuses it, and TRUNCATE) and the worker reads only
+  // the tenant and cursor columns (a count for the lifecycle dry-run).
+  awcms_contact_link_evidence: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0152 / `sql/350` (Issue #1156). NOT retired -- the customer Telegram
   // endpoints, contacts, consent evidence, inbound receipts and outbound queue,
   // all actively written. Narrowed by removing DELETE everywhere (an endpoint is
@@ -2323,6 +2328,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   awcms_telegram_engagement_messages: {
     SELECT: ["id", "tenant_id", "created_at"]
+  },
+  // sql/464 (Issue #1500): the lifecycle dry-run count of the retained
+  // descriptor needs the tenant and the cursor only (a count, no key): no contact
+  // reference, provenance, lead or actor.
+  awcms_contact_link_evidence: {
+    SELECT: ["tenant_id", "recorded_at"]
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it

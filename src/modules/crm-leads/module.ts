@@ -1,6 +1,10 @@
 import { defineModule } from "../_shared/module-contract";
-import type { SubjectDataDescriptor } from "../_shared/module-contract";
+import type {
+  HighVolumeTableDescriptor,
+  SubjectDataDescriptor
+} from "../_shared/module-contract";
 import {
+  CONTACT_LINKS_ACTIVITY_CODE,
   CONVERSIONS_ACTIVITY_CODE,
   CRM_LEADS_EVENT_TYPES,
   CRM_LEADS_MODULE_KEY,
@@ -61,7 +65,7 @@ export const crmLeadsModule = defineModule({
   version: "0.1.0",
   status: "active",
   description:
-    "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion.",
+    "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion. Contact link evidence (Issue #1500, ADR-0148 section 6) is the ONE audited path by which a platform contact is linked to a lead: a method from a CLOSED deterministic list, opaque references only, soft revocation, no deletion.",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -150,6 +154,24 @@ export const crmLeadsModule = defineModule({
       action: "create",
       description:
         "Record a MANUAL conversion with no confirming authority; stored as authority_unconfirmed and reported separately (audited at warning)"
+    },
+    {
+      activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read contact link evidence: which platform contact was linked to which lead, by which closed method, who recorded it and whether it was revoked"
+    },
+    {
+      activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+      action: "create",
+      description:
+        "Record that a platform contact was linked to a lead, with a method from the closed deterministic list (high-risk, audited at warning)"
+    },
+    {
+      activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+      action: "revoke",
+      description:
+        "Revoke a contact link; the evidence row is kept (high-risk, audited at warning)"
     }
   ],
   navigation: [
@@ -257,6 +279,64 @@ export const crmLeadsModule = defineModule({
       columns: ["merged_by", "reverted_by"],
       rationale: `A merge record for undo, with a non-personal snapshot (ids, stage, version). The tenant-user columns are the reviewer stamps; the free-text note is erased on the prospect's erasure. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["note"]
+    }),
+    stamps({
+      key: "contact_link_evidence",
+      tableName: "awcms_contact_link_evidence",
+      columns: ["recorded_by", "revoked_by"],
+      rationale: `Evidence that a platform contact was linked to a lead (ADR-0148 section 6): opaque references, a closed method code and staff stamps only. The tenant-user columns are the stamps of who recorded and who revoked the link. The opaque contact reference is erased (and the link revoked) when the lead is anonymised; the row stays as proof that a link existed and by which method. ${LEAD_PERSON_NOTE}`,
+      redactedColumns: ["contact_ref"]
     })
+  ],
+  dataLifecycle: [
+    // Link evidence is proof of how an identity linkage was justified (ADR-0148
+    // I7), not traffic: it is written only by a deliberate, audited act and
+    // revoked in place, so the ceiling is the number of links people record. It
+    // is never purged by age, answering the retention question on the record
+    // rather than by silence. The contact reference is erased with the person.
+    {
+      key: "crm_leads.contact_link_evidence",
+      tableName: "awcms_contact_link_evidence",
+      ownerModuleKey: CRM_LEADS_MODULE_KEY,
+      scope: "tenant",
+      cursorColumn: "recorded_at",
+      retentionClass: "system_event",
+      retentionMinDays: 2555,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 3650,
+      partition: {
+        eligible: false,
+        rationale:
+          "Bounded by deliberate, audited link acts of staff, not by traffic: a handful of rows per linked person."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Evidence of why a contact was joined to a person. Archiving would only move proof out of the tenant's reach; the contact reference is already erased when the person is anonymised."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Not performed by any job and not by the runtime (no DELETE grant, and a trigger refuses it). A link is revoked in place; on the person's anonymising erasure the contact reference is nulled and the row kept as proof of the method. A purge window past the proof horizon is a controller decision recorded in the module README (open question)."
+      },
+      legalHold: { applicable: false, precedence: "not_applicable" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "recorded_at", "id"],
+          purpose:
+            "awcms_contact_link_evidence_list_idx (sql/464) -- the admin list's keyset cursor and any future delegated sweep."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "Included in ordinary backups. Restoring an old backup can revive a link that was revoked, or a contact reference that was erased, afterwards; after a restore re-apply revocations and erasures recorded in the audit log.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef:
+          "none — retained; revoked in place and erased with the person (Issue #1500)",
+        description:
+          "There is deliberately no age-based purge; this descriptor exists so the table answers the retention question on the record rather than by silence."
+      }
+    } satisfies HighVolumeTableDescriptor
   ]
 });

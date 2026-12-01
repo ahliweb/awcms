@@ -1615,8 +1615,397 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/contact-link-evidence:
+    get:
+      operationId: listCrmContactLinkEvidence
+      tags:
+        - CRM Leads
+      summary: The tenant's contact link evidence, newest first
+      description:
+        Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values
+        are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is
+        returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight
+        characters). Requires `crm_leads.contact_links.read`.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: leadId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - live
+              - revoked
+              - all
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of contact link evidence.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CrmContactLink"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                  meta:
+                    type: object
+    post:
+      operationId: recordCrmContactLink
+      tags:
+        - CRM Leads
+      summary: Record that a platform contact was linked to a lead
+      description:
+        "The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6).
+        `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`);
+        any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and
+        `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no
+        free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel
+        account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with
+        `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk
+        (identity linkage), audited at warning with ids and the method code only. Requires
+        `crm_leads.contact_links.create`.
+        A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
+        same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`.
+        Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure).
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: "The existing live link (`duplicate: true`)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmContactLinkWrite"
+                  meta:
+                    type: object
+        "201":
+          description: The new link.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmContactLinkWrite"
+                  meta:
+                    type: object
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmRecordContactLinkRequest"
+  /api/v1/crm-leads/contact-link-evidence/{id}:
+    get:
+      operationId: getCrmContactLinkEvidence
+      tags:
+        - CRM Leads
+      summary: One contact link evidence row
+      description: "An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The evidence row.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmContactLink"
+                  meta:
+                    type: object
+  /api/v1/crm-leads/contact-link-evidence/{id}/revoke:
+    post:
+      operationId: revokeCrmContactLink
+      tags:
+        - CRM Leads
+      summary: Revoke a contact link
+      description:
+        "Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (nothing deletes
+        it). Not gated by the tenant switch: revoking is the safe direction. A second revoke is `409 ALREADY_REVOKED`.
+        High-risk, audited at warning. Requires `crm_leads.contact_links.revoke`.
+        A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
+        same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`.
+        Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure).
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The link was revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmContactLinkRevoked"
+                  meta:
+                    type: object
+        "409":
+          description: "Conflict: `ALREADY_REVOKED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmRevokeContactLinkRequest"
 components:
   schemas:
+    CrmContactLinkMethod:
+      type: string
+      enum:
+        - first_party_form
+        - reply_to_addressed_message
+      description: The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+    CrmContactLinkRevokeReason:
+      type: string
+      enum:
+        - wrong_person
+        - customer_request
+        - no_longer_valid
+        - lead_anonymized
+      description: A closed code, never free text. `lead_anonymized` is written only by the erasure itself.
+    CrmContactLink:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        channelAccountId:
+          type: string
+          format: uuid
+        contactRef:
+          type: string
+          nullable: true
+          description: "The adapter's OPAQUE platform contact reference, always MASKED here: the first four characters, an ellipsis and the last four for a reference of more than eight characters, a fixed `****` for a shorter one. The whole value never leaves the API. Null once erased with the person."
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        provenanceRef:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        recordedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedBy:
+          type: string
+          format: uuid
+          nullable: true
+        revokeReason:
+          type: string
+          nullable: true
+          enum:
+            - wrong_person
+            - customer_request
+            - no_longer_valid
+            - lead_anonymized
+            - null
+        erasedAt:
+          type: string
+          format: date-time
+          nullable: true
+    CrmRecordContactLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - leadId
+        - channelAccountId
+        - contactRef
+        - method
+        - provenanceRef
+        - occurredAt
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        channelAccountId:
+          type: string
+          format: uuid
+        contactRef:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        provenanceRef:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        occurredAt:
+          type: string
+          format: date-time
+          description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+    CrmContactLinkWrite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        duplicate:
+          type: boolean
+    CrmRevokeContactLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - wrong_person
+            - customer_request
+            - no_longer_valid
+    CrmContactLinkRevoked:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        revoked:
+          type: boolean
     CrmStageCategory:
       type: string
       enum:
