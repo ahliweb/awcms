@@ -373,6 +373,11 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
     // intentional divergences are acknowledged HERE instead. Each entry needs a
     // reason so an accidental drift can't hide behind the allow-list.
     const INTENTIONALLY_EVOLVED_PATHS: Record<string, string> = {
+      // #1506 (ADR-0172) adds an optional `processes` object and documents the
+      // `degraded` value of the existing free-form `status` string; no field
+      // removed, no type changed, HTTP status unchanged.
+      "/api/v1/health":
+        "#1506 optional processes object + degraded status (additive)",
       // #1160 adds OPTIONAL `senderAccountId`/`businessScope` to the request
       // body, a 422 SENDER_UNAVAILABLE and a second 409 reason; every existing
       // field and response is preserved.
