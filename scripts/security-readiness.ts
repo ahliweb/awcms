@@ -2057,16 +2057,20 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // consumer (in `domain-events:dispatch`) and `crm-follow-up:dispatch` both run
   // as `awcms_worker`: they READ the configuration (settings, rules, revisions;
   // never written by the worker), create and settle tasks and notices, and
-  // append actions and stop signals. No DELETE anywhere; the triggers of
+  // append actions and stop signals. DELETE only on tasks, actions and
+  // notifications, added by `sql/466` (Issue #1485) for
+  // `crm-follow-up:retention:purge` and bounded by RESTRICTIVE row policies and
+  // delete-floor triggers to closed/settled rows older than 365 days (pinned
+  // below); never on settings, rules, revisions or stop signals. The triggers of
   // sql/369 keep actions and stop signals append-only and a closed task or a
   // settled notice frozen.
   awcms_crm_follow_up_settings: ["SELECT"],
   awcms_crm_follow_up_rules: ["SELECT"],
   awcms_crm_follow_up_rule_revisions: ["SELECT"],
-  awcms_crm_follow_up_tasks: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_follow_up_task_actions: ["SELECT", "INSERT"],
+  awcms_crm_follow_up_tasks: ["DELETE", "SELECT", "INSERT", "UPDATE"],
+  awcms_crm_follow_up_task_actions: ["DELETE", "SELECT", "INSERT"],
   awcms_crm_follow_up_stop_signals: ["SELECT", "INSERT"],
-  awcms_crm_follow_up_notifications: ["SELECT", "INSERT", "UPDATE"]
+  awcms_crm_follow_up_notifications: ["DELETE", "SELECT", "INSERT", "UPDATE"]
   // `awcms_hr_commission_intake_settings` is deliberately absent: the worker
   // holds only a COLUMN-level SELECT on (tenant_id, commission_intake_enabled)
   // (see WORKER_COLUMN_GRANTS), which the port and the intake insert trigger read.
@@ -3054,6 +3058,86 @@ export const SOCIAL_TERMINAL_STAMP_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/** sql/466 (Issue #1485): the worker's retention DELETE on closed follow-up tasks, their actions and their settled notifications, each pinned to its EXACT canonical expression. */
+export const CRM_FOLLOW_UP_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    policy: "awcms_crm_follow_up_tasks_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (terminal_at < (now() - '365 days'::interval)))"
+  },
+  {
+    table: "awcms_crm_follow_up_task_actions",
+    policy: "awcms_crm_follow_up_task_actions_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE ((t.tenant_id = awcms_crm_follow_up_task_actions.tenant_id) AND (t.id = awcms_crm_follow_up_task_actions.task_id) AND (t.status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (t.terminal_at < (now() - '365 days'::interval)))))"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    policy: "awcms_crm_follow_up_notifications_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status <> 'pending'::text) AND (terminal_at < (now() - '365 days'::interval)) AND (EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE ((t.tenant_id = awcms_crm_follow_up_notifications.tenant_id) AND (t.id = awcms_crm_follow_up_notifications.task_id) AND (t.status = ANY (ARRAY['completed'::text, 'cancelled'::text])) AND (t.terminal_at < (now() - '365 days'::interval))))))"
+  }
+];
+
+/**
+ * sql/466: the only writers of `terminal_at` (the stamp the floors rest on) and
+ * the role-independent DELETE floors that hold where the restrictive policy does
+ * not bind (an owner, or a single-role deployment).
+ */
+export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    // sql/466 narrowed this trigger from UPDATE OR DELETE to UPDATE only (the
+    // DELETE half became the delete floor below): the action history is still
+    // never changed, and `events: "update"` is EXACT, so a DELETE bit coming
+    // back (or the trigger vanishing) is a finding.
+    table: "awcms_crm_follow_up_task_actions",
+    trigger: "awcms_crm_follow_up_task_actions_immutable",
+    fn: "awcms_crm_follow_up_immutable_row_guard",
+    events: "update",
+    body: "BEGIN RAISE EXCEPTION '% is append-only: rows are never changed or removed', TG_TABLE_NAME USING ERRCODE = '23514'; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_terminal_stamp",
+    fn: "awcms_crm_follow_up_tasks_terminal_stamp",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.terminal_at := CASE WHEN NEW.status IN ('completed', 'cancelled') THEN now() ELSE NULL END; ELSIF NEW.status NOT IN ('completed', 'cancelled') THEN NEW.terminal_at := NULL; ELSIF OLD.status IN ('completed', 'cancelled') THEN NEW.terminal_at := OLD.terminal_at; ELSE NEW.terminal_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    trigger: "awcms_crm_follow_up_notifications_terminal_stamp",
+    fn: "awcms_crm_follow_up_notifications_terminal_stamp",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.terminal_at := CASE WHEN NEW.status <> 'pending' THEN now() ELSE NULL END; ELSIF NEW.status = 'pending' THEN NEW.terminal_at := NULL; ELSIF OLD.status <> 'pending' THEN NEW.terminal_at := OLD.terminal_at; ELSE NEW.terminal_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_delete_floor",
+    fn: "awcms_crm_follow_up_tasks_delete_floor",
+    events: "delete",
+    body: "BEGIN IF OLD.status NOT IN ('completed', 'cancelled') OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task is deleted only by retention, once closed for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_task_actions",
+    trigger: "awcms_crm_follow_up_task_actions_delete_floor",
+    fn: "awcms_crm_follow_up_task_actions_delete_floor",
+    events: "delete",
+    body: "BEGIN IF NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: an action is deleted only with its task, by retention' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_notifications",
+    trigger: "awcms_crm_follow_up_notifications_delete_floor",
+    fn: "awcms_crm_follow_up_notifications_delete_floor",
+    events: "delete",
+    body: "BEGIN IF OLD.status = 'pending' OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' OR NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a notification is deleted only with its closed task, by retention, once settled for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
 /**
  * `null` when the policy exists, is RESTRICTIVE, has exactly the pinned command
  * and role, no WITH CHECK, and its canonical expression equals the pin; else a
@@ -3461,6 +3545,188 @@ export async function probeEmailProviderEventRetentionFloor(
     return {
       ran: true,
       finding: `awcms_worker deleted ${gone.size} of 4 probe rows from awcms_email_provider_events where exactly the 2 past their retention window were expected (the floor no longer protects young or pending quarantine rows, or the purge can no longer remove expired ones)`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * The behavioural half of the sql/466 pins (Issue #1485). In ONE transaction
+ * that is always rolled back: seed a throwaway tenant with follow-up tasks,
+ * actions and notifications whose `terminal_at` is back-dated (the stamp
+ * triggers would write `now()`, and the foreign keys would want parents, so
+ * triggers are suspended for the seed via `session_replication_role`, superuser
+ * only), `SET LOCAL ROLE awcms_worker`, try to delete each row in its own
+ * savepoint, and require that exactly three go: the action and the settled
+ * notification of a task closed 400 days ago, and that task, deleted after
+ * them. Never a task closed 100 days ago, an open task of 400 days, a pending
+ * or recently settled notification, a task one of those still hangs on, a childless
+ * young or open task, or the children of a young task.
+ *
+ * Skipped (and said so) on a connection that is not a superuser or cannot
+ * assume the worker role; the exact pins above are then the guard.
+ */
+export async function probeCrmFollowUpRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const expectedGone = new Set<string>();
+  const gone = new Set<string>();
+  let seeded = 0;
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+      await tx`SET LOCAL session_replication_role = replica`;
+
+      const task = async (
+        status: "open" | "completed",
+        ageDays: number
+      ): Promise<string> => {
+        const closed = status === "completed";
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_tasks
+            (tenant_id, lead_id, rule_id, rule_revision_id, source_event_id,
+             trigger_kind, title, status, assignee_mode, due_at, outcome,
+             closed_at, terminal_at)
+          VALUES
+            (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+             ${crypto.randomUUID()}, ${crypto.randomUUID()}, 'lead_created',
+             'probe', ${status}, 'lead_owner', now(),
+             ${closed ? "other" : null},
+             ${closed ? new Date() : null},
+             ${closed ? tx`now() - make_interval(days => ${ageDays})` : null})
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const action = async (taskId: string): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_task_actions
+            (tenant_id, task_id, action, to_status)
+          VALUES (${tenant}, ${taskId}, 'created', 'open')
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const notification = async (
+        taskId: string,
+        kind: "assigned" | "due",
+        settledDaysAgo: number | null
+      ): Promise<string> => {
+        const settled = settledDaysAgo !== null;
+        const rows = (await tx`
+          INSERT INTO awcms_crm_follow_up_notifications
+            (tenant_id, task_id, kind, recipient_tenant_user_id, scheduled_at,
+             status, settled_at, terminal_at)
+          VALUES
+            (${tenant}, ${taskId}, ${kind}, ${crypto.randomUUID()}, now(),
+             ${settled ? "enqueued" : "pending"},
+             ${settled ? new Date() : null},
+             ${settled ? tx`now() - make_interval(days => ${settledDaysAgo})` : null})
+          RETURNING id
+        `) as { id: string }[];
+
+        seeded += 1;
+
+        return rows[0]!.id;
+      };
+
+      const oldTask = await task("completed", 400);
+      const busyOldTask = await task("completed", 400);
+      const youngTask = await task("completed", 100);
+      const openTask = await task("open", 400);
+      // Childless, so only the floor (not a foreign key) can keep them.
+      const youngLoneTask = await task("completed", 100);
+      const openLoneTask = await task("open", 400);
+      const oldAction = await action(oldTask);
+      const oldNotification = await notification(oldTask, "assigned", 400);
+      const youngAction = await action(youngTask);
+      const youngNotification = await notification(youngTask, "assigned", 400);
+      const pendingNotification = await notification(openTask, "due", null);
+      const recentNotification = await notification(busyOldTask, "due", 10);
+
+      // The only three rows the retention rule lets go, children first.
+      expectedGone.add(oldAction);
+      expectedGone.add(oldNotification);
+      expectedGone.add(oldTask);
+
+      await tx`SET LOCAL session_replication_role = origin`;
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const attempts: [string, string][] = [
+        ["awcms_crm_follow_up_task_actions", youngAction],
+        ["awcms_crm_follow_up_notifications", youngNotification],
+        ["awcms_crm_follow_up_notifications", pendingNotification],
+        ["awcms_crm_follow_up_notifications", recentNotification],
+        ["awcms_crm_follow_up_tasks", youngTask],
+        ["awcms_crm_follow_up_tasks", openTask],
+        ["awcms_crm_follow_up_tasks", youngLoneTask],
+        ["awcms_crm_follow_up_tasks", openLoneTask],
+        // Old, but a recent notification still hangs on it (a foreign key).
+        ["awcms_crm_follow_up_tasks", busyOldTask],
+        ["awcms_crm_follow_up_task_actions", oldAction],
+        ["awcms_crm_follow_up_notifications", oldNotification],
+        ["awcms_crm_follow_up_tasks", oldTask]
+      ];
+
+      for (const [table, id] of attempts) {
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const deleted = (await savepoint.unsafe(
+              `DELETE FROM ${table} WHERE id = $1 RETURNING id`,
+              [id]
+            )) as { id: string }[];
+
+            if (deleted.length > 0) gone.add(id);
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the trigger or policy refusing an
+          // ineligible row rolls back to the savepoint only; the probe
+          // records "not gone".
+        }
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the crm_follow_up retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  const same =
+    gone.size === expectedGone.size &&
+    [...gone].every((id) => expectedGone.has(id));
+
+  if (!same) {
+    return {
+      ran: true,
+      finding: `awcms_worker deleted ${gone.size} of ${seeded} crm_follow_up probe rows where exactly ${expectedGone.size} past their retention window were expected (the floors no longer protect young, open or pending rows, or the purge can no longer remove expired ones)`
     };
   }
 
@@ -5248,6 +5514,27 @@ export async function checkWorkerSetupRoleGrants(
 
         if (finding) findings.push(finding);
       }
+
+      // sql/466 (Issue #1485): the same shape for closed follow-up tasks, their
+      // actions and settled notifications -- three RESTRICTIVE floors pinned to
+      // their exact canonical expressions, the two `terminal_at` stamp triggers
+      // and the three role-independent delete floors, then PROBED on back-dated
+      // rows in a rolled-back transaction.
+      for (const pin of CRM_FOLLOW_UP_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const followUpProbe = await probeCrmFollowUpRetentionFloors(sql);
+
+      if (followUpProbe.finding) findings.push(followUpProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the
