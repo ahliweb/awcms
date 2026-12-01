@@ -171,3 +171,28 @@ describe("once-only steps run exactly once, on shard 1", () => {
     expect(shardJob.steps).toContain(occurrences[0]!);
   });
 });
+
+describe("real-Redis suites (Issue #1540)", () => {
+  const [, shardJob] = shardJobs[0]!;
+  const step = shardJob.steps.find((s) =>
+    s.name?.startsWith("Real-Redis rate-limit suites")
+  );
+
+  test("run in exactly one shard, never skipped silently", () => {
+    expect(step).toBeDefined();
+    expect(step!.if).toBe("matrix.shard == 1");
+    expect(step!.run).toContain("REQUIRE_REDIS_TEST=1");
+    expect(step!.run).toContain("shared-rate-limit-redis");
+  });
+
+  test("Redis uses the shipped restricted ACL, default user off", () => {
+    expect(step!.run).toContain("user default off");
+    expect(step!.run).toContain("+@read +@write -@dangerous");
+    expect(step!.run).not.toMatch(/\+@all|allcommands|nopass/);
+  });
+
+  test("no literal password: it is generated per run", () => {
+    expect(step!.run).toContain("openssl rand");
+    expect(step!.run).toContain("::add-mask::");
+  });
+});

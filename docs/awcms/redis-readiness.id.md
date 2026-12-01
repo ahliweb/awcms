@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](redis-readiness.md)
 
-<!-- i18n-source-hash: sha256:fa06e2b601c5a78cea1e7f796066638efee69e1da2c666c980f00f07ef036c6b -->
+<!-- i18n-source-hash: sha256:f8a3fab055e3a2ff8996c9937d49134b718ab580cb0c9247a7a2ea82d0440571 -->
 
 # Redis Readiness — Kapabilitas Opsional Native Bun
 
@@ -217,7 +217,13 @@ lock, dan serialisasi transaksi tetap menjadi kontrol utama.
   dikedaluwarsakan.
 - Tes: `tests/shared-rate-limit.test.ts` (klien palsu, jalan di CI) dan
   `tests/shared-rate-limit-redis.test.ts` (Redis nyata; dilewati kecuali
-  `REDIS_TEST_URL` diset, karena CI tidak punya layanan Redis).
+  `REDIS_TEST_URL` diset secara lokal). Shard 1 job Integration CI menjalankannya, terhadap Redis ber-ACL
+  yang dinyalakan langkah `docker run` (user `default` mati, `awcms_app` dengan
+  `+@read +@write -@dangerous`, kata sandi dibuat per run) dengan
+  `REQUIRE_REDIS_TEST=1`, sehingga `REDIS_TEST_URL` yang hilang menggagalkan
+  tes, bukan melewatinya. Menjalankan lokal: nyalakan Redis dengan ACL
+  `deploy/redis/docker-compose.yml`, `export REDIS_TEST_URL=redis://awcms_app:<kata-sandi>@127.0.0.1:<port>`,
+  lalu `bun test tests/shared-rate-limit-redis.test.ts`.
 
 ## 7. Penggunaan yang dilarang tanpa desain baru
 
