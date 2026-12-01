@@ -440,7 +440,7 @@ const PROBES: readonly { name: string; file: string; source: string }[] = [
     name: "a comma join reaching the credential table",
     file: "src/pages/api/v1/whatever.ts",
     source:
-      "const rows = await tx`SELECT p.password_hash FROM awcms_identities i, awcms_principals p WHERE i.tenant_id = ${t}`;"
+      "const rows = await tx`SELECT p.password_hash FROM awcms_offices o, awcms_principals p WHERE o.tenant_id = ${t}`;"
   },
   {
     name: "a double-quoted credential table",
