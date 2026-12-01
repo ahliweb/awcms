@@ -7328,8 +7328,12 @@ export async function checkAbacPolicyVersionBump(): Promise<SecurityCheckResult>
 
 /**
  * `awcms_principal_passkeys` is global and RLS-free; its integrity after
- * registration rests on column-level grants and three guard triggers
- * (`sql/472`). Exact catalog pin, see `scripts/lib/passkey-store-readiness.ts`.
+ * registration rests on column-level grants and the guard triggers
+ * (`sql/472`, and `sql/550`/`sql/551` of Issue #1608: the ten-credential
+ * ceiling, the revoked/clone-suspected refusal, the principal's WebAuthn user
+ * handle, and the worker's challenge purge floor, which is also probed in a
+ * rolled-back transaction). Exact catalog pin, see
+ * `scripts/lib/passkey-store-readiness.ts`.
  */
 export async function checkPasskeyStoreGuards(): Promise<SecurityCheckResult> {
   const name = "Passkey store keeps its column grants and guard triggers";
@@ -7347,7 +7351,7 @@ export async function checkPasskeyStoreGuards(): Promise<SecurityCheckResult> {
         name,
         severity,
         status: "fail",
-        evidence: `A passkey counter could be rewound, a cool-down shortened, a revoked or cloned credential revived, a challenge replayed, or a session stepped up by another person's passkey: ${findings.join("; ")}.`
+        evidence: `A passkey counter could be rewound, a cool-down shortened, a revoked or cloned credential revived, a challenge replayed, a session stepped up by another person's passkey or by a revoked one, an eleventh active credential registered, the WebAuthn user handle changed or read by another role, or a live passkey challenge purged inside its replay window: ${findings.join("; ")}.`
       };
     }
 
@@ -7356,7 +7360,7 @@ export async function checkPasskeyStoreGuards(): Promise<SecurityCheckResult> {
       severity,
       status: "pass",
       evidence:
-        "Three guard functions (invoker rights, pinned search_path) and six triggers match sql/472 exactly; awcms_app holds exactly the reviewed INSERT and UPDATE columns of awcms_principal_passkeys."
+        "Five guard functions (invoker rights, pinned search_path) and nine triggers match sql/472, sql/550 and sql/551 exactly; awcms_app holds exactly the reviewed INSERT and UPDATE columns of awcms_principal_passkeys; the principal WebAuthn user handle keeps its column, check and unique index and is unreadable to every role but the runtime; the worker's challenge DELETE is bound by the pinned one-day floor, proven by a rolled-back probe."
     };
   } catch (error) {
     return {
