@@ -8,6 +8,7 @@
  *
  * Unduh biner dari rilis resmi, verifikasi SHA256 sebelum dieksekusi, lalu (bila pin memuat spek) verifikasi tanda
  * tangan atau provenance dengan cosign atau slsa-verifier terpin; gagal keras bila tidak cocok (kode keluar 2).
+ * Cache hit tanpa catatan verifikasi yang cocok (sha256, jenis, identitas) memverifikasi biner di cache (ekstrak: arsip diunduh ulang).
  * Tanpa `curl | sh`. Artefak sementara dihapus dalam `finally` (DL-062).
  * Stdout `pasang`: satu baris per alat, `<alat>\t<versi>\t<path biner>\t<sha256 biner>`.
  * Stderr: satu baris `verifikasi\t<alat>\t<jenis>\t<mode>\t<identitas>\t<pemverifikasi>\t<rincian>` per alat bertanda tangan.
@@ -27,11 +28,13 @@ import {
 import { arch, homedir, platform, tmpdir } from "node:os";
 import { isAbsolute, join, normalize, dirname } from "node:path";
 import {
+  identitasSpek,
   periksaSpek,
   verifikasiArtefak,
   type HasilVerifikasi,
   type JalankanAnak,
   type PemverifikasiBiner,
+  type PengunduhBerkas,
   type SpekVerifikasi,
   type TrustedRootPin
 } from "./verifikasi-tanda-tangan";
@@ -254,21 +257,104 @@ export interface OpsiPasang {
 
 const BERKAS_CATATAN = "verifikasi.json";
 
-/** Baca catatan verifikasi pemasangan; hanya dipercaya sebagai bukti bila terikat ke sha256 biner yang cocok pin. */
+/**
+ * Baca catatan verifikasi pemasangan; hanya dipercaya sebagai bukti bila terikat ke sha256 biner yang cocok pin.
+ * Bila `spek` diberikan, catatan juga harus berjenis dan beridentitas sama dengan spek pin sekarang dan berbentuk utuh;
+ * selain itu hasilnya `tercatat: false` (pemanggil WAJIB memverifikasi ulang, lihat `verifikasiBinerCache`).
+ */
 export function bacaCatatanVerifikasi(
   dir: string,
-  sha256Biner: string
+  sha256Biner: string,
+  spek?: SpekVerifikasi
 ): HasilPasang["verifikasi"] {
   try {
     const c = JSON.parse(readFileSync(join(dir, BERKAS_CATATAN), "utf8")) as {
       binerSha256?: string;
       hasil?: HasilVerifikasi;
     };
-    if (c.binerSha256 === sha256Biner && c.hasil) return c.hasil;
-    return { tercatat: false, alasan: "catatan verifikasi tidak cocok biner" };
+    if (c.binerSha256 !== sha256Biner || !c.hasil)
+      return {
+        tercatat: false,
+        alasan: "catatan verifikasi tidak cocok biner"
+      };
+    if (spek) {
+      const h = c.hasil;
+      const utuh =
+        typeof h.mode === "string" &&
+        typeof h.pemverifikasi?.alat === "string" &&
+        typeof h.pemverifikasi?.versi === "string" &&
+        Array.isArray(h.rincian);
+      if (!utuh) return { tercatat: false, alasan: "catatan verifikasi rusak" };
+      if (h.jenis !== spek.jenis || h.identitas !== identitasSpek(spek))
+        return {
+          tercatat: false,
+          alasan:
+            "catatan verifikasi tidak cocok spek pin (jenis atau identitas)"
+        };
+    }
+    return c.hasil;
   } catch {
     return { tercatat: false, alasan: "catatan verifikasi tidak ada di cache" };
   }
+}
+
+export function tulisCatatanVerifikasi(
+  dir: string,
+  sha256Biner: string,
+  versi: string,
+  hasil: HasilVerifikasi
+): void {
+  writeFileSync(
+    join(dir, BERKAS_CATATAN),
+    JSON.stringify(
+      {
+        binerSha256: sha256Biner,
+        versi,
+        diverifikasi: new Date().toISOString(),
+        hasil
+      },
+      null,
+      2
+    ) + "\n"
+  );
+}
+
+export interface OpsiVerifikasiBinerCache {
+  /** Direktori cache biner (tempat `verifikasi.json` ditulis). */
+  dir: string;
+  /** Biner di cache yang sha256-nya SUDAH dicocokkan dengan pin (dan sama dengan artefak yang ditandatangani). */
+  exe: string;
+  sha256: string;
+  versi: string;
+  namaAset: string;
+  spek: SpekVerifikasi;
+  /** Pemverifikasi terpin yang dibutuhkan jenis spek ini (sudah lolos cek sha256 pemasang). */
+  cosign?: PemverifikasiBiner;
+  slsa?: PemverifikasiBiner;
+  trustedRoot?: TrustedRootPin;
+  unduh: PengunduhBerkas;
+  jalankan?: JalankanAnak;
+}
+
+/**
+ * Cache hit tanpa catatan verifikasi yang cocok: jalankan verifikasi PENUH atas biner di cache dengan pemverifikasi terpin
+ * dan spek yang sama dengan jalur unduhan, lalu tulis catatannya. Gagal = Error (exit 2 di pemanggil); biner TIDAK
+ * dipakai dan cache TIDAK diubah atau dihapus (hanya dilaporkan).
+ */
+export async function verifikasiBinerCache(
+  o: OpsiVerifikasiBinerCache
+): Promise<HasilVerifikasi> {
+  const hasil = await verifikasiArtefak(o.spek, {
+    berkasArtefak: o.exe,
+    namaAset: o.namaAset,
+    cosign: o.cosign,
+    slsa: o.slsa,
+    trustedRoot: o.trustedRoot,
+    unduh: o.unduh,
+    jalankan: o.jalankan
+  });
+  tulisCatatanVerifikasi(o.dir, o.sha256, o.versi, hasil);
+  return hasil;
 }
 
 /** Trusted root terpin: berkas di samping pin; sha256 dicek oleh verifikasiArtefak. */
@@ -307,13 +393,46 @@ export async function pasangAlat(
   const dir = cacheDir(nama, alat.versi, opsi.cache);
   const exe = join(dir, biner);
   const harap = p.ekstrak ? p.ekstrak.binerSha256 : (p.sha256 as string);
+  // Pemverifikasi adalah biner terpin lain (tanpa spek verifikasi sendiri; kepercayaannya dari sha256 terpin, lihat README).
+  const perlu = (n: string): Promise<PemverifikasiBiner> =>
+    pasangAlat(n, { ...opsi, paksa: false });
   if (!opsi.paksa && existsSync(exe) && (await sha256File(exe)) === harap) {
-    return {
-      exe,
-      versi: alat.versi,
-      sha256: harap,
-      verifikasi: p.verifikasi ? bacaCatatanVerifikasi(dir, harap) : undefined
-    };
+    if (!p.verifikasi) return { exe, versi: alat.versi, sha256: harap };
+    const c = bacaCatatanVerifikasi(dir, harap, p.verifikasi);
+    if (!("tercatat" in c))
+      return { exe, versi: alat.versi, sha256: harap, verifikasi: c };
+    // Cache hit tanpa catatan yang cocok (cache lama dari sebelum ada verifikasi, atau catatan rusak): aturan 17 tetap WAJIB.
+    if (!p.ekstrak) {
+      console.error(
+        `verifikasi\t${nama}\tcache-tanpa-catatan\t${c.alasan}; verifikasi penuh atas biner di cache`
+      );
+      const unduh = opsi.unduh ?? unduhNyata;
+      const hasil = await verifikasiBinerCache({
+        dir,
+        exe,
+        sha256: harap,
+        versi: alat.versi,
+        namaAset: p.asset,
+        spek: p.verifikasi,
+        cosign:
+          p.verifikasi.jenis === "slsa-provenance"
+            ? undefined
+            : await perlu("cosign"),
+        slsa:
+          p.verifikasi.jenis === "slsa-provenance"
+            ? await perlu("slsa-verifier")
+            : undefined,
+        trustedRoot: trustedRootDariPin(pin, opsi.pinPath),
+        unduh,
+        jalankan: opsi.jalankan
+      });
+      return { exe, versi: alat.versi, sha256: harap, verifikasi: hasil };
+    }
+    // Biner hasil ekstrak: artefak yang ditandatangani adalah arsipnya, yang tidak ada di cache. Lanjut ke jalur unduhan
+    // (unduh, verifikasi, ekstrak); biner lama di cache baru diganti setelah semuanya lolos, dan tidak dihapus bila gagal.
+    console.error(
+      `verifikasi\t${nama}\tcache-tanpa-catatan\t${c.alasan}; biner hasil ekstrak, arsip diunduh ulang dan diverifikasi`
+    );
   }
 
   mkdirSync(dir, { recursive: true });
@@ -331,9 +450,6 @@ export async function pasangAlat(
     await Bun.write(berkasAset, data);
     let hasilVerifikasi: HasilVerifikasi | undefined;
     if (p.verifikasi) {
-      // Pemverifikasi adalah biner terpin lain (tanpa spek verifikasi sendiri; kepercayaannya dari sha256 terpin, lihat README).
-      const perlu = (n: string): Promise<PemverifikasiBiner> =>
-        pasangAlat(n, { ...opsi, paksa: false });
       const cosign =
         p.verifikasi.jenis === "slsa-provenance"
           ? undefined
@@ -380,19 +496,7 @@ export async function pasangAlat(
       renameSync(`${exe}.part`, exe);
     }
     if (hasilVerifikasi) {
-      writeFileSync(
-        join(dir, BERKAS_CATATAN),
-        JSON.stringify(
-          {
-            binerSha256: harap,
-            versi: alat.versi,
-            diverifikasi: new Date().toISOString(),
-            hasil: hasilVerifikasi
-          },
-          null,
-          2
-        ) + "\n"
-      );
+      tulisCatatanVerifikasi(dir, harap, alat.versi, hasilVerifikasi);
     } else {
       rmSync(join(dir, BERKAS_CATATAN), { force: true });
     }

@@ -89,6 +89,13 @@ const IDENTITAS =
   /^https:\/\/github\.com\/[^\s*?()[\]{}|\\^$+]+@refs\/(?:heads|tags)\/[^\s*?()[\]{}|\\^$+]+$/;
 const PENERBIT_GITHUB = "https://token.actions.githubusercontent.com";
 
+/** Identitas penandatangan yang dilaporkan `verifikasiArtefak` untuk spek ini; dipakai juga untuk mencocokkan catatan di cache. */
+export function identitasSpek(s: SpekVerifikasi): string {
+  return s.jenis === "slsa-provenance"
+    ? `${s.sourceUri}@${s.sourceTag} via ${s.builderId}`
+    : s.identitas;
+}
+
 export function sha256Data(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
@@ -392,7 +399,7 @@ export async function verifikasiArtefak(
         return {
           jenis: spek.jenis,
           mode: "online-tuf-slsa",
-          identitas: `${spek.sourceUri}@${spek.sourceTag} via ${spek.builderId}`,
+          identitas: identitasSpek(spek),
           pemverifikasi: {
             alat: "slsa-verifier",
             versi: k.slsa.versi,

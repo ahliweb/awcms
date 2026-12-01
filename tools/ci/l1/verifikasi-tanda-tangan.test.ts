@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -652,5 +653,255 @@ describe("pasangAlat dengan verifikasi", () => {
         n.startsWith("ci-keamanan-osv-scanner-")
       )
     ).toEqual(sebelum);
+  });
+
+  describe("cache hit: verifikasi WAJIB bila catatan tidak ada, rusak, atau tidak cocok", () => {
+    const dirAlat = (cache: string): string =>
+      join(cache, "osv-scanner", "v1.0.0");
+    /** Cache lama: biner terpin sudah ada (sha256 cocok) tetapi tanpa `verifikasi.json`. */
+    function cacheLama(cache: string): void {
+      mkdirSync(dirAlat(cache), { recursive: true });
+      writeFileSync(join(dirAlat(cache), "osv-scanner"), data);
+    }
+    const spek = slsaSpek();
+    const identitas = `${spek.sourceUri}@${spek.sourceTag} via ${spek.builderId}`;
+    const catatan = (sha: string, o: Record<string, unknown> = {}): string =>
+      JSON.stringify({
+        binerSha256: sha,
+        versi: "v1.0.0",
+        diverifikasi: "2026-01-01T00:00:00Z",
+        hasil: {
+          jenis: "slsa-provenance",
+          mode: "online-tuf-slsa",
+          identitas,
+          pemverifikasi: {
+            alat: "slsa-verifier",
+            versi: "v2.7.1",
+            sha256: "d".repeat(64)
+          },
+          rincian: ["x"],
+          ...o
+        }
+      });
+    const shaData = sha256Bytes(data);
+    const lulus = { kode: 0, stdout: "PASSED: SLSA verification passed\n" };
+
+    test("tanpa catatan: verifikasi penuh atas biner di cache (artefak = biner itu), catatan ditulis, pemakaian berikutnya tanpa verifikasi", async () => {
+      const cache = tmp();
+      cacheLama(cache);
+      const { pin, pinPath } = pinUji(data, spek);
+      const f = perekam(lulus);
+      const r = await pasangAlat("osv-scanner", {
+        pin,
+        pinPath,
+        cache,
+        unduh,
+        kunci: "linux-x64",
+        jalankan: f.jalankan
+      });
+      expect(f.panggilan.length).toBe(1);
+      expect(f.panggilan[0]!.argv).toContain(
+        join(dirAlat(cache), "osv-scanner")
+      );
+      expect(
+        r.verifikasi && "mode" in r.verifikasi ? r.verifikasi.mode : ""
+      ).toBe("online-tuf-slsa");
+      expect(
+        bacaCatatanVerifikasi(dirAlat(cache), shaData, spek)
+      ).toMatchObject({ jenis: "slsa-provenance" });
+      await pasangAlat("osv-scanner", {
+        pin,
+        pinPath,
+        cache,
+        unduh,
+        kunci: "linux-x64",
+        jalankan: f.jalankan
+      });
+      expect(f.panggilan.length).toBe(1);
+    });
+
+    test("verifikasi gagal: exit-2 (Error), biner tidak dipakai, cache TIDAK dihapus, catatan tidak ditulis", async () => {
+      const cache = tmp();
+      cacheLama(cache);
+      const { pin, pinPath } = pinUji(data, spek);
+      const f = perekam({
+        kode: 1,
+        stdout: "FAILED: SLSA verification failed"
+      });
+      await expect(
+        pasangAlat("osv-scanner", {
+          pin,
+          pinPath,
+          cache,
+          unduh,
+          kunci: "linux-x64",
+          jalankan: f.jalankan
+        })
+      ).rejects.toThrow(/GAGAL/);
+      expect(existsSync(join(dirAlat(cache), "osv-scanner"))).toBe(true);
+      expect(existsSync(join(dirAlat(cache), "verifikasi.json"))).toBe(false);
+    });
+
+    test("catatan cocok (sha256, jenis, identitas): dipakai sebagai bukti, tanpa verifikasi", async () => {
+      const cache = tmp();
+      cacheLama(cache);
+      writeFileSync(join(dirAlat(cache), "verifikasi.json"), catatan(shaData));
+      const { pin, pinPath } = pinUji(data, spek);
+      const f = perekam(lulus);
+      const r = await pasangAlat("osv-scanner", {
+        pin,
+        pinPath,
+        cache,
+        unduh,
+        kunci: "linux-x64",
+        jalankan: f.jalankan
+      });
+      expect(f.panggilan.length).toBe(0);
+      expect(r.verifikasi && "mode" in r.verifikasi).toBe(true);
+    });
+
+    test("catatan untuk sha256 lain: verifikasi dijalankan dan catatan diganti", async () => {
+      const cache = tmp();
+      cacheLama(cache);
+      writeFileSync(
+        join(dirAlat(cache), "verifikasi.json"),
+        catatan("a".repeat(64))
+      );
+      const { pin, pinPath } = pinUji(data, spek);
+      const f = perekam(lulus);
+      await pasangAlat("osv-scanner", {
+        pin,
+        pinPath,
+        cache,
+        unduh,
+        kunci: "linux-x64",
+        jalankan: f.jalankan
+      });
+      expect(f.panggilan.length).toBe(1);
+      expect(
+        JSON.parse(
+          readFileSync(join(dirAlat(cache), "verifikasi.json"), "utf8")
+        ).binerSha256
+      ).toBe(shaData);
+    });
+
+    test("catatan rusak, identitas lain, atau jenis lain: verifikasi dijalankan", async () => {
+      for (const isi of [
+        "{bukan json",
+        catatan(shaData, {
+          identitas:
+            "https://github.com/penyerang/x/.github/workflows/a.yml@refs/heads/main"
+        }),
+        catatan(shaData, { jenis: "cosign-blob-cert" }),
+        catatan(shaData, { pemverifikasi: undefined })
+      ]) {
+        const cache = tmp();
+        cacheLama(cache);
+        writeFileSync(join(dirAlat(cache), "verifikasi.json"), isi);
+        const { pin, pinPath } = pinUji(data, spek);
+        const f = perekam(lulus);
+        await pasangAlat("osv-scanner", {
+          pin,
+          pinPath,
+          cache,
+          unduh,
+          kunci: "linux-x64",
+          jalankan: f.jalankan
+        });
+        expect(f.panggilan.length).toBe(1);
+      }
+    });
+
+    test("biner hasil ekstrak tanpa catatan: arsip diunduh ulang dan diverifikasi; gagal = biner lama tetap di cache dan tidak dipakai", async () => {
+      const kerja = tmp();
+      mkdirSync(join(kerja, "isi"));
+      writeFileSync(join(kerja, "isi", "alat"), "#!/bin/sh\necho ekstrak\n");
+      expect(
+        Bun.spawnSync([
+          "tar",
+          "-czf",
+          join(kerja, "a.tar.gz"),
+          "-C",
+          join(kerja, "isi"),
+          "alat"
+        ]).exitCode
+      ).toBe(0);
+      const arsip = new Uint8Array(readFileSync(join(kerja, "a.tar.gz")));
+      const biner = enc("#!/bin/sh\necho ekstrak\n");
+      const d = tmp();
+      const pinPath = join(d, "alat-l1.pin.json");
+      const mk = (
+        nama: string,
+        bytes: Uint8Array,
+        extra: Record<string, unknown>
+      ) => ({
+        versi: "v1.0.0",
+        rilis: "2026-01-01",
+        lisensi: "MIT",
+        sumberRilis: "https://github.com/o/r/releases/tag/v1.0.0",
+        platform: {
+          "linux-x64": {
+            asset: nama,
+            url: URL(nama),
+            sha256: sha256Bytes(bytes),
+            sumberChecksum: "uji",
+            status: "terverifikasi" as const,
+            ekstrak: null,
+            ...extra
+          }
+        }
+      });
+      const pin: BerkasPin = {
+        diperiksa: "2026-12-01",
+        basisDataOsv: { sumber: "x", integritas: "x", ekosistem: [] },
+        alat: {
+          "osv-scanner": mk("osv-scanner", arsip, {
+            ekstrak: {
+              format: "tar.gz",
+              anggota: "alat",
+              binerSha256: sha256Bytes(biner)
+            },
+            verifikasi: spek
+          }),
+          "slsa-verifier": mk("slsa-verifier", enc("#!/bin/sh\n"), {})
+        }
+      };
+      const cache = tmp();
+      mkdirSync(dirAlat(cache), { recursive: true });
+      writeFileSync(join(dirAlat(cache), "osv-scanner"), biner);
+      const unduhE = async (u: string): Promise<Uint8Array> =>
+        u.endsWith("/osv-scanner")
+          ? arsip
+          : u.endsWith("/slsa-verifier")
+            ? enc("#!/bin/sh\n")
+            : enc("prov");
+      const gagal = perekam({ kode: 1, stdout: "FAILED" });
+      await expect(
+        pasangAlat("osv-scanner", {
+          pin,
+          pinPath,
+          cache,
+          unduh: unduhE,
+          kunci: "linux-x64",
+          jalankan: gagal.jalankan
+        })
+      ).rejects.toThrow(/GAGAL/);
+      expect(
+        readFileSync(join(dirAlat(cache), "osv-scanner"), "utf8")
+      ).toContain("ekstrak");
+      expect(existsSync(join(dirAlat(cache), "verifikasi.json"))).toBe(false);
+      const ok = perekam(lulus);
+      const r = await pasangAlat("osv-scanner", {
+        pin,
+        pinPath,
+        cache,
+        unduh: unduhE,
+        kunci: "linux-x64",
+        jalankan: ok.jalankan
+      });
+      expect(ok.panggilan.length).toBe(1);
+      expect(r.verifikasi && "mode" in r.verifikasi).toBe(true);
+      expect(existsSync(join(dirAlat(cache), "verifikasi.json"))).toBe(true);
+    });
   });
 });

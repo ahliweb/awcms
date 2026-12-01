@@ -29,6 +29,8 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   bacaCatatanVerifikasi,
   pasangAlat,
+  tulisCatatanVerifikasi,
+  verifikasiBinerCache,
   type Pengunduh
 } from "../l1/pasang-alat-l1";
 import {
@@ -458,31 +460,67 @@ export interface OpsiEnsure {
   cosign?: PemverifikasiBiner;
   /** Cache cosign (bukan cache OpenGrep). */
   cacheCosign?: string;
+  /** Hanya untuk uji: ganti pin aset (sha256 biner, tanda tangan, sertifikat). Tidak terhubung ke CLI. */
+  pin?: {
+    asset: string;
+    sha256: string;
+    sigSha256: string;
+    certSha256: string;
+  };
 }
 
 /**
  * Pastikan binary terpin ada dan terverifikasi. Unduh ke `.part`, cek sha256, verifikasi tanda tangan cosign
- * (identitas persis; gagal = Error, binary tidak masuk cache), baru rename. Cache hit hanya memeriksa ulang sha256;
- * hasil verifikasi pemasangan terdahulu dibaca dari catatan di samping binary (terikat sha256).
+ * (identitas persis; gagal = Error, binary tidak masuk cache), baru rename. Cache hit memeriksa ulang sha256; bila catatan
+ * verifikasi di samping binary (terikat sha256, jenis, dan identitas spek) tidak ada, rusak, atau tidak cocok, verifikasi
+ * tanda tangan penuh dijalankan atas binary di cache lalu dicatat. Gagal = Error (exit 2), binary tidak dipakai dan cache
+ * tidak dihapus (aturan 17: WAJIB bila rilis menyediakan tanda tangan).
  */
 export async function ensureOpengrep(
   cacheOverride?: string,
   opsi: OpsiEnsure = {}
 ): Promise<string> {
-  const pin = platform() === "linux" ? OPENGREP_ASSETS[arch()] : undefined;
+  const pin =
+    opsi.pin ?? (platform() === "linux" ? OPENGREP_ASSETS[arch()] : undefined);
   if (!pin)
     throw new Error(
       `Tidak ada binary OpenGrep terpin untuk ${platform()}/${arch()} (hanya linux x64 dan arm64).`
     );
   const dir = opengrepCacheDir(cacheOverride);
   const exe = join(dir, "opengrep");
-  // Binary di cache dipercaya hanya setelah diverifikasi ulang.
+  const pemverifikasi = () =>
+    opsi.cosign ??
+    pasangAlat("cosign", {
+      cache: opsi.cacheCosign,
+      unduh: opsi.unduh,
+      jalankan: opsi.jalankan
+    });
+  // Binary di cache dipercaya hanya setelah sha256 diverifikasi ulang dan tanda tangannya terbukti.
   if (existsSync(exe) && (await sha256File(exe)) === pin.sha256) {
-    const c = bacaCatatanVerifikasi(dir, pin.sha256);
+    const spek = spekOpengrep(pin);
+    const c = bacaCatatanVerifikasi(dir, pin.sha256, spek);
+    if (c && !("tercatat" in c)) {
+      console.log(
+        `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; tanda tangan terverifikasi saat pemasangan (${c.mode}, ${c.identitas})`
+      );
+      return exe;
+    }
     console.log(
-      c && !("tercatat" in c)
-        ? `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; tanda tangan terverifikasi saat pemasangan (${c.mode}, ${c.identitas})`
-        : `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; catatan verifikasi tanda tangan tidak ada di cache`
+      `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; ${c && "tercatat" in c ? c.alasan : "catatan verifikasi tidak ada"}; verifikasi tanda tangan penuh atas binary di cache`
+    );
+    const hasil = await verifikasiBinerCache({
+      dir,
+      exe,
+      sha256: pin.sha256,
+      versi: OPENGREP_VERSION,
+      namaAset: pin.asset,
+      spek,
+      cosign: await pemverifikasi(),
+      unduh: opsi.unduh ?? unduhBerkas,
+      jalankan: opsi.jalankan
+    });
+    console.log(
+      `OpenGrep ${OPENGREP_VERSION}: tanda tangan cosign binary di cache terverifikasi (${hasil.mode}); identitas ${hasil.identitas}; penerbit ${hasil.penerbit}; cosign ${hasil.pemverifikasi.versi}`
     );
     return exe;
   }
@@ -510,13 +548,7 @@ export async function ensureOpengrep(
   }
   let hasil: HasilVerifikasi;
   try {
-    const cosign =
-      opsi.cosign ??
-      (await pasangAlat("cosign", {
-        cache: opsi.cacheCosign,
-        unduh: opsi.unduh,
-        jalankan: opsi.jalankan
-      }));
+    const cosign = await pemverifikasi();
     hasil = await verifikasiArtefak(spekOpengrep(pin), {
       berkasArtefak: part,
       namaAset: pin.asset,
@@ -533,19 +565,7 @@ export async function ensureOpengrep(
   );
   chmodSync(part, 0o755);
   renameSync(part, exe);
-  writeFileSync(
-    join(dir, "verifikasi.json"),
-    JSON.stringify(
-      {
-        binerSha256: pin.sha256,
-        versi: OPENGREP_VERSION,
-        diverifikasi: new Date().toISOString(),
-        hasil
-      },
-      null,
-      2
-    ) + "\n"
-  );
+  tulisCatatanVerifikasi(dir, pin.sha256, OPENGREP_VERSION, hasil);
   return exe;
 }
 

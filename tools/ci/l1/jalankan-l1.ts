@@ -954,7 +954,11 @@ async function cariBiner(
     versi: alat.versi,
     sha256: aktual,
     verifikasi: p.verifikasi
-      ? bacaCatatanVerifikasi(cacheDir(nama, alat.versi, cache), aktual)
+      ? bacaCatatanVerifikasi(
+          cacheDir(nama, alat.versi, cache),
+          aktual,
+          p.verifikasi
+        )
       : undefined
   };
 }
