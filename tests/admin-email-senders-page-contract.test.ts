@@ -293,8 +293,8 @@ describe("the test send (Issue #1521)", () => {
 
     expect(confirmAt).toBeGreaterThan(-1);
     expect(sendAt).toBeGreaterThan(confirmAt);
-    expect(script).toContain("maskRecipient(recipient.toLowerCase())");
-    expect(script).toContain('.replace("{sender}", label)');
+    expect(script).toContain("() => maskRecipient(recipient.toLowerCase())");
+    expect(script).toContain('.replace("{sender}", () => label)');
     expect(script).toContain("{ recipient, confirm: true }");
     expect(script).toContain("/test-send");
   });
@@ -368,6 +368,7 @@ describe("the test-recipient list (Issue #1627)", () => {
     expect(confirmAt).toBeGreaterThan(removeAt);
     expect(sendAt).toBeGreaterThan(confirmAt);
     expect(script).toContain("button.dataset.recipientMasked");
+    expect(script).toContain('.replace("{recipient}", () => masked)');
     expect(
       script.match(/"Idempotency-Key": keyFor\(/g)!.length
     ).toBeGreaterThan(4);

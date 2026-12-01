@@ -43,6 +43,30 @@ test("sql/490 grants exactly INSERT and DELETE and nothing broader", () => {
   ]);
 });
 
+/**
+ * The probe seeds two tenants and assumes `awcms_app`, so it needs a superuser.
+ * Evaluated once, synchronously-by-top-level-await, so `test.skipIf` reports the
+ * tests as SKIPPED instead of passing them empty.
+ */
+const SUPERUSER = DATABASE_URL
+  ? await (async () => {
+      const sql = new Bun.SQL(DATABASE_URL, { max: 1 });
+
+      try {
+        return (
+          (
+            (await sql`
+              SELECT rolsuper FROM pg_roles WHERE rolname = current_user
+            `) as { rolsuper: boolean }[]
+          )[0]?.rolsuper === true
+        );
+      } finally {
+        await sql.close({ timeout: 1 });
+      }
+    })()
+  : false;
+const testAsSuperuser = test.skipIf(!SUPERUSER);
+
 describeOrSkip("security:readiness — test-recipient allowlist grants", () => {
   async function withAdmin<T>(work: (sql: Bun.SQL) => Promise<T>): Promise<T> {
     const sql = new Bun.SQL(DATABASE_URL!, { max: 1 });
@@ -52,17 +76,6 @@ describeOrSkip("security:readiness — test-recipient allowlist grants", () => {
     } finally {
       await sql.close({ timeout: 1 });
     }
-  }
-
-  async function isSuperuser(): Promise<boolean> {
-    return withAdmin(
-      async (sql) =>
-        (
-          (await sql`
-            SELECT rolsuper FROM pg_roles WHERE rolname = current_user
-          `) as { rolsuper: boolean }[]
-        )[0]?.rolsuper === true
-    );
   }
 
   async function mutated(
@@ -83,86 +96,90 @@ describeOrSkip("security:readiness — test-recipient allowlist grants", () => {
     }
   }
 
-  test("the real schema passes both the exact pin and the probe", async () => {
-    if (!(await isSuperuser())) return;
+  testAsSuperuser(
+    "the real schema passes both the exact pin and the probe",
+    async () => {
+      const probe = await checkEmailTestRecipientsGrants();
+      const grants = await checkRuntimeRoleGrants();
 
-    const probe = await checkEmailTestRecipientsGrants();
-    const grants = await checkRuntimeRoleGrants();
+      expect(probe.status, probe.evidence).toBe("pass");
+      expect(probe.evidence).toContain("rolled-back probe as awcms_app");
+      expect(grants.status, grants.evidence).toBe("pass");
+    }
+  );
 
-    expect(probe.status, probe.evidence).toBe("pass");
-    expect(probe.evidence).toContain("rolled-back probe as awcms_app");
-    expect(grants.status, grants.evidence).toBe("pass");
-  });
-
-  test("an UPDATE grant fails the pin and the probe, and restoring passes", async () => {
-    if (!(await isSuperuser())) return;
-
-    await mutated(
-      [`GRANT UPDATE ON ${TABLE} TO awcms_app`],
-      [`REVOKE UPDATE ON ${TABLE} FROM awcms_app`],
-      async () => {
-        const probe = await checkEmailTestRecipientsGrants();
-        const grants = await checkRuntimeRoleGrants();
-
-        expect(probe.status).toBe("fail");
-        expect(probe.evidence).toContain("an UPDATE");
-        expect(grants.status).toBe("fail");
-        expect(grants.evidence).toContain(TABLE);
-      }
-    );
-
-    expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
-  });
-
-  test("a lost DELETE or INSERT grant fails the pin and the probe", async () => {
-    if (!(await isSuperuser())) return;
-
-    for (const verb of ["DELETE", "INSERT"]) {
+  testAsSuperuser(
+    "an UPDATE grant fails the pin and the probe, and restoring passes",
+    async () => {
       await mutated(
-        [`REVOKE ${verb} ON ${TABLE} FROM awcms_app`],
-        [`GRANT ${verb} ON ${TABLE} TO awcms_app`],
+        [`GRANT UPDATE ON ${TABLE} TO awcms_app`],
+        [`REVOKE UPDATE ON ${TABLE} FROM awcms_app`],
         async () => {
-          expect((await checkEmailTestRecipientsGrants()).status, verb).toBe(
-            "fail"
-          );
-          expect((await checkRuntimeRoleGrants()).status, verb).toBe("fail");
+          const probe = await checkEmailTestRecipientsGrants();
+          const grants = await checkRuntimeRoleGrants();
+
+          expect(probe.status).toBe("fail");
+          expect(probe.evidence).toContain("an UPDATE");
+          expect(grants.status).toBe("fail");
+          expect(grants.evidence).toContain(TABLE);
         }
       );
+
+      expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
     }
+  );
 
-    expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
-  });
+  testAsSuperuser(
+    "a lost DELETE or INSERT grant fails the pin and the probe",
+    async () => {
+      for (const verb of ["DELETE", "INSERT"]) {
+        await mutated(
+          [`REVOKE ${verb} ON ${TABLE} FROM awcms_app`],
+          [`GRANT ${verb} ON ${TABLE} TO awcms_app`],
+          async () => {
+            expect((await checkEmailTestRecipientsGrants()).status, verb).toBe(
+              "fail"
+            );
+            expect((await checkRuntimeRoleGrants()).status, verb).toBe("fail");
+          }
+        );
+      }
 
-  test("a tenant policy widened to USING (true), or without WITH CHECK, fails the probe", async () => {
-    if (!(await isSuperuser())) return;
+      expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
+    }
+  );
 
-    const canonical = `CREATE POLICY ${POLICY} ON ${TABLE}
+  testAsSuperuser(
+    "a tenant policy widened to USING (true), or without WITH CHECK, fails the probe",
+    async () => {
+      const canonical = `CREATE POLICY ${POLICY} ON ${TABLE}
       USING (tenant_id = current_setting('app.current_tenant_id')::uuid)
       WITH CHECK (tenant_id = current_setting('app.current_tenant_id')::uuid)`;
 
-    for (const [label, widened] of [
-      [
-        "USING (true)",
-        `CREATE POLICY ${POLICY} ON ${TABLE} USING (true) WITH CHECK (true)`
-      ],
-      [
-        "no WITH CHECK on the tenant column",
-        `CREATE POLICY ${POLICY} ON ${TABLE}
+      for (const [label, widened] of [
+        [
+          "USING (true)",
+          `CREATE POLICY ${POLICY} ON ${TABLE} USING (true) WITH CHECK (true)`
+        ],
+        [
+          "no WITH CHECK on the tenant column",
+          `CREATE POLICY ${POLICY} ON ${TABLE}
            USING (tenant_id = current_setting('app.current_tenant_id')::uuid)
            WITH CHECK (true)`
-      ]
-    ] as const) {
-      await mutated(
-        [`DROP POLICY ${POLICY} ON ${TABLE}`, widened],
-        [`DROP POLICY ${POLICY} ON ${TABLE}`, canonical],
-        async () => {
-          const probe = await checkEmailTestRecipientsGrants();
+        ]
+      ] as const) {
+        await mutated(
+          [`DROP POLICY ${POLICY} ON ${TABLE}`, widened],
+          [`DROP POLICY ${POLICY} ON ${TABLE}`, canonical],
+          async () => {
+            const probe = await checkEmailTestRecipientsGrants();
 
-          expect(probe.status, label).toBe("fail");
-        }
-      );
+            expect(probe.status, label).toBe("fail");
+          }
+        );
+      }
+
+      expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
     }
-
-    expect((await checkEmailTestRecipientsGrants()).status).toBe("pass");
-  });
+  );
 });

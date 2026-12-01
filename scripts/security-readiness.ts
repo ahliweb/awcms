@@ -10213,7 +10213,7 @@ export async function checkEmailTestRecipientsGrants(): Promise<SecurityCheckRes
       status: "pass",
       evidence: probe.ran
         ? "A rolled-back probe as awcms_app inserted and deleted its own tenant's row, was refused a forged tenant_id and an UPDATE, and neither saw nor deleted another tenant's row."
-        : "The behavioural probe did not run (the connection is not a superuser, or awcms_app is not provisioned), so the exact privilege pin of checkRuntimeRoleGrants is the only guard here."
+        : "The behavioural probe did NOT run (the connection is not a superuser, or awcms_app is not provisioned), so the exact privilege pin of checkRuntimeRoleGrants is the only guard here; the 'Behavioural probes of the dedicated DB roles ran' warning names it."
     };
   } catch (error) {
     return {
@@ -10351,6 +10351,9 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
     if (!superuser[0]?.rolsuper) {
       skipped.push(
         `the tenant-isolation probe (${LEAST_PRIVILEGE_APP_ROLE}, ${SOCIAL_SOURCE_CHECK_ROLE})`
+      );
+      skipped.push(
+        `the test-recipient grant probe (${LEAST_PRIVILEGE_APP_ROLE} on awcms_email_test_recipients)`
       );
     }
 

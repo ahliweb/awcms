@@ -768,13 +768,11 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
       token: issued.token,
       recipient: "machine@partner.example"
     });
-    // Refused by the chokepoint (a machine credential never exercises a
-    // high-risk action) or, failing that, by the route's own person-only check:
-    // either way a 403 and no change.
+    // The CHOKEPOINT refuses it (ACCESS_DENIED) before the route runs; the
+    // route's own `personOnlyRefusal` is a backup layer, tested in
+    // tests/email-test-recipients.test.ts.
     expect(machineAdd.status).toBe(403);
-    expect(["ACCESS_DENIED", "INTERACTIVE_SESSION_REQUIRED"]).toContain(
-      machineAdd.body.error?.code ?? ""
-    );
+    expect(machineAdd.body.error?.code).toBe("ACCESS_DENIED");
     expect(
       (
         await remove({

@@ -1191,8 +1191,8 @@ function laneText(lane: EmailSenderLane | null): string {
     const label = select.selectedOptions[0]?.dataset.label ?? "";
     const confirmed = await confirmAction(
       say("testConfirm")
-        .replace("{sender}", label)
-        .replace("{recipient}", maskRecipient(recipient.toLowerCase()))
+        .replace("{sender}", () => label)
+        .replace("{recipient}", () => maskRecipient(recipient.toLowerCase()))
     );
 
     if (!confirmed) return;
@@ -1280,11 +1280,11 @@ function laneText(lane: EmailSenderLane | null): string {
 
     if (!id) return;
 
+    // A replacer FUNCTION: a string replacement would read `$&` or `$1` in the
+    // text as a pattern.
+    const masked = button.dataset.recipientMasked ?? "";
     const confirmed = await confirmAction(
-      say("recipientRemoveConfirm").replace(
-        "{recipient}",
-        button.dataset.recipientMasked ?? ""
-      )
+      say("recipientRemoveConfirm").replace("{recipient}", () => masked)
     );
 
     if (!confirmed) return;
