@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:505ebe65683e5655359c8baf123abf5eb1e7d6aa176b6c84dcd1cf2f0265e30c -->
+<!-- i18n-source-hash: sha256:393c126daa00661d0b59cf7c170af0b9dc7213429b73f6256e9760fe2a949c1c -->
 
 # Paket Dokumen Teknis AWCMS
 
