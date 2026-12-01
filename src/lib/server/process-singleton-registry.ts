@@ -80,6 +80,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Connection pools are per process by design; the node-wide total is processes x pool max and is checked by database:capacity:check (ADR-0172 Decision 3.3).",
     "Pool koneksi per proses menurut desain; total seluruh node adalah proses x pool max dan diperiksa database:capacity:check (ADR-0172 Keputusan 3.3)."
   ),
+  "src/lib/database/email-senders-verify-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the email:senders:verify job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job email:senders:verify (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
   "src/lib/database/payroll-catalog-audit-client.ts#client": pure(
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
@@ -178,6 +182,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/security/rate-limit.ts#warnedMultiInstanceWithoutRedis": pure(
     "Warn-once flag; one notice per process.",
     "Penanda peringatan-sekali; satu pemberitahuan per proses."
+  ),
+  "src/lib/server/supervisor-status.ts#latest": bounded(
+    "Each worker's copy of the supervisor snapshot the primary broadcasts on every state change; it may trail the primary by one message and only feeds the health response, never a decision (ADR-0172, #1506).",
+    "Salinan snapshot supervisor milik tiap worker yang disiarkan primary pada setiap perubahan state; dapat tertinggal satu pesan dari primary dan hanya mengisi respons health, tidak pernah keputusan (ADR-0172, #1506)."
   ),
   "src/lib/ui/admin-form-client.ts#controlLocks": pure(
     "Runs in the browser, not in a server process; one copy per page view by nature.",
