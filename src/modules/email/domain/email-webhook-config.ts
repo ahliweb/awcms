@@ -1,11 +1,20 @@
 /**
- * Mailketing webhook switches (Issue #1161). Pure.
+ * Mailketing webhook switches (Issue #1161, #1478). Pure.
  *
  * `EMAIL_WEBHOOK_ENABLED` is OFF by default: the callback route answers `404`
  * without reading anything (ADR-0151 section 5, "the endpoint exists only
- * behind a flag"). The mode is fixed at `strict`; there is no variable for it,
- * because `restrictive-only` and `authenticated` each need an ADR decision
- * first (Q1, Q6), not an operator's environment edit.
+ * behind a flag").
+ *
+ * ## Mode
+ *
+ * `strict` (default): every event is quarantined, nothing is applied.
+ * `restrictive-only` (owner decision K19.3, 2026-11-24, narrowed 2026-12-01):
+ * a bounce bound to a provider message id may only ADD an audited, reversible
+ * suppression. An unsubscribe stays `pending` (as in `strict`) unless
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` is exactly `true`.
+ * `authenticated` is NOT admissible (K19.4: it waits for the vendor to offer a
+ * verifiable signature, then a one-line ADR amendment): asking for it, or any
+ * other value, resolves to `strict`. The fallback is always the safer mode.
  */
 export function isEmailWebhookEnabled(
   env: NodeJS.ProcessEnv = process.env
@@ -13,7 +22,56 @@ export function isEmailWebhookEnabled(
   return env.EMAIL_WEBHOOK_ENABLED === "true";
 }
 
-export const EMAIL_WEBHOOK_MODE = "strict" as const;
+export const EMAIL_WEBHOOK_MODES = ["strict", "restrictive-only"] as const;
+
+export type EmailWebhookMode = (typeof EMAIL_WEBHOOK_MODES)[number];
+
+/** `EMAIL_WEBHOOK_MODE`: exactly `restrictive-only` opts in; anything else is `strict`. */
+export function resolveEmailWebhookMode(
+  env: NodeJS.ProcessEnv = process.env
+): EmailWebhookMode {
+  return env.EMAIL_WEBHOOK_MODE === "restrictive-only"
+    ? "restrictive-only"
+    : "strict";
+}
+
+/**
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE` (owner decision, 2026-12-01): exactly `true`
+ * lets `restrictive-only` also act on an unsubscribe by itself. Default OFF.
+ * The unsubscribe payload carries no message id, so it binds only by recipient
+ * (mailed in the last 30 days): whoever holds the callback URL can suppress any
+ * such recipient of that tenant. Anything but the exact string is `false`.
+ */
+export function resolveEmailWebhookAutoUnsubscribe(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE === "true";
+}
+
+export const DEFAULT_EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = 200;
+
+/**
+ * At most this many AUTOMATIC suppressions per tenant per trailing hour in
+ * `restrictive-only` mode. Past it the event stays `pending` for an operator
+ * (the `strict` behaviour), so a leaked callback URL cannot blank a tenant's
+ * recipient list in one burst. `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`:
+ * 1..10000, default 200; malformed = default.
+ */
+export function resolveEmailWebhookAutoSuppressPerHour(
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const raw = env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
+
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
+  }
+
+  const parsed = Number(raw);
+
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 10_000
+    ? parsed
+    : DEFAULT_EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
+}
 
 export const DEFAULT_EMAIL_WEBHOOK_RATE_PER_MINUTE = 120;
 

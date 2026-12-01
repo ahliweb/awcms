@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:71c9cb6714b695fdf9cbc1cde5c9ff6c78c4fc89851eeda1307b72b3eb9df286 -->
+<!-- i18n-source-hash: sha256:e8801267cd858447002f1a80fe7669eacddb7e66a714e3f829ba48ba6e24f05f -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -443,12 +443,15 @@ Mailketing tidak mendokumentasikan cara mengautentikasi callback, jadi setiap
 event dikarantina sebagai tidak terautentikasi dan tidak mengubah state apa pun
 sampai operator mengonfirmasinya.
 
-| Variabel                              | Bawaan | Fungsi                                                                                                                                                 |
-| ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `EMAIL_WEBHOOK_ENABLED`               | kosong | Tepat `true` membuka `POST /api/v1/email/webhooks/mailketing/{token}`; selain itu menjawab `404`                                                       |
-| `EMAIL_WEBHOOK_RATE_PER_MINUTE`       | `120`  | Permintaan diterima per menit per URL callback, setelah pembuktian (10..6000)                                                                          |
-| `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD` | `3`    | Jumlah bounce lunak/tak terklasifikasi satu penerima pada pesan BERBEDA dalam 30 hari sebelum operator boleh mengonfirmasi (2..20)                     |
-| `EMAIL_WEBHOOK_MAX_PENDING`           | `5000` | Event pending (belum ditinjau) per tenant (100..100000); melewatinya, bounce dan unsubscribe berikutnya tidak dicatat sampai operator meninjau antrean |
+| Variabel                               | Bawaan   | Fungsi                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_WEBHOOK_ENABLED`                | kosong   | Tepat `true` membuka `POST /api/v1/email/webhooks/mailketing/{token}`; selain itu menjawab `404`                                                                                                                                                                                                                                                                |
+| `EMAIL_WEBHOOK_RATE_PER_MINUTE`        | `120`    | Permintaan diterima per menit per URL callback, setelah pembuktian (10..6000)                                                                                                                                                                                                                                                                                   |
+| `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD`  | `3`      | Jumlah bounce lunak/tak terklasifikasi satu penerima pada pesan BERBEDA dalam 30 hari sebelum operator boleh mengonfirmasi (2..20)                                                                                                                                                                                                                              |
+| `EMAIL_WEBHOOK_MAX_PENDING`            | `5000`   | Event pending (belum ditinjau) per tenant (100..100000); melewatinya, bounce dan unsubscribe berikutnya tidak dicatat sampai operator meninjau antrean                                                                                                                                                                                                          |
+| `EMAIL_WEBHOOK_MODE`                   | `strict` | Tepat `restrictive-only` membiarkan bounce yang terikat id pesan provider menambah suppression yang teraudit dan dapat dibalik sendiri (ADR-0151 K19.3); selain itu, termasuk `authenticated`, adalah `strict`                                                                                                                                                  |
+| `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR` | `200`    | Hanya `restrictive-only`: suppression otomatis per tenant per jam terakhir (1..10000); melewatinya event tetap pending untuk operator                                                                                                                                                                                                                           |
+| `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE`       | kosong   | Hanya `restrictive-only`; tepat `true` membuat unsubscribe juga men-suppress sendiri (selain itu tetap pending). RISIKO: terikat lewat penerima (tanpa id pesan), jadi pemegang URL callback dapat men-suppress penerima mana pun yang dikirimi akun ini dalam 30 hari (email keamanan tetap lolos); redaksi `/api/v1/email/webhooks/mailketing/*` di log proxy |
 
 Kredensial provider email konkret (mis. `EMAIL_<PROVIDER>_API_TOKEN`)
 ditambahkan begitu adapter provider tersebut benar-benar diimplementasikan —

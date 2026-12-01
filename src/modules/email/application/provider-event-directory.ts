@@ -296,6 +296,51 @@ export async function reviewProviderEvent(
     };
   }
 
+  const applied = await applySuppressionFromEvent(
+    tx,
+    tenantId,
+    actorTenantUserId,
+    row,
+    softBounceThreshold
+  );
+
+  if (applied.outcome === "below_threshold") return applied;
+
+  const suppression = applied.suppression;
+
+  const updated = (await tx.unsafe(
+    `UPDATE awcms_email_provider_events
+     SET review_status = 'confirmed', reviewed_by = $3, suppression_id = $4
+     WHERE tenant_id = $1 AND id = $2
+     RETURNING ${EVENT_COLUMNS}`,
+    [tenantId, id, actorTenantUserId, suppression.id]
+  )) as EventRow[];
+
+  return { outcome: "reviewed", event: toView(updated[0]!), suppression };
+}
+
+type SuppressibleEvent = Pick<
+  EventRow,
+  "id" | "event_type" | "recipient_hash" | "recipient_masked" | "bounce_class"
+>;
+
+/**
+ * The ONE place a provider report becomes a suppression, shared by the
+ * operator's confirmation and by `restrictive-only` intake (ADR-0151 section 5,
+ * K19.3): the same soft-bounce threshold (DISTINCT messages), the same
+ * `provider_report` source (never blocks security mail), one suppression per
+ * recipient. `actorTenantUserId` is `null` only on the automatic path.
+ */
+export async function applySuppressionFromEvent(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string | null,
+  row: SuppressibleEvent,
+  softBounceThreshold: number
+): Promise<
+  | { outcome: "applied"; suppression: { id: string; created: boolean } }
+  | { outcome: "below_threshold"; softBounces: number; threshold: number }
+> {
   if (row.event_type === "bounce") {
     const counted = (await tx`
       -- DISTINCT messages (audit M-2 of PR #1272): repeated reports about ONE
@@ -350,13 +395,5 @@ export async function reviewProviderEvent(
     suppression = { id: existing[0]!.id, created: false };
   }
 
-  const updated = (await tx.unsafe(
-    `UPDATE awcms_email_provider_events
-     SET review_status = 'confirmed', reviewed_by = $3, suppression_id = $4
-     WHERE tenant_id = $1 AND id = $2
-     RETURNING ${EVENT_COLUMNS}`,
-    [tenantId, id, actorTenantUserId, suppression.id]
-  )) as EventRow[];
-
-  return { outcome: "reviewed", event: toView(updated[0]!), suppression };
+  return { outcome: "applied", suppression };
 }
