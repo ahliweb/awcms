@@ -7,6 +7,7 @@
  * `docker run --network host redis:7-alpine --port <p>`), and says so when it
  * does not. Everything else here is pure.
  */
+import { randomBytes } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
 import { effectiveInstanceCount } from "../src/lib/server/app-process-count";
@@ -15,7 +16,11 @@ import { validateEnv } from "../scripts/validate-env";
 
 const REDIS_ON = {
   REDIS_ENABLED: "true",
-  REDIS_URL: "redis://127.0.0.1:6379/0"
+  REDIS_URL: "redis://127.0.0.1:6379/0",
+  // More than one effective instance also requires the per-instance secrets
+  // to be shared (#1577, #1578); this file tests only the Redis rule.
+  AUTH_IP_HASH_SECRET: randomBytes(16).toString("hex"),
+  COMMENTS_TIMING_SECRET: randomBytes(16).toString("hex")
 };
 
 const needsRedis = (env: Record<string, string | undefined>, vcpus = 8) =>

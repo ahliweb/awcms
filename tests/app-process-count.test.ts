@@ -2,6 +2,7 @@
  * Issue #1502 / ADR-0172 — `APP_PROCESS_COUNT`: validation, default-1 identity,
  * and the supervisor's two behaviours.
  */
+import { randomBytes } from "node:crypto";
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import net from "node:net";
@@ -76,7 +77,10 @@ describe("config:validate", () => {
         // Above 1 needs a shared store (#1503); this block tests only the
         // shape and the cap, so give it one.
         REDIS_ENABLED: "true",
-        REDIS_URL: "redis://127.0.0.1:6379/0"
+        REDIS_URL: "redis://127.0.0.1:6379/0",
+        // ... and the per-instance secrets shared (#1577, #1578).
+        AUTH_IP_HASH_SECRET: randomBytes(16).toString("hex"),
+        COMMENTS_TIMING_SECRET: randomBytes(16).toString("hex")
       },
       vcpus
     ).some((p) => p.includes("APP_PROCESS_COUNT"));
