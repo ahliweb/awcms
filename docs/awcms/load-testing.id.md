@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](load-testing.md)
 
-<!-- i18n-source-hash: sha256:43587023df964468b626fd8c0b33899a59d14f906c1481530c64caa91df5d07e -->
+<!-- i18n-source-hash: sha256:817e948acbd2bb1b136e38a773b579213b4729f1136a151b727e16906d959274 -->
 
 # Uji beban terdistribusi (Issue #1283, ADR-0161)
 
