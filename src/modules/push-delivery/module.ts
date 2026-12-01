@@ -36,7 +36,7 @@ export const pushDeliveryModule = defineModule({
     routes: ["/api/v1/push"]
   },
   /**
-   * Three permissions, and the absence of three more is the deliberate part.
+   * Four permissions (three, plus the progress read of Issue #1597), and the absence of three more is the deliberate part.
    *
    * Registering, listing and retiring one's OWN device is self-service
    * (`defineSelfServiceTenantRoute`, ADR-0049 §7): the subject is the caller,
@@ -60,6 +60,16 @@ export const pushDeliveryModule = defineModule({
       action: "check",
       description:
         "Send a test push notification to your own registered devices to verify delivery end to end"
+    },
+    {
+      // Issue #1597, ADR-0178: the realtime topic `push.delivery.progress`
+      // (REST snapshot + SSE stream), seeded by `sql/495`. Separate from
+      // `diagnostics.read` so live progress can be granted without the device
+      // list: it carries counts and message ids with their status, nothing else.
+      activityCode: "progress",
+      action: "read",
+      description:
+        "Watch the tenant's push delivery progress live (counts per status and message ids with their status; never a device, an endpoint, a recipient, a title or body, or a provider response)"
     },
     {
       activityCode: "messages",

@@ -375,11 +375,12 @@ describe("the permission set matches what is actually guarded", () => {
     (permission) => `${permission.activityCode}.${permission.action}`
   );
 
-  test("three permissions, and none of them is about one's own device", () => {
+  test("four permissions, and none of them is about one's own device", () => {
     expect(declared.sort()).toEqual([
       "diagnostics.check",
       "diagnostics.read",
-      "messages.cancel"
+      "messages.cancel",
+      "progress.read"
     ]);
     // The absence is the point: a `subscriptions.create` permission would put a
     // wall in front of the feature, and an action nothing seeds denies even the
@@ -390,10 +391,11 @@ describe("the permission set matches what is actually guarded", () => {
   });
 
   test("each one is seeded by the migration that claims to seed them", () => {
-    const migration = readFileSync(
-      "sql/094_awcms_push_delivery_permissions.sql",
-      "utf8"
-    );
+    // `progress.read` is seeded by `sql/495` (Issue #1597, ADR-0178); the other
+    // three by `sql/094`.
+    const migration =
+      readFileSync("sql/094_awcms_push_delivery_permissions.sql", "utf8") +
+      readFileSync("sql/495_awcms_push_delivery_progress_stream.sql", "utf8");
 
     for (const permission of pushDeliveryModule.permissions ?? []) {
       expect(migration).toContain(
