@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0176-the-ci-security-leg-gains-a-per-ecosystem-l1-layer-with-signature-verified-pinned-tools-and-a-shrink-only-baseline.md)
 
-<!-- i18n-source-hash: sha256:d08f9b5bf199ac35d05be0fd859e9463d2e463a96b83272f2e56d6a61ee8be5c -->
+<!-- i18n-source-hash: sha256:37640241d7f4a3fcd95c99f914addbf8f7316cfa5e260d7b27f85d05c6a008e3 -->
 
 # ADR-0176 — Leg keamanan CI mendapat lapis L1 per ekosistem dengan alat terpin yang tanda tangannya diverifikasi dan baseline yang hanya menyusut
 
-- **Status:** Proposed
-- **Penerimaan:** repositori ini area approval tinggi; pemilik mencatat penerimaan dengan menyetujui dan me-merge pull request yang menerapkannya.
-- **Tanggal:** 2026-12-01
+- **Status:** Diterima
+- **Penerimaan:** repositori ini area approval tinggi. Pemilik menerima ADR ini pada 2026-12-02 lewat instruksi eksplisit untuk me-review dan me-merge pull request yang menerapkannya (keputusan dicatat di pull request itu).
+- **Tanggal:** 2026-12-01 (diusulkan), 2026-12-02 (diterima)
 - **Pengambil keputusan:** @ahliweb (pemilik), gelombang 1 penerapan L1 (keputusan pemilik 2026-12-01, standar lintas-portofolio internal DL-122).
 - **Terkait:** [ADR-0173](0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.id.md) (leg yang diperluas ADR ini; keputusannya tetap berlaku, termasuk nama check wajib); [`branch-protection.md`](../awcms/branch-protection.id.md); [`dependency-governance.md`](../awcms/dependency-governance.id.md) (`deps:audit:check` tetap gerbang dependensi di rantai `check`).
 

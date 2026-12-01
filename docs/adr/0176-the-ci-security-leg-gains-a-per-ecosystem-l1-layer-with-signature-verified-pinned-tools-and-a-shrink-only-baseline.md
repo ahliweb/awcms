@@ -2,9 +2,9 @@
 
 # ADR-0176 — The CI security leg gains a per-ecosystem L1 layer with signature-verified pinned tools and a shrink-only baseline
 
-- **Status:** Proposed
-- **Acceptance:** this repository is a high-approval area; the owner records acceptance by approving and merging the pull request that applies it.
-- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Acceptance:** this repository is a high-approval area. The owner accepted this ADR on 2026-12-02 by explicit instruction to review and merge the pull request that applies it (decision recorded in that pull request).
+- **Date:** 2026-12-01 (proposed), 2026-12-02 (accepted)
 - **Decision maker:** @ahliweb (owner), wave 1 of the L1 rollout (owner decision 2026-12-01, internal cross-portfolio standard DL-122).
 - **Related:** [ADR-0173](0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.md) (the leg this ADR extends; its decisions stay in force, including the required-check name); [`branch-protection.md`](../awcms/branch-protection.md); [`dependency-governance.md`](../awcms/dependency-governance.md) (`deps:audit:check` stays the dependency gate of the `check` chain).
 
