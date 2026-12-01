@@ -225,7 +225,7 @@ export const METRIC_DEFINITIONS = {
     approxCardinality:
       "At most ~10 provider families x 4 code-defined status classes (429, 5xx, 4xx, other) = ~40 series bound; 2xx/3xx are deliberately NOT emitted (provider_call_total covers success).",
     privacyNote:
-      "`statusClass` is produced by `classifyProviderHttpStatus` and can only be one of four literals — never the raw status, a body, a header or a Retry-After value. `provider` follows the same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
+      "`statusClass` is produced by `classifyProviderHttpStatus` and can only be one of four literals — never the raw status, a body, a header or a provider retry hint. `provider` follows the same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
   provider_circuit_state: {

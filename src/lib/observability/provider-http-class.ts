@@ -4,7 +4,7 @@
  * `provider_call_total` only knows success/failure; an operator facing an
  * outage needs to tell "the provider is rate-limiting / failing" (429, 5xx)
  * from "our request is wrong" (other 4xx). The class is a CLOSED four-value
- * enum so neither the raw status, a body nor a Retry-After can reach a label.
+ * enum so neither the raw status, a body nor a provider retry hint can reach a label.
  * 2xx/3xx emit nothing (provider_call_total already counts success).
  *
  * Pure and additive: it does not touch the circuit breaker or any decision.
