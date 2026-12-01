@@ -59,7 +59,8 @@ export const REGISTRY_PATH = "docs/awcms/work-class-registry.generated.json";
  * both belong in the registry — a pattern that matched only one of them would
  * make a route or job disappear from the snapshot by renaming its call.
  */
-const WITH_TENANT_CALL = /\bwithTenant(?:OrThrow)?\s*(?:<[^()]*>)?\s*\(/;
+const WITH_TENANT_CALL =
+  /\bwithTenant(?:ByCode)?(?:OrThrow)?\s*(?:<[^()]*>)?\s*\(/;
 const DEFINE_TENANT_ROUTE_CALL = /\bdefineTenantRoute\s*(?:<[^()]*>)?\s*\(/;
 const WORK_CLASS_LITERAL = /workClass\s*:\s*"([a-z_]+)"/g;
 

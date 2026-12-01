@@ -147,6 +147,53 @@ async function runTenantWork<T>(
   options?: WithTenantOptions
 ): Promise<TenantWorkOutcome<T>> {
   const safeTenantId = assertUuid(tenantId);
+
+  return runGatedTransaction(
+    sql,
+    safeTenantId,
+    async (tx) => {
+      await tx.unsafe(`SET LOCAL app.current_tenant_id = '${safeTenantId}'`);
+      await applyPgBouncerStatementTimeout(tx);
+
+      return fn(tx);
+    },
+    options
+  );
+}
+
+/**
+ * Behind PgBouncer `statement_timeout` is not a connection startup parameter
+ * (see `buildClient`), so it is scoped to the transaction instead. A plain
+ * integer, never operator text.
+ */
+async function applyPgBouncerStatementTimeout(
+  tx: Bun.TransactionSQL
+): Promise<void> {
+  if (isPgBouncerMode()) {
+    await tx.unsafe(
+      `SET LOCAL statement_timeout = ${resolveStatementTimeoutMs()}`
+    );
+  }
+}
+
+/**
+ * The gate + breaker + transaction + verdict skeleton shared by every tenant
+ * transaction. `work` is responsible for binding the tenant context (and
+ * running the caller's `fn`) as the FIRST thing it does in the transaction;
+ * everything around it — the breaker permit, the work-class slot, the
+ * rejection shapes and the breaker verdict — is identical for the by-id and
+ * by-code entry points, which is why it is one function and not two copies.
+ *
+ * `tenantIdForLog` is `null` only when the tenant is not known until `work`
+ * resolves it (the by-code entry point).
+ */
+async function runGatedTransaction<T>(
+  sql: Bun.SQL,
+  tenantIdForLog: string | null,
+  work: (tx: Bun.TransactionSQL) => Promise<T>,
+  options?: WithTenantOptions
+): Promise<TenantWorkOutcome<T>> {
+  const safeTenantId = tenantIdForLog;
   const workClass = options?.workClass ?? "interactive";
   const queueTimeoutMs = options?.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS;
   const breaker = getDatabaseCircuitBreaker();
@@ -216,20 +263,7 @@ async function runTenantWork<T>(
   }
 
   try {
-    const result = await sql.begin(async (tx) => {
-      await tx.unsafe(`SET LOCAL app.current_tenant_id = '${safeTenantId}'`);
-
-      if (isPgBouncerMode()) {
-        // Not a connection startup parameter behind PgBouncer (see
-        // `buildClient`), so scope it to this transaction instead. A plain
-        // integer, never operator text.
-        await tx.unsafe(
-          `SET LOCAL statement_timeout = ${resolveStatementTimeoutMs()}`
-        );
-      }
-
-      return fn(tx);
-    });
+    const result = await sql.begin(work);
 
     breaker.recordSuccess(new Date());
 
@@ -240,7 +274,7 @@ async function runTenantWork<T>(
       // circuit breaker so bursty duplicate-submit traffic can't false-trip it.
       log("info", "idempotency.race_lost", {
         moduleKey: "database-connectivity",
-        tenantId: safeTenantId,
+        tenantId: safeTenantId ?? undefined,
         requestScope: error.requestScope,
         idempotencyKeyHash: error.idempotencyKeyHash,
         replayed: error.replay !== null
@@ -268,7 +302,7 @@ async function runTenantWork<T>(
     if (isPostgresClientInputError(error)) {
       log("info", "database.client_input_error_excluded", {
         moduleKey: "database-connectivity",
-        tenantId: safeTenantId,
+        tenantId: safeTenantId ?? undefined,
         sqlstate: (error as InstanceType<typeof Bun.SQL.PostgresError>).errno
       });
     } else {
@@ -346,6 +380,114 @@ export async function withTenantOrThrow<T>(
   options?: WithTenantOptions
 ): Promise<T> {
   const outcome = await runTenantWork(sql, tenantId, fn, options);
+
+  if (outcome.status === "ok") {
+    return outcome.value;
+  }
+
+  if (outcome.cause.kind === "idempotency") {
+    throw outcome.cause.error;
+  }
+
+  throw new DatabaseBusyError(
+    outcome.cause.message,
+    options?.workClass ?? "interactive",
+    outcome.cause.retryAfterSeconds,
+    outcome.response
+  );
+}
+
+/** What a public, anonymous route learns about the tenant its path names. */
+export type PublicTenantByCode = {
+  tenantId: string;
+  tenantCode: string;
+  tenantName: string;
+  defaultLocale: string;
+};
+
+export type TenantByCodeOutcome<T> =
+  | { status: "ok"; value: T }
+  /**
+   * No such `tenant_code`, or the tenant is not `active` — deliberately ONE
+   * outcome (ADR-0009: never leak which). The transaction ends empty; `fn`
+   * never ran.
+   */
+  | { status: "unknown_tenant" };
+
+type PublicTenantRow = {
+  id: string;
+  tenant_code: string;
+  tenant_name: string;
+  default_locale: string;
+};
+
+/**
+ * Issue #1632 — resolve the tenant a public route's path names AND open its
+ * tenant transaction in ONE transaction, instead of an autocommit lookup on a
+ * pool connection followed by a second `withTenantOrThrow` transaction.
+ *
+ * What it replaces, per public page view:
+ *
+ *   1. `resolvePublicTenantByCode(sql, code)` — a query on its own pool
+ *      checkout, OUTSIDE the work-class gate and the circuit breaker;
+ *   2. `withTenantOrThrow(sql, tenantId, fn)` — BEGIN, `SET LOCAL`, work, COMMIT.
+ *
+ * Here the lookup is the first statement of the same transaction and binds the
+ * tenant context in the very same statement (`set_config(..., true)` is the
+ * function form of `SET LOCAL`: transaction-local, identical GUC, identical
+ * value), so by the time `fn` runs the context is EXACTLY what
+ * `withTenantOrThrow` would have left — `fn` observes no difference. Nothing
+ * tenant-scoped is read before that statement, and `awcms_tenants` is RLS-free
+ * by design (ADR-0003; see `public-tenant-resolver.ts`), so the lookup needs no
+ * context to run.
+ *
+ * Same gate, same breaker, same `DatabaseBusyError` refusals as
+ * `withTenantOrThrow`; the lookup is now inside them, which is the correct
+ * place for a query that holds a connection.
+ *
+ * Trade-off, stated rather than hidden: an UNKNOWN tenant code now opens (and
+ * ends) a transaction holding an `interactive` slot for the length of one
+ * indexed lookup, where it used to cost an ungated autocommit query. The edge
+ * cache absorbs repeated probes of the same URL; the slot hold is the same
+ * order as the lookup it replaces.
+ */
+export async function withTenantByCodeOrThrow<T>(
+  sql: Bun.SQL,
+  tenantCode: string,
+  fn: (tx: Bun.TransactionSQL, tenant: PublicTenantByCode) => Promise<T>,
+  options?: WithTenantOptions
+): Promise<TenantByCodeOutcome<T>> {
+  const outcome = await runGatedTransaction<TenantByCodeOutcome<T>>(
+    sql,
+    null,
+    async (tx) => {
+      const rows = (await tx`
+        SELECT id, tenant_code, tenant_name, default_locale,
+               set_config('app.current_tenant_id', id::text, true) AS bound
+        FROM awcms_tenants
+        WHERE tenant_code = ${tenantCode} AND status = 'active'
+      `) as PublicTenantRow[];
+
+      const row = rows[0];
+
+      if (!row) {
+        return { status: "unknown_tenant" };
+      }
+
+      await applyPgBouncerStatementTimeout(tx);
+
+      return {
+        status: "ok",
+        value: await fn(tx, {
+          tenantId: row.id,
+          tenantCode: row.tenant_code,
+          tenantName: row.tenant_name,
+          defaultLocale: row.default_locale
+        })
+      };
+    },
+    options
+  );
 
   if (outcome.status === "ok") {
     return outcome.value;
