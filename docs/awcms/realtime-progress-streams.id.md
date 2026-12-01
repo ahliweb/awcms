@@ -67,6 +67,24 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
   `src/modules/_shared/realtime-topics.ts` dalam perubahan yang membangun baris
   sumbernya. WebSocket tetap di luar ADR-0154 (ADR berikutnya yang
   mengadmisinya).
+- **Topik `telegram.delivery.progress`:** progres pengiriman Telegram tenant,
+  diproyeksikan dari `awcms_telegram_messages` (Issue #1597, ADR-0178: satu
+  topik per kanal). Hitungan per status atas pesan yang dibuat dalam tujuh hari
+  terakhir; per pesan yang berubah hanya id, status dan waktunya. Tidak pernah
+  chat id (mentah, ciphertext, hash atau mask), binding, penerima, kunci atau
+  variabel template, isi, id pesan provider, kode kegagalan maupun teks galat.
+  - Stream: `GET /api/v1/telegram/progress/stream`
+  - Snapshot dan fallback polling: `GET /api/v1/telegram/progress`
+  - Izin: `telegram_delivery.progress.read` (di-seed `sql/520`, yang juga
+    menambah indeks keyset dan jendela hitung serta dua trigger wake-hint pada
+    `awcms_telegram_messages`)
+  - Satu resource per tenant, tanpa id di path. Pesan Telegram tidak punya
+    business scope (tanpa kolom kantor, cabang atau scope; ia dialamatkan ke
+    pengguna tenant lewat binding), jadi tidak ada filter baris: setiap pemegang
+    izin melihat seluruh antrean tenant, seperti `messages.read` yang sudah ada,
+    dan tidak ada milik tenant lain. Wake-hint menyala hanya pada INSERT dan
+    perubahan STATUS.
+  - Belum ada layar admin yang memakainya.
 - **Petunjuk bangun lintas-instance (dibangun, `sql/418`):** lihat
   [Bangun lintas-instance](#bangun-lintas-instance) di bawah. Ia hanya
   mempersingkat tunggu sebelum tick berikutnya; bukan sumber kebenaran.

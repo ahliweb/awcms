@@ -293,13 +293,15 @@ describe("Issue #1008: proof of possession and idempotency on the routes", () =>
 });
 
 describe("the admin ledger", () => {
-  test("no `telegram_delivery` key is left on NOT_YET_SCREENED", async () => {
+  test("only the ledgered progress read is left on NOT_YET_SCREENED", async () => {
     const { NOT_YET_SCREENED } =
       await import("../scripts/admin-screen-coverage-ledger");
 
+    // The one ledgered key (Issue #1597, ADR-0178): the live progress topic has
+    // routes and no screen yet.
     expect(
       NOT_YET_SCREENED.filter((key) => key.startsWith("telegram_delivery."))
-    ).toEqual([]);
+    ).toEqual(["telegram_delivery.progress.read"]);
     expect(EXPECTED).toHaveLength(6);
   });
 });

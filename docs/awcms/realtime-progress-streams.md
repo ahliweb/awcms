@@ -63,6 +63,23 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
   per-message status for email and Telegram (ADR-0178). Each is added to
   `src/modules/_shared/realtime-topics.ts` in the change that builds its source
   rows. WebSocket stays outside ADR-0154 (a later ADR admits it).
+- **Topic `telegram.delivery.progress`:** the tenant's Telegram delivery
+  progress, projected from `awcms_telegram_messages` (Issue #1597, ADR-0178: one
+  topic per channel). Counts per status over messages created in the last seven
+  days; per changed message only its id, status and time. Never the chat id
+  (raw, ciphertext, hash or mask), binding, recipient, template key or
+  variable, body, provider message id, failure code or error text.
+  - Stream: `GET /api/v1/telegram/progress/stream`
+  - Snapshot and polling fallback: `GET /api/v1/telegram/progress`
+  - Permission: `telegram_delivery.progress.read` (seeded by `sql/520`, which
+    also adds the keyset and counting-window indexes and the two wake-hint
+    triggers on `awcms_telegram_messages`)
+  - One resource per tenant, no path id. A Telegram message has no business
+    scope (no office, branch or scope column; it is addressed to a tenant user
+    through a binding), so there is no row filter: every holder sees the
+    tenant's whole queue, as `messages.read` already does, and nothing of
+    another tenant. A wake-hint fires on INSERT and on a STATUS change only.
+  - No admin screen consumes it yet.
 - **Cross-instance wake-up hint (built, `sql/418`):** see
   [Cross-instance wake-up](#cross-instance-wake-up) below. It shortens the wait
   before a stream's next tick; it is never a source of truth.

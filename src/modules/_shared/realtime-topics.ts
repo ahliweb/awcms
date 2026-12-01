@@ -31,6 +31,8 @@
  *   first channel of Issue #1597, over `awcms_push_messages`.
  * - **Inbox hint** (`omnichannel_inbox.status.read`): admitted once the inbox
  *   (Issue #1164, ADR-0160) gave it a durable row to project.
+ * - **Telegram delivery** (`telegram_delivery.progress.read`): admitted by
+ *   ADR-0178 (one topic per channel), Issue #1597, over `awcms_telegram_messages`.
  */
 export type RealtimeTopicEntry = {
   /** Code-defined name carried in the envelope and as the `topic` metric label. */
@@ -46,6 +48,7 @@ export type RealtimeTopicEntry = {
 export const WHATSAPP_SENDER_PROGRESS_TOPIC = "whatsapp.sender.progress";
 export const INBOX_STATUS_PROGRESS_TOPIC = "inbox.status.progress";
 export const PUSH_DELIVERY_PROGRESS_TOPIC = "push.delivery.progress";
+export const TELEGRAM_DELIVERY_PROGRESS_TOPIC = "telegram.delivery.progress";
 
 export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
   {
@@ -68,5 +71,12 @@ export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
     permission: { activityCode: "progress", action: "read" },
     streamPath: "/api/v1/push/progress/stream",
     snapshotPath: "/api/v1/push/progress"
+  },
+  {
+    topic: TELEGRAM_DELIVERY_PROGRESS_TOPIC,
+    moduleKey: "telegram_delivery",
+    permission: { activityCode: "progress", action: "read" },
+    streamPath: "/api/v1/telegram/progress/stream",
+    snapshotPath: "/api/v1/telegram/progress"
   }
 ];
