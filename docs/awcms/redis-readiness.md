@@ -213,7 +213,13 @@ controls.
   safe to leave or expire.
 - Tests: `tests/shared-rate-limit.test.ts` (fake client, runs in CI) and
   `tests/shared-rate-limit-redis.test.ts` (real Redis; skipped unless
-  `REDIS_TEST_URL` is set, since CI has no Redis service).
+  `REDIS_TEST_URL` is set locally). CI shard 1 of the Integration job runs it, against an
+  ACL-restricted Redis started by a `docker run` step (`default` user off,
+  `awcms_app` with `+@read +@write -@dangerous`, per-run generated password)
+  with `REQUIRE_REDIS_TEST=1`, so a missing `REDIS_TEST_URL` fails instead of
+  skipping. To run locally: start Redis with the ACL of
+  `deploy/redis/docker-compose.yml`, `export REDIS_TEST_URL=redis://awcms_app:<password>@127.0.0.1:<port>`,
+  then `bun test tests/shared-rate-limit-redis.test.ts`.
 
 ## 7. Uses forbidden without a new design
 

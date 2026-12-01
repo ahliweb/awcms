@@ -367,6 +367,59 @@ jobs:
         # exactly one shard. The 60s timeout applies to each shard unchanged.
         run: bun test tests/integration/ --shard=${{ matrix.shard }}/5 --timeout 60000
 
+      - name: Real-Redis rate-limit suites (ACL-restricted Redis, shard 1 only)
+        # Issue #1540. `tests/shared-rate-limit-redis.test.ts` skips unless
+        # `REDIS_TEST_URL` is set, and `check` has no Redis — so without this
+        # step it would never run in any pipeline. Runs ONCE (shard 1), not
+        # per shard, so a Redis service is not started five times; a `docker
+        # run` step rather than a `services:` entry because the ACL file must
+        # be mounted and a service container cannot take a file or arguments.
+        #
+        # The ACL mirrors `deploy/redis/docker-compose.yml`: `default` is OFF
+        # and `awcms_app` gets `+ping +@read +@write -@dangerous` on the
+        # `awcms:*` keys only — no EVAL, MULTI, FLUSHALL or CONFIG — so the
+        # suite proves the limiter works under the ACL the deployment ships.
+        # The password is generated here, per run, and masked: nothing secret
+        # is committed. `REQUIRE_REDIS_TEST=1` turns the suites' silent skip
+        # into a failure, so a regression in this step is visible.
+        if: matrix.shard == 1
+        env:
+          REDIS_IMAGE: redis:8.2.7-alpine
+        run: |
+          set -eu
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::${password}"
+          password_hash="$(printf '%s' "${password}" | sha256sum | awk '{print $1}')"
+          acl_dir="${RUNNER_TEMP}/redis-acl"
+          mkdir -p "${acl_dir}"
+          {
+            printf 'user default off\n'
+            printf 'user awcms_app on #%s ~awcms:* +ping +@read +@write -@dangerous\n' "${password_hash}"
+          } > "${acl_dir}/users.acl"
+          chmod 0755 "${acl_dir}"
+          chmod 0644 "${acl_dir}/users.acl"
+          docker run -d --name awcms-ci-redis \
+            -p 127.0.0.1:6379:6379 \
+            -v "${acl_dir}:/redis-config:ro" \
+            "${REDIS_IMAGE}" \
+            redis-server --aclfile /redis-config/users.acl --protected-mode yes
+          for _ in $(seq 1 30); do
+            if docker exec -e REDISCLI_AUTH="${password}" awcms-ci-redis \
+              redis-cli --user awcms_app ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec -e REDISCLI_AUTH="${password}" awcms-ci-redis \
+            redis-cli --user awcms_app ping | grep -q PONG
+          export REDIS_TEST_URL="redis://awcms_app:${password}@127.0.0.1:6379"
+          export REQUIRE_REDIS_TEST=1
+          # A positional arg without `.test.ts` is a Bun path FILTER: the file
+          # is selected by name, and `tests/db-gated-suite-ci-parity.test.ts`
+          # (which polices the DATABASE_URL-gated list) does not mistake it
+          # for a DB-gated entry.
+          bun test shared-rate-limit-redis --timeout 60000
+
       - name: Run DB-gated integration tests (legacy ad-hoc suite)
         # Runs ONCE (shard 1 only, after its harness slice): the suite is not
         # shardable by `--shard` because it is an explicit file list, and
