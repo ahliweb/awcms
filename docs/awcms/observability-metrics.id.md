@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](observability-metrics.md)
 
-<!-- i18n-source-hash: sha256:86e4c2c2319196536ed7c114f21f4b2e803478409d140366d832ad89026a026c -->
+<!-- i18n-source-hash: sha256:ed9d87501e673bb0c4454bcc739687661c8cbff7136564acb6da61435d4b373c -->
 
 # Observability: Metrics, SLOs, Job Health, and Provider Telemetry
 
