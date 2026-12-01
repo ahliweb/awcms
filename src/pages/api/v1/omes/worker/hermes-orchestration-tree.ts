@@ -24,10 +24,7 @@ import {
   InvalidWorkerTenantIdError,
   runWorkerTenantWork
 } from "../../../../../modules/omes-control/application/worker-route-runner";
-import {
-  readCappedText,
-  BODY_SIZE_TIER_BYTES
-} from "../../../../../lib/security/request-body-limit";
+import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
   resolveClientIp
@@ -54,7 +51,7 @@ function rejected(): Response {
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const bodyRead = await readCappedText(request, BODY_SIZE_TIER_BYTES.default);
+  const bodyRead = await readWorkerRequestBody(request);
 
   if (bodyRead.tooLarge) {
     return jsonResponse({ status: "rejected" }, { status: 413 });
@@ -147,10 +144,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           tenantId: parsed.tenant_id,
           serverId: parsed.server_id,
           workerId: parsed.worker_id,
-          timestamp: parsed.timestamp,
-          nonce: request.headers.get("x-omes-nonce") ?? parsed.nonce,
-          rawBody: bodyRead.text,
-          signatureHeader: request.headers.get("x-omes-worker-signature")
+          rawBody: bodyRead.bytes,
+          headers: request.headers,
+          legacyTimestamp: parsed.timestamp,
+          legacyNonce: request.headers.get("x-omes-nonce") ?? parsed.nonce
         },
         now
       );
