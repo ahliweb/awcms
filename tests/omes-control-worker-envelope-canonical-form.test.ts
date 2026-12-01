@@ -1,7 +1,7 @@
 /**
  * Pins the canonical form of the OMES worker request envelope AS IT IS TODAY
- * (Issue #1630, ADR-0177 `Proposed`). The ADR has not chosen between the
- * options, so nothing here endorses this form: the test fails when the form
+ * (Issue #1630, ADR-0177, option C accepted but not yet implemented). The ADR does not endorse
+ * this form as the end state: the test fails when the form
  * DRIFTS, so that a change to the wire format is always a deliberate step
  * that rewrites these literals in the same PR as the ADR decision, never a
  * side effect of a refactor. Pure: no database.
@@ -95,7 +95,7 @@ describe("OMES worker envelope: the canonical form in force today", () => {
     ).not.toBe(BODY_SHA256);
   });
 
-  test("the query string is not stripped: the caller supplies the path it signs", () => {
+  test("the builder signs exactly the path it is given (routes pass a per-route constant, never the request URL)", () => {
     expect(
       buildCanonicalEnvelope({ ...INPUT, path: `${INPUT.path}?x=1` })
     ).not.toBe(GOLDEN_CANONICAL);
