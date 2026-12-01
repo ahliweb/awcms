@@ -16,9 +16,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { listModules } from "../src/modules";
 import {
   APP_BUDGET_BYTES,
+  MODULE_ASSET_ALLOWANCE_CEILING_BYTES,
+  TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES,
   classifyAsset,
+  collectModuleAllowances,
   discountBrandOverride,
   evaluateBudget,
   formatFailure,
@@ -483,5 +487,206 @@ describe("brand override discount (#1355)", () => {
     // no override: identical behaviour
     expect(run(1_001, 0).overApp).toBe(true);
     expect(run(1_000, 0).overApp).toBe(false);
+  });
+});
+
+/**
+ * Issue #1461 — per-module client-asset allowances, summed by the gate.
+ *
+ * The properties that make this safe are all refusals, so each test below is
+ * written to go RED if its control is removed (mutations are listed in the PR).
+ */
+describe("per-module client asset allowances (#1461)", () => {
+  const REASON = "Inbox screen script for the picker (#1486).";
+
+  /** `bytes` of APP weight in files of at most 50 B, under the 60 B per-file budget. */
+  /** Only `_astro/*` is planted, so the registry must declare nothing. */
+  const NO_PUBLIC_FILES: Readonly<Record<string, Audience>> = {};
+
+  const appFiles = (bytes: number): Record<string, number> => {
+    const files: Record<string, number> = {};
+    for (let left = bytes, index = 0; left > 0; index += 1) {
+      files[`_astro/app-${index}.js`] = Math.min(50, left);
+      left -= 50;
+    }
+    return files;
+  };
+
+  test("a deployment that declares nothing is judged by the central budget alone", async () => {
+    const measurement = await measureClientAssets(
+      await plantDirectory(appFiles(100))
+    );
+
+    const report = evaluateBudget(measurement, BUDGET, NO_PUBLIC_FILES);
+    expect(report.effectiveAppBudgetBytes).toBe(100);
+    expect(report.moduleAppAllowanceBytes).toBe(0);
+    expect(report.ok).toBe(true);
+
+    const over = evaluateBudget(
+      await measureClientAssets(await plantDirectory(appFiles(101))),
+      BUDGET,
+      NO_PUBLIC_FILES
+    );
+    expect(over.overApp).toBe(true);
+    expect(over.ok).toBe(false);
+  });
+
+  test("an allowance is added to the APP budget, and only that much", async () => {
+    const budget: Budget = { ...BUDGET, moduleAppAllowanceBytes: 30 };
+
+    const within = evaluateBudget(
+      await measureClientAssets(await plantDirectory(appFiles(130))),
+      budget,
+      NO_PUBLIC_FILES
+    );
+    expect(within.effectiveAppBudgetBytes).toBe(130);
+    expect(within.overApp).toBe(false);
+    expect(within.ok).toBe(true);
+
+    const over = evaluateBudget(
+      await measureClientAssets(await plantDirectory(appFiles(131))),
+      budget,
+      NO_PUBLIC_FILES
+    );
+    expect(over.overApp).toBe(true);
+    expect(over.ok).toBe(false);
+  });
+
+  test("an allowance relaxes neither the reader, font nor per-file budgets", async () => {
+    const budget: Budget = { ...BUDGET, moduleAppAllowanceBytes: 10_000 };
+
+    const reader = evaluateBudget(
+      await measureClientAssets(
+        await plantDirectory({ "css/reader.css": 101 })
+      ),
+      budget,
+      { "css/reader.css": "reader" }
+    );
+    expect(reader.overReader).toBe(true);
+
+    // 61 B script: over the 60 B per-file budget, well inside the APP total.
+    const perFile = evaluateBudget(
+      await measureClientAssets(await plantDirectory({ "_astro/big.js": 61 })),
+      budget,
+      NO_PUBLIC_FILES
+    );
+    expect(perFile.overApp).toBe(false);
+    expect(perFile.oversizedFiles).toHaveLength(1);
+    expect(perFile.ok).toBe(false);
+  });
+
+  test("a refused declaration fails the gate even when the bytes fit", async () => {
+    const report = evaluateBudget(
+      await measureClientAssets(await plantDirectory(appFiles(10))),
+      { ...BUDGET, moduleAllowanceProblems: ["module x: nope"] },
+      NO_PUBLIC_FILES
+    );
+
+    expect(report.overApp).toBe(false);
+    expect(report.ok).toBe(false);
+    expect(
+      formatFailure(report, { totalBytes: 10, files: [] }, BUDGET).join("\n")
+    ).toContain("module x: nope");
+  });
+
+  test("collectModuleAllowances sums valid declarations and ignores modules without one", () => {
+    const summary = collectModuleAllowances([
+      { key: "a", clientAssetAllowance: { appBytes: 1_000, reason: REASON } },
+      { key: "b" },
+      { key: "c", clientAssetAllowance: { appBytes: 250, reason: REASON } }
+    ]);
+
+    expect(summary).toEqual({ totalBytes: 1_250, problems: [] });
+  });
+
+  test("a non-positive or non-integer figure is refused and contributes nothing", () => {
+    for (const appBytes of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const summary = collectModuleAllowances([
+        { key: "a", clientAssetAllowance: { appBytes, reason: REASON } }
+      ]);
+
+      expect(summary.totalBytes).toBe(0);
+      expect(summary.problems).toHaveLength(1);
+      expect(summary.problems[0]).toContain("positive integer");
+    }
+  });
+
+  test("one module cannot exceed the central per-module ceiling", () => {
+    const summary = collectModuleAllowances([
+      {
+        key: "greedy",
+        clientAssetAllowance: {
+          appBytes: MODULE_ASSET_ALLOWANCE_CEILING_BYTES + 1,
+          reason: REASON
+        }
+      },
+      {
+        key: "exact",
+        clientAssetAllowance: {
+          appBytes: MODULE_ASSET_ALLOWANCE_CEILING_BYTES,
+          reason: REASON
+        }
+      }
+    ]);
+
+    // The greedy one is refused outright (not clamped); the exact one counts.
+    expect(summary.totalBytes).toBe(MODULE_ASSET_ALLOWANCE_CEILING_BYTES);
+    expect(summary.problems).toHaveLength(1);
+    expect(summary.problems[0]).toContain("module greedy");
+    expect(summary.problems[0]).toContain("per-module ceiling");
+  });
+
+  test("a declaration with no real reason is refused", () => {
+    for (const reason of ["", "   ", "too short", undefined as never]) {
+      const summary = collectModuleAllowances([
+        { key: "a", clientAssetAllowance: { appBytes: 100, reason } }
+      ]);
+
+      expect(summary.totalBytes).toBe(0);
+      expect(summary.problems).toHaveLength(1);
+      expect(summary.problems[0]).toContain("reason");
+    }
+  });
+
+  test("many modest declarations cannot sum past the central total ceiling", () => {
+    const perModule = 1_000;
+    const count = TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES / perModule + 1;
+    const modules = Array.from({ length: count }, (_, index) => ({
+      key: `m${index}`,
+      clientAssetAllowance: { appBytes: perModule, reason: REASON }
+    }));
+
+    const summary = collectModuleAllowances(modules);
+
+    // Over the sum ceiling NONE of them count, and the gate is told why.
+    expect(summary.totalBytes).toBe(0);
+    expect(summary.problems).toHaveLength(1);
+    expect(summary.problems[0]).toContain("central ceiling");
+
+    // One fewer is exactly at the ceiling and passes.
+    expect(collectModuleAllowances(modules.slice(1))).toEqual({
+      totalBytes: TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES,
+      problems: []
+    });
+  });
+
+  test("the registered modules' declarations are all valid, and the migration kept the effective budget", () => {
+    const summary = collectModuleAllowances(listModules());
+
+    expect(summary.problems).toEqual([]);
+    expect(
+      listModules()
+        .filter((module) => module.clientAssetAllowance !== undefined)
+        .map((module) => module.key)
+    ).toEqual(
+      expect.arrayContaining(["omnichannel_inbox", "website_engagement"])
+    );
+
+    // Before #1461 the figure was 406,995 B in one constant. Moving two raises
+    // onto their modules must not have lowered what the gate accepts; later
+    // raises may only increase it.
+    expect(APP_BUDGET_BYTES + summary.totalBytes).toBeGreaterThanOrEqual(
+      406_995
+    );
   });
 });

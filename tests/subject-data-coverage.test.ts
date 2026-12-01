@@ -429,6 +429,7 @@ describe("the contract version records the addition", () => {
     // likewise nothing here.
     // 4.10.0 (Issue #1524) adds `ModulePublicFormChallengeProvider.sharedBurnLedger`;
     // likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.10.0");
+    // 4.11.0 (Issue #1461) adds `clientAssetAllowance`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.11.0");
   });
 });

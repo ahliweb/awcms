@@ -641,3 +641,16 @@ flowchart LR
 - All strings go through i18n; numbers/currency/dates are locally formatted.
 - Sensitive data is displayed masked according to role.
 - Soft-deleted resources do not appear in the default list/search; the archive filter and restore only appear when the effective permissions allow it.
+
+## Client asset budget: per-module allowance (Issue #1461)
+
+`build:asset-budget:check` judges the APP audience (admin, auth, landing) against `APP_BUDGET_BYTES` **plus** the `clientAssetAllowance` the registered modules declare on their descriptors (module contract `4.11.0`):
+
+```ts
+clientAssetAllowance: {
+  appBytes: 5_360,
+  reason: "Source-management screen script: create, edit, pause, rotate ... (#1477)."
+}
+```
+
+A module that ships a screen script declares its own room here instead of editing the central figure, so parallel branches no longer collide on one number. An allowance only ever **adds** room, only for the APP audience, and under central ceilings a descriptor cannot move: at most `MODULE_ASSET_ALLOWANCE_CEILING_BYTES` per module and `TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES` summed. A non-integer figure, an over-ceiling figure or a missing reason fails the gate and counts for nothing; when the sum is over the ceiling none of the allowances count. The READER, FONT and per-file budgets are not affected. A deployment that declares nothing is judged by the central budget alone.
