@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](passkey-s1-gate-evidence.md)
 
-<!-- i18n-source-hash: sha256:213764a3db3116a25416ebc368bc0bc6291dcd7c1b3c011c53ab907afb932531 -->
+<!-- i18n-source-hash: sha256:f871b9311535b97c296b1dd58c80e8a9807a1ee007f89b2383d175dc2f505e68 -->
 
 # Bukti gerbang S1 passkey (G1 sampai G7) — 2 Desember 2026
 
@@ -37,22 +37,22 @@ lanjut didaftar dan ada pemiliknya); BELUM — aktivitas pemilik.
 ### Pewaktuan per input G5 (MEDIUM-1)
 
 Korpus kasus terburuk, `supportedCoseAlgorithms()` dihangatkan lebih dulu. N =
-200 panggilan (kripto) atau 500 (parsing), 20 panggilan pemanasan tak terukur.
-Diukur di mesin pengembangan yang berbeban, Bun 1.4.5:
+200 panggilan (kripto) atau 500 (parsing) input, 20 panggilan pemanasan tak terukur; waktu sebuah input adalah MINIMUM dari 3 pengulangan input itu (input yang benar-benar lambat lambat di ketiganya, jeda GC atau penjadwal hanya mengenai satu), dan maks serta p99 dihitung atas nilai per-input itu.
+Terburuk dari tiga jalan berturut-turut (min-dari-3 per input) di mesin pengembangan berbeban, Bun 1.4.5:
 
 | Input                                                                                                      | Maks     | p99      | Batas yang di-assert        |
 | ---------------------------------------------------------------------------------------------------------- | -------- | -------- | --------------------------- |
-| Assertion ES256 valid                                                                                      | 0,12 ms  | 0,09 ms  | maks <= 25 ms               |
-| Assertion Ed25519 valid                                                                                    | 0,07 ms  | 0,06 ms  | maks <= 25 ms               |
-| Assertion RSA-2048 valid                                                                                   | 0,05 ms  | 0,04 ms  | maks <= 25 ms               |
-| Assertion RSA-4096 valid (diterima: n sampai 4096 bit)                                                     | 0,50 ms  | 0,10 ms  | maks <= 25 ms               |
-| RSA-4096 tanda tangan salah                                                                                | 0,47 ms  | 0,10 ms  | maks <= 25 ms               |
-| clientDataJSON 16 KiB, JSON bersarang 7.457 tingkat, challenge 1.024 byte, jalur penuh sampai tanda tangan | 2,5 ms   | 1,9 ms   | maks <= 25 ms               |
-| JSON 16 KiB tak seimbang (ditolak)                                                                         | 3,0 ms   | 2,9 ms   | p99 <= 10 ms, maks <= 25 ms |
-| Array CBOR 16.381 item (diterima)                                                                          | 0,60 ms  | 0,23 ms  | p99 <= 2 ms, maks <= 5 ms   |
-| Map CBOR berisi array 16.378 item (diterima)                                                               | 0,25 ms  | 0,21 ms  | p99 <= 2 ms, maks <= 5 ms   |
-| Map CBOR mengumumkan 2^53 - 1 entri (ditolak)                                                              | 0,015 ms | 0,005 ms | p99 <= 1 ms, maks <= 5 ms   |
-| attestationObject 16 KiB                                                                                   | 0,52 ms  | 0,06 ms  | p99 <= 2 ms, maks <= 5 ms   |
+| Assertion ES256 valid                                                                                      | 0,107 ms | 0,085 ms | maks <= 25 ms               |
+| Assertion Ed25519 valid                                                                                    | 0,138 ms | 0,123 ms | maks <= 25 ms               |
+| Assertion RSA-2048 valid                                                                                   | 0,051 ms | 0,036 ms | maks <= 25 ms               |
+| Assertion RSA-4096 valid (diterima: n sampai 4096 bit)                                                     | 0,159 ms | 0,151 ms | maks <= 25 ms               |
+| RSA-4096 tanda tangan salah                                                                                | 0,141 ms | 0,095 ms | maks <= 25 ms               |
+| clientDataJSON 16 KiB, JSON bersarang 7.457 tingkat, challenge 1.024 byte, jalur penuh sampai tanda tangan | 0,592 ms | 0,464 ms | maks <= 25 ms               |
+| JSON 16 KiB tak seimbang (ditolak)                                                                         | 0,924 ms | 0,852 ms | p99 <= 10 ms, maks <= 25 ms |
+| Array CBOR 16.381 item (diterima)                                                                          | 0,224 ms | 0,211 ms | p99 <= 2 ms, maks <= 5 ms   |
+| Map CBOR berisi array 16.378 item (diterima)                                                               | 0,216 ms | 0,206 ms | p99 <= 2 ms, maks <= 5 ms   |
+| Map CBOR mengumumkan 2^53 - 1 entri (ditolak)                                                              | 0,002 ms | 0,002 ms | p99 <= 1 ms, maks <= 5 ms   |
+| attestationObject 16 KiB                                                                                   | 0,056 ms | 0,039 ms | p99 <= 2 ms, maks <= 5 ms   |
 
 Alasan batas ini. Kripto: input sah paling lambat terukur ~0,5 ms; 25 ms sekitar
 lima puluh kali lipatnya, cukup untuk runner CI bersama, dan tetap jauh di bawah
@@ -61,7 +61,7 @@ memakan puluhan sampai ribuan ms). Parsing: 1 ms dari ADR dipegang sebagai p99
 parser CBOR; maksimum satu panggilan diberi 5 ms karena satu jeda garbage collection
 di runner berbeban dapat melewati 1 ms tanpa regresi apa pun, sedangkan parser
 super-linear menggeser setiap sampel dan memicu p99. `JSON.parse` atas nesting 16
-KiB adalah kode runtime sendiri dan terukur ~3 ms, sehingga punya batas sendiri
+KiB adalah kode runtime sendiri dan memakan ~3 ms pada pengukuran awal satu-panggilan (sekitar 1 ms dengan min-dari-3), sehingga punya batas sendiri
 (p99 10 ms, maks 25 ms); ini temuan terhadap kata-kata ADR "1 ms per input" yang
 datar: berlaku untuk parser CBOR dan jalur tanda tangan, tetapi tidak untuk
 `JSON.parse` atas `clientDataJSON` bermusuhan berukuran maksimum. Ia tetap dibatasi
