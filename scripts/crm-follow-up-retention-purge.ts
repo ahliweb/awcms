@@ -83,6 +83,10 @@ export async function purgeAllTenants(
         }
       }
     } catch (error) {
+      // tx-swallow-ok: `sql` here is the pooled client, not a transaction:
+      // each tenant pass opens and finishes its own transaction inside
+      // purgeCrmFollowUp (withTenantOrThrow), so a failed tenant has already
+      // rolled back and the next tenant starts clean.
       totals.failedTenants += 1;
       logScriptFailure(
         "crm-follow-up:retention:purge tenant pass FAILED",
@@ -111,6 +115,8 @@ async function main() {
     // A tenant that failed is a failed run: the scheduler must see it.
     if (totals.failedTenants > 0) process.exitCode = 1;
   } catch (error) {
+    // tx-swallow-ok: `sql` here is the pooled client, not a transaction; every
+    // tenant pass committed or rolled back on its own before this point.
     logScriptFailure("crm-follow-up:retention:purge FAILED", error);
     process.exitCode = 1;
   } finally {
