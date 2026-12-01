@@ -1,3 +1,4 @@
+// @e2e-wave: write
 /**
  * `/admin/procurement` — the write half (Issue #905).
  *

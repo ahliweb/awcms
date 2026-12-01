@@ -35,7 +35,17 @@ import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { READ_WAVE, WRITE_WAVE, waveTestMatch } from "./e2e/support/e2e-waves";
+import {
+  CENTRAL_READ_WAVE,
+  CENTRAL_WRITE_WAVE,
+  READ_WAVE,
+  WAVE_DECLARATION_PROBLEMS,
+  WRITE_WAVE,
+  readSpecFiles,
+  resolveWaves,
+  waveMarkers,
+  waveTestMatch
+} from "./e2e/support/e2e-waves";
 
 const E2E_ROOT = path.resolve(import.meta.dir, "e2e");
 const CONFIG = path.resolve(import.meta.dir, "../playwright.config.ts");
@@ -130,5 +140,82 @@ describe("e2e wave classification", () => {
     // above; asserting it explicitly documents that the setup project is
     // deliberately outside the classification rather than an oversight.
     expect([...READ_WAVE, ...WRITE_WAVE]).not.toContain("auth.setup.ts");
+  });
+});
+
+describe("a spec declares its own wave (Issue #1464)", () => {
+  const spec = (name: string, source: string) => ({ name, source });
+
+  test("the live specs merge without a declaration problem", () => {
+    expect(WAVE_DECLARATION_PROBLEMS).toEqual([]);
+  });
+
+  test("declared specs are read from the spec header and join the effective wave", () => {
+    expect(READ_WAVE).toContain("admin-procurement-read.e2e.ts");
+    expect(WRITE_WAVE).toContain("admin-booking.e2e.ts");
+    expect(CENTRAL_READ_WAVE).not.toContain("admin-procurement-read.e2e.ts");
+    expect(CENTRAL_WRITE_WAVE).not.toContain("admin-booking.e2e.ts");
+  });
+
+  test("the marker is read from a line of its own, exactly", () => {
+    expect(waveMarkers("// @e2e-wave: read\nconst a = 1;")).toEqual(["read"]);
+    expect(waveMarkers("const x = '// @e2e-wave: read';")).toEqual([]);
+    expect(waveMarkers("/** // @e2e-wave: read */")).toEqual([]);
+  });
+
+  test("a spec that declares nothing is classified by the central lists alone", () => {
+    const merged = resolveWaves([spec("a.e2e.ts", "test()")], ["a.e2e.ts"], []);
+
+    expect(merged).toEqual({ read: ["a.e2e.ts"], write: [], problems: [] });
+  });
+
+  test("a valid declaration ADDS the spec to its wave", () => {
+    const merged = resolveWaves(
+      [spec("b.e2e.ts", "// @e2e-wave: write\n")],
+      [],
+      []
+    );
+
+    expect(merged.write).toEqual(["b.e2e.ts"]);
+    expect(merged.problems).toEqual([]);
+  });
+
+  test("an unknown wave, a double declaration and a stray marker each fail", () => {
+    const merged = resolveWaves(
+      [
+        spec("c.e2e.ts", "// @e2e-wave: sideways\n"),
+        spec("d.e2e.ts", "// @e2e-wave: read\n// @e2e-wave: write\n"),
+        spec("helper.ts", "// @e2e-wave: read\n")
+      ],
+      [],
+      []
+    );
+
+    expect(merged.read).toEqual([]);
+    expect(merged.write).toEqual([]);
+    expect(merged.problems.join("\n")).toContain('declares wave "sideways"');
+    expect(merged.problems.join("\n")).toContain("more than once");
+    expect(merged.problems.join("\n")).toContain("names nothing");
+  });
+
+  test("a declaration cannot re-classify a spec the central lists own", () => {
+    const merged = resolveWaves(
+      [spec("e.e2e.ts", "// @e2e-wave: read\n")],
+      [],
+      ["e.e2e.ts"]
+    );
+
+    expect(merged.problems.join("\n")).toContain("exactly one place");
+    expect(merged.read).toEqual([]);
+    expect(merged.write).toEqual(["e.e2e.ts"]);
+  });
+
+  test("no marker lives outside a *.e2e.ts spec on disk", () => {
+    const strays = readSpecFiles()
+      .filter((file) => !file.name.endsWith(".e2e.ts"))
+      .filter((file) => waveMarkers(file.source).length > 0)
+      .map((file) => file.name);
+
+    expect(strays).toEqual([]);
   });
 });

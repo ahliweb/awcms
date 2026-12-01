@@ -1,3 +1,4 @@
+// @e2e-wave: write
 /**
  * Booking admin screens, end to end and KEYBOARD-ONLY (Issue #942, over the #1030
  * admin APIs): `/admin/booking/{policy,offerings,resources,schedules,blocks,

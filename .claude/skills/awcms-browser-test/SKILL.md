@@ -203,6 +203,10 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
    is checked rather than trusted. This is not bureaucracy: interleaving cost
    three diagnoses (two of them wrong) and kept a working spec off `main` for a
    full round.
+   A spec can state its wave itself with one header line, `// @e2e-wave: read` or
+   `// @e2e-wave: write` (Issue #1464), instead of an entry in the central lists;
+   both are read, a spec in both places or with an unknown value fails the
+   classification test, and the read-wave import guard applies to either.
 
 ## Reference files
 

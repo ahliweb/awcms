@@ -1,3 +1,4 @@
+// @e2e-wave: read
 /**
  * `/admin/procurement` — the read half (Issue #905).
  *
