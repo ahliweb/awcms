@@ -64,6 +64,7 @@ import {
   pinAbacPolicyVersionBump,
   probeAbacPolicyVersionBump
 } from "./lib/abac-policy-version-readiness";
+import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
 import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
 import {
@@ -693,6 +694,19 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // account screen performs; SELECT is required BY that upsert's `ON CONFLICT`,
   // not merely by reads.
   awcms_principal_preferences: ["DELETE"],
+  // Global passkey credentials (ADR-0168 S2b, sql/472). Global for the reason
+  // the MFA factor two entries up is: a passkey authenticates the HUMAN. Only
+  // DELETE is forbidden here: the runtime holds INSERT and UPDATE on named
+  // COLUMNS only, and the column-level branch of this gate refuses a column
+  // grant on any verb listed as forbidden, so listing them would flag the
+  // reviewed grants themselves. The owner, credential id, key, algorithm,
+  // backup-eligible flag, RP id and AAGUID are never in an UPDATE grant, so
+  // they cannot change after registration; `checkPasskeyStoreGuards` pins the
+  // EXACT INSERT and UPDATE column sets (`has_column_privilege` is true for a
+  // table-wide grant too, so a widened grant fails there). DELETE is withheld
+  // for good: a revoked credential stays, so its id can never be attached to
+  // anyone again (ADR-0168 section 7).
+  awcms_principal_passkeys: ["DELETE"],
   awcms_entitlements: ["INSERT", "UPDATE", "DELETE"],
   awcms_plans: ["INSERT", "UPDATE", "DELETE"],
   awcms_plan_entitlements: ["INSERT", "UPDATE", "DELETE"],
@@ -801,6 +815,13 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // one of them is the one login checks.
   awcms_identity_mfa_factors: ["SELECT"],
   awcms_identity_mfa_recovery_codes: ["SELECT"],
+  // ADR-0168 S2b / `sql/472` (Issue #1405). NOT retired -- the passkey
+  // ceremony challenges, issued and consumed by the runtime. Narrowed by
+  // removing DELETE: a challenge is consumed (a state the guard trigger lets
+  // happen exactly once), never removed by the process that issued it, and only
+  // the retention job (`awcms_worker`) purges it, on `expires_at`, which no
+  // role can change after INSERT.
+  awcms_passkey_challenges: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0094 / `sql/125`. NOT retired — actively written on every subject
   // request. Narrowed by removing exactly one verb: the row recording that an
   // erasure was requested, approved, and executed must not be removable by the
@@ -1955,6 +1976,12 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // worker able to write here could mint a credential-recovery token.
   // SELECT is column-only since sql/304: see WORKER_COLUMN_GRANTS.
   awcms_password_reset_tokens: ["DELETE"],
+  // identity_access — the generic data_lifecycle purge over expired passkey
+  // challenges (ADR-0168 S2b, sql/472). DELETE plus a column-only SELECT of
+  // the key, tenant and cursor (WORKER_COLUMN_GRANTS): never the digest, and no
+  // INSERT or UPDATE, because a worker that could write here could mint or
+  // un-consume a ceremony challenge.
+  awcms_passkey_challenges: ["DELETE"],
   // identity_access — the same generic data_lifecycle purge over reviewed
   // self-registration requests (sql/074). SELECT + DELETE only: submitting is a
   // public-path write on awcms_app and approving/rejecting is an admin action,
@@ -2352,6 +2379,8 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // Generic hard_delete purge (data-lifecycle:archive-purge): id + tenant + cursor.
   awcms_password_reset_tokens: { SELECT: ["id", "tenant_id", "created_at"] },
+  // sql/472 (ADR-0168 S2b): the generic purge's cursor is `expires_at`.
+  awcms_passkey_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_invitations: { SELECT: ["id", "tenant_id", "created_at"] },
   awcms_delegated_access_grants: { SELECT: ["id", "tenant_id", "created_at"] },
   awcms_omes_enrollments: { SELECT: ["id", "tenant_id", "created_at"] },
@@ -6085,6 +6114,8 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   "awcms_sessions.token_hash",
   "awcms_session_handoff_codes.code_hash",
   "awcms_mfa_challenges.challenge_token_hash",
+  // ADR-0168 S2b (sql/472): the SHA-256 of a live passkey ceremony challenge.
+  "awcms_passkey_challenges.challenge_hash",
   "awcms_identity_mfa_factors.secret_ciphertext",
   "awcms_identity_mfa_recovery_codes.code_hash",
   "awcms_principal_mfa_factors.secret_ciphertext",
@@ -6675,6 +6706,52 @@ export async function checkAbacPolicyVersionBump(): Promise<SecurityCheckResult>
       severity,
       status: "fail",
       evidence: `Could not verify the ABAC policy version trigger: ${errorMessage(error)}.`
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 7g. The passkey store keeps its guards (critical) — ADR-0168 S2b, #1405
+// ---------------------------------------------------------------------------
+
+/**
+ * `awcms_principal_passkeys` is global and RLS-free; its integrity after
+ * registration rests on column-level grants and three guard triggers
+ * (`sql/472`). Exact catalog pin, see `scripts/lib/passkey-store-readiness.ts`.
+ */
+export async function checkPasskeyStoreGuards(): Promise<SecurityCheckResult> {
+  const name = "Passkey store keeps its column grants and guard triggers";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findPasskeyStoreGuardDrift(getDatabaseClient());
+
+    if (findings.length > 0) {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `A passkey counter could be rewound, a cool-down shortened, a revoked or cloned credential revived, a challenge replayed, or a session stepped up by another person's passkey: ${findings.join("; ")}.`
+      };
+    }
+
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "Three guard functions (invoker rights, pinned search_path) and six triggers match sql/472 exactly; awcms_app holds exactly the reviewed INSERT and UPDATE columns of awcms_principal_passkeys."
+    };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the passkey store guards: ${errorMessage(error)}.`
     };
   }
 }
@@ -10046,6 +10123,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),
+    await checkPasskeyStoreGuards(),
     await checkNoRestrictedSchemaCreate(),
     await checkTenantIsolationPoliciesCanonical(),
     await checkNoViewBypassesRls(),

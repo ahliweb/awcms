@@ -196,6 +196,14 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       note: "The partner tenant is a different tenant than the row owner by definition of the delegation; the reference is the point of the table."
     },
     {
+      // ADR-0168 S2b (sql/472): the challenge's guard trigger refuses an
+      // identity of another tenant at INSERT and the row is immutable after
+      // (the sql/327 precedent). It moves to a composite key with the identity
+      // phase of #1640, once awcms_identities carries UNIQUE (tenant_id, id).
+      key: "awcms_passkey_challenges.identity_id -> awcms_identities(id)",
+      classification: "app-lookup"
+    },
+    {
       key: "awcms_password_reset_tokens.identity_id -> awcms_identities(id)",
       classification: "app-lookup"
     },

@@ -120,6 +120,19 @@ const GUARDED_TABLES: readonly GuardedTable[] = [
     // column is named by this gate before it is named by a SQL error.
     keyedPredicate: /\b(id|principal_id)\s*=\s*\$\{/,
     keyDescription: "`id = ${…}` or `principal_id = ${…}`"
+  },
+  {
+    table: "awcms_principal_passkeys",
+    // EMPTY on purpose (ADR-0168 S2b, `sql/472`): the table exists before any
+    // caller does, so no file may name it yet. S3 adds its store module here
+    // and argues the entry in that PR. An empty list is not a disabled rule —
+    // every file that names the table in SQL is a finding.
+    allowedFiles: [],
+    // `credential_id` is globally unique, so it binds one row as surely as the
+    // primary key does; it is the lookup an assertion arrives with.
+    keyedPredicate: /\b(id|principal_id|credential_id)\s*=\s*\$\{/,
+    keyDescription:
+      "`id = ${…}`, `principal_id = ${…}` or `credential_id = ${…}`"
   }
 ];
 
@@ -308,9 +321,10 @@ export function findPrincipalAccessViolations(
   for (const guarded of tables) {
     const { table, allowedFiles, keyedPredicate, keyDescription } = guarded;
 
-    // Substring containment is safe across these three names because no guarded
+    // Substring containment is safe across these four names because no guarded
     // table name is a prefix of another followed by a word character
-    // (`awcms_principals` vs `awcms_principal_mfa_*` diverge at the `s`).
+    // (`awcms_principals` vs `awcms_principal_mfa_*`/`awcms_principal_passkeys`
+    // diverge at the `s`).
     if (!source.includes(table)) continue;
 
     const isAllowed = allowedFiles.includes(file);
@@ -467,6 +481,15 @@ const PROBES: readonly { name: string; file: string; source: string }[] = [
     file: CREDENTIAL_STORE,
     source:
       "const rows = await tx`SELECT p.email_normalized FROM awcms_identities i, awcms_principals p WHERE i.tenant_id = ${t}`;"
+  },
+  {
+    // ADR-0168 S2b: the passkey table's allow-list is empty, so even a keyed
+    // read from the MFA store (the nearest neighbour) is a finding until S3
+    // argues a store module onto the list.
+    name: "any file reading the passkey table while its allow-list is empty",
+    file: MFA_STORE,
+    source:
+      "const rows = await tx`SELECT public_key FROM awcms_principal_passkeys WHERE credential_id = ${c}`;"
   }
 ];
 

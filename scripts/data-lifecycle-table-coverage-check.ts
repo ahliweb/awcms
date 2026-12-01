@@ -334,6 +334,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0087 + ADR-0168 A1 (`sql/442`), and bounded by `awcms_principals` rather than independently: exactly `RECOVERY_CODE_COUNT` (10) rows are written per PRINCIPAL, and every path that issues a new set deletes the principal's old one first (first-factor enrolment, `regenerate`), while `disable` and administrative reset delete it outright. A spent code is UPDATEd with `used_at`, never appended to, so the ceiling is 10 x principals and does not move with traffic. An age-based purge would delete unused codes from a live set — silently shrinking the recovery path of somebody who has not needed it yet, which is precisely the person it exists for."
   },
   {
+    table: "awcms_principal_passkeys",
+    reason:
+      "ADR-0168 S2b (`sql/472`), bounded by `awcms_principals` the way the MFA factors two entries up are, with one difference stated rather than hidden: revoked rows are KEPT. A live credential is capped per principal at registration (ADR-0168 section 7, at most 10 by default, enforced by the S3 registration path; nothing writes this table before S3). A revoked row accumulates only when a person revokes a passkey or an administrator resets one — a support event, not traffic — and it is kept on purpose: the globally unique `credential_id` is what stops a revoked authenticator from ever being attached again, to the same person or another. An age-based purge would delete exactly that guarantee, and — `executionMode: 'generic'` having no status predicate — would delete LIVE passkeys for being old, silently removing a person's phishing-resistant factor everywhere at once."
+  },
+  {
     table: "awcms_tenant_subscriptions",
     reason:
       "ADR-0084. At most ONE row per tenant, enforced by `awcms_tenant_subscriptions_tenant_key`, so the ceiling is the tenant count — and a subscription HISTORY was deliberately not built for exactly this reason (it would be an unbounded table pretending to be configuration). The history that matters — who moved this tenant to which plan, and when — is an audit event with its own retention. An age-based purge here would delete a LIVE subscription and drop the tenant to unentitled, which is the same class of wrongness `awcms_access_policies` states one entry up."

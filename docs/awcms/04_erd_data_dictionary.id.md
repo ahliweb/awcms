@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](04_erd_data_dictionary.md)
 
-<!-- i18n-source-hash: sha256:5f858b9c443098de4fb7fbe26bb3ed6499e5e96e2ae0c90e2f51c4f7880f8f2c -->
+<!-- i18n-source-hash: sha256:9c05378cba6fbf43a8493a0f1557b0e51cfe7c075cf5ce07448790e18fb48188 -->
 
 # Bagian 4 — ERD dan Data Dictionary Detail
 
@@ -169,6 +169,18 @@ Constraint: unique parsial `(principal_id, factor_type) WHERE status <> 'disable
 **Terimplementasi** (`sql/114`, ADR-0087). Backup code sekali-pakai milik principal, konstruksi sha256 yang sama dengan `sql/024`. Kolom penting: `principal_id`, `code_hash`, `used_at`. Sejak `sql/442` (ADR-0168 A1) kode tidak bergantung pada tipe faktor: `factor_id` beserta `ON DELETE CASCADE`-nya sudah dihapus, sebuah kode dapat dipakai selama principal punya faktor aktif apa pun, dan set-nya diganti saat enrolment faktor pertama dan saat regenerate, serta dihapus hanya bila tak ada faktor tersisa.
 
 Constraint: unique `(principal_id, code_hash)` — **bukan** `code_hash` global, karena tabrakan 40-bit antara dua manusia yang tak berhubungan akan muncul sebagai 23505 → 500, dan error itu sendiri sinyal lintas-akun yang samar.
+
+### `awcms_principal_passkeys`
+
+**Terimplementasi, belum ada pemanggil** (`sql/472`, [ADR-0168](../adr/0168-passkeys-webauthn-are-a-principal-owned-phishing-resistant-factor-that-yields-aal2-with-self-implemented-attestation-none-verification.id.md) slice S2b). Passkey (kredensial WebAuthn) milik **manusia**, seperti faktor MFA di atas. **GLOBAL — tanpa `tenant_id`, tanpa RLS**, di atas empat kontrol pengganti yang sama; `awcms_app` memegang `SELECT` dan `INSERT`/`UPDATE` tingkat kolom saja, tanpa `DELETE`.
+
+Kolom penting: `principal_id`, `credential_id` (unik global, termasuk baris yang dicabut), `public_key` (COSE, tidak pernah dikembalikan API), `cose_alg` (−7/−8/−257), `sign_count`, `backup_eligible`/`backup_state`, `rp_id`, `label`, `gate_eligible_at` (cool-down pemulihan, A2), `revoked_at`/`revoked_reason`, `clone_suspected_at`, `disabled_by_tenant_id`.
+
+Trigger penjaga: `sign_count` tidak pernah turun, `gate_eligible_at` hanya diperpanjang, kecurigaan klon tidak pernah dihapus, baris yang dicabut dibekukan, cap waktu berasal dari jam database.
+
+### `awcms_passkey_challenges`
+
+**Terimplementasi, belum ada pemanggil** (`sql/472`, ADR-0168 S2b). Satu percobaan seremoni passkey di satu tenant: **tenant-scoped, FORCE RLS**. Kolom penting: `identity_id`, `session_id`, `mfa_challenge_id`, `purpose` (`register`/`authenticate`/`step_up`), `challenge_hash` (SHA-256, 32 byte, unik), `expires_at` (paling lama 15 menit setelah `created_at`), `consumed_at`. Sekali-pakai dan selain itu tak dapat diubah (trigger penjaga); dibersihkan mesin data-lifecycle berdasarkan `expires_at`.
 
 ### `awcms_identity_mfa_factors` / `awcms_identity_mfa_recovery_codes`
 
