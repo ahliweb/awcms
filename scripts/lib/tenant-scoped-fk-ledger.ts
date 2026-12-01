@@ -19,6 +19,20 @@
  *   classified "cross-tenant-by-design" with a written reason);
  * - an entry here no longer exists in the catalog (the ledger only shrinks:
  *   delete the entry in the same change that migrates the key).
+ *
+ * ## Keys that already have a composite twin (Issue #1640, phase 1)
+ *
+ * The single-column key is dropped one release AFTER its composite twin lands
+ * (sql/540-542), so these nine entries stay until that later migration deletes
+ * them. The gate does not read the twin; this list is the record:
+ * awcms_abac_decision_logs.tenant_user_id, awcms_engagement_source_domains.
+ * tenant_domain_id, awcms_hr_attendance_corrections.workflow_instance_id,
+ * awcms_news_portal_ad_placements.media_object_id,
+ * awcms_omes_ai_egress_approvals.requested_by_tenant_user_id and
+ * .workflow_instance_id, awcms_omes_operation_requests.workflow_instance_id,
+ * awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
+ * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`
+ * pins the twins.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
