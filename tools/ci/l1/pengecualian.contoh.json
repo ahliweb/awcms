@@ -1,0 +1,13 @@
+{
+  "versi": 1,
+  "pengecualian": [
+    {
+      "id": "GHSA-xxxx-xxxx-xxxx",
+      "tingkat": "tinggi",
+      "alasan": "Contoh: fungsi rentan tidak dipanggil; perbaikan menunggu rilis paket mayor, issue pelacak di repo ini.",
+      "pemilik": "nama-pemilik-pengecualian",
+      "dibuat": "2026-11-30",
+      "kedaluwarsa": "2026-12-20"
+    }
+  ]
+}

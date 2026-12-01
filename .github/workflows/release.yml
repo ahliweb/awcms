@@ -60,7 +60,7 @@ jobs:
         run: |
           git fetch origin main
           git merge-base --is-ancestor HEAD origin/main || {
-            echo "::error::Tag ${{ github.ref_name }} bukan ancestor origin/main — ditolak."
+            echo "::error::Tag ${GITHUB_REF_NAME} bukan ancestor origin/main — ditolak."
             exit 1
           }
 
@@ -68,14 +68,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
-
-      - name: Cache Bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-${{ runner.os }}-
+          # Rilis tidak memulihkan atau menyimpan cache (zizmor cache-poisoning).
+          no-cache: true
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -429,6 +423,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
+          # Rilis tidak memulihkan atau menyimpan cache (zizmor cache-poisoning).
+          no-cache: true
 
       - name: Decide the "Latest" badge for this release
         id: latest_flag
@@ -445,10 +441,11 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          LATEST_FLAG: ${{ steps.latest_flag.outputs.value }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --title "${{ github.ref_name }}" \
-            --latest="${{ steps.latest_flag.outputs.value }}" \
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --latest="${LATEST_FLAG}" \
             --notes-file release-notes.md \
             CHECKSUMS.txt sbom-source.cdx.json sbom-image.cdx.json source.tar.gz
 
@@ -461,9 +458,10 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          LATEST_FLAG: ${{ steps.latest_flag.outputs.value }}
         run: |
           actual=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
-          want='${{ steps.latest_flag.outputs.value }}'
+          want="${LATEST_FLAG}"
           echo "decided latest=${want}; /releases/latest now reports ${actual}"
 
           if [ "$want" = "true" ] && [ "$actual" != "${GITHUB_REF_NAME}" ]; then
