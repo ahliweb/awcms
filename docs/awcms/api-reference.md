@@ -9846,7 +9846,7 @@ Only `queued` and `retry_wait` are cancellable. A row in `sending` has been clai
 - **operationId**: `getPushDeliveryProgress`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1597, ADR-0178, ADR-0154. Counts of push messages per status (`queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`) over the messages CREATED in the last `countWindowDays` (7) days; the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a subscription, an endpoint or token (raw, masked or hashed), a recipient, a title, a body, a target path, a provider name or id, or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `push_delivery.progress.read`; a push queue belongs to the tenant, so every holder sees the whole tenant's queue and nothing of another tenant's.
+Issue #1597, ADR-0178, ADR-0154. Counts of push messages per status (`queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`) over the messages CREATED in the last `countWindowDays` (7) days, each count capped at `countCap` (1000; a count equal to the cap means "at least", below it the count is exact); the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a subscription, an endpoint or token (raw, masked or hashed), a recipient, a title, a body, a target path, a provider name or id, or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `push_delivery.progress.read`; a push queue belongs to the tenant, so every holder sees the whole tenant's queue and nothing of another tenant's.
 
 **Parameters**
 

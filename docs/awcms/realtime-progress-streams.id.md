@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](realtime-progress-streams.md)
 
-<!-- i18n-source-hash: sha256:3e0070f204a73ab6bb2f73bab7918cd3055aed312739b6d8d57b766ac47c5103 -->
+<!-- i18n-source-hash: sha256:af9989b529f5e73655e76f3882ebf62739725935b15188cdc31461d160d72153 -->
 
 # Stream progres real-time — operasional
 
@@ -23,7 +23,8 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
     WhatsApp.
 - **Topik `push.delivery.progress`:** progres pengiriman push tenant,
   diproyeksikan dari `awcms_push_messages` (Issue #1597, ADR-0178). Hitungan per
-  status atas pesan yang dibuat dalam tujuh hari terakhir; per pesan yang
+  status atas pesan yang dibuat dalam tujuh hari terakhir, tiap hitungan dibatasi
+  1000 (`countCap`; sama dengan batas berarti "setidaknya"); per pesan yang
   berubah hanya id, status dan waktunya. Tidak pernah subscription, endpoint
   atau token (mentah, tersamar atau hash), penerima, judul, isi, target path,
   nama atau id provider, maupun teks galat.

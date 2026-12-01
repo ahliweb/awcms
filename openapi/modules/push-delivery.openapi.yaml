@@ -366,7 +366,7 @@ paths:
       description: >-
         Issue #1597, ADR-0178, ADR-0154. Counts of push messages per status
         (`queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`) over
-        the messages CREATED in the last `countWindowDays` (7) days; the 20 most
+        the messages CREATED in the last `countWindowDays` (7) days, each count capped at `countCap` (1000; a count equal to the cap means "at least", below it the count is exact); the 20 most
         recently changed messages (id, status, when) and the `cursor` a stream
         resumes from. Never a subscription, an endpoint or token (raw, masked or
         hashed), a recipient, a title, a body, a target path, a provider name or
@@ -522,7 +522,7 @@ components:
   schemas:
     PushDeliveryProgressCounts:
       type: object
-      description: Push messages created in the counting window, per status.
+      description: Push messages created in the counting window, per status, each capped at the snapshot's `countCap` (equal to it means "at least").
       required: [queued, retry_wait, sending, sent, failed, cancelled]
       properties:
         queued: { type: integer }
@@ -556,6 +556,9 @@ components:
         counts:
           $ref: "#/components/schemas/PushDeliveryProgressCounts"
         countWindowDays: { type: integer, enum: [7] }
+        countCap:
+          type: integer
+          description: Each count is capped here (1000); a count equal to it means "at least this many".
         recent:
           type: array
           maxItems: 20

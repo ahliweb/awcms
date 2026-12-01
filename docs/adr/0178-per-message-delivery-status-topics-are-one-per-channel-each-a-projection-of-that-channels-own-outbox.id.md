@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0178-per-message-delivery-status-topics-are-one-per-channel-each-a-projection-of-that-channels-own-outbox.md)
 
-<!-- i18n-source-hash: sha256:18a7e93001cc25b7dbaccf956f2151ed3f697efaae3edd7738eac797fca853e5 -->
+<!-- i18n-source-hash: sha256:c2fa7f155997cd16175cb7fa5476f860b741ff393c75ca94dcec49fb1b1874f5 -->
 
 # ADR-0178 — Topik status pengiriman per pesan adalah satu per kanal, masing-masing proyeksi outbox kanal itu sendiri
 
@@ -22,13 +22,13 @@ Mengapa bukan topik generik per modul:
 
 - Tiap outbox punya status sendiri, aturan visibilitas sendiri (baris WhatsApp membawa business scope dan sender; baris push tidak membawa keduanya) dan indeks hitung sendiri. Topik generik akan membutuhkan gabungan semuanya, atau penyebut terkecil yang menyembunyikan kebutuhan tiap kanal.
 - Izinnya per modul (`<modul>.progress.read`). Topik generik butuh keluarga izin kedua atau membiarkan pemegang izin satu modul membaca antrean modul lain.
-- Sebuah topik menamai baris yang diproyeksikannya, sehingga gerbang registry, gerbang anggaran query dan trigger wake-hint tetap per tabel.
+- Sebuah topik menamai baris yang diproyeksikannya, sehingga gerbang registry, tes anggaran query per topik (untuk push: `tests/integration/push-delivery-progress-query-budget.integration.test.ts`) dan trigger wake-hint tetap per tabel.
 
 Biayanya satu topik kecil per kanal. Diterima karena masing-masing salinan pola yang sudah punya rangkaian tes, dan irisannya tetap dapat ditinjau.
 
 ## Diadmisi oleh ADR ini
 
-- **`push.delivery.progress`** (`push_delivery.progress.read`), atas `awcms_push_messages`. Satu resource per tenant, tanpa id di path (seperti `inbox.status.progress`), karena antrean push milik tenant dan `push_delivery.diagnostics.read` sudah menampilkan seluruh barisnya; pesan push tidak punya business scope, jadi tidak ada filter baris. Rute: `GET /api/v1/push/progress` dan `GET /api/v1/push/progress/stream`. Hitungan per status dalam jendela tujuh hari; per pesan yang berubah hanya id, status dan waktunya. Tidak pernah subscription, endpoint atau token (mentah, tersamar atau hash), penerima, judul, isi, target path, data, nama atau id provider, maupun teks galat. Trigger wake-hint hanya menyala pada INSERT dan perubahan STATUS, tidak pernah pada pembaruan lease atau pembukuan (`sql/495`).
+- **`push.delivery.progress`** (`push_delivery.progress.read`), atas `awcms_push_messages`. Satu resource per tenant, tanpa id di path (seperti `inbox.status.progress`), karena antrean push milik tenant dan `push_delivery.diagnostics.read` sudah menampilkan seluruh barisnya; pesan push tidak punya business scope, jadi tidak ada filter baris. Rute: `GET /api/v1/push/progress` dan `GET /api/v1/push/progress/stream`. Hitungan per status dalam jendela tujuh hari, masing-masing dibatasi (1000; sama dengan batas berarti "setidaknya") agar fan-out tidak membuat satu tick mahal; per pesan yang berubah hanya id, status dan waktunya. Tidak pernah subscription, endpoint atau token (mentah, tersamar atau hash), penerima, judul, isi, target path, data, nama atau id provider, maupun teks galat. Trigger wake-hint hanya menyala pada INSERT dan perubahan STATUS, tidak pernah pada pembaruan lease atau pembukuan (`sql/495`).
 
 ## Belum diadmisi
 

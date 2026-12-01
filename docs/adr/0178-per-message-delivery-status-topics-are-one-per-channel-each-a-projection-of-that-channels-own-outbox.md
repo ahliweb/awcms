@@ -20,13 +20,13 @@ Why not a generic per-module topic:
 
 - Each outbox has its own statuses, its own visibility rule (WhatsApp rows carry a business scope and a sender; push rows carry neither) and its own counting index. A generic topic would need the union of all of them, or a lowest common denominator that hides what each channel needs.
 - The permission is per module (`<module>.progress.read`). A generic topic would either need a second permission family or let a holder of one module's grant read another's queue.
-- A topic names the rows it projects, so the registry gate, the query-budget gate and the wake-hint trigger can each stay per table.
+- A topic names the rows it projects, so the registry gate, a per-topic query-budget test (for push: `tests/integration/push-delivery-progress-query-budget.integration.test.ts`) and the wake-hint trigger can each stay per table.
 
 The cost is one small topic per channel. It is accepted because each is a copy of a pattern that already has a test suite, and because the slices stay reviewable.
 
 ## Admitted by this ADR
 
-- **`push.delivery.progress`** (`push_delivery.progress.read`), over `awcms_push_messages`. One resource per tenant, no path id (like `inbox.status.progress`), because a push queue belongs to the tenant and `push_delivery.diagnostics.read` already shows every row of it; a push message has no business scope, so there is no row filter. Routes: `GET /api/v1/push/progress` and `GET /api/v1/push/progress/stream`. Counts per status over a seven-day window; per changed message only its id, status and time. Never the subscription, endpoint or token (raw, masked or hashed), recipient, title, body, target path, data, provider name or id, or error text. The wake-hint triggers fire on INSERT and on a STATUS change only, never on lease or bookkeeping updates (`sql/495`).
+- **`push.delivery.progress`** (`push_delivery.progress.read`), over `awcms_push_messages`. One resource per tenant, no path id (like `inbox.status.progress`), because a push queue belongs to the tenant and `push_delivery.diagnostics.read` already shows every row of it; a push message has no business scope, so there is no row filter. Routes: `GET /api/v1/push/progress` and `GET /api/v1/push/progress/stream`. Counts per status over a seven-day window, each capped (1000; equal to the cap means "at least") so a fan-out cannot make a tick expensive; per changed message only its id, status and time. Never the subscription, endpoint or token (raw, masked or hashed), recipient, title, body, target path, data, provider name or id, or error text. The wake-hint triggers fire on INSERT and on a STATUS change only, never on lease or bookkeeping updates (`sql/495`).
 
 ## Not admitted yet
 

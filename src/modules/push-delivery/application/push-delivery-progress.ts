@@ -63,12 +63,20 @@ export const PUSH_PROGRESS_GUARD = {
 export const PUSH_PROGRESS_RESOURCE_ID = "push";
 
 /**
- * The counting window: counters cover messages CREATED in the last seven days,
- * read from `awcms_push_messages_progress_window_idx` (`sql/495`). A burst
- * lives inside it; an all-time count would grow with the queue's whole
- * retention and be paid on every tick of every open stream.
+ * The counting window: counters cover messages CREATED in the last seven days.
  */
 export const PUSH_PROGRESS_COUNT_WINDOW_DAYS = 7;
+
+/**
+ * The counting cap, per status. A push fan-out puts hundreds of thousands of
+ * rows of one tenant inside the window, and every open stream counts on every
+ * tick, so the cost of a count must not grow with the burst. Each status is
+ * counted by a probe that stops after this many rows (an index-only walk of
+ * `awcms_push_messages_progress_window_idx`, `sql/495`): a count EQUAL to the
+ * cap means "at least this many", never "exactly". The snapshot carries the cap
+ * so a client can say "1000+"; below it the count is exact.
+ */
+export const PUSH_PROGRESS_COUNT_CAP = 1_000;
 
 export type PushProgressCounts = Record<PushMessageStatus, number>;
 
@@ -231,19 +239,27 @@ export async function readPushChangesSince(
 }
 
 /**
- * Counts per status over the counting window. ONE statement with every value
- * bound exactly as the stream binds it.
+ * Counts per status over the counting window, each capped at
+ * `PUSH_PROGRESS_COUNT_CAP` (see there). ONE statement: one bounded probe per
+ * status, driven from the closed status list, every value bound exactly as the
+ * stream binds it.
  */
 export async function readPushCounts(
   tx: Bun.SQL,
   tenantId: string
 ): Promise<PushProgressCounts> {
   const rows = (await tx`
-    SELECT status, count(*)::int AS n
-    FROM awcms_push_messages
-    WHERE tenant_id = ${tenantId}
-      AND created_at >= now() - make_interval(days => ${PUSH_PROGRESS_COUNT_WINDOW_DAYS}::int)
-    GROUP BY status
+    SELECT s.status,
+           (SELECT count(*)::int
+            FROM (
+              SELECT 1
+              FROM awcms_push_messages m
+              WHERE m.tenant_id = ${tenantId}
+                AND m.status = s.status
+                AND m.created_at >= now() - make_interval(days => ${PUSH_PROGRESS_COUNT_WINDOW_DAYS}::int)
+              LIMIT ${PUSH_PROGRESS_COUNT_CAP}
+            ) AS bounded) AS n
+    FROM unnest(${tx.array([...PUSH_MESSAGE_STATUSES], "text")}::text[]) AS s(status)
   `) as { status: string; n: number }[];
   const counts = emptyCounts();
 
@@ -292,6 +308,8 @@ export type PushProgressSnapshot = {
   counts: PushProgressCounts;
   /** The counting window of `counts`, in days (messages created within it). */
   countWindowDays: number;
+  /** Each count is capped here: a count equal to it means "at least this many". */
+  countCap: number;
   /** The most recently changed messages (id, status, when), newest first. */
   recent: PushProgressChange[];
 };
@@ -321,6 +339,7 @@ export async function readPushProgressSnapshot(
     at: context.now.toISOString(),
     counts,
     countWindowDays: PUSH_PROGRESS_COUNT_WINDOW_DAYS,
+    countCap: PUSH_PROGRESS_COUNT_CAP,
     recent: rows.flatMap((row) =>
       isStatus(row.status)
         ? [

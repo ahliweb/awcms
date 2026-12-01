@@ -20,7 +20,8 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
     sender.
 - **Topic `push.delivery.progress`:** the tenant's push delivery progress,
   projected from `awcms_push_messages` (Issue #1597, ADR-0178). Counts per
-  status over messages created in the last seven days; per changed message only
+  status over messages created in the last seven days, each count capped at 1000
+  (`countCap`; equal to the cap means "at least"); per changed message only
   its id, status and time. Never the subscription, endpoint or token (raw,
   masked or hashed), recipient, title, body, target path, provider name or id,
   or error text.

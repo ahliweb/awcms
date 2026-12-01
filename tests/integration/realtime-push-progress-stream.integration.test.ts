@@ -474,6 +474,45 @@ suite("realtime progress stream: push.delivery.progress (#1597)", () => {
     expect(otherSnap.body.data!.recent).toHaveLength(1);
   });
 
+  test("another tenant's messages never appear in A's frames, change list or cursor, even when the database does not filter them (L-1)", async () => {
+    const other = (await admin()`
+      INSERT INTO awcms_tenants (tenant_code, tenant_name)
+      VALUES ('pg-two', 'Push Two') RETURNING id
+    `) as { id: string }[];
+    const otherUser = await seedUser(other[0]!.id, "other-owner", []);
+    // B has a message BEFORE A has any: A's head must still be "nothing seen".
+    const bBefore = await pushMessage(other[0]!.id, otherUser.tenantUserId);
+    const viewer = await seedUser(tenantId, "viewer", PROGRESS);
+    const stream = await open(testRoute({}), viewer.token);
+    const opening = await stream.waitFor((e) => e.event === "progress");
+
+    expect(opening.id).toBe("psh1.0.00000000-0000-0000-0000-000000000000");
+
+    const bDuring = await pushMessage(other[0]!.id, otherUser.tenantUserId);
+    const own = await pushMessage(tenantId, ownerTenantUserId);
+    const frame = await stream.waitFor(
+      progressWith((d) => (d.changes as unknown[]).length >= 1)
+    );
+
+    expect(
+      (frame.data as { changes: { id: string }[] }).changes.map((c) => c.id)
+    ).toEqual([own]);
+    await touch(bDuring, "sent");
+    await Bun.sleep(300);
+
+    const serialized = JSON.stringify(stream.events);
+
+    for (const foreign of [bBefore, bDuring]) {
+      expect(serialized).not.toContain(foreign);
+    }
+    expect(
+      (stream.events.at(-1)?.data as { counts: Record<string, number> }).counts
+        .sent
+    ).toBe(0);
+    stream.close();
+    await stream.ended;
+  });
+
   test("opening: wrong Origin, missing auth and no permission open no stream; the production route honours them too", async () => {
     const viewer = await seedUser(tenantId, "viewer", PROGRESS);
     const noPerm = await seedUser(tenantId, "noperm", []);
