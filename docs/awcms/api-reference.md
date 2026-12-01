@@ -1777,6 +1777,32 @@ Ownership is enforced in the UPDATE's WHERE clause, never by a preceding read. U
 | 409    | The id names the session making this request (SESSION_IS_CURRENT) — use POST /api/v1/auth/logout. | [`ApiError`](#standard-error-envelope) |
 | 429    | Too many revocation requests from this source.                                                    | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/auth/sessions/end-everywhere` — End every session of the caller in every tenant, except this one (self-service, no permission).
+
+- **operationId**: `endOwnSessionsEverywhere`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1644. Ends every live session of the calling person in every tenant they belong to, except the session making the request, without changing the credential: the person's credential epoch is advanced (so every other session is refused from its next request in every tenant), the calling session is re-stamped, and in each tenant the ended sessions are stamped revoked and one `identity_access` / `own_sessions.ended_everywhere` audit entry is written (counts only).
+Self-service: the subject is the session bearer and the route takes no body and no parameter that could name anybody else. When the caller has an enrolled second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED` otherwise; ADR-0058). `Idempotency-Key` is required; a repeat with the same key replays the first answer. The response is one count across all tenants: no tenant id, name or number of memberships is returned.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | How many sessions were ended across every tenant. Zero means there were none. | object                                 |
+| 400    | Validation error.                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request.                | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many revocation requests from this source.                                | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/auth/sessions/revoke-all` — Sign the caller out of every OTHER session (self-service, no permission).
 
 - **operationId**: `revokeOtherOwnAuthSessions`
