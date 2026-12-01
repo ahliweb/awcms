@@ -185,8 +185,10 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # Telegram consent changes and website withdrawals of the last 48 hours that
 # the projection has not applied yet, unassign assignees who are no longer
 # eligible (deactivated, permission lost, confinement no longer covering the
-# conversation), stamp SLA breaches once and notify each affected assignee
-# through the e-mail outbox. Database-only: no provider call.
+# conversation), stamp SLA breaches once, notify each affected assignee and,
+# once per tenant per UTC day, tell the people who may assign how many
+# unassigned conversations are breached (counts only, within the scopes each
+# covers) through the e-mail outbox. Database-only: no provider call.
 */5 * * * * /usr/bin/flock -n $AWCMS_LOCK/omnichannel-inbox-sla.lock $AWCMS_RUN_JOB omnichannel-inbox:sla >> $AWCMS_JOB_LOG/omnichannel-inbox-sla.log 2>&1
 
 # hr_commission — Reads the catalog of the DEPLOYED database once a day and

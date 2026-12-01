@@ -21,6 +21,10 @@
  *    a tenant without the template gets nothing, silently). Nobody outside the
  *    tenant's staff is ever told anything.
  *
+ * 3. Daily summary (K19.12): once per tenant per UTC day, the people who may
+ *    assign are told how many UNASSIGNED conversations are breached, within the
+ *    scopes each covers (see `sla-daily-summary.ts`). Its own transaction.
+ *
  * Runs as `awcms_app` (see the script header): it reads role grants to decide
  * eligibility and enqueues e-mail, both of which only the runtime role may do.
  * It decrypts nothing.
@@ -43,6 +47,7 @@ import {
   SLA_SWEEP_BATCH
 } from "../domain/inbox-constants";
 import { assigneeEligibility } from "./assignee-eligibility";
+import { runSlaDailySummaryForTenant } from "./sla-daily-summary";
 import { projectEvent } from "./conversation-projector";
 import { applicableCustomerStateEvent } from "./customer-state-events";
 
@@ -51,6 +56,10 @@ export type SlaTenantResult = {
   revoked: number;
   breached: number;
   notified: number;
+  /** Unassigned breached conversations in a daily summary produced by this run (0 when none was due). */
+  summarised: number;
+  /** Summary e-mails queued by this run (Issue #1164, K19.12). */
+  summaryQueued: number;
 };
 
 export type SlaJobSummary = {
@@ -319,7 +328,9 @@ export async function runSlaForTenant(
           customerStateApplied: 0,
           revoked: 0,
           breached: rows[0]?.total ?? 0,
-          notified: 0
+          notified: 0,
+          summarised: 0,
+          summaryQueued: 0
         };
       }
 
@@ -342,7 +353,13 @@ export async function runSlaForTenant(
         options.correlationId
       );
 
-      return { customerStateApplied, revoked, ...stamped };
+      return {
+        customerStateApplied,
+        revoked,
+        ...stamped,
+        summarised: 0,
+        summaryQueued: 0
+      };
     },
     { workClass: "maintenance" }
   );
@@ -365,7 +382,14 @@ export async function runSlaJob(
     tenantsSkipped: 0,
     tenantsErrored: 0,
     aborted: false,
-    totals: { customerStateApplied: 0, revoked: 0, breached: 0, notified: 0 }
+    totals: {
+      customerStateApplied: 0,
+      revoked: 0,
+      breached: 0,
+      notified: 0,
+      summarised: 0,
+      summaryQueued: 0
+    }
   };
 
   if (!isOmnichannelInboxEnabled(options.env)) {
@@ -393,6 +417,23 @@ export async function runSlaJob(
       summary.totals.revoked += result.revoked;
       summary.totals.breached += result.breached;
       summary.totals.notified += result.notified;
+
+      // The daily summary of UNASSIGNED breaches (K19.12): its own transaction,
+      // so its failure cannot undo the stamping above and, like any tenant's
+      // failure here, never stops the next tenant.
+      if (!options.dryRun) {
+        const daily = await runSlaDailySummaryForTenant(
+          sql,
+          tenant.id,
+          deps,
+          options
+        );
+
+        if (typeof daily === "object") {
+          summary.totals.summarised += daily.unassignedBreached;
+          summary.totals.summaryQueued += daily.queued;
+        }
+      }
     } catch (error) {
       // tx-swallow-ok: The handle here is a pooled client, not a transaction:
       // the failing tenant's own transaction was already rolled back by

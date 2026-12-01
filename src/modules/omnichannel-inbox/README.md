@@ -74,6 +74,25 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   through the existing `workflow_notification` port (template
   `omnichannel_inbox.sla_breached`, variables `breachedCount` only; a missing
   template is a silent no-op).
+- **Daily summary of unassigned breaches** (K19.12, same job, its own
+  transaction per tenant): a conversation nobody holds breaches in silence, so
+  once per tenant per UTC day (first run at or after 01:00 UTC) the people who
+  hold `conversations.assign` tenant-wide are told, through the same port
+  (template `omnichannel_inbox.sla_unassigned_daily`, variable
+  `unassignedBreachedCount` only), how many open or pending, breached,
+  unassigned conversations there are **within the scopes they cover** (an
+  unconfined holder: all, including tenant-wide ones; a confined holder, whose
+  confinement must have started: only their scopes and ancestors, decided by
+  the same `assigneeEligibility` rules as assignment). A holder with a zero
+  count is told nothing. One row per (tenant, day) in
+  `awcms_inbox_sla_summaries` (`sql/474`, counts only) is the idempotency key,
+  written in the same transaction as the outbox rows under an advisory lock, so
+  a failed run retries and a concurrent run sends nothing. A missing template
+  queues nothing (the tenant's opt-in); the day is still recorded. Audited as
+  `sla_summary.produced` (counts and a `truncated` flag). Bounded: 500 scope
+  groups and 200 recipients per day. Rows older than 90 days are pruned by the
+  job itself. Still open on #1164: the operator screen, and the internal note
+  of K19.13 (deferred by decision).
 
 ## Access
 

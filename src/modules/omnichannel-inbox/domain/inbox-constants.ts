@@ -174,3 +174,18 @@ export const MAX_REBUILD_WINDOW_DAYS = 365;
 export const SLA_BREACH_TEMPLATE_KEY = "omnichannel_inbox.sla_breached";
 /** Per tenant per SLA run, at most this many conversations are visited per step; the next run continues. */
 export const SLA_SWEEP_BATCH = 500;
+
+/**
+ * The daily summary of UNASSIGNED SLA breaches (Issue #1164, ADR-0160 K19.12).
+ * Recipients are the people who may assign (`conversations.assign` tenant-wide),
+ * each told only the count within the scopes THEY cover. A tenant without the
+ * template gets nothing, silently (the same opt-in as the assignee notice).
+ */
+export const SLA_UNASSIGNED_SUMMARY_TEMPLATE_KEY =
+  "omnichannel_inbox.sla_unassigned_daily";
+export const SUMMARY_RECIPIENT_PERMISSION_KEY = `${OMNICHANNEL_INBOX_MODULE_KEY}.${CONVERSATIONS_ACTIVITY_CODE}.assign`;
+/** The summary is produced on the first run at or after this UTC hour (01:00 UTC = 08:00 WIB). */
+export const SUMMARY_SEND_HOUR_UTC = 1;
+export const SUMMARY_RECIPIENT_BATCH = 200;
+export const SUMMARY_SCOPE_GROUP_BATCH = 500;
+export const SUMMARY_RETENTION_DAYS = 90;

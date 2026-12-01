@@ -239,7 +239,7 @@ export const omnichannelInboxModule = defineModule({
       command: "bun run omnichannel-inbox:sla",
       schedule: { mode: "cron", expression: "*/5 * * * *", backlog: "bounded" },
       purpose:
-        "For every active tenant with the inbox on: apply the Telegram consent changes and website withdrawals of the last 48 hours that the projection has not applied yet, unassign assignees who are no longer eligible (deactivated, permission lost, confinement no longer covering the conversation), stamp SLA breaches once and notify each affected assignee through the e-mail outbox. Database-only: no provider call.",
+        "For every active tenant with the inbox on: apply the Telegram consent changes and website withdrawals of the last 48 hours that the projection has not applied yet, unassign assignees who are no longer eligible (deactivated, permission lost, confinement no longer covering the conversation), stamp SLA breaches once, notify each affected assignee and, once per tenant per UTC day, tell the people who may assign how many unassigned conversations are breached (counts only, within the scopes each covers) through the e-mail outbox. Database-only: no provider call.",
       recommendedSchedule: "Every five minutes via cron/systemd timer.",
       environmentNotes:
         'No-op when OMNICHANNEL_INBOX_ENABLED is not "true". Runs as awcms_app through DATABASE_URL (it reads role grants to decide eligibility and enqueues e-mail, which only the runtime role may do); it decrypts nothing. Safe offline: it never leaves the database.',
@@ -307,6 +307,17 @@ export const omnichannelInboxModule = defineModule({
       why: "At most twenty links per conversation, removed with it.",
       adopter:
         "cascade from the omnichannel_inbox.conversations generic purge (ON DELETE CASCADE, sql/382)"
+    }),
+    delegated({
+      key: "omnichannel_inbox.sla_summaries",
+      tableName: "awcms_inbox_sla_summaries",
+      cursorColumn: "created_at",
+      indexColumns: ["tenant_id", "created_at"],
+      indexPurpose:
+        "awcms_inbox_sla_summaries_created_at_idx (sql/474) -- the (tenant, cursor) composite the SLA job's own prune filters by.",
+      why: "One counts-only row per tenant per day; it is the idempotency key of the daily summary, not a record anyone must keep.",
+      adopter:
+        "omnichannel-inbox:sla prunes a tenant's rows older than 90 days each time it records a day (as awcms_app; sql/474)"
     }),
     delegated({
       key: "omnichannel_inbox.tags",

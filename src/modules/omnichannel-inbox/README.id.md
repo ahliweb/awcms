@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b8bdd2d4b3a76f6fcaccca414db5384077e9cdc97d50ba6fc6d5af6e9c9709cd -->
+<!-- i18n-source-hash: sha256:0649105a687e0098d621969ea67007bd21e5a5681d89323643911421f84c1571 -->
 
 # `omnichannel_inbox`
 
@@ -81,6 +81,26 @@ domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   port `workflow_notification` yang ada (template
   `omnichannel_inbox.sla_breached`, variabel hanya `breachedCount`; template
   yang tidak ada adalah no-op senyap).
+- **Ringkasan harian pelanggaran yang belum ditugaskan** (K19.12, job yang
+  sama, transaksi tersendiri per tenant): percakapan yang tak dipegang siapa
+  pun melanggar tanpa suara, sehingga sekali per tenant per hari UTC (putaran
+  pertama pada atau setelah 01.00 UTC) pemegang `conversations.assign` tenant-
+  wide diberi tahu, lewat port yang sama (template
+  `omnichannel_inbox.sla_unassigned_daily`, variabel hanya
+  `unassignedBreachedCount`), berapa percakapan open/pending yang melanggar dan
+  belum ditugaskan **dalam scope yang mereka jangkau** (pemegang tak terkurung:
+  semuanya, termasuk yang tenant-wide; pemegang terkurung, yang kurungannya
+  sudah berlaku: hanya scope dan leluhurnya, diputuskan oleh aturan
+  `assigneeEligibility` yang sama dengan penugasan). Hitungan nol tidak
+  dikirimi apa pun. Satu baris per (tenant, hari) di
+  `awcms_inbox_sla_summaries` (`sql/474`, hanya hitungan) adalah kunci
+  idempotensi, ditulis dalam transaksi yang sama dengan baris outbox di bawah
+  advisory lock: putaran gagal diulang, putaran bersamaan tidak mengirim apa
+  pun. Template yang tidak ada tidak mengantre apa pun (opt-in tenant); harinya
+  tetap dicatat. Diaudit sebagai `sla_summary.produced` (hitungan dan bendera
+  `truncated`). Dibatasi: 500 grup scope dan 200 penerima per hari. Baris lebih
+  tua dari 90 hari dipangkas job itu sendiri. Masih terbuka di #1164: layar
+  operator, dan catatan internal K19.13 (ditunda oleh keputusan).
 
 ## Akses
 

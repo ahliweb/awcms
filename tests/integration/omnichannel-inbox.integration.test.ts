@@ -53,6 +53,8 @@ import {
   type InboxCan
 } from "../../src/modules/omnichannel-inbox/application/screen-loaders";
 import { runSlaForTenant } from "../../src/modules/omnichannel-inbox/application/sla-job";
+import { runSlaDailySummaryForTenant } from "../../src/modules/omnichannel-inbox/application/sla-daily-summary";
+import { assigneeEligibility } from "../../src/modules/omnichannel-inbox/application/assignee-eligibility";
 import { officeScopeHierarchyPortAdapter } from "../../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
@@ -1766,5 +1768,231 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
       confined: true,
       options: []
     });
+  });
+
+  test("K19.12: the daily summary of UNASSIGNED breaches goes to assigners, by scope, counts only, once per day, and an empty day or a failing tenant sends nothing", async () => {
+    const brandA = await seedOffice("sum-a");
+    const brandB = await seedOffice("sum-b");
+    const botA = await seedBot(tenantId, brandA);
+    const botB = await seedBot(tenantId, brandB);
+    const botWide = await seedBot(tenantId, null);
+    const refs = {
+      a1: crypto.randomUUID(),
+      a2: crypto.randomUUID(),
+      b1: crypto.randomUUID(),
+      wide: crypto.randomUUID(),
+      assigned: crypto.randomUUID(),
+      settled: crypto.randomUUID()
+    };
+
+    await telegramInbound(tenantId, botA, refs.a1);
+    await telegramInbound(tenantId, botA, refs.a2);
+    await telegramInbound(tenantId, botB, refs.b1);
+    await telegramInbound(tenantId, botWide, refs.wide);
+    await telegramInbound(tenantId, botA, refs.assigned);
+    await telegramInbound(tenantId, botA, refs.settled);
+    await dispatch(tenantId);
+
+    const everyone = await seedUser(tenantId, "sum-all", [
+      READ,
+      UPDATE,
+      ASSIGN
+    ]);
+    const onlyA = await seedUser(tenantId, "sum-a", [READ, UPDATE, ASSIGN]);
+    const noAssign = await seedUser(tenantId, "sum-noassign", [READ, UPDATE]);
+    const pending = await seedUser(tenantId, "sum-pending", [
+      READ,
+      UPDATE,
+      ASSIGN
+    ]);
+    const inactive = await seedUser(tenantId, "sum-inactive", [
+      READ,
+      UPDATE,
+      ASSIGN
+    ]);
+
+    await holdScope(onlyA.tenantUserId, brandA);
+    await holdScope(pending.tenantUserId, brandA, "+30 days");
+    await admin()`
+      UPDATE awcms_tenant_users SET status = 'inactive'
+      WHERE id = ${inactive.tenantUserId}
+    `;
+
+    // Four conversations breached AND unassigned (a1, a2, b1, wide); one is
+    // breached but assigned, one is breached but already settled.
+    await admin()`
+      UPDATE awcms_inbox_conversations
+      SET response_due_at = now() - interval '2 hours',
+          response_due_kind = 'first', sla_breached_at = now() - interval '1 hour'
+      WHERE tenant_id = ${tenantId}
+    `;
+    await admin()`
+      UPDATE awcms_inbox_conversations
+      SET assignee_tenant_user_id = ${everyone.tenantUserId}, assigned_at = now()
+      WHERE source_ref = ${refs.assigned}
+    `;
+    await admin()`
+      UPDATE awcms_inbox_conversations
+      SET status = 'resolved', response_due_at = NULL, response_due_kind = NULL, sla_breached_at = NULL, awaiting_since = NULL
+      WHERE source_ref = ${refs.settled}
+    `;
+
+    const sent: { recipients: string[]; variables: Record<string, string> }[] =
+      [];
+    let failNext = false;
+    const deps = {
+      hierarchy: officeScopeHierarchyPortAdapter,
+      notifier: {
+        enqueueNotification: async (
+          _tx: unknown,
+          request: {
+            templateKey: string;
+            recipientTenantUserIds: string[];
+            variables: Record<string, string>;
+          }
+        ) => {
+          if (failNext) throw new Error("provider-free outbox down");
+
+          expect(request.templateKey).toBe(
+            "omnichannel_inbox.sla_unassigned_daily"
+          );
+          sent.push({
+            recipients: request.recipientTenantUserIds,
+            variables: request.variables
+          });
+
+          return { queued: request.recipientTenantUserIds.length };
+        }
+      }
+    };
+    const run = (now: string) =>
+      runSlaDailySummaryForTenant(getHandlerDatabaseClient(), tenantId, deps, {
+        now: new Date(now),
+        correlationId: "corr-summary"
+      });
+    const countFor = (user: string) =>
+      sent
+        .filter((n) => n.recipients.includes(user))
+        .map((n) => n.variables.unassignedBreachedCount);
+
+    // Before the send hour: nothing, and nothing recorded.
+    expect(await run("2026-12-02T00:30:00Z")).toBe("not_due");
+    expect(sent).toHaveLength(0);
+
+    // A failing outbox rolls the whole day back, so it is retried.
+    failNext = true;
+    await expect(run("2026-12-02T01:05:00Z")).rejects.toThrow();
+    failNext = false;
+    expect(
+      (await admin()`SELECT count(*)::int AS n FROM awcms_inbox_sla_summaries`) as {
+        n: number;
+      }[]
+    ).toEqual([{ n: 0 }]);
+
+    const first = await run("2026-12-02T01:10:00Z");
+
+    expect(first).toMatchObject({ unassignedBreached: 4, truncated: false });
+    // Unconfined holders see all four (tenant-wide included); the brand-A holder
+    // only the two of brand A; the pending-confinement, inactive and
+    // non-assigning people nothing at all.
+    expect(countFor(everyone.tenantUserId)).toEqual(["4"]);
+    expect(countFor(onlyA.tenantUserId)).toEqual(["2"]);
+    expect(countFor(pending.tenantUserId)).toEqual([]);
+    expect(countFor(inactive.tenantUserId)).toEqual([]);
+    expect(countFor(noAssign.tenantUserId)).toEqual([]);
+    // The notice carries one number and nothing that names a conversation.
+    for (const notice of sent) {
+      expect(Object.keys(notice.variables)).toEqual([
+        "unassignedBreachedCount"
+      ]);
+    }
+
+    // Once per day: a later run the same UTC day sends nothing.
+    const before = sent.length;
+
+    expect(await run("2026-12-02T09:00:00Z")).toBe("already_sent");
+    expect(sent).toHaveLength(before);
+
+    // Two concurrent runs on a new day produce ONE summary.
+    const [r1, r2] = await Promise.all([
+      run("2026-12-03T01:10:00Z"),
+      run("2026-12-03T01:10:00Z")
+    ]);
+    expect([r1, r2].filter((r) => r === "already_sent")).toHaveLength(1);
+    expect(
+      (await admin()`
+        SELECT count(*)::int AS n FROM awcms_inbox_sla_summaries
+        WHERE summary_date = '2026-12-03'
+      `) as { n: number }[]
+    ).toEqual([{ n: 1 }]);
+
+    // The audit event holds counts and a flag only.
+    const audit = (await admin()`
+      SELECT attributes::text AS attributes FROM awcms_audit_events
+      WHERE action = 'sla_summary.produced' ORDER BY created_at LIMIT 1
+    `) as { attributes: string }[];
+    const attributes = JSON.parse(audit[0]!.attributes) as Record<
+      string,
+      unknown
+    >;
+
+    expect(Object.keys(attributes).sort()).toEqual([
+      "day",
+      "queued",
+      "recipients",
+      "truncated",
+      "unassignedBreached"
+    ]);
+
+    // An empty day records itself and sends nothing.
+    await admin()`
+      UPDATE awcms_inbox_conversations SET status = 'closed'
+      WHERE tenant_id = ${tenantId}
+    `;
+    const quiet = sent.length;
+
+    expect(await run("2026-12-04T01:10:00Z")).toMatchObject({
+      unassignedBreached: 0,
+      queued: 0
+    });
+    expect(sent).toHaveLength(quiet);
+
+    // Parity: the recipient check is `assigneeEligibility` with the assign key.
+    for (const user of [everyone, onlyA, pending, inactive, noAssign]) {
+      for (const scope of [
+        null,
+        { type: "office", id: brandA },
+        { type: "office", id: brandB }
+      ]) {
+        const eligibility = await withTenantOrThrow(
+          getHandlerDatabaseClient(),
+          tenantId,
+          (tx) =>
+            assigneeEligibility(
+              tx,
+              tenantId,
+              user.tenantUserId,
+              scope,
+              new Date(),
+              officeScopeHierarchyPortAdapter,
+              ASSIGN
+            )
+        );
+        const counted = countFor(user.tenantUserId).length > 0;
+
+        if (scope === null && user === everyone) {
+          expect(eligibility.eligible).toBe(true);
+          expect(counted).toBe(true);
+        }
+
+        if (user === noAssign) expect(eligibility.eligible).toBe(false);
+        if (user === onlyA && scope?.id === brandB) {
+          expect(eligibility.eligible).toBe(false);
+        }
+        if (user === onlyA && scope?.id === brandA) {
+          expect(eligibility.eligible).toBe(true);
+        }
+      }
+    }
   });
 });

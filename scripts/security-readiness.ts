@@ -900,6 +900,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_inbox_activity: ["SELECT", "INSERT"],
   awcms_inbox_tags: ["SELECT", "INSERT", "UPDATE"],
   awcms_inbox_sla_policies: ["SELECT", "INSERT", "UPDATE"],
+  // sql/474 (K19.12): the daily-summary idempotency key. The runtime reads,
+  // inserts and prunes it; a recorded day is never edited.
+  awcms_inbox_sla_summaries: ["SELECT", "INSERT", "DELETE"],
   // ADR-0126 / `sql/169`. NOT retired — the append-only stock ledger and its
   // low-stock signals. A finalised movement is corrected by a compensating
   // movement, never edited, so the runtime keeps exactly the two verbs posting
@@ -2448,6 +2451,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   awcms_inbox_conversation_tags: {
     SELECT: ["tenant_id", "conversation_id", "created_at"]
+  },
+  // sql/474: the delegated descriptor's dry-run snapshot (tenant, cursor).
+  awcms_inbox_sla_summaries: {
+    SELECT: ["id", "tenant_id", "created_at"]
   },
   awcms_inbox_tags: { SELECT: ["id", "tenant_id", "created_at"] },
   // The projector resolves the policy that starts an SLA clock: its TERMS,
