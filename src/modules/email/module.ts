@@ -205,6 +205,14 @@ export const emailModule = defineModule({
       description:
         "Send one fixed test email through a ready tenant-owned Mailketing sender identity to the caller's own login address or an allow-listed test recipient (high-risk, confirmed, rate-limited, audited at warning)"
     },
+    // Issue #1627 (`sql/490`). Enforced by GET/POST /email/test-recipients and
+    // DELETE /email/test-recipients/{id}, added in the same change.
+    {
+      activityCode: "test_recipients",
+      action: "manage",
+      description:
+        "Read, add to and remove from this tenant's list of addresses a test email may be sent to (high-risk, audited at warning with the masked address only)"
+    },
     {
       activityCode: "sender_policy",
       action: "configure",
@@ -432,8 +440,9 @@ export const emailModule = defineModule({
         "The tenant's default email sender per business scope. Holds no recipient and no address of a person; the only person referenced is the operator who last changed it."
     },
     {
-      // Issue #1521 (`sql/468`). The test-send allowlist: a hash and a masked
-      // form of an address, plus who entered it. No address is stored.
+      // Issues #1521 and #1627 (`sql/468`, `sql/490`). The test-send allowlist:
+      // a hash and a masked form of an address, plus who entered it. No address
+      // is stored.
       key: "email.email_test_recipients",
       tableName: "awcms_email_test_recipients",
       ownerModuleKey: "email",
@@ -441,7 +450,7 @@ export const emailModule = defineModule({
       exportable: false,
       erasure: "severed_with_subject_row",
       rationale:
-        "Addresses a test email may be sent to, per tenant, and who entered each. The row is a HASH and a masked display form of an address, never the address; the only person reached by account is the operator who entered it. The request role holds SELECT only (sql/468), so nothing here is written or erased at runtime; an operator removes a row with a reviewed statement."
+        "Addresses a test email may be sent to, per tenant, and who entered each. The row is a HASH and a masked display form of an address, never the address; the only person reached by account is the operator who entered it. The request role holds SELECT, INSERT and DELETE and no UPDATE (sql/468, sql/490): the management routes add and hard-delete a row, each audited with the masked address only; a row is never edited."
     },
     {
       // Issue #1161 (`sql/379`). Keyed by a recipient HASH bound to our own

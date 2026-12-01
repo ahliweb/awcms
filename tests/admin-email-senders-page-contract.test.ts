@@ -29,7 +29,8 @@ import { stripComments } from "../scripts/lib/source-text";
 import {
   EMAIL_SENDERS_READ_GUARD,
   EMAIL_SENDER_POLICY_GUARD,
-  EMAIL_SENDER_TEST_GUARD
+  EMAIL_SENDER_TEST_GUARD,
+  EMAIL_TEST_RECIPIENTS_MANAGE_GUARD
 } from "../src/modules/email/application/email-senders-screen";
 
 const PAGE = "src/pages/admin/email-senders.astro";
@@ -53,6 +54,9 @@ describe("the screen gates on keys that really exist", () => {
       EMAIL_SENDER_POLICY_GUARD
     );
     expect(literalGuard(page, "TEST_GUARD")).toEqual(EMAIL_SENDER_TEST_GUARD);
+    expect(literalGuard(page, "RECIPIENTS_GUARD")).toEqual(
+      EMAIL_TEST_RECIPIENTS_MANAGE_GUARD
+    );
   });
 
   test("every key is DECLARED by the email module and SEEDED by a migration", () => {
@@ -65,11 +69,15 @@ describe("the screen gates on keys that really exist", () => {
     const seed = read("sql/347_awcms_email_sender_routing_permissions.sql");
 
     const testSeed = read("sql/468_awcms_email_test_send.sql");
+    const recipientsSeed = read(
+      "sql/490_awcms_email_test_recipients_manage.sql"
+    );
 
     for (const [activity, action, file] of [
       ["senders", "read", seed],
       ["sender_policy", "configure", seed],
-      ["senders", "test", testSeed]
+      ["senders", "test", testSeed],
+      ["test_recipients", "manage", recipientsSeed]
     ] as const) {
       expect(declared.has(`${activity}.${action}`)).toBe(true);
       expect(file).toContain(`'email', '${activity}', '${action}'`);
@@ -214,10 +222,11 @@ describe("the mutations are safe", () => {
     expect(script).toContain('"PUT"');
     expect(script).toContain('"Idempotency-Key"');
     expect(script).toContain("createIdempotencyKeySource");
-    // Three mutations in all: "make default" (a named sender) and "use the
-    // deployment sender" (an explicit `null`) on the policy endpoint, and the
-    // test send (Issue #1521). One key source serves all of them.
-    expect(script.match(/sendJson\(/g)?.length).toBe(3);
+    // Five mutations in all: "make default" (a named sender) and "use the
+    // deployment sender" (an explicit `null`) on the policy endpoint, the test
+    // send (Issue #1521), and adding to and removing from the test-recipient
+    // list (Issue #1627). One key source serves all of them.
+    expect(script.match(/sendJson\(/g)?.length).toBe(5);
     expect(script.match(/sendJson\("PUT"/g)?.length).toBe(2);
     expect(script.match(/createIdempotencyKeySource\(\)/g)?.length).toBe(1);
   });
@@ -291,7 +300,10 @@ describe("the test send (Issue #1521)", () => {
   });
 
   test("every error code the script maps is one the endpoint really emits", () => {
-    const mapper = script.slice(script.indexOf("function testMessageFor("));
+    const mapper = script.slice(
+      script.indexOf("function testMessageFor("),
+      script.indexOf("function recipientMessageFor(")
+    );
     const handled = [...mapper.matchAll(/case "([A-Z_]+)":/g)].map(
       (match) => match[1]!
     );
@@ -321,6 +333,68 @@ describe("the test send (Issue #1521)", () => {
     expect(read("src/modules/email/domain/email-test-send.ts")).toContain(
       "record.confirm !== true"
     );
+  });
+});
+
+describe("the test-recipient list (Issue #1627)", () => {
+  const script = page.slice(page.lastIndexOf("<script>"));
+  const routes = [
+    read("src/pages/api/v1/email/test-recipients/index.ts"),
+    read("src/pages/api/v1/email/test-recipients/[id].ts")
+  ].join("\n");
+
+  test("it is shown only to a holder of the key, decided by the chokepoint", () => {
+    expect(page).toContain("data.canManageTestRecipients");
+    expect(page).toContain('id="email-recipient-add-form"');
+    expect(
+      read("src/modules/email/application/email-senders-screen.ts")
+    ).toContain("await can(");
+  });
+
+  test("every route enforces the one key the control assumes, as a person, with an Idempotency-Key", () => {
+    expect(routes).toContain('activityCode: "test_recipients"');
+    expect(routes).toContain('action: "manage"');
+    expect(routes.match(/authorize: GUARD/g)).toHaveLength(3);
+    expect(routes.match(/personOnlyRefusal\(/g)).toHaveLength(2);
+    expect(routes.match(/readIdempotencyKey\(/g)).toHaveLength(2);
+    expect(routes.match(/severity: "warning"/g)).toHaveLength(2);
+  });
+
+  test("removal is confirmed first, naming the masked address, and both mutations send an Idempotency-Key", () => {
+    const removeAt = script.indexOf('onAction(".js-email-recipient-remove"');
+    const confirmAt = script.indexOf("await confirmAction(", removeAt);
+    const sendAt = script.indexOf('sendJson("DELETE"', removeAt);
+
+    expect(confirmAt).toBeGreaterThan(removeAt);
+    expect(sendAt).toBeGreaterThan(confirmAt);
+    expect(script).toContain("button.dataset.recipientMasked");
+    expect(
+      script.match(/"Idempotency-Key": keyFor\(/g)!.length
+    ).toBeGreaterThan(4);
+  });
+
+  test("every error code the script maps is one the routes really emit", () => {
+    const mapper = script.slice(
+      script.indexOf("function recipientMessageFor(")
+    );
+    const handled = [...mapper.matchAll(/case "([A-Z_]+)":/g)].map(
+      (match) => match[1]!
+    );
+    const shared = ["IDEMPOTENCY_CONFLICT", "ACCESS_DENIED"];
+    const support = read(
+      "src/modules/email/application/webhook-route-support.ts"
+    );
+
+    expect(handled.length).toBeGreaterThan(0);
+
+    for (const code of handled) {
+      expect(
+        routes.includes(`"${code}"`) ||
+          support.includes(`"${code}"`) ||
+          shared.includes(code),
+        code
+      ).toBe(true);
+    }
   });
 });
 

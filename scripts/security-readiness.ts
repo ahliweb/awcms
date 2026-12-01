@@ -804,13 +804,16 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
   awcms_access_assignments: ["SELECT"],
-  // Issue #1521 / `sql/468`. NOT retired: the tenant's test-recipient allowlist
-  // for the email test send. It is READ by the request path and written by none
-  // yet (no management route ships with the test send), so the request role
-  // holds SELECT only. A verb the runtime never uses is a verb a compromised
-  // process could use to add an address a test may then be mailed to; the change
-  // that adds the management route adds its grant with it.
-  awcms_email_test_recipients: ["SELECT"],
+  // Issues #1521 and #1627 / `sql/468`, `sql/490`. NOT retired: the tenant's
+  // test-recipient allowlist for the email test send, read by the test-send route
+  // and added to / removed from by the management routes. The request role holds
+  // exactly SELECT, INSERT and DELETE. UPDATE stays revoked on purpose: a row is
+  // never edited (a different address is a different hash), and a verb no route
+  // uses is one a compromised process could use to repoint an allowed hash at an
+  // address of its choosing. The exact set is enforced both ways by
+  // `checkRuntimeRoleGrants`; `checkEmailTestRecipientsGrants` proves it by
+  // behaviour as `awcms_app` under FORCE RLS.
+  awcms_email_test_recipients: ["SELECT", "INSERT", "DELETE"],
   // ADR-0087 / `sql/114`. The tenant-scoped MFA factor and its recovery codes,
   // superseded by the principal-scoped pair. Retained populated as history (the
   // ADR-0079 disposition) and narrowed to SELECT, which is the part that makes
@@ -2291,6 +2294,7 @@ import {
   SESSION_CONTAINMENT_FUNCTION,
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";
+import { probeEmailTestRecipientsGrants } from "./lib/email-test-recipients-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -10175,6 +10179,53 @@ export async function checkEmailSendersVerifyRole(options?: {
 }
 
 /**
+ * `awcms_email_test_recipients` (Issue #1627, `sql/490`): the request role holds
+ * exactly SELECT, INSERT and DELETE (the exact set is pinned by
+ * `checkRuntimeRoleGrants`), and the rolled-back probe as `awcms_app` shows what
+ * that set and the FORCE RLS policy really allow: own-tenant insert and delete
+ * work, a forged `tenant_id` is refused, another tenant's row is neither seen
+ * nor deleted, and UPDATE is refused outright.
+ */
+export async function checkEmailTestRecipientsGrants(): Promise<SecurityCheckResult> {
+  const name =
+    "Email test-recipient allowlist is writable by the request role only as INSERT/DELETE within its own tenant";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const probe = await probeEmailTestRecipientsGrants(getDatabaseClient());
+
+    if (probe.findings.length > 0) {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `The request role's reach over awcms_email_test_recipients is not what sql/490 grants: ${probe.findings.join("; ")}.`
+      };
+    }
+
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: probe.ran
+        ? "A rolled-back probe as awcms_app inserted and deleted its own tenant's row, was refused a forged tenant_id and an UPDATE, and neither saw nor deleted another tenant's row."
+        : "The behavioural probe did not run (the connection is not a superuser, or awcms_app is not provisioned), so the exact privilege pin of checkRuntimeRoleGrants is the only guard here."
+    };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the test-recipient allowlist grants: ${errorMessage(error)}.`
+    };
+  }
+}
+
+/**
  * Channel-account access guards (Issue #1215 M-c, `sql/398` and `sql/399`): an
  * account is `assigned` by default, an assigned account cannot lose its last
  * owner by a demotion, an erasure that orphans one leaves an audit row, and an
@@ -10740,6 +10791,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkTelegramEngagementDispatchRole(),
     await checkEmailSendersVerifyRole(),
     await checkSessionContainmentFunction(),
+    await checkEmailTestRecipientsGrants(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),

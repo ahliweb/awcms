@@ -258,6 +258,198 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/email/test-recipients:
+    get:
+      tags:
+        - Email
+      operationId: emailListTestRecipients
+      summary: The tenant's test-recipient list, addresses masked.
+      description: >-
+        Issue #1627 (follow-up of #1521). The addresses, besides a person's own
+        login address, that `POST /api/v1/email/senders/{accountId}/test-send` may
+        mail. Only the MASKED form is returned (the table holds a hash and the
+        masked form, never the address). Bounded by design (at most `limit` per
+        tenant), so it is not paged. Requires `email.test_recipients.manage`.
+      responses:
+        "200":
+          description: The list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      entries:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/EmailTestRecipient"
+                      limit:
+                        type: integer
+                  meta:
+                    type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - Email
+      operationId: emailAddTestRecipient
+      summary: Allow one more address to receive a test email (high-risk, audited).
+      description: >-
+        Issue #1627. Adds an address to the tenant's test-recipient list. Only a
+        hash and the masked form are stored. Signed-in person only (a machine
+        credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key`
+        required; a replay answers the stored response. An address already listed
+        is a no-op answered `200` with `alreadyListed: true`; a full list (25 per
+        tenant) is `409 LIST_FULL`. Audited at `warning` with the MASKED address
+        only. Requires `email.test_recipients.manage`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - recipient
+              properties:
+                recipient:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        "200":
+          description: The address was already listed; nothing changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      alreadyListed:
+                        type: boolean
+                        enum:
+                          - true
+                  meta:
+                    type: object
+        "201":
+          description: The address was added.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      alreadyListed:
+                        type: boolean
+                        enum:
+                          - false
+                      entry:
+                        $ref: "#/components/schemas/EmailTestRecipient"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or LIST_FULL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          description: Body too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/email/test-recipients/{id}:
+    delete:
+      tags:
+        - Email
+      operationId: emailRemoveTestRecipient
+      summary: Stop allowing an address to receive a test email (high-risk, audited).
+      description: >-
+        Issue #1627. A hard delete of one list row (a hash and a masked form; the
+        audit row is the record). Signed-in person only. `Idempotency-Key`
+        required. An unknown id, another tenant's id and a malformed id are one
+        `404`. Messages already queued are untouched. Audited at `warning` with
+        the id and the MASKED address only. Requires
+        `email.test_recipients.manage`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The address was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      removed:
+                        type: boolean
+                        enum:
+                          - true
+                      id:
+                        type: string
+                        format: uuid
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: NOT_FOUND (unknown, another tenant's or malformed id).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/sender-policy:
     put:
       tags:
@@ -1421,6 +1613,24 @@ paths:
                 $ref: "#/components/schemas/ApiError"
 components:
   schemas:
+    EmailTestRecipient:
+      type: object
+      description: >-
+        One address on the test-recipient list, masked (first letter and domain).
+        The address itself is never stored or returned.
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipientMasked:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
     EmailMailketingWebhookEvent:
       type: object
       description: >-

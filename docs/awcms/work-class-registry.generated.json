@@ -1037,6 +1037,16 @@
       "source": "default"
     },
     {
+      "path": "src/pages/api/v1/email/test-recipients/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/email/test-recipients/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/email/webhook-callbacks/[id]/revoke.ts",
       "workClass": "interactive",
       "source": "factory"

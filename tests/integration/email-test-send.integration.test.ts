@@ -857,7 +857,7 @@ suite("email test send (Issue #1521)", () => {
     );
   });
 
-  test("the allowlist is read-only for the request role and invisible across tenants", async () => {
+  test("the allowlist is invisible across tenants and the request role cannot UPDATE it (sql/490: INSERT and DELETE only)", async () => {
     if (!handlerReady) return;
 
     const other = await otherTenant("tst-other-list");
@@ -887,32 +887,19 @@ suite("email test send (Issue #1521)", () => {
       "m***@partner.example"
     ]);
 
-    for (const [what, write] of [
-      [
-        "INSERT",
-        (tx: Bun.TransactionSQL) => tx`
-          INSERT INTO awcms_email_test_recipients
-            (tenant_id, recipient_hash, recipient_masked)
-          VALUES (${env.tenantId}, ${"a".repeat(64)}, 'a***@b.example')`
-      ],
-      [
-        "UPDATE",
-        (tx: Bun.TransactionSQL) => tx`
+    // UPDATE is the one verb the request role does not hold: a row is never
+    // edited. (INSERT and DELETE are granted by sql/490 and covered, with the
+    // RLS reach, in email-test-recipients.integration.test.ts.)
+    const error = (await assertRejected(
+      asApp(
+        (tx) => tx`
           UPDATE awcms_email_test_recipients SET recipient_masked = 'x***@y.z'`
-      ],
-      [
-        "DELETE",
-        (tx: Bun.TransactionSQL) => tx`DELETE FROM awcms_email_test_recipients`
-      ]
-    ] as const) {
-      const error = (await assertRejected(
-        asApp(write),
-        `the request role running ${what} on the allowlist`
-      )) as Error & { errno?: unknown };
+      ),
+      "the request role running UPDATE on the allowlist"
+    )) as Error & { errno?: unknown };
 
-      // 42501 insufficient_privilege: no grant, not merely a filtered row.
-      expect(String(error.errno)).toBe("42501");
-    }
+    // 42501 insufficient_privilege: no grant, not merely a filtered row.
+    expect(String(error.errno)).toBe("42501");
   });
 
   test("the dispatcher sends the fixed content from the sender's own address, and honours suppression", async () => {

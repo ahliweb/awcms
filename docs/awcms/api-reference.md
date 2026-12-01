@@ -4679,6 +4679,73 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/email/test-recipients` — The tenant's test-recipient list, addresses masked.
+
+- **operationId**: `emailListTestRecipients`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627 (follow-up of #1521). The addresses, besides a person's own login address, that `POST /api/v1/email/senders/{accountId}/test-send` may mail. Only the MASKED form is returned (the table holds a hash and the masked form, never the address). Bounded by design (at most `limit` per tenant), so it is not paged. Requires `email.test_recipients.manage`.
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The list.                   | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/email/test-recipients` — Allow one more address to receive a test email (high-risk, audited).
+
+- **operationId**: `emailAddTestRecipient`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                      | Schema                                 |
+| ------ | ------------------------------------------------ | -------------------------------------- |
+| 200    | The address was already listed; nothing changed. | object                                 |
+| 201    | The address was added.                           | object                                 |
+| 400    | Validation error.                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or LIST_FULL.               | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                  | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/email/test-recipients/{id}` — Stop allowing an address to receive a test email (high-risk, audited).
+
+- **operationId**: `emailRemoveTestRecipient`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627. A hard delete of one list row (a hash and a masked form; the audit row is the record). Signed-in person only. `Idempotency-Key` required. An unknown id, another tenant's id and a malformed id are one `404`. Messages already queued are untouched. Audited at `warning` with the id and the MASKED address only. Requires `email.test_recipients.manage`.
+
+**Parameters**
+
+| Name              | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                            | Schema                                 |
+| ------ | ------------------------------------------------------ | -------------------------------------- |
+| 200    | The address was removed.                               | object                                 |
+| 400    | Validation error.                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                            | [`ApiError`](#standard-error-envelope) |
+| 404    | NOT_FOUND (unknown, another tenant's or malformed id). | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT.                                  | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/email/webhook-callbacks` — The Mailketing callback URLs of this tenant (never the token).
 
 - **operationId**: `emailListWebhookCallbacks`

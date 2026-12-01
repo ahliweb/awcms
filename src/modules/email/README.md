@@ -716,13 +716,46 @@ anything else:
   senders on, and for a sender that is ready now; otherwise it is disabled with
   the reason.
 
-Open decisions: (1) the allowlist has no management route yet: the request role
-holds SELECT only on it and an operator adds a row with a reviewed statement; the
-change that adds the route adds the grant, its own permission and its tests.
-(2) The system has no separate "verified login address" flag, so "own verified
-login address" means the caller's active login identifier when it is an email
-address. (3) The subject line is stored in the tenant's default locale at
-enqueue; the body is rendered in the same locale at dispatch.
+Open decisions: (1) The system has no separate "verified login address" flag, so
+"own verified login address" means the caller's active login identifier when it
+is an email address. (2) The subject line is stored in the tenant's default
+locale at enqueue; the body is rendered in the same locale at dispatch.
+
+### Managing the test-recipient list (Issue #1627)
+
+The allowlist of the section above has its own management surface, so an
+operator no longer adds rows by SQL:
+
+- **Routes:** `GET /api/v1/email/test-recipients` (the list, masked),
+  `POST /api/v1/email/test-recipients` (`{ recipient }`) and
+  `DELETE /api/v1/email/test-recipients/{id}`. On `/admin/email-senders` a
+  "Test-recipient list" section (shown only to a holder of the key) lists the
+  masked addresses with **Remove** and an **Add** form.
+- **Permission:** `email.test_recipients.manage` (`sql/490`, declared in
+  `module.ts`, enforced by all three routes; `manage` is a high-risk action). It
+  is not `email.senders.test`: whoever may fire a probe does not thereby decide
+  who may receive one. New tenants receive it on `owner`; existing tenants run
+  `bun run identity-access:permissions:backfill` (dry-run by default, `--commit`
+  to write) before their roles hold it.
+- **Safeguards:** a mandatory `Idempotency-Key` on both mutations (the request
+  hash carries the address's lookup hash, never the address), a signed-in person
+  (a machine credential is refused), at most 25 addresses per tenant
+  (`409 LIST_FULL`, counted under a per-tenant advisory lock), adding an address
+  already listed is a no-op (`200 alreadyListed`), and removal is a hard DELETE
+  whose unknown, other-tenant and malformed ids are one `404`. Each change writes
+  an audit row at `warning` with the id and the MASKED address only.
+- **Grant:** `awcms_app` gains exactly INSERT and DELETE on
+  `awcms_email_test_recipients` (SELECT was already held); UPDATE stays revoked
+  because a row is never edited. FORCE RLS and the tenant isolation policy are
+  untouched. `security:readiness` pins the exact set
+  (`RETIRED_TENANT_TABLE_PRIVILEGES`) and `checkEmailTestRecipientsGrants` proves
+  it by behaviour as `awcms_app`.
+- **Decision recorded:** no step-up. ADR-0151 asks for step-up on credential
+  management; this list holds no credential, every send still needs
+  `email.senders.test`, a mandatory confirmation and a rate limit, and the
+  sibling email mutations (sender policy, webhook callbacks) take none. A
+  later change that wants more can declare `requiresMfaEnrolment: true` on the
+  permission (ADR-0141) without a migration.
 
 ## Disabled / offline-LAN behavior
 

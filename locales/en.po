@@ -12137,6 +12137,44 @@ msgstr ""
 msgid "Too many test emails were sent recently. Try again later."
 msgstr ""
 
+msgid "The address was added to the test-recipient list."
+msgstr ""
+
+msgid "The address was removed from the test-recipient list."
+msgstr ""
+
+msgid "Test-recipient list"
+msgstr ""
+
+msgid "Addresses, besides a person's own login address, that a test email may be sent to. Only a hash and a masked form are stored, so an address cannot be read back; remove one and add it again to change it. Every change is audited."
+msgstr ""
+
+msgid "No address has been added yet."
+msgstr ""
+
+msgid "Add an address"
+msgstr ""
+
+msgid "Add to the list"
+msgstr ""
+
+msgid "The test-recipient list could not be changed. Please try again."
+msgstr ""
+
+msgid "The test-recipient list is full. Remove an address before adding another."
+msgstr ""
+
+msgid "Remove {recipient} from the test-recipient list? A test email can no longer be sent to it."
+msgstr ""
+
+msgid "That address is no longer on the list. Reload the page."
+msgstr ""
+
+msgid "{count} address on the list"
+msgid_plural "{count} addresses on the list"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Lead write screens (Issue #1166)
 msgid "A contact point to revoke is no longer part of this lead. Reload the page and try again."
 msgstr ""

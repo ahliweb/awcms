@@ -344,6 +344,11 @@ export const BOUNDED_BY_DESIGN: readonly {
     table: "awcms_sensitive_read_windows",
     reason:
       "Issue #978 / hr-payroll.md PS-18. At most ONE row per (tenant, actor, module, kind), by primary key, and a later window OVERWRITES the row in place rather than adding one: the ceiling is actors x registered sensitive-read kinds (a handful), never a function of how many reads happen. It is a working counter, not evidence - the evidence is the audit row the same call writes to `awcms_audit_events`, which has its own retention - and it holds no amount, no name and no record id, only a count. An age-based purge would be actively WRONG rather than merely unnecessary: `executionMode: 'generic'` deletes by age with no status predicate, so it would delete the counter of an actor who is reading RIGHT NOW, the next read would see no window and write a fresh opening audit row, and the coalescing that stops the log flooding would break exactly for the heaviest readers. The application role holds no DELETE on it (sql/224)."
+  },
+  {
+    table: "awcms_email_test_recipients",
+    reason:
+      "Issue #1627 / sql/490. Every row is AUTHORED by a holder of `email.test_recipients.manage` adding an address a test email may be sent to, never accumulated by traffic, and the route refuses a 26th row per tenant (a constant, counted under a per-tenant advisory lock so parallel adds cannot pass it): the ceiling is 25 times the number of tenants. A row is removed by the same person with a hard DELETE (audited, masked address only); the request role holds no UPDATE. It stores a hash and a masked form, never an address, and nothing in a request path or a job inserts one on its own. An age-based purge would be wrong: it would silently stop a deliberately allowed address from receiving a test."
   }
 ];
 

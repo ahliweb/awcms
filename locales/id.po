@@ -12080,6 +12080,43 @@ msgstr "Masukkan alamat email yang valid."
 msgid "Too many test emails were sent recently. Try again later."
 msgstr "Terlalu banyak email uji dikirim belakangan ini. Coba lagi nanti."
 
+msgid "The address was added to the test-recipient list."
+msgstr "Alamat ditambahkan ke daftar penerima uji."
+
+msgid "The address was removed from the test-recipient list."
+msgstr "Alamat dihapus dari daftar penerima uji."
+
+msgid "Test-recipient list"
+msgstr "Daftar penerima uji"
+
+msgid "Addresses, besides a person's own login address, that a test email may be sent to. Only a hash and a masked form are stored, so an address cannot be read back; remove one and add it again to change it. Every change is audited."
+msgstr "Alamat, selain alamat login seseorang sendiri, yang boleh menerima email uji. Hanya hash dan bentuk tersamar yang disimpan sehingga alamat tidak dapat dibaca kembali; hapus lalu tambahkan lagi untuk mengubahnya. Setiap perubahan diaudit."
+
+msgid "No address has been added yet."
+msgstr "Belum ada alamat yang ditambahkan."
+
+msgid "Add an address"
+msgstr "Tambah alamat"
+
+msgid "Add to the list"
+msgstr "Tambahkan ke daftar"
+
+msgid "The test-recipient list could not be changed. Please try again."
+msgstr "Daftar penerima uji tidak dapat diubah. Silakan coba lagi."
+
+msgid "The test-recipient list is full. Remove an address before adding another."
+msgstr "Daftar penerima uji penuh. Hapus satu alamat sebelum menambah yang lain."
+
+msgid "Remove {recipient} from the test-recipient list? A test email can no longer be sent to it."
+msgstr "Hapus {recipient} dari daftar penerima uji? Email uji tidak dapat lagi dikirim ke alamat itu."
+
+msgid "That address is no longer on the list. Reload the page."
+msgstr "Alamat itu tidak lagi ada di daftar. Muat ulang halaman."
+
+msgid "{count} address on the list"
+msgid_plural "{count} addresses on the list"
+msgstr[0] "{count} alamat di daftar"
+
 #. Lead write screens (Issue #1166)
 msgid "A contact point to revoke is no longer part of this lead. Reload the page and try again."
 msgstr "Titik kontak yang akan dicabut sudah bukan bagian dari prospek ini. Muat ulang halaman lalu coba lagi."
