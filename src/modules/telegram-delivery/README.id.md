@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2807c0c00523c5fc05d4a7f3f0d6bbfffd2bc7c6e60206e511882c1561d6ae05 -->
+<!-- i18n-source-hash: sha256:e1c71b83bed035f7ef4de63fb616575c80eeb6cef0e7ea4cc807410a43a9f77e -->
 
 # `telegram_delivery`
 
@@ -71,6 +71,10 @@ Dua pencarian lintas-tenant sempit yang dibutuhkan webhook tanpa sesi (kode ke t
 ## Retensi: `delegated`
 
 `bun run telegram:queue:purge` (berjalan **terlepas dari** `TELEGRAM_ENABLED`, untuk setiap tenant): mengedarluwarsakan pesan non-terminal yang melewati `expires_at` (independen dari dispatcher), mengakhiri binding pending yang melewati jendelanya, lalu menghapus hanya pesan **terminal** (14 hari setelah berhenti bergerak), attempt yang sudah habis, binding yang dicabut (90 hari, setelah tidak ada yang merujuknya) dan kode tautan (1 hari setelah kedaluwarsa). Jendela adalah setelan di dalam batas deskriptor. Legal hold melewati penghapusan. Binding hidup dan pesan yang menunggu tidak pernah dihapus job mana pun. Setiap tabel punya deskriptor `dataLifecycle` dan jawaban `subjectData` ADR-0094; penghapusan seseorang menimpa ciphertext dan hash dengan sentinel penghapusan (skema mengizinkannya), setelah itu binding tidak dapat didekripsi.
+
+## Progres real-time (Issue #1597, ADR-0178)
+
+`GET /api/v1/telegram/progress` (snapshot, fallback polling) dan `GET /api/v1/telegram/progress/stream` (SSE, diotorisasi ulang tiap tick) memproyeksikan `awcms_telegram_messages` sebagai topik `telegram.delivery.progress`, di bawah izin ketujuh `telegram_delivery.progress.read` (`sql/520`, terpisah dari `messages.read`). Frame membawa hitungan per status selama tujuh hari terakhir dan, per pesan yang berubah, hanya id, status dan waktunya: tidak pernah chat id (mentah, ciphertext, hash atau mask), binding, penerima, kunci atau variabel template, isi, id pesan provider, kode kegagalan atau teks galat. Antrean tidak punya business scope (tanpa kolom kantor, cabang atau scope), jadi tidak ada filter baris: pemegang izin melihat seluruh antrean tenant, persis yang sudah ditampilkan `messages.read`, dan tidak ada milik tenant lain. `sql/520` menambah dua indeks dan dua trigger wake-hint (hanya INSERT dan perubahan STATUS; mati kecuali `awcms.realtime_wake = 'on'`). Belum ada layar admin yang memakainya (`NOT_YET_SCREENED`).
 
 ## Permukaan admin
 

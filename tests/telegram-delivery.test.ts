@@ -1123,7 +1123,7 @@ describe("the module descriptor and the migrations", () => {
     "utf8"
   );
 
-  test("the six permissions are exactly the six seeded, and none is the unenforceable kind", () => {
+  test("the seven permissions are exactly the seven seeded, and none is the unenforceable kind", () => {
     const declared = (telegramDeliveryModule.permissions ?? []).map(
       (p) => `${p.activityCode}.${p.action}`
     );
@@ -1135,14 +1135,23 @@ describe("the module descriptor and the migrations", () => {
         "bindings.read",
         "bindings.revoke",
         "links.create",
-        "settings.configure"
+        "settings.configure",
+        // Issue #1597, ADR-0178: seeded by sql/520, not sql/218.
+        "progress.read"
       ].sort()
+    );
+
+    const progressSeed = readFileSync(
+      "sql/520_awcms_telegram_delivery_progress_stream.sql",
+      "utf8"
     );
 
     for (const key of declared) {
       const [activityCode, action] = key.split(".");
 
-      expect(permissionsSeed).toContain(`'${activityCode}', '${action}'`);
+      expect(permissionsSeed + progressSeed).toContain(
+        `'${activityCode}', '${action}'`
+      );
     }
   });
 
