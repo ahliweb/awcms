@@ -24,6 +24,7 @@
  * `withTenant`/`sql.begin` (ADR-0006).
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { parseRetryAfterClamped } from "../../../lib/integration/retry-after";
 import { withTimeout } from "../../../lib/integration/timeout";
 import {
@@ -238,6 +239,8 @@ export function createR2ObjectUploader(
         const now = new Date();
 
         breaker.recordFailure(now);
+        // Observability only (#1412): closed status class, never throws.
+        recordProviderHttpStatusClass(PROVIDER_KEY, response.status);
 
         const retryAfterMs =
           response.status === 429 || response.status === 503
