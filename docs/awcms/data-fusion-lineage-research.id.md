@@ -107,7 +107,7 @@ Tiap kontrol di atas butuh tes yang memerah saat kontrolnya dirusak (bukti mutas
 
 ## 8. Butir terbuka untuk pemilik
 
-1. Modul mana yang menjadi inang katalog (reporting vs modul baru)? Butuh ADR admisi; belum ada.
+1. Modul mana yang menjadi inang katalog (reporting vs modul baru)? Keputusan itu butuh ADR admisi. ADR tersebut belum ditulis.
 2. Anggaran latensi interaktif untuk query lineage (dibutuhkan aturan keputusan bagian 5).
 3. Apakah `classification` memakai kosakata yang sudah ada; tidak ditemukan di `sql/`.
 4. Tinjauan hukum atas purpose dan retensi menurut UU 27/2022 (halaman ada di peraturan.bpk.go.id; teks pasal tidak dibaca di sini: assumed, perlu verifikasi).
