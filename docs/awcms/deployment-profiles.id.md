@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:ac485a78217b623ca012ce5d0ce35b3d19d381cdae3b075db5f33164da74e746 -->
+<!-- i18n-source-hash: sha256:3a79505f424c5ae6d6c4ba33a1e9f30ee7f335fd304c3006e5e73bcc9ca44b2c -->
 
 # Deployment Profiles
 
