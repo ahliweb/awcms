@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 311   |
+| Migrations                          | 313   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
@@ -376,6 +376,8 @@
 | 309 | `sql/470_awcms_public_form_challenge_burns.sql`                        |
 | 310 | `sql/472_awcms_principal_passkeys.sql`                                 |
 | 311 | `sql/474_awcms_inbox_sla_daily_summaries.sql`                          |
+| 312 | `sql/478_awcms_channel_connection_external_subject.sql`                |
+| 313 | `sql/479_awcms_social_token_role.sql`                                  |
 
 ### Tables & Row-Level Security
 
@@ -674,7 +676,7 @@
 | ------------- | ---------- |
 | `(root)`      | 725        |
 | `e2e`         | 34         |
-| `integration` | 228        |
+| `integration` | 229        |
 | `unit`        | 2          |
 
 ### Routes
