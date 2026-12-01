@@ -1,4 +1,5 @@
 import { redactSensitiveAttributes } from "../../modules/_shared/redaction";
+import { currentWorkerId } from "../server/supervisor-status";
 import { safeErrorDetail } from "./error-sanitizer";
 
 /**
@@ -151,11 +152,18 @@ export function log(
   }
 
   const redactedContext = redactSensitiveAttributes(context);
+  // Issue #1506 (ADR-0172): on a supervised worker the line says which process
+  // wrote it. `currentWorkerId` accepts only a small decimal slot number, so
+  // the label cannot carry anything else; unset (the default count of 1) adds
+  // nothing and the line is byte-identical to before.
+  const workerId = currentWorkerId();
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level,
     message,
-    ...redactedContext
+    ...redactedContext,
+    // After the caller's context on purpose: process identity is not call-site data.
+    ...(workerId ? { processRole: "worker", workerId } : {})
   };
 
   console.log(JSON.stringify(entry));

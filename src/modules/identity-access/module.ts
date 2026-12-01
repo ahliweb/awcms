@@ -1355,6 +1355,63 @@ export const identityAccessModule = defineModule({
     }
   ],
   dataLifecycle: [
+    /**
+     * `awcms_public_form_challenge_burns` (sql/470) — Issue #1524, the shared
+     * single-use ledger of the public-form challenge seam. GLOBAL (no tenant,
+     * no RLS: it holds only a hash of a single-use token) and DELEGATED: the
+     * sweep is not a cron job but the seam's own bounded sweep, run after every
+     * successful claim (`sweepExpiredPublicFormChallengeBurns`), so the table
+     * stays within its live window plus one batch even on a deployment that
+     * schedules nothing. The generic engine skips global-scope descriptors, and
+     * it would delete by age alone, which is not what this table needs anyway.
+     */
+    {
+      key: "identity_access.public_form_challenge_burns",
+      tableName: "awcms_public_form_challenge_burns",
+      ownerModuleKey: "identity_access",
+      scope: "global",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 7,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "At most one row per presented challenge token on a provider that opts into the ledger, deleted by the seam's own sweep minutes after it expires (15 minutes): the live set is a quarter-hour of rate-limited pre-session traffic, nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A burned token is a one-way hash of a single-use value that expires in minutes. There is nothing to recover from it and nothing worth a second, longer-lived copy."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "No status to transition to and nothing to anonymize: the row is a hash and two instants. A database trigger refuses to delete a row before its expiry, so the sweep can only remove burns that no longer protect anything."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["expires_at"],
+          purpose:
+            "awcms_public_form_challenge_burns_expires_idx (sql/470) — the sweep's own path (WHERE expires_at <= now() ORDER BY expires_at LIMIT n), so it reads only the expired prefix."
+        }
+      ],
+      batchLimit: 50,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists. A restore can bring back burns that are past their expiry: the next claim's sweep removes them. A restored live burn keeps refusing its token, which is the safe direction.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef:
+          "src/lib/security/public-form-challenge-ledger.ts#sweepExpiredPublicFormChallengeBurns",
+        description:
+          "Deletes burns past their expiry, oldest first, in batches of 50, after every successful claim. No scheduled job: the sweep runs on the request path that grows the table, and a sweep failure is logged at warning, never silent."
+      }
+    },
     {
       key: "identity_access.password_reset_tokens",
       tableName: "awcms_password_reset_tokens",

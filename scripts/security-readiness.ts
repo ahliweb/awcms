@@ -702,7 +702,27 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // policy would object, there being no tenant column. The guard covers INSERT
   // only; its UPDATE is column-only since sql/415 (Issue #1364). Adding a category is a migration. `awcms_worker` keeps SELECT (the guard
   // trigger runs as the inserting role) and is keyed in `WORKER_ROLE_GRANTS`.
-  awcms_email_worker_categories: ["INSERT", "UPDATE", "DELETE"]
+  awcms_email_worker_categories: ["INSERT", "UPDATE", "DELETE"],
+  // The shared single-use burn ledger of the public-form challenge seam
+  // (Issue #1524, sql/470). Global and RLS-free: the burn key is independent of
+  // form and tenant by design, and a row is a hash and two database-clock
+  // instants, nothing about a person. SELECT (for `ON CONFLICT`), INSERT (the
+  // claim) and DELETE (the seam's bounded sweep, which a trigger confines to
+  // rows past their expiry) are kept; UPDATE is forbidden, so a burn is
+  // immutable once written and a writer cannot extend or shorten its window.
+  awcms_public_form_challenge_burns: ["UPDATE"]
+};
+
+/**
+ * Privileges `awcms_app` MUST hold on a global RLS-free table (the other
+ * direction of {@link GLOBAL_TABLE_FORBIDDEN_PRIVILEGES}), so a revoke that
+ * would break its one writer fails the check instead of the first request.
+ * Only tables whose writer is pinned here are listed; the rest keep the
+ * forbidden-privileges direction alone.
+ */
+export const GLOBAL_TABLE_REQUIRED_PRIVILEGES: Record<string, string[]> = {
+  // Claim (SELECT for ON CONFLICT, INSERT) and the seam's sweep (DELETE).
+  awcms_public_form_challenge_burns: ["SELECT", "INSERT", "DELETE"]
 };
 
 /**
@@ -880,6 +900,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_inbox_activity: ["SELECT", "INSERT"],
   awcms_inbox_tags: ["SELECT", "INSERT", "UPDATE"],
   awcms_inbox_sla_policies: ["SELECT", "INSERT", "UPDATE"],
+  // sql/474 (K19.12): the daily-summary idempotency key. The runtime reads,
+  // inserts and prunes it; a recorded day is never edited.
+  awcms_inbox_sla_summaries: ["SELECT", "INSERT", "DELETE"],
   // ADR-0126 / `sql/169`. NOT retired — the append-only stock ledger and its
   // low-stock signals. A finalised movement is corrected by a compensating
   // movement, never edited, so the runtime keeps exactly the two verbs posting
@@ -1425,6 +1448,29 @@ export async function checkRuntimeRoleGrants(
         const declared = forbiddenPrivileges[row.relname];
         const forbidden = declared ?? ALL_WRITE_PRIVILEGES;
         const excess = forbidden.filter((privilege) => privileges[privilege]);
+
+        // Beyond the four verbs (Issue #1524 review F2): an RLS-free table has no
+        // policy to claw anything back, and TRUNCATE ignores RLS anyway, so it
+        // must also hold NO TRUNCATE, TRIGGER or REFERENCES and no column-level
+        // INSERT/UPDATE/REFERENCES that the table-wide declaration does not
+        // already allow (`has_table_privilege` is false for a column grant).
+        if (row.trunc) excess.push("TRUNCATE");
+        if (row.trig) excess.push("TRIGGER");
+        if (row.refs) excess.push("REFERENCES");
+        if (row.col_refs && !row.refs) excess.push("column-level REFERENCES");
+        if (row.col_ins && !privileges.INSERT && forbidden.includes("INSERT"))
+          excess.push("column-level INSERT");
+        if (row.col_upd && !privileges.UPDATE && forbidden.includes("UPDATE"))
+          excess.push("column-level UPDATE");
+
+        // The other direction: privileges the table's one writer needs.
+        const required = GLOBAL_TABLE_REQUIRED_PRIVILEGES[row.relname] ?? [];
+
+        for (const privilege of required) {
+          if (!privileges[privilege]) {
+            underGranted.push(`${row.relname} (missing ${privilege})`);
+          }
+        }
 
         if (excess.length > 0) {
           overGranted.push(
@@ -2405,6 +2451,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   awcms_inbox_conversation_tags: {
     SELECT: ["tenant_id", "conversation_id", "created_at"]
+  },
+  // sql/474: the delegated descriptor's dry-run snapshot (tenant, cursor).
+  awcms_inbox_sla_summaries: {
+    SELECT: ["id", "tenant_id", "created_at"]
   },
   awcms_inbox_tags: { SELECT: ["id", "tenant_id", "created_at"] },
   // The projector resolves the policy that starts an SLA clock: its TERMS,
@@ -6168,6 +6218,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "keyed hash of a suppressed address; not a login secret",
   "awcms_email_test_recipients.recipient_hash":
     "the lookup hash of an allow-listed test recipient address, the same hash awcms_email_messages.to_address_hash and the suppression list use (sql/468); not a login secret",
+  "awcms_public_form_challenge_burns.burn_hash":
+    "SHA-256 of a provider key, a challenge id and a presented single-use token (sql/470): a one-way burn marker, not the token and not a login secret; only awcms_app holds any privilege on the table",
   "awcms_email_provider_events.recipient_hash":
     "the same lookup hash of a recipient address as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); not a login secret",
   "awcms_email_provider_events.link_hash":

@@ -5,7 +5,7 @@ description: Tambah/ubah string UI atau konten multi-bahasa AWCMS yang benar. Gu
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:d0bc1a0e49a91177bae59285b8dcb05cae93539b3842d3261858f84a1004d37b -->
+<!-- i18n-source-hash: sha256:7d06d26049b6747648ae1509171fee74e93633786d6d464d3c637b6503d0e217 -->
 
 # AWCMS — i18n (String UI & Konten Multi-bahasa)
 
@@ -32,6 +32,7 @@ Pakai `tx("konteks", "Order")` bila satu kata Inggris yang sama butuh dua terjem
 
 1. **Sisi server:** `const { t, tn, tx } = getTranslator(locale)` (`src/lib/i18n`), lalu `t("Kalimat Inggrisnya", { name })`. Placeholder hanya `{name}` — tidak ada `%s`/`%d`. Placeholder tanpa nilai padanan dibiarkan apa adanya, bukan dikosongkan.
 2. **Tambahkan pasangannya dengan tangan** ke `locales/en.po` **dan** `locales/id.po`. Tak ada yang perlu diekstrak; gerbang di bawah inilah yang memberitahu kalau kamu lupa.
+   Sebuah modul boleh memiliki string-nya sendiri dalam **fragmen**: `src/modules/<modul>/locales/en.po` dan `id.po` (#1460, epik #1356). `i18n:compile` menggabungkan berkas pusat dan semua fragmen ke `*.generated.ts` terurut yang sama, sehingga memindahkan entri di antara keduanya tidak mengubah apa pun di bundel. Fragmen tidak butuh header (yang mendeklarasikan `Language:` harus cocok dengan nama berkasnya); msgid yang dideklarasikan dua kali di mana pun (pusat + fragmen, atau dua modul), fragmen di direktori tanpa `module.ts`, atau berkas yang bukan `<locale-didukung>.po` menggagalkan gerbang. Deployment tanpa fragmen berperilaku persis seperti sebelumnya. Entri yang ada tetap di `locales/*.po` untuk saat ini; pindahkan hanya bersama tes yang me-grep berkas itu.
 3. **`bun run i18n:compile`** lalu commit `src/lib/i18n/catalogs/*.generated.ts` hasil regenerasi bersama berkas `.po`-nya. `i18n:catalog:check` mengompilasi ulang dan membandingkan byte, jadi berkas generated yang basi = gerbang merah, bukan perbedaan senyap.
 4. **Script klien tidak bisa menerjemahkan.** Katalognya modul server, dan mengirimkannya berarti mengirim kedua bahasa ke setiap browser. Kirim string yang sudah diterjemahkan sebagai atribut `data-*` — pola yang dipakai `AdminLayout.astro` untuk label busy tombol keluar, dan `ThemeToggle` untuk tiga label mode-nya.
 5. **Pesan per error code** saat ini dipetakan **per layar, inline** (`blog-ads.astro`, `blog-homepage.astro`). Tidak ada `translateErrorCode`/`buildClientErrorMessages` dan tidak ada `src/lib/i18n/error-messages.ts`, apa pun kata dokumen lama. Peta terpusat layak dibangun; sampai itu ada, ikuti pola lokalnya dan jaga konsistensi kalimatnya dengan tangan.

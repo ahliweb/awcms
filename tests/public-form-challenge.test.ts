@@ -46,6 +46,7 @@ import {
   findTestSolverRegistrations
 } from "../scripts/extension-points-check";
 import { invoke } from "./integration/harness";
+import { PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES } from "../src/lib/security/public-form-challenge-ledger";
 import { validatePublicFormChallengeProviderDeclarations } from "../src/modules/_shared/extension-point-declarations";
 import { listModules } from "../src/modules";
 import {
@@ -849,5 +850,220 @@ describe("the Turnstile descriptor stays light and the verifier is late-bound", 
       // Restore the real binding for the rest of the process.
       bindPublicFormChallengeVerifier(key, real);
     }
+  });
+});
+
+// --- the shared burn ledger (Issue #1524) -----------------------------------
+//
+// Pure: an in-memory ledger stands in for the database one (`sql/470`, proved
+// against PostgreSQL in `tests/integration/public-form-challenge-ledger.
+// integration.test.ts`). "Another replica" is `resetPublicFormChallengeForTests`
+// (the process-local burn is gone) with the SAME ledger.
+describe("shared burn ledger (sharedBurnLedger)", () => {
+  function memoryLedger() {
+    const seen = new Set<string>();
+    const calls: string[] = [];
+
+    return {
+      calls,
+      ledger: {
+        async claim(hash: string) {
+          calls.push(hash);
+
+          if (seen.has(hash)) return false;
+
+          seen.add(hash);
+          return true;
+        }
+      }
+    };
+  }
+
+  test("a provider that did not opt in never touches the ledger (default behaviour unchanged)", async () => {
+    const { ledger, calls } = memoryLedger();
+
+    expect(
+      await enforcePublicFormCaptcha(request(), "f", await solved("f"), {
+        burnLedger: ledger
+      })
+    ).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  test("an opted-in provider: a token burned on one replica is refused on another before verify", async () => {
+    fixture.sharedBurnLedger = true;
+    fixture.verify = async () => {
+      fixture.verifyCalls += 1;
+      return { ok: true };
+    };
+
+    const { ledger, calls } = memoryLedger();
+    const fields = { challengeToken: "shared" };
+    const options = { tenantId: TENANT_A, burnLedger: ledger };
+
+    expect(
+      await enforcePublicFormCaptcha(request(), "f", fields, options)
+    ).toBeNull();
+    expect(fixture.verifyCalls).toBe(1);
+
+    resetPublicFormChallengeForTests();
+
+    const replay = await enforcePublicFormCaptcha(
+      request(),
+      "f",
+      fields,
+      options
+    );
+
+    expect(replay?.status).toBe(400);
+    expect(fixture.verifyCalls).toBe(1);
+    // The ledger key is a SHA-256 hex digest: the token never reaches it.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(calls[0]).toBe(calls[1]);
+    expect(calls.join("")).not.toContain("shared");
+  });
+
+  test("a ledger that cannot answer refuses, uniformly, without asking the verifier", async () => {
+    fixture.sharedBurnLedger = true;
+
+    const broken = {
+      async claim(): Promise<boolean> {
+        throw new Error("db down canary-token");
+      }
+    };
+    const refused = await enforcePublicFormCaptcha(
+      request(),
+      "f",
+      await solved("f"),
+      { burnLedger: broken }
+    );
+    const wrongForm = await enforcePublicFormCaptcha(
+      request(),
+      "other",
+      await solved("f"),
+      { burnLedger: memoryLedger().ledger }
+    );
+
+    const refusedBody = await body(refused);
+    const wrongFormBody = await body(wrongForm);
+
+    expect(refused?.status).toBe(400);
+    // Only the second request reached the verifier; the broken ledger stopped
+    // the first before it.
+    expect(fixture.verifyCalls).toBe(1);
+    expect(JSON.stringify(refusedBody)).not.toContain("canary-token");
+    // Same words as any other refusal: a fault is no oracle.
+    expect(refusedBody).toEqual(wrongFormBody);
+  });
+
+  test("the cheap per-process burn still runs first: a local replay never reaches the ledger", async () => {
+    fixture.sharedBurnLedger = true;
+    fixture.verify = async () => ({ ok: true });
+
+    const { ledger, calls } = memoryLedger();
+    const fields = { challengeToken: "local" };
+    const options = { tenantId: TENANT_A, burnLedger: ledger };
+
+    await enforcePublicFormCaptcha(request(), "f", fields, options);
+    await enforcePublicFormCaptcha(request(), "f", fields, options);
+
+    expect(calls).toHaveLength(1);
+  });
+
+  test("the contract and the migration say what the seam does", () => {
+    const seam = readFileSync(
+      "src/lib/security/public-form-challenge.ts",
+      "utf8"
+    );
+    // Code lines only: the header comment explains why there is no tenant.
+    const sql = readFileSync(
+      "sql/470_awcms_public_form_challenge_burns.sql",
+      "utf8"
+    )
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+
+    // Claimed BEFORE verify, and only when the provider opted in.
+    expect(seam.indexOf("provider.sharedBurnLedger === true")).toBeGreaterThan(
+      -1
+    );
+    expect(seam.indexOf("provider.sharedBurnLedger === true")).toBeLessThan(
+      seam.indexOf("provider.verify({")
+    );
+    // The writer cannot UPDATE; the table is global and holds a hash only.
+    expect(sql).toContain(
+      "GRANT SELECT, INSERT, DELETE ON awcms_public_form_challenge_burns TO awcms_app"
+    );
+    expect(sql).not.toMatch(/tenant_id|ENABLE ROW LEVEL SECURITY/);
+  });
+
+  test("the burn window constant equals the interval in sql/470, and the provider obligations are written down", () => {
+    const sql = readFileSync(
+      "sql/470_awcms_public_form_challenge_burns.sql",
+      "utf8"
+    )
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+    const intervals = [...sql.matchAll(/interval '(\d+) minutes'/g)].map(
+      (match) => Number(match[1])
+    );
+
+    // The table default AND the trigger: every one is the exported constant.
+    expect(intervals.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(intervals)).toEqual(
+      new Set([PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES])
+    );
+
+    const contract = readFileSync(
+      "src/modules/_shared/public-form-challenge-contract.ts",
+      "utf8"
+    );
+
+    expect(contract).toContain("MUST refuse a token older than that window");
+    expect(contract).toContain("at least");
+    expect(contract).toContain("128 bits");
+    // The seam's per-process memory uses the same number.
+    expect(
+      readFileSync("src/lib/security/public-form-challenge.ts", "utf8")
+    ).toContain("PUBLIC_FORM_CHALLENGE_BURN_WINDOW_MINUTES * 60_000");
+  });
+
+  test("the claim and the sweep run under a database statement_timeout, and the sweep is not awaited", () => {
+    const source = readFileSync(
+      "src/lib/security/public-form-challenge-ledger.ts",
+      "utf8"
+    );
+
+    expect(source).toContain("set_config('statement_timeout'");
+    expect(source).toContain("startSweep(() =>");
+    expect(source).not.toMatch(/await\s+startSweep/);
+  });
+
+  test("no shipped provider opts into the ledger, Turnstile in particular", () => {
+    expect(turnstileChallengeProvider.sharedBurnLedger).toBeUndefined();
+
+    for (const module of listModules()) {
+      for (const provider of module.publicFormChallengeProviders ?? []) {
+        expect(provider.sharedBurnLedger).not.toBe(true);
+      }
+    }
+  });
+
+  test("a ledger that never answers refuses at the deadline without asking the verifier", async () => {
+    fixture.sharedBurnLedger = true;
+
+    const hanging = { claim: () => new Promise<boolean>(() => undefined) };
+    const refused = await enforcePublicFormCaptcha(
+      request(),
+      "f",
+      await solved("f"),
+      { burnLedger: hanging, ledgerTimeoutMs: 30 }
+    );
+
+    expect(refused?.status).toBe(400);
+    expect(fixture.verifyCalls).toBe(0);
   });
 });

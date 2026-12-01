@@ -6,6 +6,7 @@
 - Date: 2026-11-28
 - Status: PROPOSED research, pre-Gate 9. It does not supersede any ADR.
 - Related issues: #1543; #1544 and #1545 remain separate research issues.
+- Continued by: [`module-graph-reconciliation-specification.md`](module-graph-reconciliation-specification.md) — Specification that continues this proposal (#1543): measured reconciliation of declared and actual module graphs, gap proposal, fixture and metric design.
 - Evidence snapshot: `main` at commit `f19aa0a8b8e0` (2026-11-28), static reading only, not a tested checkout.
 - Document changeset: baseline blobs re-checked against the default branch, script names confirmed in `package.json`, references re-checked with unverifiable statements marked, Indonesian mirror added; all design items stay `proposed`.
 

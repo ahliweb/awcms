@@ -1155,9 +1155,14 @@ describe("S1 ships dark: nothing outside the pure module reaches it", () => {
         if (entry.isDirectory()) walk(path);
         else if (entry.isFile() && /\.(ts|astro|mts)$/.test(name)) {
           const rel = relative(root, path);
+          // An IMPORT of the module (static, dynamic or require), not any
+          // mention: the process-singleton registry names
+          // `webauthn-cose.ts#probed` as a string key without importing it.
           if (
             !own.has(rel) &&
-            /webauthn-(cbor|cose|verifier)/.test(readFileSync(path, "utf8"))
+            /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["'][^"']*webauthn-(?:cbor|cose|verifier)(?:\.[cm]?[jt]s)?["']/m.test(
+              readFileSync(path, "utf8")
+            )
           )
             importers.push(rel);
         }

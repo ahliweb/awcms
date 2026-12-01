@@ -105,6 +105,15 @@ export const omnichannelInboxModule = defineModule({
   name: "Omnichannel Inbox",
   version: "0.1.0",
   status: "active",
+  // Moved here from `APP_BUDGET_BYTES` (Issue #1461): 735 B for the list
+  // screen's live work-counts script (#1164) + 1,261 B for the eligible-assignee
+  // picker on the conversation screen (#1486). The effective APP budget is
+  // unchanged by the move.
+  clientAssetAllowance: {
+    appBytes: 1_996,
+    reason:
+      "Inbox list live work-counts script and the conversation screen's eligible-assignee picker (#1164, #1486)."
+  },
   description:
     "A tenant-scoped staff work queue over verified inbound envelopes (Issue #1164, ADR-0160, Accepted). A descriptor-declared consumer, run by the domain-event dispatcher as awcms_worker on column-level grants (never the assignee or the response stamps), projects awcms.telegram_engagement.interaction.received and awcms.website_engagement.submission.received / withdrawn into one conversation row per (source kind, opaque envelope reference): the account-scoped contact id or the submission id, the channel account and its business scope (brand), first/last inbound time and a customer state. Never a message body, a content reference, a sender address, a Telegram id, a name or media. awcms.telegram_engagement.consent.changed is projected but NOT subscribed (its dispatcher role may not write delivery rows): it is read back when a conversation is created and swept by the SLA job, which also re-applies website withdrawals a delivery missed. The projection is idempotent by value (a duplicate or replayed event has one effect; a customer-state change applies only if its event sequence is newer; a withdrawal is terminal) and can be rebuilt from the event log inside the retention window (365 days, the purge's only setting: there is no per-tenant override) without touching staff work state. Staff work state is authored: status (open, pending, resolved, closed; an unanswered inbound reopens a settled conversation), assignment with an append-only history, tags from a per-tenant catalogue, and first/next-response SLA in business minutes on a working calendar (IANA zone, weekday hours, holidays). Every write is optimistic-concurrency guarded; assignment and rebuild are idempotent and audited. Visibility follows channel_accounts' confinement rule: only a caller who is not scope-confined AND holds the route's permission on a tenant-wide grant sees everything (and may configure tags, the tenant default SLA policy and the rebuild); anyone else, including one whose confinement has not started yet, sees only conversations of the scopes they cover and never a tenant-wide one. An assignee must be an active user holding conversations.update tenant-wide and, if confined, an active assignment on the conversation's scope or an ancestor; the SLA job re-checks that (bounded, least recently checked first) and unassigns anyone who lost it, stamps breaches once and notifies only the assignee through the existing workflow_notification e-mail port. The inbox sends nothing to a customer and has no send facade; a reply goes through the arrival channel's own route.",
   dependencies: [
@@ -239,7 +248,7 @@ export const omnichannelInboxModule = defineModule({
       command: "bun run omnichannel-inbox:sla",
       schedule: { mode: "cron", expression: "*/5 * * * *", backlog: "bounded" },
       purpose:
-        "For every active tenant with the inbox on: apply the Telegram consent changes and website withdrawals of the last 48 hours that the projection has not applied yet, unassign assignees who are no longer eligible (deactivated, permission lost, confinement no longer covering the conversation), stamp SLA breaches once and notify each affected assignee through the e-mail outbox. Database-only: no provider call.",
+        "For every active tenant with the inbox on: apply the Telegram consent changes and website withdrawals of the last 48 hours that the projection has not applied yet, unassign assignees who are no longer eligible (deactivated, permission lost, confinement no longer covering the conversation), stamp SLA breaches once, notify each affected assignee and, once per tenant per UTC day, tell the people who may assign how many unassigned conversations are breached (counts only, within the scopes each covers) through the e-mail outbox. Database-only: no provider call.",
       recommendedSchedule: "Every five minutes via cron/systemd timer.",
       environmentNotes:
         'No-op when OMNICHANNEL_INBOX_ENABLED is not "true". Runs as awcms_app through DATABASE_URL (it reads role grants to decide eligibility and enqueues e-mail, which only the runtime role may do); it decrypts nothing. Safe offline: it never leaves the database.',
@@ -307,6 +316,17 @@ export const omnichannelInboxModule = defineModule({
       why: "At most twenty links per conversation, removed with it.",
       adopter:
         "cascade from the omnichannel_inbox.conversations generic purge (ON DELETE CASCADE, sql/382)"
+    }),
+    delegated({
+      key: "omnichannel_inbox.sla_summaries",
+      tableName: "awcms_inbox_sla_summaries",
+      cursorColumn: "created_at",
+      indexColumns: ["tenant_id", "created_at"],
+      indexPurpose:
+        "awcms_inbox_sla_summaries_created_at_idx (sql/474) -- the (tenant, cursor) composite the SLA job's own prune filters by.",
+      why: "One counts-only row per tenant per day; it is the idempotency key of the daily summary, not a record anyone must keep.",
+      adopter:
+        "omnichannel-inbox:sla prunes a tenant's rows older than 90 days each time it records a day (as awcms_app; sql/474)"
     }),
     delegated({
       key: "omnichannel_inbox.tags",

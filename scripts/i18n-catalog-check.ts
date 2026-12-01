@@ -34,11 +34,12 @@ import { join, relative } from "node:path";
 
 import {
   compileLocale,
+  loadLocaleSources,
   outputPathFor,
   poPathFor,
   CatalogCompileError
 } from "./i18n-compile";
-import { catalogKey, parsePo } from "../src/lib/i18n/po";
+import { catalogKey } from "../src/lib/i18n/po";
 import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
@@ -377,19 +378,20 @@ function describePlaceholders(names: readonly string[]): string {
 }
 
 function checkPlaceholderParity(locale: Locale, failures: Failure[]): void {
-  const parsed = parsePo(readFileSync(poPathFor(locale), "utf8"));
+  // Central file AND every module fragment: a placeholder dropped in a
+  // fragment is exactly as silent as one dropped in the central file.
+  for (const source of loadLocaleSources(locale))
+    for (const entry of source.parsed.entries) {
+      for (const mismatch of placeholderMismatches(entry)) {
+        const form =
+          entry.msgstr.length > 1 ? `msgstr[${mismatch.form}]` : "msgstr";
 
-  for (const entry of parsed.entries) {
-    for (const mismatch of placeholderMismatches(entry)) {
-      const form =
-        entry.msgstr.length > 1 ? `msgstr[${mismatch.form}]` : "msgstr";
-
-      failures.push({
-        kind: "placeholder mismatch",
-        detail: `locales/${locale}.po line ${entry.line}: ${form} of "${entry.msgid.slice(0, 60)}" carries ${describePlaceholders(mismatch.actual)} but the msgid declares ${describePlaceholders(mismatch.expected)}. A dropped placeholder loses the value silently; an invented one is printed verbatim.`
-      });
+        failures.push({
+          kind: "placeholder mismatch",
+          detail: `${source.label} line ${entry.line}: ${form} of "${entry.msgid.slice(0, 60)}" carries ${describePlaceholders(mismatch.actual)} but the msgid declares ${describePlaceholders(mismatch.expected)}. A dropped placeholder loses the value silently; an invented one is printed verbatim.`
+        });
+      }
     }
-  }
 }
 
 function main(): void {

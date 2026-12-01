@@ -74,6 +74,25 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   through the existing `workflow_notification` port (template
   `omnichannel_inbox.sla_breached`, variables `breachedCount` only; a missing
   template is a silent no-op).
+- **Daily summary of unassigned breaches** (K19.12, same job, its own
+  transaction per tenant): a conversation nobody holds breaches in silence, so
+  once per tenant per UTC day (first run at or after 01:00 UTC) the people who
+  hold `conversations.assign` tenant-wide are told, through the same port
+  (template `omnichannel_inbox.sla_unassigned_daily`, variable
+  `unassignedBreachedCount` only), how many open or pending, breached,
+  unassigned conversations there are **within the scopes they cover** (an
+  unconfined holder: all, including tenant-wide ones; a confined holder, whose
+  confinement must have started: only their scopes and ancestors, decided by
+  the same `assigneeEligibility` rules as assignment). A holder with a zero
+  count is told nothing. One row per (tenant, day) in
+  `awcms_inbox_sla_summaries` (`sql/474`, counts only) is the idempotency key,
+  written in the same transaction as the outbox rows under an advisory lock, so
+  a failed run retries and a concurrent run sends nothing. A missing template
+  queues nothing (the tenant's opt-in); the day is still recorded. Audited as
+  `sla_summary.produced` (counts and a `truncated` flag). Bounded: 500 scope
+  groups and 200 recipients per day. Rows older than 90 days are pruned by the
+  job itself. Still open on #1164: the operator screen, and the internal note
+  of K19.13 (deferred by decision).
 
 ## Access
 
@@ -168,6 +187,19 @@ a staff member is "you" or "another staff member".
 ## Realtime wake-up (sql/418)
 
 The `inbox.status.progress` stream (ADR-0154) is woken across instances by a row trigger on `awcms_inbox_conversations` that notifies `{tenant id, topic}` at commit (PostgreSQL LISTEN/NOTIFY, no new service). It ships OFF (database GUC `awcms.realtime_wake` plus `REALTIME_WAKE_HINT_ENABLED`; a NOTIFY commit costs throughput, measured). It only shortens the wait before a stream's next tick: the stream still re-authorizes and reads from its cursor, so a lost hint costs latency, never correctness. See `docs/awcms/realtime-progress-streams.md`.
+
+## Query-plan budget of the realtime reads (Issue #1595)
+
+The `inbox.status.progress` reads run once per tick per stream, so their cost is multiplied by the open streams. `tests/integration/omnichannel-inbox-status-plan-budget.integration.test.ts` runs the REAL exported functions (bound as the stream binds them, as the runtime role in tenant context) over `INBOX_PLAN_ROWS` conversations (default 50,000, three tenants 60/20/20, about 3% active) and measures what each touched with the transaction-local statistics counters (index tuples, heap tuples, buffer blocks of the table and all its indexes), never with `enable_seqscan = off`. Written budget, for the caller's tenant with `A` active (open/pending) rows:
+
+| Read                              | Index tuples | Heap tuples          | Blocks      | Measured (A = 910) |
+| --------------------------------- | ------------ | -------------------- | ----------- | ------------------ |
+| counts (unconfined and scoped)    | <= 2A        | <= A/10 (index-only) | <= A/8 + 30 | 910 / 0 / 24       |
+| head, snapshot recent             | <= 300       | <= 300               | <= 60       | 2-5 / 0 / 7-16     |
+| changes since a cursor (limit 50) | <= 400       | <= 400               | <= 80       | 52-128 / 0 / 9-17  |
+| cursor honourable                 | <= 10        | <= 10                | <= 30       | 1 / 0 / 6-15       |
+
+The cost of the counts follows the active work (`awcms_inbox_conversations_active_work_idx`), not the retention window; the changes read follows its page (`awcms_inbox_conversations_progress_idx`). Two controls drop each index and assert the budget is then exceeded (without the partial index the counts read scans the whole table: 50,000 heap tuples), so the budget is not vacuous. Lower `INBOX_PLAN_ROWS` to run it faster locally; the budget is stated relative to `A`, but the controls and the 300/400 ceilings assume at least a few thousand rows.
 
 ## Follow-ups
 

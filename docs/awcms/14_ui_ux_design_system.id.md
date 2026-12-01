@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:12ca2999ed49c78b524915fe7fd4216ff7558319f5218f0870b78f5f6fe99246 -->
+<!-- i18n-source-hash: sha256:745f2401421140ab5de55b542d3808ca69e48abcbd2dc3b0f343be53c7efb293 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -652,3 +652,16 @@ flowchart LR
 - Semua string melalui i18n; angka/mata uang/tanggal terformat lokal.
 - Data sensitif tampil ter-mask sesuai role.
 - Soft-deleted resource tidak muncul di list/search default; archive filter dan restore hanya muncul bila permission efektif mengizinkan.
+
+## Anggaran aset klien: jatah per-modul (Issue #1461)
+
+`build:asset-budget:check` menilai audiens APP (admin, auth, landing) terhadap `APP_BUDGET_BYTES` **ditambah** `clientAssetAllowance` yang dideklarasikan modul terdaftar pada deskriptornya (kontrak modul `4.11.0`):
+
+```ts
+clientAssetAllowance: {
+  appBytes: 5_360,
+  reason: "Skrip layar manajemen sumber: buat, ubah, jeda, rotasi ... (#1477)."
+}
+```
+
+Modul yang mengirim skrip layar mendeklarasikan sendiri ruangnya di sini alih-alih mengedit angka pusat, sehingga cabang paralel tidak lagi bertabrakan pada satu angka. Jatah hanya pernah **menambah** ruang, hanya untuk audiens APP, dan di bawah plafon pusat yang tidak bisa digeser deskriptor: paling banyak `MODULE_ASSET_ALLOWANCE_CEILING_BYTES` per modul dan `TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES` jika dijumlahkan. Angka non-bilangan-bulat, angka melebihi plafon, atau alasan yang kosong menggagalkan gerbang dan tidak dihitung; bila jumlahnya melewati plafon, tak satu pun jatah dihitung. Anggaran READER, FONT, dan per-berkas tidak terpengaruh. Deployment yang tidak mendeklarasikan apa pun dinilai oleh anggaran pusat saja.

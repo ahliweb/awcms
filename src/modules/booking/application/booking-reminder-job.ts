@@ -23,7 +23,8 @@
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   fetchActiveTenants,
-  iterateTenantsInBatches
+  iterateTenantsInBatches,
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import { BOOKING_REMINDER_RUN_BUDGET_MS } from "../domain/booking-reminder";
@@ -40,6 +41,7 @@ export type BookingReminderJobResult = {
   tenantsChecked: number;
   totals: Omit<ReminderPassResult, "count">;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
   aborted: boolean;
 };
 
@@ -67,6 +69,7 @@ export async function runBookingReminderDispatch(
       tenantsChecked: 0,
       totals: { ...ZERO_TOTALS },
       tenantsHitPassLimit: [],
+      failedTenants: [],
       aborted: false
     };
   }
@@ -100,6 +103,7 @@ export async function runBookingReminderDispatch(
       tenantsChecked: tenants.length,
       totals: { ...ZERO_TOTALS, enqueued: due },
       tenantsHitPassLimit: [],
+      failedTenants: [],
       aborted
     };
   }
@@ -139,6 +143,7 @@ export async function runBookingReminderDispatch(
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),
+    failedTenants: outcome.failedTenants,
     aborted: outcome.aborted
   };
 }

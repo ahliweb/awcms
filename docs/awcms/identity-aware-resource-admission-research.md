@@ -6,6 +6,7 @@
 - Date: 2026-11-28
 - Status: PROPOSED research, pre-Gate 9. Not an accepted ADR, not an implemented feature, not production evidence.
 - Related issue: #1541
+- Continued by: [`resource-admission-specification.md`](resource-admission-specification.md) — Specification and contract trace that continues this proposal (#1541): verified baseline, bucket dimensions, policy contract, scenario trace, rollout and owners.
 - Evidence snapshot: `main` at commit `f19aa0a8b8e0` (2026-11-28), static reading only.
 - Document changeset: references re-checked at takeover, unverifiable statements removed or marked, Indonesian mirror added; all design items stay `proposed`.
 

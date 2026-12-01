@@ -125,6 +125,24 @@ export type ModulePermissionDescriptor = {
 
 export type ModuleNavigationEntry = {
   labelKey: string;
+  /**
+   * The ENGLISH text rendered for this link, which is also its gettext msgid
+   * (`4.12.0`, Issue #1462).
+   *
+   * Until this field, every label lived in the central `SIDEBAR_LABELS` table of
+   * `module-management/domain/sidebar-menu.ts`, so each module that added a
+   * screen edited one shared file. A module may now declare its own label here.
+   * Both are read during the transition. The central table WINS when it has the
+   * key (a descriptor can add a label, never change one it does not own), and
+   * `tests/admin-navigation-registry.test.ts` fails when the two disagree, when
+   * two entries sharing a `labelKey` disagree, or when neither supplies one. The
+   * text must be declared in `locales/*.po` (or a module fragment, #1460):
+   * `tests/i18n-sidebar-labels.test.ts` reads descriptor labels too.
+   *
+   * The link's icon needs no new field: `icon` below already wins over the
+   * central default-icon table, and must name a glyph `ADMIN_ICON_PATHS` has.
+   */
+  label?: string;
   path: string;
   icon?: string;
   order?: number;
@@ -336,6 +354,27 @@ export type ModuleWhatsappTemplate = {
   providerTemplate?: { name: string; language: string };
 };
 
+/**
+ * A module's own share of the APP client-asset budget (`build:asset-budget:check`,
+ * Issue #1461, epic #1356). Before this, every module that shipped a screen
+ * script raised ONE number in `scripts/client-asset-budget.ts`, so parallel
+ * branches collided on it. The gate now sums the allowances of the registered
+ * modules on top of the central `APP_BUDGET_BYTES`.
+ *
+ * This only ever ADDS room, and only for the APP audience, under central
+ * ceilings the descriptor cannot move: each allowance is capped
+ * (`MODULE_ASSET_ALLOWANCE_CEILING_BYTES`), their sum is capped
+ * (`TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES`), and the reader, font and
+ * per-file budgets are not affected at all. Omitting it means "no allowance",
+ * which every existing descriptor already meant.
+ */
+export type ModuleClientAssetAllowance = {
+  /** Bytes of `_astro/*` weight this module's screens may add. Positive integer. */
+  appBytes: number;
+  /** What the weight bought (which screen/feature); reviewed with the number. */
+  reason: string;
+};
+
 export type ModuleDescriptor = {
   key: string;
   name: string;
@@ -363,6 +402,11 @@ export type ModuleDescriptor = {
    */
   capabilities?: ModuleCapabilityContract;
   maintainers?: string[];
+  /**
+   * Client-asset weight this module's admin/auth screens add to the APP budget
+   * (`4.11.0`, Issue #1461) — see `ModuleClientAssetAllowance`.
+   */
+  clientAssetAllowance?: ModuleClientAssetAllowance;
   /**
    * This module stores, computes or notifies about PAYROLL data: pay, payslips,
    * commission statements, compensation (`4.4.0`, Issue #965, ADR-0140).
@@ -1491,6 +1535,28 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.12.0` (Issue #1462) — added the optional `ModuleNavigationEntry.label`
+ * (the English text and msgid of the sidebar link). MINOR: purely additive;
+ * omitting it means "the label comes from the central `SIDEBAR_LABELS` table",
+ * which every existing entry meant. Numbers 4.9.0/4.10.0 are held by open PRs
+ * #1525/#1582 and 4.11.0 by #1603 (#1461).
+
+ * `4.11.0` (Issue #1461) — added the optional
+ * `ModuleDescriptor.clientAssetAllowance` field plus the
+ * `ModuleClientAssetAllowance` type. MINOR: purely additive; omitting it means
+ * "no allowance", which every existing descriptor meant. The client-asset gate
+ * sums the registered modules' allowances onto `APP_BUDGET_BYTES` under central
+ * per-module and total ceilings, so a module that ships a screen script no
+ * longer edits the one global figure.
+ *
+ * `4.10.0` (Issue #1524) — added the optional
+ * `ModulePublicFormChallengeProvider.sharedBurnLedger`. MINOR: purely additive,
+ * and unset means what every provider already meant (no database ledger). A
+ * provider whose own `verify` does not refuse a second use of a token declares
+ * it, and the seam also claims each presented token in the shared burn ledger
+ * (`sql/470`) before `verify`, so a token burned on one replica is refused on
+ * another.
+ *
  * `4.9.0` (Issue #1353) — added the optional
  * `ModuleDescriptor.publicFormChallengeForms` field
  * (`ModulePublicFormChallengeForm`) and the optional
@@ -1526,7 +1592,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.9.0";
+export const MODULE_CONTRACT_VERSION = "4.12.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

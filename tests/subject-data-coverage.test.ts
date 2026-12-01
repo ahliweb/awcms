@@ -427,6 +427,10 @@ describe("the contract version records the addition", () => {
     // one-hop path to the subject through a parent row. Optional, so MINOR.
     // 4.7.0 (ADR-0164) adds `emailTemplateCategories` and `whatsappTemplates`;
     // likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.9.0");
+    // 4.10.0 (Issue #1524) adds `ModulePublicFormChallengeProvider.sharedBurnLedger`;
+    // likewise nothing here.
+    // 4.11.0 (Issue #1461) adds `clientAssetAllowance`; likewise nothing here.
+    // 4.12.0 (Issue #1462) adds `ModuleNavigationEntry.label`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.12.0");
   });
 });
