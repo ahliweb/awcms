@@ -53,7 +53,7 @@ Identifier hashes (`email_hash`, `phone_hash`) written before the transition sta
 
 ## Open decisions (owner)
 
-- **Source-token rotation grace window (Issue #1477).** Today a rotation stops the old token **at once** (fail closed; pinned by the "rotated-away token" case in `tests/integration/website-engagement-database.integration.test.ts`). Whether to allow an overlap of N minutes so a website can be redeployed without refusing submissions is the owner's decision: **none** versus **N minutes** (and, if N, the value and whether it is per tenant). Until it is taken nothing implements a grace window: an overlap keeps a superseded bearer secret valid and so widens the window a leaked token is usable.
+- **Source-token rotation grace window (Issue #1477): decided by the owner on 2026-12-01: no grace window.** Today a rotation stops the old token **at once** (fail closed; pinned by the "rotated-away token" case in `tests/integration/website-engagement-database.integration.test.ts`). The owner chose **none** over **N minutes**: an overlap keeps a superseded bearer secret valid and so widens the window in which a leaked token is usable, which is why **N minutes** was rejected. Nothing implements a grace window.
 - **DPIA and consent copy sign-off** are human decisions and are not made here.
 
 ## Residual risks
@@ -64,8 +64,8 @@ Identifier hashes (`email_hash`, `phone_hash`) written before the transition sta
 - Attribution fields are a closed charset but cannot prove a value is not personal.
 - A double-click on a challenged form can fail the second (single-use) challenge.
 - Audit items L3, L5 and the informational findings are accepted as recorded in the audit report and are not addressed in this slice.
-- No public withdrawal channel, no server-to-server mode, no rotation grace window, no rate limit specific to the reveal (a stolen operator session could read submissions one by one, every read audited), and no date-range filter (the list API has none; the screen filters by source, kind and status). The sources list is the API's bounded list of 200.
+- No public withdrawal channel, no server-to-server mode, no rotation grace window (owner decision, 2026-12-01), no rate limit specific to the reveal (a stolen operator session could read submissions one by one, every read audited), and no date-range filter (the list API has none; the screen filters by source, kind and status). The sources list is the API's bounded list of 200.
 
-## Open decision: rotation grace window (Issue #1477)
+## Decision: rotation grace window (Issue #1477)
 
-Rotating a token has **no grace window**: the old token stops working the moment the rotation commits (fail closed), and the screen's confirmation says so. A website that has not yet been given the new token refuses every submission until it is. Whether to allow a short overlap (two valid tokens for a bounded time, which widens the window in which a leaked token still works and needs a second hash column and its own expiry) is **left to the owner**; until it is decided the default stays fail-closed. The host picker offers only this tenant's live domains and only to a caller holding `sources.manage`; it lists hostnames and never a verification token.
+The owner decided on 2026-12-01: **no grace window**. Rotating a token stops the old token **the moment the rotation commits** (fail closed), and the screen's confirmation says so. A website that has not yet been given the new token refuses every submission until it is. The owner chose this over a short overlap of **N minutes** (two valid tokens for a bounded time), because an overlap keeps a superseded bearer secret valid and widens the window in which a leaked token still works; an overlap would also need a second hash column and its own expiry. Nothing implements a grace window. The host picker offers only this tenant's live domains and only to a caller holding `sources.manage`; it lists hostnames and never a verification token.
