@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:9b44a32eef49380cb3df455ab9a27650a9492f9eab03a309dd5b68be22e77dd5 -->
+<!-- i18n-source-hash: sha256:32fa00b186fd4fe38dfdd1304a5cb5832201b5af277064d270b8c6b9cd6719fa -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -426,8 +426,25 @@ titik), jadi baca bentuknya, bukan angka mutlaknya.
   (p50 27,8 ms) ke 0% (p50 3,3 ms); 450 tampilan/dtk dari 36% ke 11% 5xx.
 - **Tampilan publik yang ditolak kini `503` + `Retry-After`**, bukan `500`, pada
   rute blog dan `/search`.
-- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307, dua
-  transaksi per tampilan) dan menjalankan lebih dari satu proses per node. 2.000
+- **Dua transaksi per tampilan: digabung (Issue #1632).** Kelima rute tampilan
+  HTML (`/blog/{tenant}`, post, kategori, tag, halaman statis) dulu melakukan
+  pencarian `awcms_tenants` autocommit pada checkout pool-nya sendiri, di luar
+  gerbang work-class dan circuit breaker, lalu transaksi `withTenantOrThrow`
+  kedua. `withTenantByCodeOrThrow` kini menjadikan pencarian itu pernyataan
+  pertama dari satu transaksi dan mengikat `app.current_tenant_id` pada
+  pernyataan yang sama, sehingga konteks tempat `fn` berjalan identik. Tenant
+  tak dikenal dan nonaktif tetap satu 404 generik. Efeknya diukur dengan
+  harness, bukan di sini: lihat `docs/awcms/load-testing.md` "Comparing two
+  runs".
+- **307 locale disengaja, tidak dihapus.** Ia hanya terjadi untuk URL TANPA
+  prefiks pada permukaan berprefiks locale (`/blog/{tenant}`,
+  `/blog/{tenant}/{slug}`, ...); tautan dalam halaman, canonical, hreflang,
+  sitemap, dan feed kita sudah menyebut URL berprefiks, sehingga navigasi
+  normal tidak membayarnya. Menghapus lompatan untuk URL tanpa prefiks berarti
+  melayaninya langsung, yaitu keputusan tentang ADR-0098 (kunci cache membawa
+  locale di path), bukan penyetelan performa; diserahkan ke pemilik.
+- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307 untuk URL
+  tanpa prefiks) dan menjalankan lebih dari satu proses per node. 2.000
   rps per node 2 vCPU milik ADR-0161 tak tercapai tanpa cache dengan satu thread;
   ia butuh edge cache atau proses kedua, yang merupakan keputusan arsitektur dan
   tidak diambil di sini.
