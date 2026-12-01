@@ -49,10 +49,8 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "blog_content.internal_links.preview",
   "blog_content.internal_links.read",
 
-  // comments (3)
-  "comments.moderation.delete",
-  "comments.settings.read",
-  "comments.settings.update",
+  // comments (3) and form_drafts (2) — moved onto their own descriptors
+  // (`screensPending`, Issue #1463); this gate reads both sources.
 
   // email (4) — `email.message.read` and `.cancel` left this list in Issue
   // #1162, when `/admin/email-queue` landed.
@@ -60,10 +58,6 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "email.template.delete",
   "email.template.restore",
   "email.template.update",
-
-  // form_drafts (2)
-  "form_drafts.draft.create",
-  "form_drafts.draft.update",
 
   // identity_access (3)
   "identity_access.sso_providers.create",

@@ -65,6 +65,17 @@ export const formDraftsModule = defineModule({
       requiredPermission: "form_drafts.draft.read"
     }
   ],
+  screensPending: [
+    {
+      permission: "form_drafts.draft.create",
+      reason:
+        "no screen creates a draft; drafts are written by the forms that own them"
+    },
+    {
+      permission: "form_drafts.draft.update",
+      reason: "no screen edits or submits a draft; the owning form does"
+    }
+  ],
   permissions: FORM_DRAFT_PERMISSIONS.map((permission) => ({
     activityCode: permission.activityCode,
     action: permission.action,

@@ -123,6 +123,20 @@ export type ModulePermissionDescriptor = {
   requiresMfaEnrolment?: boolean;
 };
 
+/**
+ * One permission of THIS module that has no admin screen yet (`4.13.0`, Issue
+ * #1463). The descriptor-side twin of an entry in
+ * `scripts/admin-screen-coverage-ledger.ts`: "nobody has built it", never "an
+ * operator should not". The shrink-only rule is the same gate's: once a screen
+ * claims the permission the declaration turns the gate RED until deleted.
+ */
+export type ModuleScreenPending = {
+  /** Full `module.activity.action` key; MUST belong to the declaring module. */
+  permission: string;
+  /** Why no screen exists yet. Required and non-blank. */
+  reason: string;
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -388,6 +402,15 @@ export type ModuleDescriptor = {
   isCore?: boolean;
   permissions?: ModulePermissionDescriptor[];
   navigation?: ModuleNavigationEntry[];
+  /**
+   * Permissions of this module with no admin screen yet (`4.13.0`, Issue #1463).
+   * Read by `admin:screen-coverage:check` together with the central
+   * `NOT_YET_SCREENED` ledger. Under a central ceiling: a descriptor can only
+   * name its OWN, DECLARED permissions, cannot touch `DELIBERATELY_UNSCREENED`
+   * (decisions stay central), and cannot duplicate a central entry. Omitting it
+   * changes nothing.
+   */
+  screensPending?: ModuleScreenPending[];
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1535,6 +1558,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.13.0` (Issue #1463) — added the optional `ModuleDescriptor.screensPending`
+ * (`{ permission, reason }[]`), the descriptor-side half of the admin
+ * screen-coverage ledger. MINOR: purely additive; omitting it means "the central
+ * `NOT_YET_SCREENED` ledger decides", which every existing module meant.
+ *
  * `4.12.0` (Issue #1462) — added the optional `ModuleNavigationEntry.label`
  * (the English text and msgid of the sidebar link). MINOR: purely additive;
  * omitting it means "the label comes from the central `SIDEBAR_LABELS` table",
@@ -1592,7 +1620,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.12.0";
+export const MODULE_CONTRACT_VERSION = "4.13.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
