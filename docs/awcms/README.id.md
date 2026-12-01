@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1ee0852779998970ce811002d92481d13705f973f51fce2e438792483e903ecd -->
+<!-- i18n-source-hash: sha256:156926afe5d58a250b06d27578c7ff20a54e8e1fb2bf0166921850559b617a52 -->
 
 # Paket Dokumen Teknis AWCMS
 
@@ -254,6 +254,8 @@ Lihat juga [`AGENTS.md`](../../AGENTS.md) untuk alur kerja wajib setiap task, da
 ## Fondasi omnichannel (desain, Diterima)
 
 [**Paket kesiapan fondasi omnichannel v1**](omnichannel-foundation.id.md) menyertai [ADR-0148](../adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) (Issue [#1139](https://github.com/ahliweb/awcms/issues/1139)): pembagian lima kapabilitas, kamus data logis, matriks kapabilitas provider (fail-closed per akun), semantik multi-pengirim, model ancaman, pembacaan kepatuhan, garis besar kontrak, rollout, dan matriks tes. **Hanya desain**: belum ada modul, tabel, rute, atau konektor.
+
+[**Bukti gerbang S1 passkey (G1 sampai G7)**](passkey-s1-gate-evidence.id.md) mencatat, per gerbang A10 [ADR-0168](../adr/0168-passkeys-webauthn-are-a-principal-owned-phishing-resistant-factor-that-yields-aal2-with-self-implemented-attestation-none-verification.id.md), status dan bukti yang dapat diverifikasi untuk verifier passkey murni (PR #1456), prasyarat S3 dari audit keamanan, dan apa yang harus dilaporkan pemilik untuk menutup G3 (belum terpenuhi).
 
 ## Penerbitan sosial (fondasi terimplementasi, tanpa konektor)
 
