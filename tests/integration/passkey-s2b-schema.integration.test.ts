@@ -816,7 +816,9 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
       )
     ).toContain("permission denied");
 
-    const deleted = await asWorker(async (tx) => {
+    // Since sql/550 (Issue #1608) the worker may delete only a challenge that
+    // expired more than a day ago: the live one above is visible but refused.
+    const refused = await asWorker(async (tx) => {
       const seen = (await tx`
         SELECT id, tenant_id, expires_at FROM awcms_passkey_challenges WHERE id = ${id}
       `) as unknown[];
@@ -826,6 +828,30 @@ describeIt("ADR-0168 S2b — passkey credential and challenge tables", () => {
         DELETE FROM awcms_passkey_challenges WHERE id = ${id} RETURNING id
       `) as unknown[];
     });
+    expect(refused).toHaveLength(0);
+
+    // An expired-two-days-ago row (seeded past the INSERT guard, as in the
+    // expired-challenge test above) is the one the purge may remove.
+    const old = await getAdminSql().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      const rows = (await tx`
+        INSERT INTO awcms_passkey_challenges
+          (tenant_id, identity_id, session_id, purpose, challenge_hash,
+           created_at, expires_at)
+        VALUES (${TENANT}, ${person.identityId}, ${sessionId}, 'step_up',
+                ${randomBytes(32)}, now() - interval '2 days 10 minutes',
+                now() - interval '2 days 5 minutes')
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+    const deleted = await asWorker(
+      async (tx) =>
+        (await tx`
+          DELETE FROM awcms_passkey_challenges WHERE id = ${old} RETURNING id
+        `) as unknown[]
+    );
     expect(deleted).toHaveLength(1);
   });
 
