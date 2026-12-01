@@ -28,6 +28,7 @@
  * blocked chat) is a message outcome, not provider ill-health.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { withTimeout } from "../../../lib/integration/timeout";
 import { TELEGRAM_CIRCUIT_BREAKER_KEY } from "../domain/telegram-constants";
 import type {
@@ -215,6 +216,11 @@ export function createTelegramBotProvider(
             failureCode: "network_error"
           };
         }
+
+        recordProviderHttpStatusClass(
+          TELEGRAM_CIRCUIT_BREAKER_KEY,
+          response.status
+        );
 
         const body = readBody(response.body);
 
