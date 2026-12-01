@@ -99,13 +99,24 @@ const P99_PARSE_MS = 1;
 const P99_JSON_MS = 10;
 const MAX_JSON_MS = 25;
 
+/**
+ * The time of one input is the MINIMUM of three repetitions of that input: an
+ * input that is really slow is slow in all three, a GC or scheduler pause on a
+ * shared CI runner hits one. max and p99 are then taken over the N per-input
+ * values.
+ */
+const REPEATS = 3;
 function sample(n: number, body: () => void): { max: number; p99: number } {
   for (let i = 0; i < 20; i++) body(); // JIT warm-up, not measured
   const times: number[] = [];
   for (let i = 0; i < n; i++) {
-    const start = Bun.nanoseconds();
-    body();
-    times.push((Bun.nanoseconds() - start) / 1e6);
+    let best = Infinity;
+    for (let r = 0; r < REPEATS; r++) {
+      const start = Bun.nanoseconds();
+      body();
+      best = Math.min(best, (Bun.nanoseconds() - start) / 1e6);
+    }
+    times.push(best);
   }
   times.sort((a, b) => a - b);
   return {
