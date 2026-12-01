@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1b73267734152673a3ffd39fdbcbcb0a2e244a7b2f9959ca7af1fa6e383946c3 -->
+<!-- i18n-source-hash: sha256:e9f5dad634e6af7a0ca98e399a5def03095e4efdac5879be64c807749b6a7bab -->
 
 # `crm_leads`
 
@@ -63,7 +63,7 @@
 - Penyapuan retensi (O4): tabel menjawab `BOUNDED_BY_DESIGN` dengan tindak lanjut ini disebut, karena purge `generic` berbasis umur akan menghapus lead terkonversi dan tidak bisa menghormati anak-anak append-only.
 - Job rekey titik kontak. Tidak dibangun di irisan ini karena tidak ringkas di sini: `awcms_worker` sengaja TIDAK punya grant pada tabel-tabel ini, sehingga job memerlukan migrasi grant worker per kolom ditambah deklarasi security-readiness, dan trigger `sql/344` melarang mengedit nilai kontak hidup, sehingga trigger perlu izin rekey; itu perubahan tersendiri yang ditinjau (pola `telegram:chat:rekey` / `channel-accounts:secrets:rekey`). Sampai ada, hanya TAMBAHKAN kunci ke salah satu ring.
 - EKSPOR subjek data prospek (ADR-0153 T-P1): penghapusan sudah dibangun (`/anonymize`); ekspor data milik lead dengan sel yang dinetralkan dari formula belum, dan datang bersama pekerjaan ekspor CSV.
-- `website_engagement` (ADR-0155) masih memakai satu ring untuk enkripsi dan HMAC; audit independen PR ini menemukan masalah ADR-0137 bagian 3 yang sama di sana. Tidak diubah di sini (modul lain); dicatat untuk perubahannya sendiri.
+- `website_engagement` (ADR-0155): audit independen PR ini menemukan bahwa modul itu memakai satu ring untuk enkripsi dan HMAC (masalah ADR-0137 bagian 3). Sudah diselesaikan di modul itu oleh Issue #1262, yang memisahkannya menjadi `WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS` dan `WEBSITE_ENGAGEMENT_HASH_KEYS`; tidak ada sisa untuk modul ini.
 - Intake kredensial mesin (`api` oleh integrasi tanpa orang) dan akses terbatas pemilik atau scope (semua permission berlaku se-tenant hari ini; business scope pada pipeline adalah referensi opak, belum fakta ABAC).
 
 ## Untuk adapter: tanpa data pribadi di referensi
