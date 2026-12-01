@@ -136,6 +136,11 @@ export const OTHER_SESSION_NAMERS: readonly SessionReaderEntry[] = [
     file: "src/pages/api/v1/auth/logout.ts",
     reason: "Single-session REVOKE, same reasoning as the bulk one."
   },
+  {
+    file: "src/modules/identity-access/application/lockout-containment.ts",
+    reason:
+      "Lockout REVOKE (#1641). Writes `revoked_at` on the locked identity's sessions in one tenant and does not filter on the epoch, for the bulk revoke's reason: the same statement that locks also advanced the epoch, so every row it stamps is already dead by epoch and must still be markable revoked."
+  },
   // The delegated-access store and its expiry job are deliberately ABSENT. Both
   // revoke sessions, but neither names the table in code: the store goes through
   // `revokeAllSessionsForIdentity`, and the sweep goes through sql/142's

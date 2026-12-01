@@ -198,23 +198,43 @@ export async function ensurePrincipalForEmail(
  * clears it (`clearPrincipalLockout`). That is the identity counter's behaviour
  * preserved exactly, and it differs from `mfa.ts` on purpose — the same
  * asymmetry that file already documents.
+ *
+ * ## A lock ends the person's live sessions everywhere (#1641)
+ *
+ * The failure that LOCKS the principal also advances `credential_epoch`, in the
+ * same statement, so every session minted before the lock is refused by every
+ * session reader in every tenant (`session-credential-epoch.ts`) — exactly the
+ * mechanism a password reset uses to reach tenants its transaction cannot see.
+ * Before this, "the account is locked" blocked new logins and left a stolen
+ * live session working (S3 of #1531). Same expression as the lock itself, so
+ * the two cannot disagree and K concurrent failures need no extra coordination:
+ * each one is serialized on this row.
+ *
+ * Do NOT call this directly from a route: `countLoginFailure`
+ * (`lockout-containment.ts`) is the caller, and it adds the per-tenant
+ * revocation and audit entry this store cannot write.
  */
 export async function recordPrincipalLoginFailure(
   tx: Bun.SQL,
   principalId: string,
   maxFailedAttempts: number,
-  lockoutCandidateAt: Date | null
-): Promise<void> {
-  await tx`
+  lockoutCandidateAt: Date
+): Promise<{ lockedOut: boolean }> {
+  // Kept compact on purpose: `identity:principal-access:check` reads a bounded
+  // window after the table name and must find the `WHERE id =` key inside it.
+  const rows = (await tx`
     UPDATE awcms_principals
     SET failed_login_count = failed_login_count + 1,
-        locked_until =
-          CASE WHEN failed_login_count + 1 >= ${maxFailedAttempts}
-               THEN ${lockoutCandidateAt}
-               ELSE locked_until END,
+        locked_until = CASE WHEN failed_login_count + 1 >= ${maxFailedAttempts}
+          THEN ${lockoutCandidateAt} ELSE locked_until END,
+        credential_epoch = credential_epoch
+          + (failed_login_count + 1 >= ${maxFailedAttempts})::int,
         updated_at = now()
     WHERE id = ${principalId}
-  `;
+    RETURNING failed_login_count >= ${maxFailedAttempts} AS locked_out
+  `) as { locked_out: boolean }[];
+
+  return { lockedOut: rows[0]?.locked_out === true };
 }
 
 /**

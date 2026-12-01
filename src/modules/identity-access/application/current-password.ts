@@ -28,11 +28,11 @@
  */
 import { verifyPassword } from "../../../lib/auth/password";
 import { resolveLoginPolicyConfig } from "./login-policy";
+import { countLoginFailure } from "./lockout-containment";
 import {
   findPrincipalByEmail,
   findPrincipalById,
-  loadPrincipalSecret,
-  recordPrincipalLoginFailure
+  loadPrincipalSecret
 } from "./principal-store";
 
 export type CurrentPasswordResult =
@@ -99,12 +99,21 @@ export async function verifyCurrentPassword(
   if (principal && input.countFailure !== false) {
     const policy = resolveLoginPolicyConfig();
 
-    await recordPrincipalLoginFailure(
-      tx,
-      principal.id,
-      policy.maxFailedAttempts,
-      new Date(input.now.getTime() + policy.lockoutMinutes * 60_000)
-    );
+    // #1641 — a lock reached here ends the person's sessions too, INCLUDING
+    // the one making this request: a session guessing the password it did not
+    // come with is the case this exists for.
+    await countLoginFailure(tx, {
+      principalId: principal.id,
+      maxFailedAttempts: policy.maxFailedAttempts,
+      lockoutCandidateAt: new Date(
+        input.now.getTime() + policy.lockoutMinutes * 60_000
+      ),
+      tenant: {
+        tenantId: input.tenantId,
+        identityId: input.identityId,
+        now: input.now
+      }
+    });
   }
 
   return { outcome: "invalid", principalId: principal?.id ?? null };
