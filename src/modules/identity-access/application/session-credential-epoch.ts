@@ -53,6 +53,8 @@
  * into SQL by hand is the one thing this codebase does not do anywhere else.
  */
 
+import { resolveSessionIdlePolicy } from "./session-idle-policy";
+
 /**
  * A SQL comment carried by every fragment in this file, and it earns its place
  * twice.
@@ -89,14 +91,28 @@ export const SESSION_EPOCH_FRAGMENT_MARKER =
  *  - the session predates sql/144 and its stamp is NULL — read as 0, so the
  *    first credential change after deployment leaves it behind and kills it.
  *
+ * ## And the session has not been idle too long (#1642)
+ *
+ * The same fragment refuses a row whose `last_seen_at` (sql/484) is older than
+ * the inactivity bound for its `assurance_level` (`session-idle-policy.ts`:
+ * default 1 h at aal2, 12 h at aal1). Put HERE, rather than as a second
+ * fragment, for this file's own reason: every live-session reader already
+ * embeds this one and a gate fails the build for one that does not, so the
+ * idle bound reaches all of them at once and a future reader cannot miss it.
+ * Both sides use the DATABASE clock (`now()`, the transaction start), because
+ * the stamp is written with it too. Any assurance level other than `aal1` gets
+ * the stricter `aal2` bound.
+ *
  * `NOT EXISTS` rather than a JOIN because it must not multiply the outer row,
  * must not require the outer query to project the epoch, and must be safe to
  * drop into a `WHERE` that already has an `ORDER BY`/`RETURNING` after it.
  */
 export function sessionCredentialCurrent(tx: Bun.SQL) {
+  const idle = resolveSessionIdlePolicy();
+
   return tx`
     /* awcms:fragment session-credential-epoch */
-    NOT EXISTS (
+    (NOT EXISTS (
       SELECT 1
       FROM awcms_identities ci
       JOIN awcms_principals cp ON cp.id = ci.principal_id
@@ -104,6 +120,10 @@ export function sessionCredentialCurrent(tx: Bun.SQL) {
         AND ci.tenant_id = s.tenant_id
         AND cp.credential_epoch > COALESCE(s.credential_epoch, 0)
     )
+    AND s.last_seen_at > now() - interval '1 second' * (
+      CASE WHEN s.assurance_level = 'aal1'
+           THEN ${idle.aal1Sec}::int ELSE ${idle.aal2Sec}::int END
+    ))
   `;
 }
 

@@ -63,6 +63,25 @@ export const RULES: readonly Rule[] = [
   { name: "SETUP_DATABASE_URL", required: false, type: "url-postgres" },
 
   { name: "AUTH_SESSION_TTL_MIN", required: false, type: "int", min: 1 },
+  // #1642 — batas inaktivitas sesi per assurance level. Batasnya SAMA dengan
+  // `SESSION_IDLE_BOUNDS_MIN` di `session-idle-policy.ts` (dipin tes): plafon
+  // aal2 = 60 menit (NIST SP 800-63B-4), lantai 5 menit. Tinggal di sini (bukan
+  // di deskriptor identity_access) karena `max` bukan bagian dari
+  // `ModuleEnvironmentRule`.
+  {
+    name: "AUTH_SESSION_IDLE_TIMEOUT_AAL1_MIN",
+    required: false,
+    type: "int",
+    min: 5,
+    max: 1440
+  },
+  {
+    name: "AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN",
+    required: false,
+    type: "int",
+    min: 5,
+    max: 60
+  },
   { name: "AUTH_COOKIE_SECURE", required: false, type: "bool" },
   { name: "AUTH_LOGIN_MAX_ATTEMPTS", required: false, type: "int", min: 1 },
   // #1641 — anggaran kegagalan kata sandi saat ini per SESI. Batasnya SAMA
