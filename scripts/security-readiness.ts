@@ -60,6 +60,7 @@ import {
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
+import { probeSocialTokenRole } from "./lib/social-token-probe";
 import {
   pinAbacPolicyVersionBump,
   probeAbacPolicyVersionBump
@@ -4782,6 +4783,194 @@ export const SOCIAL_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/**
+ * `awcms_social_token` (sql/479, ADR-0174 slice S1, Issue #1473): the THIRD
+ * social-credential role, through which the token-exchange and token-refresh
+ * jobs (slices S2 and S3) will write provider tokens into the vault. Table-level
+ * it holds only DELETE on the secrets (DELETE has no column form), bounded by a
+ * RESTRICTIVE policy that mirrors its read; everything else is a column grant.
+ */
+export const SOCIAL_TOKEN_ROLE = "awcms_social_token";
+
+export const SOCIAL_TOKEN_ROLE_GRANTS: Record<string, string[]> = {
+  awcms_channel_secrets: ["DELETE"]
+};
+
+export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
+  awcms_tenants: { SELECT: ["id", "status"] },
+  awcms_tenant_modules: { SELECT: ["tenant_id", "module_key", "enabled"] },
+  awcms_channel_provider_connections: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "provider",
+      "auth_mode",
+      "grant_state",
+      "label",
+      "granted_scopes",
+      "issued_at",
+      "expires_at",
+      "refresh_expires_at",
+      "revoked_at",
+      "access_secret_id",
+      "refresh_secret_id",
+      "pending_code_secret_id",
+      "oauth_state_id",
+      "connected_by",
+      "business_scope_type",
+      "business_scope_id",
+      "refresh_lease_until",
+      "refresh_failure_count",
+      "version",
+      "created_at",
+      "external_subject_id"
+    ],
+    UPDATE: [
+      "grant_state",
+      "access_secret_id",
+      "refresh_secret_id",
+      "pending_code_secret_id",
+      "granted_scopes",
+      "scope_list_hash",
+      "issued_at",
+      "expires_at",
+      "refresh_expires_at",
+      "refresh_lease_until",
+      "refresh_failure_count",
+      "updated_at",
+      "version"
+    ]
+  },
+  awcms_channel_oauth_states: {
+    SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes"]
+  },
+  awcms_channel_secrets: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "purpose",
+      "ciphertext",
+      "created_by",
+      "created_at"
+    ],
+    INSERT: ["id", "tenant_id", "purpose", "ciphertext", "key_id", "created_by"]
+  }
+};
+
+const SOCIAL_TOKEN_CONNECTION_VIEW = `((provider = ANY (${SIX_SOCIAL_PROVIDERS})) AND (grant_state = ANY (ARRAY['pending'::text, 'active'::text, 'expired'::text, 'failed'::text])))`;
+
+/** Each secret purpose only through the one connection (or state) column that references it. */
+const SOCIAL_TOKEN_SECRET_VIEW = [
+  `((purpose = 'oauth_authorization_code'::text) AND (EXISTS ( SELECT 1 FROM awcms_channel_provider_connections c WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.pending_code_secret_id = awcms_channel_secrets.id) AND (c.grant_state = 'pending'::text) AND (c.provider = ANY (${SIX_SOCIAL_PROVIDERS}))))))`,
+  `((purpose = 'oauth_pkce_verifier'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_oauth_states s JOIN awcms_channel_provider_connections c ON (((c.tenant_id = s.tenant_id) AND (c.oauth_state_id = s.id)))) WHERE ((s.tenant_id = awcms_channel_secrets.tenant_id) AND (s.pkce_secret_id = awcms_channel_secrets.id) AND (c.grant_state = 'pending'::text) AND (c.provider = ANY (${SIX_SOCIAL_PROVIDERS}))))))`,
+  `((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM awcms_channel_provider_connections c WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.grant_state = ANY (ARRAY['active'::text, 'expired'::text])) AND (c.provider = ANY (${SIX_SOCIAL_PROVIDERS}))))))`,
+  `((purpose = 'provider_refresh_token'::text) AND (EXISTS ( SELECT 1 FROM awcms_channel_provider_connections c WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.refresh_secret_id = awcms_channel_secrets.id) AND (c.grant_state = ANY (ARRAY['active'::text, 'expired'::text])) AND (c.provider = ANY (${SIX_SOCIAL_PROVIDERS}))))))`,
+  // Security audit M1: a token THIS transaction stored (the only pointer
+  // target the transition guard admits), so the guard can see it.
+  "((purpose = ANY (ARRAY['provider_access_token'::text, 'provider_refresh_token'::text])) AND (created_by IS NULL) AND (created_at = now()))"
+].join(" OR ");
+
+/**
+ * sql/479: every row and value bound of `awcms_social_token`, pinned with its
+ * USING and its WITH CHECK, exactly. A dropped correlation, a `true OR`, a
+ * widened state or purpose list, a provider test removed, or a WITH CHECK that
+ * no longer mirrors the USING is a finding.
+ */
+export const SOCIAL_TOKEN_PINNED_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_channel_provider_connections",
+    policy: "awcms_channel_provider_connections_social_token_read",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "r",
+    expression: SOCIAL_TOKEN_CONNECTION_VIEW
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    policy: "awcms_channel_provider_connections_social_token_update",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "w",
+    expression: SOCIAL_TOKEN_CONNECTION_VIEW,
+    withCheck: SOCIAL_TOKEN_CONNECTION_VIEW
+  },
+  {
+    table: "awcms_channel_oauth_states",
+    policy: "awcms_channel_oauth_states_social_token_read",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "r",
+    expression: `(EXISTS ( SELECT 1 FROM awcms_channel_provider_connections c WHERE ((c.tenant_id = awcms_channel_oauth_states.tenant_id) AND (c.oauth_state_id = awcms_channel_oauth_states.id) AND (c.grant_state = 'pending'::text) AND (c.provider = ANY (${SIX_SOCIAL_PROVIDERS})))))`
+  },
+  {
+    table: "awcms_channel_secrets",
+    policy: "awcms_channel_secrets_social_token_read",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "r",
+    expression: `(${SOCIAL_TOKEN_SECRET_VIEW})`
+  },
+  {
+    table: "awcms_channel_secrets",
+    policy: "awcms_channel_secrets_social_token_insert",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "a",
+    expression: "",
+    withCheck:
+      "((purpose = ANY (ARRAY['provider_access_token'::text, 'provider_refresh_token'::text])) AND (created_by IS NULL))"
+  },
+  {
+    table: "awcms_channel_secrets",
+    policy: "awcms_channel_secrets_social_token_delete",
+    role: SOCIAL_TOKEN_ROLE,
+    command: "d",
+    expression: `(${SOCIAL_TOKEN_SECRET_VIEW})`
+  }
+];
+
+/**
+ * Security audit M1 of PR #1609 (sql/478): one credential, one connection.
+ * Pinned by their exact definition (schema stripped), so a dropped index, a
+ * lost UNIQUE or a widened predicate is a finding.
+ */
+export const SOCIAL_TOKEN_UNIQUE_INDEXES: readonly {
+  name: string;
+  definition: string;
+}[] = [
+  {
+    name: "awcms_channel_provider_connections_access_secret_unique",
+    definition:
+      "CREATE UNIQUE INDEX awcms_channel_provider_connections_access_secret_unique ON awcms_channel_provider_connections USING btree (tenant_id, access_secret_id) WHERE (access_secret_id IS NOT NULL)"
+  },
+  {
+    name: "awcms_channel_provider_connections_refresh_secret_unique",
+    definition:
+      "CREATE UNIQUE INDEX awcms_channel_provider_connections_refresh_secret_unique ON awcms_channel_provider_connections USING btree (tenant_id, refresh_secret_id) WHERE (refresh_secret_id IS NOT NULL)"
+  }
+];
+
+/**
+ * Audit L1 of PR #1609: the EXACT set of user triggers that fire BEFORE UPDATE
+ * on the connections, each enabled in the ordinary mode (`tgenabled = 'O'`),
+ * each running its named function. A trigger added ahead of the guard, a
+ * guard set to `REPLICA`/`ALWAYS`, or a swapped function is a finding.
+ */
+export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
+  Record<string, string>
+> = {
+  awcms_channel_provider_connections_identity_guard:
+    "awcms_channel_provider_connections_identity_guard",
+  awcms_channel_provider_connections_social_token_guard:
+    "awcms_channel_provider_connections_social_token_guard"
+};
+
+/** sql/479: the legal grant transitions of the token role, pinned exactly. */
+export const SOCIAL_TOKEN_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_social_token_guard",
+    fn: "awcms_channel_provider_connections_social_token_guard",
+    events: "update",
+    body: "DECLARE v_requested text[]; BEGIN IF NOT pg_has_role(current_user, 'awcms_social_token', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.provider IS DISTINCT FROM OLD.provider OR NEW.auth_mode IS DISTINCT FROM OLD.auth_mode OR NEW.business_scope_type IS DISTINCT FROM OLD.business_scope_type OR NEW.business_scope_id IS DISTINCT FROM OLD.business_scope_id OR NEW.connected_by IS DISTINCT FROM OLD.connected_by OR NEW.oauth_state_id IS DISTINCT FROM OLD.oauth_state_id OR NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id OR NEW.label IS DISTINCT FROM OLD.label OR NEW.revoked_at IS DISTINCT FROM OLD.revoked_at OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'the social token role does not change who or what a connection is for' USING ERRCODE = '23514'; END IF; IF NEW.version IS DISTINCT FROM OLD.version + 1 OR NEW.updated_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'the social token role moves a connection version by exactly one and stamps the transaction clock' USING ERRCODE = '23514'; END IF; IF (NEW.expires_at IS NOT NULL AND NEW.expires_at > now() + interval '1 year') OR (NEW.refresh_expires_at IS NOT NULL AND NEW.refresh_expires_at > now() + interval '1 year') OR (NEW.issued_at IS NOT NULL AND NEW.issued_at IS DISTINCT FROM OLD.issued_at AND (NEW.issued_at > now() + interval '5 minutes' OR NEW.issued_at < now() - interval '1 hour')) OR (NEW.refresh_lease_until IS NOT NULL AND NEW.refresh_lease_until > now() + interval '2 hours') THEN RAISE EXCEPTION 'the social token role writes a time outside its bounds' USING ERRCODE = '23514'; END IF; IF NEW.access_secret_id IS NOT NULL AND NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.access_secret_id AND s.purpose = 'provider_access_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at an access token it just stored' USING ERRCODE = '23514'; END IF; IF NEW.refresh_secret_id IS NOT NULL AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.refresh_secret_id AND s.purpose = 'provider_refresh_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at a refresh token it just stored' USING ERRCODE = '23514'; END IF; IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role activates a grant only with its hand-off erased and an access token' USING ERRCODE = '23514'; END IF; SELECT st.requested_scopes INTO v_requested FROM awcms_channel_oauth_states st WHERE st.tenant_id = OLD.tenant_id AND st.id = OLD.oauth_state_id; IF NOT (NEW.granted_scopes <@ COALESCE(v_requested, '{}'::text[])) OR NEW.scope_list_hash IS DISTINCT FROM 'sha256:' || encode(sha256(convert_to( array_to_string(NEW.granted_scopes, ' '), 'UTF8')), 'hex') THEN RAISE EXCEPTION 'the social token role records only scopes the person was asked for' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'failed' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash THEN RAISE EXCEPTION 'the social token role fails a grant only with its hand-off erased and no token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state = 'active' THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role refreshes a live grant without changing its scopes or losing its access token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state IN ('expired', 'failed') THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at THEN RAISE EXCEPTION 'the social token role ends a live grant without touching its tokens' USING ERRCODE = '23514'; END IF; ELSE RAISE EXCEPTION 'the social token role made a grant transition the connection does not allow' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
 /** `null` when the function exists exactly as pinned; else a finding naming what differs. */
 export async function pinDefinerFunction(
   db: Bun.SQL,
@@ -5312,7 +5501,9 @@ export async function checkWorkerSetupRoleGrants(
       role: SOCIAL_CREDENTIAL_REPORT_ROLE,
       grants: SOCIAL_CREDENTIAL_REPORT_ROLE_GRANTS
     },
-    { role: TELEGRAM_HEALTH_REPORT_ROLE, grants: {} }
+    { role: TELEGRAM_HEALTH_REPORT_ROLE, grants: {} },
+    // sql/479 (ADR-0174 slice S1): the token-exchange and token-refresh role.
+    { role: SOCIAL_TOKEN_ROLE, grants: SOCIAL_TOKEN_ROLE_GRANTS }
   ];
 
   try {
@@ -5428,7 +5619,8 @@ export async function checkWorkerSetupRoleGrants(
       {
         role: TELEGRAM_HEALTH_REPORT_ROLE,
         columns: TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS
-      }
+      },
+      { role: SOCIAL_TOKEN_ROLE, columns: SOCIAL_TOKEN_COLUMN_GRANTS }
     ]) {
       if (!present.includes(role)) {
         continue;
@@ -5797,6 +5989,135 @@ export async function checkWorkerSetupRoleGrants(
       if (!probe.ran) skippedProbes.push("secret visibility (sql/358)");
       if (!writeProbe.ran) skippedProbes.push("write boundary (sql/373)");
       if (!sourceProbe.ran) skippedProbes.push("source re-check (sql/386)");
+    }
+
+    // sql/479 (ADR-0174 slice S1, Issue #1473): the token-exchange and
+    // token-refresh role. Its six RESTRICTIVE policies are pinned to their EXACT
+    // canonical expressions (USING and WITH CHECK), its transition trigger to
+    // its exact body, then PROBED in a rolled-back transaction. Like the
+    // dispatcher's: a policy naming the role that is not a reviewed pin, a
+    // SECURITY DEFINER function it may execute, a membership or a relaxed
+    // session timeout is a finding by itself.
+    if (present.includes(SOCIAL_TOKEN_ROLE)) {
+      for (const pin of SOCIAL_TOKEN_PINNED_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of SOCIAL_TOKEN_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // Audit L1: the whole BEFORE UPDATE trigger set of the connections,
+      // exactly, each `tgenabled = 'O'` (pinTriggerFunction accepts any mode
+      // but `D`, which other pins rely on; this pin is the stricter one).
+      const updateTriggers = (await sql`
+        SELECT t.tgname AS name, p.proname AS fn, t.tgenabled::text AS enabled
+        FROM pg_trigger t
+        JOIN pg_proc p ON p.oid = t.tgfoid
+        WHERE t.tgrelid = to_regclass('awcms_channel_provider_connections')
+          AND NOT t.tgisinternal
+          AND (t.tgtype & 2) = 2
+          AND (t.tgtype & 16) = 16
+        ORDER BY 1
+      `) as { name: string; fn: string; enabled: string }[];
+      const expectedTriggers = Object.entries(
+        SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS
+      );
+
+      for (const row of updateTriggers) {
+        const expectedFn = SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS[row.name];
+
+        if (expectedFn === undefined) {
+          findings.push(
+            `awcms_channel_provider_connections has an unreviewed BEFORE UPDATE trigger ${row.name}`
+          );
+        } else if (row.fn !== expectedFn || row.enabled !== "O") {
+          findings.push(
+            `awcms_channel_provider_connections trigger ${row.name} runs ${row.fn} with tgenabled=${row.enabled} (expected ${expectedFn}, O)`
+          );
+        }
+      }
+
+      for (const [name] of expectedTriggers) {
+        if (!updateTriggers.some((row) => row.name === name)) {
+          findings.push(
+            `awcms_channel_provider_connections BEFORE UPDATE trigger ${name} is missing`
+          );
+        }
+      }
+
+      const indexes = (await sql`
+        SELECT c.relname AS name, pg_get_indexdef(c.oid) AS definition
+        FROM pg_class c
+        WHERE c.relkind = 'i'
+          AND c.relname IN ('awcms_channel_provider_connections_access_secret_unique',
+                            'awcms_channel_provider_connections_refresh_secret_unique')
+      `) as { name: string; definition: string }[];
+
+      for (const pin of SOCIAL_TOKEN_UNIQUE_INDEXES) {
+        const held = indexes.find((row) => row.name === pin.name);
+        // The schema qualifier depends on the deployment; the rest is pinned.
+        const definition = held?.definition.replace(
+          / ON [A-Za-z0-9_]+\.(?=awcms_)/,
+          " ON "
+        );
+
+        if (!held || definition !== pin.definition) {
+          findings.push(
+            `unique index ${pin.name} is missing or no longer ${pin.definition} (two connections could share one credential, security audit M1)`
+          );
+        }
+      }
+
+      findings.push(
+        ...(await findDedicatedRoleMembershipFindings(sql, SOCIAL_TOKEN_ROLE))
+      );
+      findings.push(
+        ...(await findDedicatedRoleTimeoutFindings(sql, SOCIAL_TOKEN_ROLE))
+      );
+
+      const reviewedTokenPolicies = new Set(
+        SOCIAL_TOKEN_PINNED_POLICIES.map((pin) => `${pin.table}.${pin.policy}`)
+      );
+      const namedTokenPolicies = (await sql`
+        SELECT c.relname AS table_name, p.polname AS name
+        FROM pg_policy p
+        JOIN pg_class c ON c.oid = p.polrelid
+        WHERE to_regrole(${SOCIAL_TOKEN_ROLE})::oid = ANY (p.polroles)
+      `) as { table_name: string; name: string }[];
+
+      for (const row of namedTokenPolicies) {
+        if (!reviewedTokenPolicies.has(`${row.table_name}.${row.name}`)) {
+          findings.push(
+            `${row.table_name} policy ${row.name} names ${SOCIAL_TOKEN_ROLE} and is not a reviewed pin`
+          );
+        }
+      }
+
+      const tokenDefiners = (await sql`
+        SELECT p.oid::regprocedure::text AS signature,
+               pg_get_userbyid(p.proowner) AS owner
+        FROM pg_proc p
+        WHERE p.prosecdef
+          AND has_function_privilege(${SOCIAL_TOKEN_ROLE}, p.oid, 'EXECUTE')
+        ORDER BY 1
+      `) as { signature: string; owner: string }[];
+
+      for (const row of tokenDefiners) {
+        findings.push(
+          `SECURITY DEFINER function ${row.signature} (owner ${row.owner}) is executable by ${SOCIAL_TOKEN_ROLE}; the token role reaches nothing through a definer`
+        );
+      }
+
+      const tokenProbe = await probeSocialTokenRole(sql);
+
+      findings.push(...tokenProbe.findings);
+
+      if (!tokenProbe.ran) skippedProbes.push("social token role (sql/479)");
     }
 
     // Issue #1160 audit L3: the two triggers that make an email sender snapshot

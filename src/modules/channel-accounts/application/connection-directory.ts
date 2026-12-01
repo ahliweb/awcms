@@ -263,6 +263,65 @@ export async function sweepExpiredOAuthStates(
   return { statesDeleted: expired.length, connectionsFailed };
 }
 
+/**
+ * ADR-0174 section 2, owner decision Q9: a connection that names an external
+ * subject (one connection per Facebook Page) and that no live account claims
+ * within this window is revoked, and its ciphertext hard-deleted.
+ */
+export const UNCLAIMED_CONNECTION_SECONDS = 24 * 60 * 60;
+
+/**
+ * Revokes, in a bounded batch for ONE tenant, the social connections that name
+ * an external subject and that no live account has claimed within
+ * {@link UNCLAIMED_CONNECTION_SECONDS} (ADR-0174 slice S1). Each goes through
+ * {@link revokeConnection}, the single implementation of revocation: the grant
+ * becomes terminal and every token it held is deleted.
+ *
+ * Scope: the six social providers whose tokens `awcms_social_token` (sql/479)
+ * manages. The SQL selects ONLY rows it will revoke (a revoked row leaves the filter),
+ * oldest first with the id as tie-breaker, so a backlog above `limit` drains
+ * over successive runs and none starves. The window rests on `created_at` and
+ * `external_subject_id`, neither of which the token role can write (audit
+ * lesson 5). A `failed` connection is included only while it still references
+ * a token (an `active -> failed` grant keeps its pointers).
+ */
+export async function sweepUnclaimedConnections(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  tenantId: string,
+  now: Date,
+  limit = 50
+): Promise<{ connectionsRevoked: number }> {
+  const cutoff = new Date(now.getTime() - UNCLAIMED_CONNECTION_SECONDS * 1000);
+  const unclaimed = (await tx`
+    SELECT c.id FROM awcms_channel_provider_connections AS c
+    WHERE c.tenant_id = ${tenantId}
+      AND c.external_subject_id IS NOT NULL
+      AND c.grant_state IN ('active', 'expired', 'failed')
+      AND (c.grant_state <> 'failed'
+           OR c.access_secret_id IS NOT NULL
+           OR c.refresh_secret_id IS NOT NULL)
+      AND c.provider IN ('facebook', 'instagram', 'threads', 'tiktok',
+                         'youtube', 'linkedin')
+      AND c.created_at < ${cutoff}
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_channel_accounts AS a
+        WHERE a.tenant_id = c.tenant_id AND a.connection_id = c.id
+          AND a.deleted_at IS NULL AND a.status <> 'revoked')
+    ORDER BY c.created_at, c.id
+    LIMIT ${limit}
+  `) as { id: string }[];
+  let connectionsRevoked = 0;
+
+  for (const row of unclaimed) {
+    const outcome = await revokeConnection(tx, store, tenantId, row.id);
+
+    if (outcome.outcome === "revoked") connectionsRevoked += 1;
+  }
+
+  return { connectionsRevoked };
+}
+
 // ---------------------------------------------------------------------------
 // OAuth start
 // ---------------------------------------------------------------------------
@@ -314,6 +373,7 @@ export async function startOAuthGrant(
   }
 
   await sweepExpiredOAuthStates(tx, store, tenantId, now);
+  await sweepUnclaimedConnections(tx, store, tenantId, now);
 
   const pending = (await tx`
     SELECT count(*)::int AS pending FROM awcms_channel_oauth_states
@@ -515,17 +575,16 @@ async function eraseHandoffSecrets(
 
   if (!row) return;
 
-  await tx`
-    UPDATE awcms_channel_provider_connections
-    SET pending_code_secret_id = NULL
-    WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-  `;
-
+  // Delete FIRST, while the pending connection still references the row: the
+  // token role (`awcms_social_token`, sql/479) sees, and so may delete, a code
+  // or verifier only through that reference. Both references clear themselves
+  // (ON DELETE SET NULL: sql/478 for the code, sql/318 for the verifier), so
+  // the reference never outlives the ciphertext and the ciphertext never
+  // outlives the reference under any role.
   if (row.pending_code_secret_id) {
     await store.remove(tx, tenantId, row.pending_code_secret_id);
   }
 
-  // The state's reference clears itself (ON DELETE SET NULL).
   if (row.pkce_secret_id) {
     await store.remove(tx, tenantId, row.pkce_secret_id);
   }

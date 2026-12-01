@@ -211,7 +211,7 @@ export const BOUNDED_BY_DESIGN: readonly {
   {
     table: "awcms_channel_provider_connections",
     reason:
-      "ADR-0148 / Issue #1140. One row per authorisation an administrator granted a provider, written only through the authenticated OAuth callback or the connector that completes it. Abandoned `pending` hand-offs are failed and their authorisation-code ciphertext erased by the bounded sweep on the next authorisation start (`sweepExpiredOAuthStates`); a revoked row keeps no credential reference, so it is an inert few-hundred-byte record of the fact."
+      "ADR-0148 / Issue #1140. One row per authorisation an administrator granted a provider, written only through the authenticated OAuth callback or the connector that completes it. Abandoned `pending` hand-offs are failed and their authorisation-code ciphertext erased by the bounded sweep on the next authorisation start (`sweepExpiredOAuthStates`), and on the same path a connection that names an external subject and that no live account claims within 24 hours is revoked with its ciphertext (`sweepUnclaimedConnections`, ADR-0174 slice S1); a revoked row keeps no credential reference, so it is an inert few-hundred-byte record of the fact."
   },
   {
     table: "awcms_channel_secrets",
