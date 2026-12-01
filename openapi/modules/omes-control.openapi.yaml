@@ -1282,8 +1282,13 @@ paths:
         POST /api/v1/analytics/collect. The caller is an OMES host pull worker,
         not an AWCMS session; identity is established by redeeming a single-use
         enrollment challenge and proving possession of the presented Ed25519
-        public key's matching private key (X-Omes-Enrollment-Signature, a
-        signature over the raw challenge value). Every response, including a
+        public key's matching private key (X-Omes-Enrollment-Signature). The
+        signed bytes depend on the challenge row's signature_scheme (ADR-0177),
+        which the request never supplies: the raw challenge value for
+        omes-worker-legacy (public_key as PEM SPKI), the context-binding
+        OMES-WORKER-ENROLL-V1 string (challenge, tenant, server, public key,
+        newline separated) for omes-worker-sig-v1/v2 (public_key as base64 of
+        the raw 32-byte key). Every response, including a
         rejection, conforms to the pinned worker-enrollment.response contract
         vendored under src/modules/omes-control/contracts/v1/ — this endpoint
         never leaks whether a tenant/server/worker exists via its shape or
@@ -1323,10 +1328,16 @@ paths:
         - OMES Control Center
       summary: Poll for a pending allowlisted job (ahliweb/omes#199)
       description: >-
-        `security: []`. Authenticated by Ed25519 signature over a canonical
-        envelope (X-Omes-Worker-Signature) binding tenant/server/worker/path/
-        timestamp/nonce/body-hash, verified against the enrolled worker's
-        stored public key. Nonce/timestamp replay protection is bounded and
+        `security: []`. Authenticated by Ed25519 signature over the canonical
+        string of the worker's stored signature_scheme (ADR-0177; never chosen
+        by the request), verified against the enrolled worker's stored public
+        key. omes-worker-legacy: X-Omes-Worker-Signature over method/path/
+        tenant/server/worker/timestamp/nonce/body-hash. omes-worker-sig-v1/v2:
+        X-OMES-Signature (canonical base64 of 64 bytes) with X-OMES-Worker-Id
+        (must equal the body worker_id), X-OMES-Timestamp (exactly
+        YYYY-MM-DDTHH:MM:SSZ) and X-OMES-Nonce; v1 signs OMES-WORKER-SIG-V1,
+        v2 adds explicit tenant/server/worker lines. The body hash covers the
+        received bytes, which must be valid UTF-8. Nonce/timestamp replay protection is bounded and
         persisted (awcms_omes_worker_nonces). Any identity/replay/scope
         failure answers the pinned worker-poll.response contract's own
         `re-enroll_required` status rather than an HTTP error — never

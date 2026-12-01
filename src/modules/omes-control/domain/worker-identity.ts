@@ -41,7 +41,7 @@
  *     tenant/server/worker, so the verifier compensates (see
  *     `application/worker-envelope-guard.ts`): `X-OMES-Worker-Id` must equal
  *     the body `worker_id`, the identifiers come ONLY from the body, and the
- *     drift test `tests/omes-control-worker-schema-drift.test.ts` fails if a
+ *     drift test `tests/omes-control-worker-signature-schemes.test.ts` fails if a
  *     worker request schema stops requiring them.
  *   - `omes-worker-sig-v2` — the same framing plus explicit tenant, server and
  *     worker lines (`buildCanonicalEnvelopeV2`).

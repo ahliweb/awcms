@@ -39,6 +39,10 @@ import {
   buildEnrollmentProofMessage,
   type WorkerSignatureScheme
 } from "../../src/modules/omes-control/domain/worker-identity";
+import {
+  OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  pinTriggerFunction
+} from "../../scripts/security-readiness";
 import { issueEnrollmentChallengeForServer } from "../../src/modules/omes-control/application/enrollment-management";
 import { POST as enrollPOST } from "../../src/pages/api/v1/omes/worker/enroll";
 import { POST as pollPOST } from "../../src/pages/api/v1/omes/worker/poll";
@@ -783,7 +787,12 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
         );
         const malformed = await call(handler, path, "{not json", {});
         expect(invalid.status, name).toBe(malformed.status);
-        expect(invalid.body, name).toEqual(malformed.body);
+        // Bodies carry server timestamps (received_at/recorded_at, ms), so
+        // compare the status and the key set, not the values.
+        expect(Object.keys(invalid.body).sort(), name).toEqual(
+          Object.keys(malformed.body).sort()
+        );
+        expect(invalid.body.status, name).toBe(malformed.body.status);
       }
     });
   });
@@ -815,6 +824,54 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
       await getHandlerAdminSql()`
         UPDATE awcms_omes_enrollments SET status = 'revoked' WHERE worker_id = 'worker_a'
       `;
+    });
+
+    test("security:readiness pins the immutability trigger exactly: present passes; dropped, disabled and reshaped each fail", async () => {
+      if (!ready) return;
+      const sql = getHandlerAdminSql();
+      const pin = OMES_ENROLLMENT_SCHEME_TRIGGERS[0]!;
+      expect(await pinTriggerFunction(sql, pin)).toBeNull();
+
+      const inRollback = async (ddl: (tx: Bun.SQL) => Promise<void>) => {
+        let finding: string | null = "not run";
+        try {
+          await sql.begin(async (tx) => {
+            await ddl(tx as unknown as Bun.SQL);
+            finding = await pinTriggerFunction(tx as unknown as Bun.SQL, pin);
+            throw new Error("rollback");
+          });
+        } catch (e) {
+          if ((e as Error).message !== "rollback") throw e;
+        }
+        return finding;
+      };
+
+      expect(
+        await inRollback(async (tx) => {
+          await tx`DROP TRIGGER awcms_omes_enrollments_scheme_immutable ON awcms_omes_enrollments`;
+        })
+      ).toContain("is missing");
+      expect(
+        await inRollback(async (tx) => {
+          await tx`ALTER TABLE awcms_omes_enrollments DISABLE TRIGGER awcms_omes_enrollments_scheme_immutable`;
+        })
+      ).toContain("disabled, reshaped");
+      expect(
+        await inRollback(async (tx) => {
+          await tx.unsafe(
+            `CREATE OR REPLACE FUNCTION awcms_omes_enrollments_scheme_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN NEW; END; $$`
+          );
+        })
+      ).toContain("disabled, reshaped");
+      // Reshaped to also fire on INSERT (not the reviewed BEFORE UPDATE only).
+      expect(
+        await inRollback(async (tx) => {
+          await tx`DROP TRIGGER awcms_omes_enrollments_scheme_immutable ON awcms_omes_enrollments`;
+          await tx.unsafe(
+            `CREATE TRIGGER awcms_omes_enrollments_scheme_immutable BEFORE INSERT OR UPDATE ON awcms_omes_enrollments FOR EACH ROW EXECUTE FUNCTION awcms_omes_enrollments_scheme_immutable()`
+          );
+        })
+      ).toContain("disabled, reshaped");
     });
 
     test("an unknown scheme value is refused by the CHECK constraint", async () => {
@@ -892,14 +949,15 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
   describe("#1657 LOW-3: the enrollment proof binds its context", () => {
     async function seedChallenge(
       scheme: WorkerSignatureScheme,
-      tenantId = TENANT_A
+      tenantId = TENANT_A,
+      expiresInMs = 600_000
     ) {
       const rawChallenge = `chal_${randomUUID().replace(/-/g, "")}`;
       await getHandlerAdminSql()`
         INSERT INTO awcms_omes_enrollments
           (tenant_id, server_id, worker_id, status, enrollment_challenge_hash, challenge_expires_at, signature_scheme)
         VALUES (${tenantId}, ${SERVER}, 'worker_pending', 'pending',
-          ${hashEnrollmentChallenge(rawChallenge)}, ${new Date(Date.now() + 600_000)}, ${scheme})
+          ${hashEnrollmentChallenge(rawChallenge)}, ${new Date(Date.now() + expiresInMs)}, ${scheme})
       `;
       return rawChallenge;
     }
@@ -1002,6 +1060,53 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
         const result = await enroll(A, challenge, A.publicKeyPem, challenge);
         expect(result.body.status).toBe("rejected");
         expect((await status()).status).toBe("pending");
+      });
+    }
+
+    for (const scheme of [
+      "omes-worker-legacy",
+      "omes-worker-sig-v1",
+      "omes-worker-sig-v2"
+    ] as const) {
+      test(`${scheme}: an EXPIRED challenge with a WRONG proof stays pending and answers rejected (no write before the proof verifies)`, async () => {
+        if (!ready) return;
+        const challenge = await seedChallenge(scheme, TENANT_A, -60_000);
+        const legacy = scheme === "omes-worker-legacy";
+        const presented = legacy ? A.publicKeyPem : A.rawB64;
+        // Signed with the WRONG key, so the proof cannot verify.
+        const wrong = await enroll(
+          B,
+          challenge,
+          presented,
+          legacy
+            ? challenge
+            : buildEnrollmentProofMessage({
+                challenge,
+                tenantId: TENANT_A,
+                serverId: SERVER,
+                publicKey: A.rawB64
+              })
+        );
+        expect(wrong.body.status).toBe("rejected");
+        expect((await status()).status).toBe("pending");
+
+        // Control: with a VALID proof the same expired challenge is refused
+        // as token_expired and only then transitions to expired.
+        const valid = await enroll(
+          A,
+          challenge,
+          presented,
+          legacy
+            ? challenge
+            : buildEnrollmentProofMessage({
+                challenge,
+                tenantId: TENANT_A,
+                serverId: SERVER,
+                publicKey: A.rawB64
+              })
+        );
+        expect(valid.body.status).toBe("token_expired");
+        expect((await status()).status).toBe("expired");
       });
     }
 

@@ -12,7 +12,7 @@
  * A body that is not valid UTF-8 comes back with `text === ""`: every route
  * `JSON.parse`s the text first and answers its ordinary neutral rejection for a
  * parse failure, so a non-UTF-8 body is indistinguishable from malformed JSON
- * and never reaches `verifyWorkerEnvelope`. `tests/omes-control-worker-body.test.ts`
+ * and never reaches `verifyWorkerEnvelope`. `tests/omes-control-worker-body-source.test.ts`
  * pins that every worker route reads its body through this function.
  */
 import {

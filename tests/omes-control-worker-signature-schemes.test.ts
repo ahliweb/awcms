@@ -435,27 +435,39 @@ describe("scheme registry", () => {
 });
 
 describe("ADR-0177 compensation (c): schema drift", () => {
-  const dir = path.join(
+  const contractsDir = path.join(
     import.meta.dir,
     "..",
     "src",
     "modules",
     "omes-control",
-    "contracts",
-    "v1"
+    "contracts"
   );
+  // Every vendored worker REQUEST schema of every contract version, found by
+  // glob so a newly vendored one cannot escape the check. The enrollment
+  // request is excluded: it carries no worker_id yet and is not signed by a
+  // request signature.
+  const files = [
+    ...new Bun.Glob("*/worker-*.request.schema.json").scanSync({
+      cwd: contractsDir
+    })
+  ]
+    .filter((f) => !f.includes("worker-enrollment"))
+    .sort();
+
+  test("the glob is not vacuous: the known worker request schemas are all found", () => {
+    for (const known of ["poll", "result", "heartbeat"]) {
+      expect(files).toContain(`v1/worker-${known}.request.schema.json`);
+    }
+  });
 
   // The identifiers the producer scheme does not sign must travel INSIDE the
   // signed body. Every vendored worker request schema must keep requiring all
   // three and stay closed, or the v1 binding silently disappears.
-  for (const name of [
-    "worker-poll.request",
-    "worker-result.request",
-    "worker-heartbeat.request"
-  ]) {
-    test(`${name} requires tenant_id, server_id and worker_id and forbids extra properties`, () => {
+  for (const file of files) {
+    test(`${file} requires tenant_id, server_id and worker_id and forbids extra properties`, () => {
       const schema = JSON.parse(
-        readFileSync(path.join(dir, `${name}.schema.json`), "utf8")
+        readFileSync(path.join(contractsDir, file), "utf8")
       ) as {
         required: string[];
         additionalProperties: boolean;
