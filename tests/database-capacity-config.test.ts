@@ -160,14 +160,27 @@ describe("computeCapacityUsage", () => {
     const worstCase = computeCapacityUsage(config, "max");
 
     expect(worstCase.perClass).toEqual([
-      { processClass: "app", instanceCount: 10, poolMax: 20, connections: 200 },
+      {
+        processClass: "app",
+        instanceCount: 10,
+        processesPerInstance: 1,
+        poolMax: 20,
+        connections: 200
+      },
       {
         processClass: "worker",
         instanceCount: 1,
+        processesPerInstance: 1,
         poolMax: 15,
         connections: 15
       },
-      { processClass: "setup", instanceCount: 1, poolMax: 5, connections: 5 }
+      {
+        processClass: "setup",
+        instanceCount: 1,
+        processesPerInstance: 1,
+        poolMax: 5,
+        connections: 5
+      }
     ]);
     expect(worstCase.totalConnections).toBe(220);
   });

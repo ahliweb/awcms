@@ -137,6 +137,42 @@ with a conservative default that reproduces a single-instance offline/LAN
 topology — the underlying `capacity-config.ts` validator passes with zero
 of them set (`bun run database:capacity:check` passes on a clean checkout).
 
+## Processes per instance (`APP_PROCESS_COUNT`, ADR-0172 Decision 3.3)
+
+One `app` instance may run several application processes behind one port
+(`APP_PROCESS_COUNT`, Issue #1502). Every process opens its OWN pools and has its
+OWN work-class gates, so the node-wide numbers are products:
+
+```text
+app connections      = instances x APP_PROCESS_COUNT x pool_max      (per client kind)
+interactive slots    = instances x APP_PROCESS_COUNT x 8             (the gate size stays per process)
+```
+
+`bun run database:capacity:check` reads `APP_PROCESS_COUNT` from the same
+environment as the application and prints the product it computed, per class, as
+`instances x processes x pool_max = connections` (for example `app 1x2x20=40`)
+under a one-line formula legend, so an operator can reproduce it by hand. Only
+the `app` class is multiplied: `worker` scripts and the one-time `setup` call are
+separate processes counted by their own instance counts. A malformed
+`APP_PROCESS_COUNT` is a failing finding (`app_process_count_invalid`), never read
+as 1, because reading it as 1 would under-count the very thing being checked. The
+check does not cap the count by the local machine's vCPUs (it often runs on a
+workstation or CI runner); the vCPU cap is enforced on the node by `config:validate`
+and the boot.
+
+**Decision on the per-process `DATABASE_POOL_MAX` default: keep 20.** Basis:
+(1) changing it would silently alter every single-process deployment, which this
+issue must not do; (2) the work-class gates are per process and non-tunable, and
+PR #1472 measured that a larger gate or pool only queues load at the same CPU
+ceiling (p50 1 s at 800 views/s, LOCAL), so a smaller per-process pool is not a
+performance regression for the request path; (3) the node-wide budget is now
+checked as a product and fails closed, so a deployment that sets
+`APP_PROCESS_COUNT` above 1 must lower `DATABASE_POOL_MAX` until the product fits.
+With the defaults (pool 20, worker 20, setup 20, approved 100, reserved 5) N = 2
+fits (`2x20 + 20 + 20 = 80 <= 95`) and N = 3 does not (`100 > 95`). Revisit this
+decision once the measurement of #1508 and a production-like baseline (#1281)
+exist.
+
 ## Worked example — sizing for a 4-instance scale-out
 
 Deployment: 4 `app` instances behind a load balancer, 1 dedicated worker

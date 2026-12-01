@@ -203,7 +203,7 @@ describe("formatCapacityReport", () => {
     ).join("\n");
 
     expect(text).toContain("profile: direct PostgreSQL");
-    expect(text).toContain("app 10x20=200");
+    expect(text).toContain("app 10x1x20=200");
     expect(text).toContain("database:capacity:check FAIL");
     expect(text).not.toContain("s3cret");
     expect(text).not.toContain("db.internal");
