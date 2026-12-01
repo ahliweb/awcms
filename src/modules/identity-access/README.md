@@ -95,7 +95,9 @@ A session ends after a period without activity as well as at its absolute `expir
 
 - **Enforced from the database on every request.** The check lives in the shared `sessionCredentialCurrent` fragment that every live-session reader already embeds (gated by `identity:session-readers:check`), so authentication, SSR, the own-session list, the admin session list, introspection, step-up, tenant switch, handoff and delegated redemption all refuse an idle session the same way. Any assurance level other than `aal1` gets the stricter `aal2` bound. Nothing is cached.
 - **Sliding activity stamp.** `awcms_sessions.last_seen_at` (`sql/484`, `NOT NULL DEFAULT now()`, so rows live at deploy start their idle clock at the migration instant) is rewritten by `resolveActiveSession` at most once per minute, with the database clock on both sides, through `FOR UPDATE SKIP LOCKED` so a request never queues behind another request of the same session.
-- **Limits.** Any authenticated request counts as activity, including background polling a page does on its own. A client holding a session it does not use (for example a BFF between visits) sees `401` after the bound and must sign in again.
+- **Background requests do not count.** SSE ticks (`tenant-route.ts`, `progress-sse-route.ts`) and requests carrying `x-awcms-background: 1` (the admin polling clients send it; marked in `src/middleware.ts` through `withoutSessionActivity`, `application/session-activity.ts`) are checked for liveness but do not slide `last_seen_at`; `resolveActiveSession` also takes `{ countsAsActivity: false }`.
+- **An idle refusal is stamped.** When the lookup finds nothing, an unrevoked row with that token that is idle by the current bound gets `revoked_at` (one `SKIP LOCKED` statement in the request transaction), so loosening the env later does not revive it.
+- **Limits.** A session never presented again after going idle is not stamped, and a loosened bound would revive it. A client holding a session it does not use (for example a BFF between visits) sees `401` after the bound and must sign in again.
 
 ## RBAC/ABAC
 

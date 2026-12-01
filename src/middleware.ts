@@ -1,3 +1,7 @@
+import {
+  isBackgroundRequest,
+  withoutSessionActivity
+} from "./modules/identity-access/application/session-activity";
 import type { APIContext } from "astro";
 import { defineMiddleware } from "astro:middleware";
 import type { MiddlewareHandler } from "astro";
@@ -457,6 +461,12 @@ const handleRequest: MiddlewareHandler = async (context, next) => {
 export const onRequest = defineMiddleware((context, next) =>
   instrumentHttpRequest(
     { method: context.request.method, routePattern: context.routePattern },
-    async () => (await handleRequest(context, next)) as Response
+    // #1642 — an automatic request (`x-awcms-background: 1`, set by the admin
+    // polling clients) is checked for liveness but does not slide the
+    // session's inactivity clock.
+    async () =>
+      (isBackgroundRequest(context.request)
+        ? await withoutSessionActivity(() => handleRequest(context, next))
+        : await handleRequest(context, next)) as Response
   )
 );

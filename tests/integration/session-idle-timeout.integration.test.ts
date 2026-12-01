@@ -31,6 +31,7 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { resolveActiveSession } from "../../src/modules/identity-access/application/session-lookup";
 import { listOwnSessions } from "../../src/modules/identity-access/application/session-directory";
+import { withoutSessionActivity } from "../../src/modules/identity-access/application/session-activity";
 import {
   resetSessionIdleWarningsForTests,
   SESSION_IDLE_ENV
@@ -208,5 +209,45 @@ suite("session inactivity timeout", () => {
 
     expect(await resolve()).toBeNull();
     expect(await lastSeenAgeSec()).toBeGreaterThan(60 * 60);
+  });
+
+  test("a background request is checked but does not slide the clock", async () => {
+    await seed("aal2");
+    await idleFor(50);
+
+    const live = await withoutSessionActivity(() => resolve());
+
+    expect(live).not.toBeNull();
+    expect(await lastSeenAgeSec()).toBeGreaterThan(49 * 60);
+
+    await idleFor(61);
+    expect(await withoutSessionActivity(() => resolve())).toBeNull();
+  });
+
+  test("an idle refusal is stamped revoked, so loosening the bound does not revive it", async () => {
+    await seed("aal2");
+    await idleFor(45);
+
+    process.env[SESSION_IDLE_ENV.aal2] = "30";
+    expect(await resolve()).toBeNull();
+
+    const rows = (await getAdminSql()`
+      SELECT revoked_at FROM awcms_sessions WHERE tenant_id = ${TENANT}
+    `) as { revoked_at: Date | null }[];
+    expect(rows[0]!.revoked_at).not.toBeNull();
+
+    delete process.env[SESSION_IDLE_ENV.aal2];
+    expect(await resolve()).toBeNull();
+  });
+
+  test("an unknown token revokes nothing", async () => {
+    await seed("aal2");
+
+    expect(
+      await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        resolveActiveSession(tx, TENANT, hashSessionToken("other"), new Date())
+      )
+    ).toBeNull();
+    expect(await resolve()).not.toBeNull();
   });
 });

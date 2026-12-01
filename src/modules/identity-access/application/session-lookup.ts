@@ -1,5 +1,9 @@
 import { sessionCredentialCurrent } from "./session-credential-epoch";
-import { SESSION_ACTIVITY_STAMP_INTERVAL_SEC } from "./session-idle-policy";
+import { currentRequestCountsAsActivity } from "./session-activity";
+import {
+  resolveSessionIdlePolicy,
+  SESSION_ACTIVITY_STAMP_INTERVAL_SEC
+} from "./session-idle-policy";
 
 export type ActiveSession = {
   id: string;
@@ -11,7 +15,8 @@ export async function resolveActiveSession(
   tx: Bun.SQL,
   tenantId: string,
   tokenHash: string,
-  now: Date
+  now: Date,
+  options: { countsAsActivity?: boolean } = {}
 ): Promise<ActiveSession | null> {
   const rows = await tx`
     SELECT s.id, s.tenant_id, s.identity_id, s.expires_at, s.revoked_at,
@@ -32,11 +37,17 @@ export async function resolveActiveSession(
       }
     | undefined;
 
-  if (!session) return null;
+  if (!session) {
+    await revokeIfIdle(tx, tenantId, tokenHash);
+    return null;
+  }
   if (session.revoked_at) return null;
   if (new Date(session.expires_at).getTime() <= now.getTime()) return null;
 
-  if (session.activity_stamp_due) {
+  const countsAsActivity =
+    options.countsAsActivity ?? currentRequestCountsAsActivity();
+
+  if (countsAsActivity && session.activity_stamp_due) {
     await stampSessionActivity(tx, tenantId, session.id);
   }
 
@@ -45,6 +56,43 @@ export async function resolveActiveSession(
     tenant_id: session.tenant_id,
     identity_id: session.identity_id
   };
+}
+
+/**
+ * Makes an idle refusal a FACT in the row (#1642 audit follow-up).
+ *
+ * The idle bound is evaluated against the live configuration, so without this
+ * an operator who later LOOSENS `AUTH_SESSION_IDLE_TIMEOUT_*` would bring back
+ * every session that had already been refused as idle. Run only when the
+ * lookup found nothing; stamps only a still-unrevoked row that is idle by the
+ * policy in force now. `SKIP LOCKED` so it never queues behind another request
+ * holding the row; one short statement inside the request transaction (a
+ * separate transaction would need a second connection per refusal).
+ *
+ * Limit: a session that is never presented again after going idle is never
+ * stamped, and a loosened bound would revive it.
+ */
+async function revokeIfIdle(
+  tx: Bun.SQL,
+  tenantId: string,
+  tokenHash: string
+): Promise<void> {
+  const idle = resolveSessionIdlePolicy();
+
+  await tx`
+    UPDATE awcms_sessions
+    SET revoked_at = now()
+    WHERE id IN (
+      SELECT id FROM awcms_sessions
+      WHERE tenant_id = ${tenantId} AND token_hash = ${tokenHash}
+        AND revoked_at IS NULL
+        AND last_seen_at <= now() - interval '1 second' * (
+          CASE WHEN assurance_level = 'aal1'
+               THEN ${idle.aal1Sec}::int ELSE ${idle.aal2Sec}::int END
+        )
+      FOR UPDATE SKIP LOCKED
+    )
+  `;
 }
 
 /**

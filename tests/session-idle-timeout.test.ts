@@ -18,6 +18,11 @@ import {
 } from "../src/modules/identity-access/application/session-idle-policy";
 import { sessionCredentialCurrent } from "../src/modules/identity-access/application/session-credential-epoch";
 import { resolveActiveSession } from "../src/modules/identity-access/application/session-lookup";
+import {
+  isBackgroundRequest,
+  withoutSessionActivity
+} from "../src/modules/identity-access/application/session-activity";
+import { readFileSync } from "node:fs";
 
 type Call = { sql: string; values: unknown[] };
 
@@ -185,5 +190,86 @@ describe("the activity stamp slides at most once per interval", () => {
 
   test("the interval is one minute", () => {
     expect(SESSION_ACTIVITY_STAMP_INTERVAL_SEC).toBe(60);
+  });
+});
+
+describe("automatic requests are checked but do not count as activity", () => {
+  const NOW = new Date("2026-12-01T10:00:00.000Z");
+  const due = {
+    id: "session-1",
+    tenant_id: "tenant-1",
+    identity_id: "identity-1",
+    expires_at: new Date(NOW.getTime() + 3_600_000),
+    revoked_at: null,
+    activity_stamp_due: true
+  };
+
+  test("countsAsActivity: false resolves the session without stamping it", async () => {
+    const { tx, calls } = recordingTx([[due]]);
+
+    expect(
+      await resolveActiveSession(tx, "tenant-1", "hash", NOW, {
+        countsAsActivity: false
+      })
+    ).not.toBeNull();
+    expect(statements(calls)).toHaveLength(1);
+  });
+
+  test("inside withoutSessionActivity the same holds without an option", async () => {
+    const { tx, calls } = recordingTx([[due]]);
+
+    await withoutSessionActivity(() =>
+      resolveActiveSession(tx, "tenant-1", "hash", NOW)
+    );
+    expect(statements(calls)).toHaveLength(1);
+  });
+
+  test("only `x-awcms-background: 1` marks a request as background", () => {
+    const req = (value?: string) =>
+      new Request("http://x.test/", {
+        headers: value === undefined ? {} : { "x-awcms-background": value }
+      });
+
+    expect(isBackgroundRequest(req("1"))).toBe(true);
+    expect(isBackgroundRequest(req())).toBe(false);
+    expect(isBackgroundRequest(req("true"))).toBe(false);
+  });
+
+  test("the middleware, both SSE factories and the polling clients are wired", () => {
+    const read = (path: string) => readFileSync(path, "utf8");
+
+    expect(read("src/middleware.ts")).toMatch(
+      /isBackgroundRequest\(context\.request\)\s*\?\s*await withoutSessionActivity/
+    );
+    expect(read("src/modules/_shared/tenant-route.ts")).toContain(
+      "withoutSessionActivity(authorizeAndReadTick)"
+    );
+    expect(read("src/modules/_shared/progress-sse-route.ts")).toMatch(
+      /withoutSessionActivity\(\(\) =>\s*withTenant<ProgressTickOutcome>/
+    );
+    for (const client of [
+      "src/lib/ui/delivery-progress-client.ts",
+      "src/lib/ui/mission-control/controller.ts",
+      "src/pages/admin/omes/orkestrasi-langsung.astro"
+    ]) {
+      expect(read(client)).toContain('"x-awcms-background": "1"');
+    }
+  });
+});
+
+describe("an idle refusal is stamped revoked", () => {
+  test("a miss runs one bounded, SKIP LOCKED revocation of an idle row", async () => {
+    const { tx, calls } = recordingTx([[], []]);
+
+    expect(
+      await resolveActiveSession(tx, "tenant-1", "hash", new Date())
+    ).toBeNull();
+
+    const sql = statements(calls).map((c) => c.sql.replace(/\s+/g, " "));
+    expect(sql).toHaveLength(2);
+    expect(sql[1]).toContain("UPDATE awcms_sessions SET revoked_at = now()");
+    expect(sql[1]).toContain("revoked_at IS NULL");
+    expect(sql[1]).toContain("last_seen_at <= now() - interval '1 second' *");
+    expect(sql[1]).toContain("FOR UPDATE SKIP LOCKED");
   });
 });
