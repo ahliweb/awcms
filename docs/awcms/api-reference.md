@@ -1784,7 +1784,8 @@ Ownership is enforced in the UPDATE's WHERE clause, never by a preceding read. U
 
 Ends every live session of the caller's identity except the one making the request. Self-service by construction — the subject is the session bearer and the route accepts no parameter with which to name anybody else — and unpermissioned for the same reason as the two endpoints beside it: this is what a person reaches for after "I think my password leaked", which is exactly when a permission wall is most expensive.
 There is deliberately no `exceptCurrent` flag. The only other value would also end the requesting session, which is `POST /api/v1/auth/logout` — that endpoint additionally clears the cookies this one cannot see, so the flag would ship a second, worse logout whose distinguishing feature is leaving the caller holding a dead cookie.
-It changes no credential and clears no lockout counter: ending stray sessions proves nothing new about the password, and folding the two together would make session hygiene a lockout-reset oracle. Not audited — `awcms_audit_events` records what administrators do to OTHER people; the paired admin endpoint under /api/v1/users/{id}/sessions/revoke-all writes that entry.
+It changes no credential and clears no lockout counter: ending stray sessions proves nothing new about the password, and folding the two together would make session hygiene a lockout-reset oracle.
+Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked_all` audit entry in the same transaction as the revocation, also when nothing else was live. The entry carries the revoked session ids (at most 100) and the exact count only — never a token, token hash, IP or User-Agent.
 
 **Parameters**
 

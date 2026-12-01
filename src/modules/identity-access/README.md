@@ -72,6 +72,8 @@ The admin client uses the `sendJson(method, url, body?)` helper
 
 `POST /api/v1/auth/login` — the `X-AWCMS-Tenant-ID` header is mandatory, rate limit per `clientIp:tenantId` (a backstop outside the per-identity lockout), password verification, sets httpOnly cookies (`awcms_session`/`awcms_tenant_id`) + returns a token for API clients. `POST /api/v1/auth/logout` revokes the session. `GET /api/v1/auth/me` only accepts a bearer token.
 
+`POST /api/v1/auth/sessions/revoke-all` (self-service "sign me out everywhere else") is **audited** since #1643: `revokeOtherOwnSessions` writes one `identity_access` / `own_sessions.revoked_all` entry (`severity: info`, `resource_type: identity`, actor = the caller's own tenant user) in the same transaction as the revocation, also when nothing else was live. Attributes are ids and a count only — `revokedCount`, `revokedSessionIds` (at most 100) and `revokedSessionIdsTruncated`; never a token, token hash, IP or User-Agent. Revoking a single own session (`DELETE /api/v1/auth/sessions/{id}`) is still not audited.
+
 Login layer split: `domain/login-policy.ts` is a pure decision function (`evaluateLoginAttempt`); `application/login-policy.ts` holds the environment/infra-dependent parts — thresholds from env (`resolveLoginPolicyConfig`), argon2id verify (`verifyPasswordOrDummy`), and the response shape for each deny reason (`resolveLoginDenyResponse`) — so the route stays thin and the rules can be tested without a database.
 
 ### Login audit & hardening (Issue #145, #147)

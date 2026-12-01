@@ -16,7 +16,8 @@ import { SESSION_EPOCH_FRAGMENT_MARKER } from "../src/modules/identity-access/ap
 import {
   listOwnSessions,
   revokeOtherOwnSessions,
-  revokeOwnSession
+  revokeOwnSession,
+  SELF_REVOKED_ALL_AUDIT_ACTION
 } from "../src/modules/identity-access/application/session-directory";
 
 type Call = { sql: string; values: unknown[] };
@@ -142,7 +143,9 @@ describe("revocation refuses in one shape", () => {
 
     expect(result).toEqual({ outcome: "revoked" });
 
-    const update = calls.at(-1)!;
+    const update = calls.find((call) =>
+      call.sql.includes("UPDATE awcms_sessions")
+    )!;
 
     expect(update.sql).toContain("UPDATE awcms_sessions");
     expect(update.sql).toContain("identity_id =");
@@ -200,7 +203,9 @@ describe("bulk revocation spares the session making the call", () => {
       revokedCount: 2
     });
 
-    const update = calls.at(-1)!;
+    const update = calls.find((call) =>
+      call.sql.includes("UPDATE awcms_sessions")
+    )!;
 
     expect(update.sql).toContain("UPDATE awcms_sessions");
     expect(update.sql).toContain("token_hash <>");
@@ -247,6 +252,134 @@ describe("bulk revocation spares the session making the call", () => {
       expect(call.sql).not.toContain("locked_until");
       expect(call.sql).not.toContain("password_hash");
     }
+  });
+});
+
+/** The single audit INSERT a staged bulk revocation issued, decoded. */
+function auditRowsOf(calls: Call[]) {
+  const inserts = calls.filter((call) =>
+    call.sql.includes("INSERT INTO awcms_audit_events")
+  );
+
+  return inserts.map(
+    (call) =>
+      call.values[0] as {
+        tenant_id: string;
+        actor_tenant_user_id: string | null;
+        module_key: string;
+        action: string;
+        resource_type: string;
+        resource_id: string | null;
+        severity: string;
+        attributes: Record<string, unknown> | null;
+      }[]
+  );
+}
+
+describe("bulk self-revocation is audited (#1643)", () => {
+  test("one entry, in the same transaction, naming the person as actor and subject", async () => {
+    const { tx, calls } = recordingTx([
+      [{ identity_id: "identity-7" }],
+      [{ id: "session-2" }, { id: "session-3" }],
+      [{ id: "tenant-user-7" }],
+      []
+    ]);
+
+    await revokeOtherOwnSessions(tx, TENANT, TOKEN_HASH, NOW);
+
+    const audits = auditRowsOf(calls);
+
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toHaveLength(1);
+
+    const row = audits[0]![0]!;
+
+    expect(row).toMatchObject({
+      tenant_id: TENANT,
+      actor_tenant_user_id: "tenant-user-7",
+      module_key: "identity_access",
+      action: SELF_REVOKED_ALL_AUDIT_ACTION,
+      resource_type: "identity",
+      resource_id: "identity-7",
+      severity: "info"
+    });
+    expect(row.attributes).toEqual({
+      revokedCount: 2,
+      revokedSessionIds: ["session-2", "session-3"],
+      revokedSessionIdsTruncated: false
+    });
+
+    // The audit follows the UPDATE: an entry never precedes the effect it
+    // describes inside the transaction.
+    const updateAt = calls.findIndex((call) =>
+      call.sql.includes("UPDATE awcms_sessions")
+    );
+    const auditAt = calls.findIndex((call) =>
+      call.sql.includes("INSERT INTO awcms_audit_events")
+    );
+
+    expect(updateAt).toBeGreaterThanOrEqual(0);
+    expect(auditAt).toBeGreaterThan(updateAt);
+  });
+
+  test("ending nothing is still audited, with a zero count", async () => {
+    const { tx, calls } = recordingTx([
+      [{ identity_id: "identity-7" }],
+      [],
+      [{ id: "tenant-user-7" }],
+      []
+    ]);
+
+    await revokeOtherOwnSessions(tx, TENANT, TOKEN_HASH, NOW);
+
+    const audits = auditRowsOf(calls);
+
+    expect(audits).toHaveLength(1);
+    expect(audits[0]![0]!.attributes).toMatchObject({ revokedCount: 0 });
+  });
+
+  test("the entry carries ids and a count only: no token, hash, IP or User-Agent", async () => {
+    const { tx, calls } = recordingTx([
+      [{ identity_id: "identity-7" }],
+      [{ id: "session-2" }],
+      [{ id: "tenant-user-7" }],
+      []
+    ]);
+
+    await revokeOtherOwnSessions(tx, TENANT, TOKEN_HASH, NOW);
+
+    const serialized = JSON.stringify(auditRowsOf(calls));
+
+    expect(serialized).not.toContain(TOKEN_HASH);
+    expect(serialized.toLowerCase()).not.toContain("token");
+    expect(serialized.toLowerCase()).not.toContain("ip");
+    expect(serialized.toLowerCase()).not.toContain("agent");
+  });
+
+  test("the id list is bounded while the count stays exact", async () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({ id: `s-${i}` }));
+    const { tx, calls } = recordingTx([
+      [{ identity_id: "identity-7" }],
+      many,
+      [{ id: "tenant-user-7" }],
+      []
+    ]);
+
+    await revokeOtherOwnSessions(tx, TENANT, TOKEN_HASH, NOW);
+
+    const attributes = auditRowsOf(calls)[0]![0]!.attributes!;
+
+    expect(attributes.revokedCount).toBe(150);
+    expect(attributes.revokedSessionIds as string[]).toHaveLength(100);
+    expect(attributes.revokedSessionIdsTruncated).toBe(true);
+  });
+
+  test("an unresolved caller writes no audit entry", async () => {
+    const { tx, calls } = recordingTx([[]]);
+
+    await revokeOtherOwnSessions(tx, TENANT, TOKEN_HASH, NOW);
+
+    expect(auditRowsOf(calls)).toHaveLength(0);
   });
 });
 
