@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0649105a687e0098d621969ea67007bd21e5a5681d89323643911421f84c1571 -->
+<!-- i18n-source-hash: sha256:c5b04d8b3cba791c1c5e14f58d5b82c3793bab8e7196829a22453e4eda45e4fd -->
 
 # `omnichannel_inbox`
 
@@ -199,6 +199,19 @@ Telegram: staf disebut "Anda" atau "staf lain".
 ## Bangun realtime (sql/418)
 
 Stream `inbox.status.progress` (ADR-0154) dibangunkan lintas instance oleh trigger baris pada `awcms_inbox_conversations` yang memberi tahu `{id tenant, topik}` saat commit (PostgreSQL LISTEN/NOTIFY, tanpa layanan baru). Ia dikirim MATI (GUC database `awcms.realtime_wake` plus `REALTIME_WAKE_HINT_ENABLED`; commit ber-NOTIFY mengurangi throughput, terukur). Ia hanya mempersingkat tunggu sebelum tick berikutnya: stream tetap mengotorisasi ulang dan membaca dari cursor-nya, jadi petunjuk yang hilang hanya berbiaya latensi, bukan kebenaran. Lihat `docs/awcms/realtime-progress-streams.id.md`.
+
+## Anggaran query-plan bacaan realtime (Isu #1595)
+
+Bacaan `inbox.status.progress` berjalan sekali per tick per stream, sehingga biayanya dikalikan jumlah stream terbuka. `tests/integration/omnichannel-inbox-status-plan-budget.integration.test.ts` menjalankan fungsi ASLI yang diekspor (diikat seperti yang diikat stream, sebagai role runtime dalam konteks tenant) atas `INBOX_PLAN_ROWS` percakapan (bawaan 50.000, tiga tenant 60/20/20, sekitar 3% aktif) dan mengukur apa yang disentuh tiap bacaan lewat penghitung statistik lokal-transaksi (tuple indeks, tuple heap, blok buffer tabel dan semua indeksnya), tidak pernah dengan `enable_seqscan = off`. Anggaran tertulis, untuk tenant pemanggil dengan `A` baris aktif (open/pending):
+
+| Bacaan                               | Tuple indeks | Tuple heap           | Blok        | Terukur (A = 910) |
+| ------------------------------------ | ------------ | -------------------- | ----------- | ----------------- |
+| hitungan (tanpa batas dan ber-scope) | <= 2A        | <= A/10 (index-only) | <= A/8 + 30 | 910 / 0 / 24      |
+| head, snapshot terbaru               | <= 300       | <= 300               | <= 60       | 2-5 / 0 / 7-16    |
+| perubahan sejak cursor (limit 50)    | <= 400       | <= 400               | <= 80       | 52-128 / 0 / 9-17 |
+| cursor masih sah                     | <= 10        | <= 10                | <= 30       | 1 / 0 / 6-15      |
+
+Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work_idx`), bukan jendela retensi; bacaan perubahan mengikuti halamannya (`awcms_inbox_conversations_progress_idx`). Dua kontrol men-drop tiap indeks dan menegaskan anggaran lalu terlampaui (tanpa indeks parsial, bacaan hitungan memindai seluruh tabel: 50.000 tuple heap), sehingga anggaran tidak hampa. Turunkan `INBOX_PLAN_ROWS` agar lokal lebih cepat; anggaran dinyatakan relatif terhadap `A`, tetapi kontrol dan batas 300/400 mengandaikan setidaknya beberapa ribu baris.
 
 ## Tindak lanjut
 
