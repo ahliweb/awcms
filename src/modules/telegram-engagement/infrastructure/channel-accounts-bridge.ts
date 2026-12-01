@@ -20,12 +20,7 @@
  * reference to a route response, and no route file imports this file's
  * `resolve*` functions directly (`tests/telegram-engagement-boundary.test.ts`).
  */
-import {
-  fetchAccountRecord,
-  recordAccountHealth,
-  type RecordHealthInput,
-  type RecordHealthResult
-} from "../../channel-accounts/application/account-directory";
+import { fetchAccountRecord } from "../../channel-accounts/application/account-directory";
 import { resolveCapability } from "../../channel-accounts/application/capability-directory";
 import { defaultSecretStore } from "../../channel-accounts/application/secret-store";
 import { isChannelAccountsEnabled } from "../../channel-accounts/domain/channel-accounts-constants";
@@ -127,13 +122,65 @@ export async function removeSecret(
   await defaultSecretStore.remove(tx, tenantId, secretId);
 }
 
+/** The closed verdicts the dispatcher reports (`sql/436`). */
+export type BotHealthVerdict =
+  "OK" | "TOKEN_REJECTED" | "BOT_IDENTITY_MISMATCH";
+
+/**
+ * The closed answers of `awcms_telegram_engagement_report_bot_health`.
+ *
+ *   CONNECTED  `OK` moved a `pending`/`degraded` bot to `connected`; for a
+ *              `verification`-basis account that is the moment it took the
+ *              global claim on its bot id (ADR-0170, the sql/416 index).
+ *   LOST       `OK`, but another tenant had already verified the same bot id:
+ *              the account stays as it was, the health row says `failing` /
+ *              `ACCOUNT_ALREADY_REGISTERED` (what `recordAccountHealth` does).
+ *   UNCHANGED  `OK` on a bot that is already `connected` (it holds the claim),
+ *              or a failure verdict on a bot that is not `connected`.
+ *   DEGRADED   a failure verdict moved a `connected` bot to `degraded`.
+ *   INACTIVE   `OK` on a live bot that is `revoked` or `disabled`: health is
+ *              recorded, the status is never changed, nothing is claimed.
+ *   NOT_A_BOT  no live Telegram bot of the transaction tenant has that id.
+ */
+export type BotHealthReport =
+  "CONNECTED" | "LOST" | "UNCHANGED" | "DEGRADED" | "INACTIVE" | "NOT_A_BOT";
+
+const BOT_HEALTH_REPORTS: ReadonlySet<string> = new Set<BotHealthReport>([
+  "CONNECTED",
+  "LOST",
+  "UNCHANGED",
+  "DEGRADED",
+  "INACTIVE",
+  "NOT_A_BOT"
+]);
+
+/**
+ * DISPATCHER ONLY. Records a bot's health through the fixed-body SECURITY
+ * DEFINER `awcms_telegram_engagement_report_bot_health` (`sql/436`): the dispatch role
+ * holds no direct write on the account or its health row, so it reports one
+ * closed verdict and the function decides every value (status, reason,
+ * timestamps, `version + 1` on a real transition) and, for `OK`, takes the
+ * ADR-0170 claim exactly as `recordAccountHealth` does. An answer outside the
+ * closed set is a programming error and throws (fail closed).
+ */
 export async function recordBotHealth(
   tx: Bun.SQL,
   tenantId: string,
   accountId: string,
-  input: RecordHealthInput
-): Promise<RecordHealthResult> {
-  return recordAccountHealth(tx, tenantId, accountId, input);
+  verdict: BotHealthVerdict
+): Promise<BotHealthReport> {
+  const rows = (await tx`
+    SELECT awcms_telegram_engagement_report_bot_health(
+      ${tenantId}::uuid, ${accountId}::uuid, ${verdict}
+    ) AS code
+  `) as { code: string | null }[];
+  const code = rows[0]?.code ?? null;
+
+  if (code === null || !BOT_HEALTH_REPORTS.has(code)) {
+    throw new Error("telegram-engagement: unexpected bot health report");
+  }
+
+  return code as BotHealthReport;
 }
 
 /** Fail-closed per account (ADR-0148 I2): anything but an explicit allow, including a throw, is a denial. */

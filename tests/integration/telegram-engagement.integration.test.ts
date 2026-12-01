@@ -654,6 +654,81 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
       expect(winner[0]!.status).toBe("connected");
     });
 
+    // sql/436: the claim step reports through the definer as the dispatch
+    // role. An endpoint revoked, or an account disabled, while getMe was in
+    // flight claims nothing (`skipped`) and never reaches setWebhook.
+    for (const [label, botId, interfere] of [
+      [
+        "an endpoint revoked while getMe was in flight",
+        "7000000061",
+        (accountId: string) =>
+          inTenant(T1, (tx) => revokeBot(tx, T1, U1, accountId))
+      ],
+      [
+        "an account disabled while getMe was in flight",
+        "7000000062",
+        async (accountId: string) => {
+          await getAdminSql()`
+            UPDATE awcms_channel_accounts SET status = 'disabled'
+            WHERE id = ${accountId}
+          `;
+        }
+      ]
+    ] as [string, string, (accountId: string) => Promise<unknown>][]) {
+      test(`ADR-0170 claim step: ${label} is skipped, claims nothing and never calls setWebhook`, async () => {
+        const accountId = await seedBotAccount(T1, U1, botId);
+        const registered = await inTenant(T1, (tx) =>
+          registerBot(tx, T1, U1, { accountId, dailySendCeiling: null }, ENV)
+        );
+
+        expect(registered.outcome).toBe("registered");
+
+        const transport: BotApiTransport = async (
+          token,
+          method,
+          body,
+          timeoutMs
+        ) => {
+          if (method === "getMe" && token.startsWith(`${botId}:`)) {
+            await interfere(accountId);
+          }
+
+          return telegram.transport(token, method, body, timeoutMs);
+        };
+
+        await dispatch(T1, { transport });
+
+        expect(
+          telegram.calls.filter(
+            (c) => c.method === "getMe" && c.token.startsWith(`${botId}:`)
+          ).length,
+          "getMe ran"
+        ).toBe(1);
+        expect(
+          telegram.calls.filter(
+            (c) => c.method === "setWebhook" && c.token.startsWith(`${botId}:`)
+          ).length,
+          "setWebhook"
+        ).toBe(0);
+
+        const account = (await getAdminSql()`
+          SELECT status FROM awcms_channel_accounts WHERE id = ${accountId}
+        `) as { status: string }[];
+        const health = (await getAdminSql()`
+          SELECT state FROM awcms_channel_account_health
+          WHERE account_id = ${accountId} AND state = 'ok'
+        `) as unknown[];
+
+        expect(account[0]!.status).not.toBe("connected");
+        expect(account[0]!.status).not.toBe("degraded");
+
+        if (label.startsWith("an endpoint revoked")) {
+          // Nothing was reported for a revoked endpoint at all.
+          expect(health.length).toBe(0);
+        }
+      });
+    }
+
     test("ADR-0170 L-b: revoking an endpoint that never set a webhook schedules no deleteWebhook, even for an account that holds the claim", async () => {
       const deleteCalls = () =>
         telegram.calls.filter(
@@ -1693,17 +1768,25 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
         expect(rows.length, what).toBe(0);
       };
 
-      await unaffected(
-        "re-enable a disabled bot",
-        (tx) => tx`
-        UPDATE awcms_channel_accounts SET status = 'connected' WHERE id = ${fx.accounts.c} RETURNING id
-      `
+      // sql/436 (defence in depth): the role holds no UPDATE on the accounts
+      // at all any more, so these are refused outright rather than unmatched.
+      await assertRejected(
+        asDispatchRole(
+          T1,
+          (tx) => tx`
+          UPDATE awcms_channel_accounts SET status = 'connected' WHERE id = ${fx.accounts.c} RETURNING id
+        `
+        ),
+        "re-enabling a disabled bot"
       );
-      await unaffected(
-        "re-enable a WhatsApp account",
-        (tx) => tx`
-        UPDATE awcms_channel_accounts SET status = 'connected' WHERE id = ${whatsapp} RETURNING id
-      `
+      await assertRejected(
+        asDispatchRole(
+          T1,
+          (tx) => tx`
+          UPDATE awcms_channel_accounts SET status = 'connected' WHERE id = ${whatsapp} RETURNING id
+        `
+        ),
+        "re-enabling a WhatsApp account"
       );
       await unaffected(
         "un-stop a contact",
