@@ -47,7 +47,8 @@ import {
 } from "../../_shared/keyset-pagination";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { getChannelOAuthAdapter } from "./oauth-adapter-registry";
-import { SecretStoreError, type SecretStorePort } from "./secret-store";
+import { SecretStoreError } from "./secret-store-error";
+import type { SecretStorePort } from "./secret-store";
 
 const MAX_PENDING_STATES_PER_PERSON = 10;
 const MAX_REFRESH_FAILURES = 5;

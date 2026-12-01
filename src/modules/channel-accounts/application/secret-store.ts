@@ -36,28 +36,14 @@ import {
 } from "../domain/channel-secret-crypto";
 import type { ChannelSecretPurpose } from "../domain/channel-accounts-constants";
 import { resolveChannelSecretsRing } from "../domain/channel-accounts-config";
+import { SecretStoreError } from "./secret-store-error";
 
 export type SecretRef = { secretId: string; version: number; keyId: string };
 
-export type SecretStoreErrorCode =
-  "KEY_RING_UNAVAILABLE" | "SECRET_NOT_FOUND" | "DECRYPT_FAILED";
-
-/** The message is a fixed string per code: it can never carry a key or a value. */
-export class SecretStoreError extends Error {
-  readonly code: SecretStoreErrorCode;
-
-  constructor(code: SecretStoreErrorCode) {
-    super(
-      code === "KEY_RING_UNAVAILABLE"
-        ? "The channel secret key ring is not available."
-        : code === "SECRET_NOT_FOUND"
-          ? "The channel secret does not exist for this tenant."
-          : "The channel secret cannot be decrypted."
-    );
-    this.name = "SecretStoreError";
-    this.code = code;
-  }
-}
+export {
+  SecretStoreError,
+  type SecretStoreErrorCode
+} from "./secret-store-error";
 
 export interface SecretStorePort {
   /** Stores a NEW credential and returns its reference. */
