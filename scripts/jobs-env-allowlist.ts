@@ -610,6 +610,162 @@ export function renderRunnerDedicatedRoles(targets: readonly string[]): string {
   ].join("\n");
 }
 
+/** The markers around the generated job-secret-file decision in `ops/run-job.sh`. */
+export const RUNNER_SECRET_FILE_BEGIN =
+  "# BEGIN GENERATED: job-only secret files (bun run jobs:env-allowlist:generate)";
+export const RUNNER_SECRET_FILE_END = "# END GENERATED: job-only secret files";
+
+/**
+ * Secrets that live in a JOB-ONLY FILE on the host instead of the web
+ * container's environment (owner decision of 2026-12-01, ADR-0174 slice S2).
+ *
+ * The web application refuses to start when it holds the Meta app secret or the
+ * token role's login (`config:validate`), and the runner copies a job's scoped
+ * secrets from that same container, so a dedicated-role job could never receive
+ * them. For a listed job, `ops/run-job.sh` reads
+ * `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/<job-target>.env` and hands
+ * its values to the job, and ONLY to that job. The runner refuses the run when:
+ * the file is missing or is a symlink, its mode allows group or other access (or
+ * any execute bit), its owner is not the runner's user, it holds a variable
+ * outside `required` + `optional`, it holds a database login of the shared
+ * roles, a required variable is absent or blank, or a line is malformed. The
+ * values are appended to the 0600 temporary env file `docker run --env-file`
+ * reads and are never echoed, logged or placed on a command line.
+ *
+ * Only a dedicated-role job may be listed (checked at generation time): such a
+ * job already receives none of the shared logins.
+ */
+export type JobSecretFile = {
+  target: string;
+  /** Refused if absent or blank in the file. */
+  required: readonly string[];
+  /** Accepted, never demanded (a rotation value, a feature the job may leave off). */
+  optional: readonly string[];
+  reason: string;
+};
+
+export const JOB_SECRET_FILE: readonly JobSecretFile[] = [
+  {
+    target: "social-publishing:token-exchange",
+    required: ["SOCIAL_TOKEN_DATABASE_URL"],
+    optional: ["SOCIAL_META_APP_SECRET", "SOCIAL_META_APP_SECRET_NEXT"],
+    reason:
+      "the token exchange connects as awcms_social_token and holds the platform Meta app secret (and its rotation value); the web container must not hold either, so both come from a 0600 file only the runner reads"
+  }
+];
+
+/** The variable names the job-only file of `target` may carry; empty for other jobs. */
+export function jobSecretFileNames(target: string): string[] {
+  const entry = JOB_SECRET_FILE.find((item) => item.target === target);
+
+  return entry === undefined ? [] : [...entry.required, ...entry.optional];
+}
+
+/** Mistakes in `JOB_SECRET_FILE` itself and against the dedicated-role list. */
+export function validateJobSecretFile(
+  dedicatedTargets: readonly string[]
+): string[] {
+  const problems: string[] = [];
+  const shared = new Set([
+    "DATABASE_URL",
+    "WORKER_DATABASE_URL",
+    "SETUP_DATABASE_URL"
+  ]);
+  const seen = new Set<string>();
+
+  for (const entry of JOB_SECRET_FILE) {
+    if (seen.has(entry.target)) {
+      problems.push(`${entry.target}: listed twice in JOB_SECRET_FILE.`);
+    }
+    seen.add(entry.target);
+
+    if (!dedicatedTargets.includes(entry.target)) {
+      problems.push(
+        `${entry.target}: in JOB_SECRET_FILE but not a dedicated-role job; only a job that already receives no shared login may read a job-only file.`
+      );
+    }
+    if (entry.required.length === 0) {
+      problems.push(
+        `${entry.target}: JOB_SECRET_FILE needs at least one required variable (an optional-only file could be empty and still pass).`
+      );
+    }
+    if (entry.reason.trim().length < 20) {
+      problems.push(`${entry.target}: JOB_SECRET_FILE entry needs a reason.`);
+    }
+
+    const names = [...entry.required, ...entry.optional];
+
+    if (new Set(names).size !== names.length) {
+      problems.push(`${entry.target}: a variable is listed twice.`);
+    }
+    for (const name of names) {
+      if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
+        problems.push(
+          `${entry.target}: "${name}" is not an env variable name.`
+        );
+      }
+      if (shared.has(name)) {
+        problems.push(
+          `${entry.target}: ${name} is a shared database login; a job-only file may never carry it.`
+        );
+      }
+      const scoped = JOB_SCOPED.find((secret) => secret.name === name);
+
+      if (
+        scoped !== undefined &&
+        !scoped.jobs.some((job) => job.target === entry.target)
+      ) {
+        problems.push(
+          `${entry.target}: ${name} is job-scoped to other jobs only; it cannot be delivered to this one by file.`
+        );
+      }
+    }
+  }
+
+  return problems;
+}
+
+/** The generated assignments the runner's job-only-file loader reads. */
+export function renderRunnerSecretFile(
+  entries: readonly JobSecretFile[]
+): string {
+  const lines = [
+    RUNNER_SECRET_FILE_BEGIN,
+    "# Source: JOB_SECRET_FILE in scripts/jobs-env-allowlist.ts. Do not edit between the",
+    "# markers; regenerate.",
+    'case "$JOB" in'
+  ];
+
+  for (const entry of [...entries].sort((a, b) =>
+    a.target < b.target ? -1 : 1
+  )) {
+    for (const value of [...entry.required, ...entry.optional, entry.target]) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(value)) {
+        throw new Error(
+          `job-only secret file entries must be plain names; got ${JSON.stringify(value)}`
+        );
+      }
+    }
+    lines.push(
+      `  ${entry.target})`,
+      `    JOB_SECRET_REQUIRED="${entry.required.join(" ")}"`,
+      `    JOB_SECRET_OPTIONAL="${entry.optional.join(" ")}"`,
+      "    ;;"
+    );
+  }
+
+  lines.push(
+    "  *)",
+    '    JOB_SECRET_REQUIRED=""',
+    '    JOB_SECRET_OPTIONAL=""',
+    "    ;;",
+    "esac",
+    RUNNER_SECRET_FILE_END
+  );
+
+  return lines.join("\n");
+}
+
 /** The markers around the generated worker-login decision in `ops/run-job.sh`. */
 export const RUNNER_NOWORKER_BEGIN =
   "# BEGIN GENERATED: app-role jobs that never open the worker connection (bun run jobs:env-allowlist:generate)";
@@ -845,7 +1001,7 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
       {
         target: "social-publishing:token-exchange",
         reason:
-          "its only database connection, with no fallback to another one (ADR-0174 section 1)"
+          "its only database connection, with no fallback to another one (ADR-0174 section 1); delivered by the job-only secret file, never from the app container (JOB_SECRET_FILE)"
       }
     ]
   },
@@ -857,7 +1013,7 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
       {
         target: "social-publishing:token-exchange",
         reason:
-          "exchanges an authorisation code for tokens (the only reader, social-token-exchangers.ts). The runner copies scoped secrets from the app container, which config:validate keeps free of it: until a job-only source exists the job runs without it and composes no Facebook exchanger (fail closed, recorded as an open decision of ADR-0174 slice S2)"
+          "exchanges an authorisation code for tokens (the only reader, social-token-exchangers.ts). It is NOT copied from the app container, which config:validate keeps free of it: it comes from the job-only secret file (JOB_SECRET_FILE, owner decision of 2026-12-01); without that file the job refuses to start"
       }
     ]
   },
@@ -1665,7 +1821,9 @@ export function validateGlobalSecrets(
 /** Every (job, variable) grant in `JOB_SCOPED`, sorted by job then variable. */
 export function scopedPairs(): { job: string; name: string }[] {
   return JOB_SCOPED.flatMap((secret) =>
-    secret.jobs.map((job) => ({ job: job.target, name: secret.name }))
+    secret.jobs
+      .filter((job) => !jobSecretFileNames(job.target).includes(secret.name))
+      .map((job) => ({ job: job.target, name: secret.name }))
   ).sort((a, b) =>
     a.job === b.job ? (a.name < b.name ? -1 : 1) : a.job < b.job ? -1 : 1
   );
@@ -1870,11 +2028,35 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  const secretFileProblems = validateJobSecretFile(dedicated.targets);
+
+  if (secretFileProblems.length > 0) {
+    console.error(
+      `jobs:env-allowlist FAILED — JOB_SECRET_FILE is inconsistent:\n  ${secretFileProblems.join("\n  ")}`
+    );
+    process.exit(1);
+  }
+
+  const withSecretFile = spliceBetween(
+    noWorker,
+    RUNNER_SECRET_FILE_BEGIN,
+    RUNNER_SECRET_FILE_END,
+    renderRunnerSecretFile(JOB_SECRET_FILE)
+  );
+
+  if (withSecretFile === null) {
+    console.error(
+      `jobs:env-allowlist FAILED — ${RUNNER} lacks the generated block between\n  ${RUNNER_SECRET_FILE_BEGIN}\n  ${RUNNER_SECRET_FILE_END}\n` +
+        "  Without it a dedicated-role job could not receive its job-only secrets."
+    );
+    process.exit(1);
+  }
+
   const fingerprint = envFingerprint(names, pairs);
   const outputs = [
     { file: OUTPUT, rendered: renderGlobal(names, fingerprint) },
     { file: SCOPED_OUTPUT, rendered: renderScoped(pairs, fingerprint) },
-    { file: RUNNER, rendered: noWorker }
+    { file: RUNNER, rendered: withSecretFile }
   ];
 
   if (CHECK_ONLY) {

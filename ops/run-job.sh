@@ -355,6 +355,25 @@ case "$JOB" in
 esac
 # END GENERATED: app-role jobs that never open the worker connection
 
+# Job-only secret files (owner decision of 2026-12-01, ADR-0174 slice S2). The web
+# container must not hold the Meta app secret or the token role's login, and this
+# runner copies a job's secrets from that container, so a job named below reads
+# them from a host file instead: see `load_job_secret_file` further down.
+# BEGIN GENERATED: job-only secret files (bun run jobs:env-allowlist:generate)
+# Source: JOB_SECRET_FILE in scripts/jobs-env-allowlist.ts. Do not edit between the
+# markers; regenerate.
+case "$JOB" in
+  social-publishing:token-exchange)
+    JOB_SECRET_REQUIRED="SOCIAL_TOKEN_DATABASE_URL"
+    JOB_SECRET_OPTIONAL="SOCIAL_META_APP_SECRET SOCIAL_META_APP_SECRET_NEXT"
+    ;;
+  *)
+    JOB_SECRET_REQUIRED=""
+    JOB_SECRET_OPTIONAL=""
+    ;;
+esac
+# END GENERATED: job-only secret files
+
 # `WORKER_DATABASE_URL` counts as configured only when it is not blank after
 # trimming, exactly as `readConfiguredUrl` in `src/lib/database/client.ts` reads
 # it: a blank value falls back to DATABASE_URL, so the credential stays.
@@ -388,6 +407,109 @@ elif [ "$WITHHOLD_WORKER_DATABASE_URL" = "1" ]; then
 elif [ "$WITHHOLD_DATABASE_URL" = "1" ] && ! grep -q '^DATABASE_URL=' "$ENVFILE"; then
   log "DATABASE_URL withheld from $JOB (WORKER_DATABASE_URL is configured; this job never opens the app connection)"
 fi
+
+# Job-only secret file (see the generated block above). Only a job listed there
+# reads one; every other job returns at once and nothing about it changes.
+#
+# The file is `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/<job-target>.env`,
+# `NAME=value` lines. It is REFUSED, with an exit that carries no value, when:
+# it is absent, a symlink or not a regular file; its mode gives group or other
+# any access, or any execute bit (anything looser than 0600); its owner is not
+# the user running this script; a line is not `NAME=value` or holds a CR; a name
+# is outside this job's required + optional list (a shared database login gets
+# its own message); a name repeats; or a required name is absent or blank.
+# Values are appended to the 0600 $ENVFILE that `docker run --env-file` reads:
+# never echoed, never logged, never put on a command line (visible in `ps`).
+# Names and line numbers are the only things this function prints.
+load_job_secret_file() {
+  [ -n "$JOB_SECRET_REQUIRED$JOB_SECRET_OPTIONAL" ] || return 0
+
+  local dir file mode owner me line lineno name value seen=" " req
+  dir="${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}"
+  file="$dir/$JOB.env"
+
+  if [ -L "$file" ] || [ ! -f "$file" ] || [ ! -r "$file" ]; then
+    log "job secret file $file is missing, unreadable or not a regular file — refusing to run $JOB" >&2
+    log "  $JOB reads its secrets from this host file, not from the web container." >&2
+    exit 1
+  fi
+
+  mode=$(stat -c '%a' "$file" 2>/dev/null) || mode=""
+  owner=$(stat -c '%u' "$file" 2>/dev/null) || owner=""
+  me=$(id -u)
+  case "$mode" in
+    "" | *[!0-7]*)
+      log "cannot read the mode of $file — refusing to run $JOB" >&2
+      exit 1
+      ;;
+  esac
+  if [ $((8#$mode & 8#177)) -ne 0 ]; then
+    log "job secret file $file has mode $mode; it must be 0600 or stricter — refusing to run $JOB" >&2
+    exit 1
+  fi
+  if [ "$owner" != "$me" ]; then
+    log "job secret file $file is owned by uid ${owner:-?}, not the runner's uid $me — refusing to run $JOB" >&2
+    exit 1
+  fi
+
+  lineno=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    case "$line" in
+      *$'\r'*)
+        log "job secret file $file line $lineno has a carriage return — refusing to run $JOB" >&2
+        exit 1
+        ;;
+    esac
+    case "$line" in
+      "" | "#"*) continue ;;
+    esac
+    case "$line" in
+      [A-Z]*=*) ;;
+      *)
+        log "job secret file $file line $lineno is not NAME=value — refusing to run $JOB" >&2
+        exit 1
+        ;;
+    esac
+    name="${line%%=*}"
+    value="${line#*=}"
+    case "$name" in
+      *[!A-Z0-9_]*)
+        log "job secret file $file line $lineno has an invalid variable name — refusing to run $JOB" >&2
+        exit 1
+        ;;
+      DATABASE_URL | WORKER_DATABASE_URL | SETUP_DATABASE_URL)
+        log "job secret file $file carries $name, a shared database login; $JOB runs as its own role — refusing to run $JOB" >&2
+        exit 1
+        ;;
+    esac
+    case " $JOB_SECRET_REQUIRED $JOB_SECRET_OPTIONAL " in
+      *" $name "*) ;;
+      *)
+        log "job secret file $file carries $name, which $JOB may not read — refusing to run $JOB" >&2
+        exit 1
+        ;;
+    esac
+    case "$seen" in
+      *" $name "*)
+        log "job secret file $file sets $name more than once — refusing to run $JOB" >&2
+        exit 1
+        ;;
+    esac
+    seen="$seen$name "
+    [ -n "$value" ] || continue
+    printf '%s=%s\n' "$name" "$value" >> "$ENVFILE"
+  done < "$file"
+
+  for req in $JOB_SECRET_REQUIRED; do
+    if ! grep -q "^$req=." "$ENVFILE"; then
+      log "job secret file $file lacks a value for $req — refusing to run $JOB" >&2
+      exit 1
+    fi
+  done
+  log "job secrets for $JOB read from $file (values not shown)"
+}
+load_job_secret_file
 
 COPIED=$(wc -l < "$ENVFILE" | tr -d ' ')
 if [ "$COPIED" -eq 0 ]; then
