@@ -51,8 +51,13 @@ Every write carries an `Idempotency-Key`; task writes carry `expectedVersion` (a
 - Security hardening from the PR #1266 audit: time zones are stored canonical and the formatter cache is bounded (shared `src/lib/time/zoned-formatter.ts`, also used by `booking` and `hr_workforce`); a calendar that cannot hold the offsets is refused; one bad rule or tenant never fails the others; a notice with no template is `suppressed` (`not_queued`) and uses no quota; the hourly cap is counted under a per-recipient lock; a staff stop needs a real lead and is recorded once per (lead, kind); the worker may queue the three `crm.follow_up_*` categories only to an active staff address of the tenant and only with allow-listed variables (`sql/371`).
 - A notice already handed to the e-mail outbox before a stop is reported by the stop (`alreadyEnqueuedNotifications`) and not recalled.
 
+## Pickers in the rule editor (Issue #1486)
+
+- The fixed assignee and the escalation recipient are `<select>`s over `GET /api/v1/crm-follow-up/rules/eligible-staff` (`rules.configure`): the shared `listEligibleStaff` query of `identity-access`, asking "who may be handed follow-up work" (active person, `crm_follow_up.tasks.update` on a tenant-wide grant, NOT scope-confined, since a rule is tenant-wide work). An ineligible colleague is absent, so it is never a staff directory; keyset-paginated, display name + id only. A reader (`rules.read` only) does not call it. The rule write still answers `422 USER_NOT_FOUND` for a user that is not active.
+- The trigger's pipeline filter and the simulation's sample pipeline are `<select>`s over `GET /api/v1/crm-follow-up/rules/pipeline-options` (`rules.read`, not `crm_leads` access): active pipelines as `{ id, code, name }` only, at most 200, read by the one statement in `crm_leads`' `pipeline-directory` (this module reads no `crm_leads` table).
+- A saved rule's person or pipeline that the list no longer holds stays selectable as "Saved selection", so saving never drops it silently. The "lead owner" of the simulation's sample event is still a typed id (simulation only).
+
 ## Recorded follow-ups
 
-- A staff picker for the editor's fixed assignee and escalation recipient: the form takes the person's id (the server refuses an id that is not an active user of the tenant, `422 USER_NOT_FOUND`), because no reusable person picker exists yet. A pipeline filter is likewise an id until `crm_leads` offers a pipeline picker.
 - The status-aware retention sweep (ADR-0159 O4); until then the seven tables are listed in `BOUNDED_BY_DESIGN`.
 - Reply and consent-withdrawal stops from the inbound boundary (#1144/#1164) and the channel consent modules, through a port (O2); today staff record them through the API.

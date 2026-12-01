@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c9914996143e1316f09cbdbffd89a4717c47be9ed920d6f939ee791e0a96ddc5 -->
+<!-- i18n-source-hash: sha256:05f8cae8b2930abb76d8f8333cd075523b7a2811b8985eb5a33c286138844ab8 -->
 
 # `crm_follow_up`
 
@@ -53,8 +53,13 @@ Setiap penulisan membawa `Idempotency-Key`; penulisan tugas membawa `expectedVer
 - Pengerasan keamanan dari audit PR #1266: zona waktu disimpan kanonik dan cache formatter dibatasi (`src/lib/time/zoned-formatter.ts` bersama, juga dipakai `booking` dan `hr_workforce`); kalender yang tidak dapat menampung offset ditolak; satu aturan atau tenant yang bermasalah tidak pernah menggagalkan yang lain; notifikasi tanpa template menjadi `suppressed` (`not_queued`) dan tidak memakai kuota; batas per jam dihitung di bawah lock per penerima; sinyal berhenti staf butuh lead yang nyata dan dicatat sekali per (lead, jenis); worker hanya boleh mengantrekan tiga kategori `crm.follow_up_*` ke alamat staf aktif tenant itu dan hanya dengan variabel yang ada di allow-list (`sql/371`).
 - Notifikasi yang sudah diserahkan ke outbox e-mail sebelum sinyal berhenti dilaporkan oleh sinyal berhenti (`alreadyEnqueuedNotifications`) dan tidak ditarik kembali.
 
+## Pemilih di editor aturan (Issue #1486)
+
+- Penerima tugas tetap dan penerima eskalasi adalah `<select>` atas `GET /api/v1/crm-follow-up/rules/eligible-staff` (`rules.configure`): kueri bersama `listEligibleStaff` milik `identity-access`, yang menjawab "siapa yang boleh diberi pekerjaan tindak lanjut" (orang aktif, `crm_follow_up.tasks.update` pada grant seluruh tenant, TIDAK terkurung scope, karena aturan adalah pekerjaan seluruh tenant). Rekan yang tidak memenuhi syarat tidak muncul, jadi ini bukan direktori staf; berpaginasi keyset, hanya nama tampilan + id. Pembaca (`rules.read` saja) tidak memanggilnya. Penulisan aturan tetap menjawab `422 USER_NOT_FOUND` untuk pengguna yang tidak aktif.
+- Filter pipeline pada pemicu dan pipeline contoh simulasi adalah `<select>` atas `GET /api/v1/crm-follow-up/rules/pipeline-options` (`rules.read`, bukan akses `crm_leads`): pipeline aktif sebagai `{ id, code, name }` saja, paling banyak 200, dibaca oleh satu pernyataan di `pipeline-directory` milik `crm_leads` (modul ini tidak membaca tabel `crm_leads`).
+- Orang atau pipeline tersimpan milik aturan yang tidak lagi ada di daftar tetap dapat dipilih sebagai "Pilihan tersimpan", sehingga menyimpan tidak membuangnya diam-diam. "Pemilik lead" pada peristiwa contoh simulasi masih berupa id yang diketik (hanya simulasi).
+
 ## Tindak lanjut tercatat
 
-- Pemilih staf untuk penerima tugas tetap dan penerima eskalasi di editor: formulir menerima id orangnya (server menolak id yang bukan pengguna aktif tenant, `422 USER_NOT_FOUND`) karena belum ada pemilih orang yang dapat dipakai ulang. Filter pipeline juga masih berupa id sampai `crm_leads` menyediakan pemilih pipeline.
 - Penyapuan retensi yang sadar status (ADR-0159 O4); sampai saat itu ketujuh tabel tercatat di `BOUNDED_BY_DESIGN`.
 - Sinyal berhenti karena balasan dan penarikan consent dari batas inbound (#1144/#1164) dan modul consent kanal, lewat port (O2); saat ini staf mencatatnya lewat API.

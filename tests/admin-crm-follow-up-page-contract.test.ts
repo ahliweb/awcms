@@ -339,9 +339,47 @@ describe("the actions", () => {
       expect(rules).toContain(`${list}.map(`);
     }
 
-    // A fixed person and an escalation recipient are ids until a staff picker
-    // exists; the form says so instead of offering a name search it lacks.
     expect(rules).toContain('id="rule-person-hint"');
+  });
+
+  test("the person and pipeline controls are pickers over the permission-scoped endpoints, never a raw id box (#1486)", () => {
+    const rulesScript = rules.slice(rules.indexOf("<script>"));
+
+    // A select, not a text box, for each of the four.
+    for (const id of [
+      "rule-assignee-user",
+      "rule-escalation-recipient",
+      "rule-pipeline-id",
+      "rule-sample-pipeline"
+    ]) {
+      expect(rules).toMatch(new RegExp(`<select\\s+id="${id}"`));
+      expect(rules).not.toMatch(new RegExp(`<input\\s+id="${id}"`));
+    }
+
+    expect(rulesScript).toContain("/rules/eligible-staff");
+    expect(rulesScript).toContain("/rules/pipeline-options");
+    expect(rulesScript).toContain("nextCursor");
+    // A name is text, never markup; and a reader does not call the staff list.
+    expect(rulesScript).toContain("element.textContent = option.label");
+    expect(rulesScript).not.toContain("innerHTML");
+    expect(rulesScript).toContain('select.dataset.pickerLive !== "true"');
+    expect(rules).toContain("data-picker-live={canConfigure");
+  });
+
+  test("the picker routes are gated on the keys the screen assumes and read through shared directories (#1486)", () => {
+    const base = "src/pages/api/v1/crm-follow-up/rules";
+    const staff = read(`${base}/eligible-staff.ts`);
+    const pipelines = read(`${base}/pipeline-options.ts`);
+
+    // Staff: only the people who author rules; never rules.read alone.
+    expect(staff).toContain("CRM_FOLLOW_UP_GUARDS.configureRules");
+    expect(staff).not.toContain("CRM_FOLLOW_UP_GUARDS.readRules");
+    expect(staff).toContain("listEligibleStaff(");
+    expect(staff).toContain("scope: null");
+    // Pipelines: rules.read, not crm_leads access.
+    expect(pipelines).toContain("CRM_FOLLOW_UP_GUARDS.readRules");
+    expect(pipelines).not.toContain("CRM_LEADS_GUARDS");
+    expect(pipelines).toContain("listPipelineOptions(");
   });
 
   test("the editor never reads the clock, and its sentences ride on the element", () => {

@@ -1567,8 +1567,21 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 420,915 B, so this branch's own raise
  * (+1,990 B, written against 414,660 B) is stacked on it, giving
  * 422,905 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1486** (the crm_follow_up rule editor's pickers): about +1,734 B
+ * (406,260 -> 407,994, main sitting within its own 140 B margin), measured 407,854 B on a clean build. The cost is the
+ * four server-rendered selects (assignee, escalation recipient, pipeline filter,
+ * sample pipeline) and the page script's one `initPicker` loop: a paged GET of
+ * `rules/eligible-staff` / `rules/pipeline-options`, options written with
+ * `textContent`, and the saved value kept selectable; the option rules
+ * themselves are the pure, unit-tested `src/lib/ui/crm-follow-up-picker.ts`.
+ * It replaces four typed-id text boxes. Margin 140 B, as above.
+ *
+ * Rebase note: `main` had moved to 422,905 B, so this branch's own raise
+ * (+1,734 B, written against 406,260 B) is stacked on it, giving
+ * 424,639 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 422_905;
+export const APP_BUDGET_BYTES = 424_639;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
