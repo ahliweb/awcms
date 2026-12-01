@@ -512,6 +512,65 @@ suite("realtime progress stream: telegram.delivery.progress (#1597)", () => {
     expect(snap.body.data!.recent.map((r) => r.id)).toContain(mine);
   });
 
+  test("tenant isolation does not rest on RLS alone: another tenant's rows are never in the head, the counts, the changes, the recent list or a cursor (handler runs as superuser)", async () => {
+    // This suite's handler role bypasses RLS, so every `tenant_id` predicate in
+    // the projection is the ONLY thing separating the tenants here.
+    const mine = await telegramMessage(tenantId, ownerTenantUserId);
+    const other = (await admin()`
+      INSERT INTO awcms_tenants (tenant_code, tenant_name)
+      VALUES ('tg-iso-b', 'Telegram Iso B') RETURNING id
+    `) as { id: string }[];
+    const otherUser = await seedUser(other[0]!.id, "iso-b-owner", []);
+    // Tenant B is NEWER than tenant A's only row, so an unscoped head or recent
+    // list would name B first.
+    const bBefore = await telegramMessage(other[0]!.id, otherUser.tenantUserId);
+    const viewer = await seedUser(tenantId, "viewer", PROGRESS);
+
+    const snap = await snapshot(viewer.token);
+
+    expect(snap.body.data!.recent.map((r) => r.id)).toEqual([mine]);
+    expect(parseTelegramCursor(snap.body.data!.cursor)?.messageId).toBe(mine);
+    expect(snap.body.data!.counts.queued).toBe(1);
+
+    const stream = await open(testRoute({}), viewer.token);
+    const opening = await stream.waitFor((e) => e.event === "progress");
+
+    expect(parseTelegramCursor(opening.id!)?.messageId).toBe(mine);
+    expect(
+      (opening.data as { counts: Record<string, number> }).counts.queued
+    ).toBe(1);
+
+    // While A's stream is open, B gets a new message and a status change; then
+    // A changes, so a frame that WOULD carry B's rows is produced.
+    const bDuring = await telegramMessage(other[0]!.id, otherUser.tenantUserId);
+
+    await touch(bBefore, "sent");
+    await touch(mine, "sent");
+
+    const frame = await stream.waitFor(
+      progressWith((d) => (d.counts as Record<string, number>).sent === 1)
+    );
+
+    expect((frame.data as { counts: Record<string, number> }).counts).toEqual(
+      expect.objectContaining({ queued: 0, sent: 1 })
+    );
+    expect((frame.data as { changes: { id: string }[] }).changes).toEqual([
+      expect.objectContaining({ id: mine, status: "sent" })
+    ]);
+
+    // Give the stream a few more ticks, then check NOTHING of B ever arrived.
+    await Bun.sleep(300);
+
+    const everything = JSON.stringify(stream.events);
+
+    for (const foreignId of [bBefore, bDuring, other[0]!.id]) {
+      expect(everything).not.toContain(foreignId);
+    }
+
+    stream.close();
+    await stream.ended;
+  });
+
   test("opening: wrong Origin, missing auth and no permission open no stream; the production route honours them too", async () => {
     const viewer = await seedUser(tenantId, "viewer", PROGRESS);
     const noPerm = await seedUser(tenantId, "noperm", []);

@@ -17,14 +17,32 @@
 -- GLOBAL catalog only; a tenant created earlier needs
 -- `bun run identity-access:permissions:backfill`.
 --
--- ## Deploy note: these indexes lock writes to the queue while they build
+-- ## Deploy note: this file locks `awcms_telegram_messages`, in three strengths
 --
--- No `CONCURRENTLY`: the migration runner wraps each file in a transaction, and
--- `CREATE INDEX CONCURRENTLY` cannot run inside one (the same constraint
--- `sql/143` and `sql/360` record). A plain `CREATE INDEX` takes a SHARE lock on
--- `awcms_telegram_messages`: enqueues and dispatcher finalisations WAIT until both
--- builds finish. The Telegram queue is bounded by retention (`telegram:queue:purge`),
--- so the build is short; still, run this in a quiet window on a large queue.
+-- Every statement below waits for, and then holds, a table lock; none of them is
+-- free on a busy queue:
+--
+--   CREATE INDEX (plain)  SHARE lock for the whole build: enqueues and
+--                         dispatcher finalisations WAIT until it finishes
+--                         (reads are not blocked). No `CONCURRENTLY`: the
+--                         migration runner wraps each file in a transaction,
+--                         and `CREATE INDEX CONCURRENTLY` cannot run inside
+--                         one (the constraint `sql/143` and `sql/360` record).
+--   CREATE TRIGGER        SHARE ROW EXCLUSIVE lock, taken briefly: it conflicts
+--                         with every writer, and with itself.
+--
+-- There is deliberately NO `DROP TRIGGER IF EXISTS` before the CREATEs: it takes
+-- an ACCESS EXCLUSIVE lock, which waits behind every open transaction on the
+-- table and then makes every later reader and writer queue behind it, even for
+-- a trigger that does not exist yet. The two names are new in this migration and
+-- the migration runner applies a file once, so the DROP bought nothing.
+--
+-- `lock_timeout` below turns a lock that cannot be had into a failed (and
+-- retried) migration instead of a queue of stalled enqueues. The Telegram queue
+-- is bounded by retention (`telegram:queue:purge`) so the index builds are short;
+-- still, run this in a quiet window on a large queue.
+SET LOCAL lock_timeout = '10s';
+
 INSERT INTO awcms_permissions (module_key, activity_code, action, description)
 VALUES
   ('telegram_delivery', 'progress', 'read',
@@ -36,11 +54,13 @@ CREATE INDEX IF NOT EXISTS awcms_telegram_messages_progress_idx
   ON awcms_telegram_messages (tenant_id, updated_at, id)
   INCLUDE (status);
 
--- The bounded counts: messages created in the counting window (seven days,
--- `TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS`), counted per status from an index.
-CREATE INDEX IF NOT EXISTS awcms_telegram_messages_progress_window_idx
-  ON awcms_telegram_messages (tenant_id, created_at)
-  INCLUDE (status);
+-- The bounded counts (audit M-1): per status, the messages created in the
+-- counting window (seven days, `TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS`), counted
+-- over at most `TELEGRAM_PROGRESS_COUNT_CAP` entries of THIS index. Status
+-- leads `created_at` so each status is one contiguous, range-bounded run: the
+-- count never reads more than the cap, however large the queue is.
+CREATE INDEX IF NOT EXISTS awcms_telegram_messages_progress_status_idx
+  ON awcms_telegram_messages (tenant_id, status, created_at);
 
 -- Wake-up hint (ADR-0154 section 2 and 7, `sql/418`). Same function, same OFF
 -- switch (`awcms.realtime_wake`, tested in the WHEN clause first), same payload
@@ -50,16 +70,12 @@ CREATE INDEX IF NOT EXISTS awcms_telegram_messages_progress_window_idx
 -- status transition notifies. Bookkeeping updates that leave the status alone
 -- (a lease renewal moving `next_attempt_at`, `retry_count`, `updated_at` alone)
 -- notify nobody: the WHEN clause compares OLD.status and NEW.status only.
-DROP TRIGGER IF EXISTS awcms_telegram_messages_wake_insert
-  ON awcms_telegram_messages;
 CREATE TRIGGER awcms_telegram_messages_wake_insert
   AFTER INSERT ON awcms_telegram_messages
   FOR EACH ROW
   WHEN (pg_catalog.current_setting('awcms.realtime_wake', true) = 'on')
   EXECUTE FUNCTION awcms_realtime_wake_hint('telegram.delivery.progress');
 
-DROP TRIGGER IF EXISTS awcms_telegram_messages_wake_update
-  ON awcms_telegram_messages;
 CREATE TRIGGER awcms_telegram_messages_wake_update
   AFTER UPDATE ON awcms_telegram_messages
   FOR EACH ROW

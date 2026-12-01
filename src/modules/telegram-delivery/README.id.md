@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e1c71b83bed035f7ef4de63fb616575c80eeb6cef0e7ea4cc807410a43a9f77e -->
+<!-- i18n-source-hash: sha256:ccad419378f4c93d902b10766ee48ed971f41a5a15500e0be3ceb176d15460eb -->
 
 # `telegram_delivery`
 
@@ -74,7 +74,7 @@ Dua pencarian lintas-tenant sempit yang dibutuhkan webhook tanpa sesi (kode ke t
 
 ## Progres real-time (Issue #1597, ADR-0178)
 
-`GET /api/v1/telegram/progress` (snapshot, fallback polling) dan `GET /api/v1/telegram/progress/stream` (SSE, diotorisasi ulang tiap tick) memproyeksikan `awcms_telegram_messages` sebagai topik `telegram.delivery.progress`, di bawah izin ketujuh `telegram_delivery.progress.read` (`sql/520`, terpisah dari `messages.read`). Frame membawa hitungan per status selama tujuh hari terakhir dan, per pesan yang berubah, hanya id, status dan waktunya: tidak pernah chat id (mentah, ciphertext, hash atau mask), binding, penerima, kunci atau variabel template, isi, id pesan provider, kode kegagalan atau teks galat. Antrean tidak punya business scope (tanpa kolom kantor, cabang atau scope), jadi tidak ada filter baris: pemegang izin melihat seluruh antrean tenant, persis yang sudah ditampilkan `messages.read`, dan tidak ada milik tenant lain. `sql/520` menambah dua indeks dan dua trigger wake-hint (hanya INSERT dan perubahan STATUS; mati kecuali `awcms.realtime_wake = 'on'`). Belum ada layar admin yang memakainya (`NOT_YET_SCREENED`).
+`GET /api/v1/telegram/progress` (snapshot, fallback polling) dan `GET /api/v1/telegram/progress/stream` (SSE, diotorisasi ulang tiap tick) memproyeksikan `awcms_telegram_messages` sebagai topik `telegram.delivery.progress`, di bawah izin ketujuh `telegram_delivery.progress.read` (`sql/520`, terpisah dari `messages.read`). Frame membawa hitungan per status selama tujuh hari terakhir dan, per pesan yang berubah, hanya id, status dan waktunya: tidak pernah chat id (mentah, ciphertext, hash atau mask), binding, penerima, kunci atau variabel template, isi, id pesan provider, kode kegagalan atau teks galat. Antrean tidak punya business scope (tanpa kolom kantor, cabang atau scope), jadi tidak ada filter baris: pemegang izin melihat seluruh antrean tenant, persis yang sudah ditampilkan `messages.read`, dan tidak ada milik tenant lain. Hitungan dibatasi per status pada 10.000 (`countCap`; nilai yang sama dengan batas berarti "setidaknya"), masing-masing dihitung atas rentang indeks ber-LIMIT `awcms_telegram_messages_progress_status_idx`, sehingga satu tick paling banyak tujuh kali batas entri indeks berapa pun besar antrean (`tests/integration/telegram-progress-query-budget.integration.test.ts`). `sql/520` menambah dua indeks dan dua trigger wake-hint; baca catatan lock-nya sebelum menjalankannya pada antrean yang sibuk (hanya INSERT dan perubahan STATUS; mati kecuali `awcms.realtime_wake = 'on'`). Belum ada layar admin yang memakainya (`NOT_YET_SCREENED`).
 
 ## Permukaan admin
 

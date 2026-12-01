@@ -52525,7 +52525,7 @@ components:
           format: date-time
     TelegramDeliveryProgressCounts:
       type: object
-      description: Telegram messages created in the counting window, per status.
+      description: 'Telegram messages created in the counting window, per status. Each counter is capped at `countCap` (10000): a value equal to the cap means "at least".'
       required:
         - queued
         - retry_wait
@@ -52595,6 +52595,7 @@ components:
         - at
         - counts
         - countWindowDays
+        - countCap
         - recent
       properties:
         v:
@@ -52621,6 +52622,11 @@ components:
           type: integer
           enum:
             - 7
+        countCap:
+          type: integer
+          enum:
+            - 10000
+          description: A counter equal to this is a lower bound ("at least"), not an exact count.
         recent:
           type: array
           maxItems: 20

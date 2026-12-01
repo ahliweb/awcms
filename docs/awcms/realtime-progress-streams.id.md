@@ -70,7 +70,8 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
 - **Topik `telegram.delivery.progress`:** progres pengiriman Telegram tenant,
   diproyeksikan dari `awcms_telegram_messages` (Issue #1597, ADR-0178: satu
   topik per kanal). Hitungan per status atas pesan yang dibuat dalam tujuh hari
-  terakhir; per pesan yang berubah hanya id, status dan waktunya. Tidak pernah
+  terakhir, masing-masing dibatasi 10.000 (nilai sama dengan batas berarti
+  "setidaknya"; biaya satu tick dibatasi oleh batas itu, bukan oleh antrean); per pesan yang berubah hanya id, status dan waktunya. Tidak pernah
   chat id (mentah, ciphertext, hash atau mask), binding, penerima, kunci atau
   variabel template, isi, id pesan provider, kode kegagalan maupun teks galat.
   - Stream: `GET /api/v1/telegram/progress/stream`

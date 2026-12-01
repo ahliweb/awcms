@@ -866,7 +866,10 @@ components:
   schemas:
     TelegramDeliveryProgressCounts:
       type: object
-      description: Telegram messages created in the counting window, per status.
+      description: >-
+        Telegram messages created in the counting window, per status. Each
+        counter is capped at `countCap` (10000): a value equal to the cap means
+        "at least".
       required: [queued, retry_wait, sending, sent, failed, cancelled, expired]
       properties:
         queued: { type: integer }
@@ -889,7 +892,17 @@ components:
     TelegramDeliveryProgressSnapshot:
       type: object
       required:
-        [v, topic, resourceId, cursor, at, counts, countWindowDays, recent]
+        [
+          v,
+          topic,
+          resourceId,
+          cursor,
+          at,
+          counts,
+          countWindowDays,
+          countCap,
+          recent
+        ]
       properties:
         v: { type: integer, enum: [1] }
         topic: { type: string, enum: [telegram.delivery.progress] }
@@ -901,6 +914,10 @@ components:
         counts:
           $ref: "#/components/schemas/TelegramDeliveryProgressCounts"
         countWindowDays: { type: integer, enum: [7] }
+        countCap:
+          type: integer
+          enum: [10000]
+          description: A counter equal to this is a lower bound ("at least"), not an exact count.
         recent:
           type: array
           maxItems: 20
