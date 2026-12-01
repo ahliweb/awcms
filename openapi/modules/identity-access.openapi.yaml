@@ -3864,15 +3864,29 @@ paths:
         `own_sessions.ended_everywhere` audit entry is written (counts only).
 
         Self-service: the subject is the session bearer and the route takes no
-        body and no parameter that could name anybody else. When the caller has
-        an enrolled second factor, a fresh step-up is required (`403
-        STEP_UP_REQUIRED` otherwise; ADR-0058). `Idempotency-Key` is required; a
+        parameter that could name anybody else. When the caller has an enrolled
+        second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED`
+        otherwise; ADR-0058); without one, `currentPassword` must be sent and is
+        verified (`400 PASSWORD_REQUIRED` / `400 INVALID_CREDENTIALS`, `429`
+        when locked, `403 REAUTHENTICATION_REQUIRED` for a session with no
+        password to present). Pending tenant-selection tokens are cleared. `Idempotency-Key` is required; a
         repeat with the same key replays the first answer. The response is one
         count across all tenants: no tenant id, name or number of memberships
         is returned.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  description: Required when the caller has no enrolled second factor.
       responses:
         "200":
           description: How many sessions were ended across every tenant. Zero means there were none.

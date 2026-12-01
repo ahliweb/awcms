@@ -225,6 +225,49 @@ suite("end all my sessions in every tenant", () => {
     }
   });
 
+  test("a pending tenant-selection token is cleared", async () => {
+    await getAdminSql()`
+      UPDATE awcms_principals p
+      SET selection_token_hash = 'pending-selection',
+          selection_token_expires_at = now() + interval '2 minutes'
+      FROM awcms_identities i
+      WHERE i.id = ${ids.personA} AND p.id = i.principal_id
+    `;
+
+    await endFromA();
+
+    const rows = (await getAdminSql()`
+      SELECT p.selection_token_hash FROM awcms_principals p
+      JOIN awcms_identities i ON i.principal_id = p.id
+      WHERE i.id = ${ids.personA}
+    `) as { selection_token_hash: string | null }[];
+
+    expect(rows[0]!.selection_token_hash).toBeNull();
+  });
+
+  test("the function refuses a session behind its principal's credential epoch", async () => {
+    await getAdminSql()`
+      UPDATE awcms_principals p SET credential_epoch = credential_epoch + 1
+      FROM awcms_identities i
+      WHERE i.id = ${ids.personA} AND p.id = i.principal_id
+    `;
+
+    const counts = await withTenantOrThrow(
+      getRuntimeSql(),
+      TENANT_A,
+      async (tx) => {
+        const rows = (await tx`
+        SELECT tenant_count, revoked_count
+        FROM awcms_end_own_sessions_everywhere(${hashSessionToken(CURRENT)}, NULL)
+      `) as { tenant_count: number; revoked_count: number }[];
+        return rows[0]!;
+      }
+    );
+
+    expect(counts).toEqual({ tenant_count: 0, revoked_count: 0 });
+    expect(await audits(TENANT_B)).toHaveLength(0);
+  });
+
   test("a session of another tenant does not resolve as a caller here", async () => {
     expect(await endFromA(STRANGER_B)).toBeNull();
     expect(await live(TENANT_B, STRANGER_B)).not.toBeNull();

@@ -18,7 +18,7 @@ export const SESSION_CONTAINMENT_FUNCTION =
 
 /** sha256 of `pg_proc.prosrc` as created by sql/485. A changed body is a new review. */
 export const SESSION_CONTAINMENT_BODY_SHA256 =
-  "be050bf7d06abda231ce7d67567ff2f54a92d773fd1aca9c84bf33e77faa47c5";
+  "4f990d86a05ba3c81bbf53818310fd13a6c9e4a79f23e72a5f98bfbfc7d113d0";
 
 type Privilege = "SELECT" | "INSERT" | "UPDATE";
 
@@ -30,6 +30,7 @@ export const SESSION_CONTAINMENT_COLUMN_GRANTS: Record<
   awcms_identities: { SELECT: ["id", "principal_id", "tenant_id"] },
   awcms_sessions: {
     SELECT: [
+      "credential_epoch",
       "expires_at",
       "id",
       "identity_id",
@@ -40,6 +41,7 @@ export const SESSION_CONTAINMENT_COLUMN_GRANTS: Record<
     UPDATE: ["revoked_at"]
   },
   awcms_tenant_users: { SELECT: ["id", "identity_id", "tenant_id"] },
+  awcms_principals: { SELECT: ["credential_epoch", "id"] },
   awcms_audit_events: {
     INSERT: [
       "action",

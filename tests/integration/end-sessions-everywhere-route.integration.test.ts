@@ -25,6 +25,7 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
+import { hashPassword } from "../../src/lib/auth/password";
 import { POST as endEverywherePOST } from "../../src/pages/api/v1/auth/sessions/end-everywhere";
 
 const TENANT_A = "c8888888-8888-4888-8888-888888888888";
@@ -32,6 +33,7 @@ const TENANT_B = "c9999999-9999-4999-8999-999999999999";
 const CURRENT = "route-everywhere-current";
 const OTHER_B = "route-everywhere-other-b";
 const STRANGER_B = "route-everywhere-stranger-b";
+const PASSWORD = "synthetic-correct-password";
 
 let handlerReady = false;
 let personPrincipal = "";
@@ -79,9 +81,9 @@ async function seed(): Promise<void> {
   const stranger = crypto.randomUUID();
 
   await admin`
-    INSERT INTO awcms_principals (id, email_normalized)
-    VALUES (${personPrincipal}, 'route-person@example.test'),
-           (${stranger}, 'route-stranger@example.test')
+    INSERT INTO awcms_principals (id, email_normalized, password_hash)
+    VALUES (${personPrincipal}, 'route-person@example.test', ${await hashPassword(PASSWORD)}),
+           (${stranger}, 'route-stranger@example.test', ${await hashPassword(PASSWORD)})
   `;
 
   const a = await member(
@@ -101,7 +103,11 @@ async function seed(): Promise<void> {
   await mint(TENANT_B, s, STRANGER_B);
 }
 
-function call(key: string | null, token = CURRENT) {
+function call(
+  key: string | null,
+  token = CURRENT,
+  currentPassword: string | null = PASSWORD
+) {
   return invoke<{ data?: { revokedCount: number }; error?: { code: string } }>(
     endEverywherePOST,
     {
@@ -110,8 +116,10 @@ function call(key: string | null, token = CURRENT) {
       headers: {
         authorization: `Bearer ${token}`,
         "x-awcms-tenant-id": TENANT_A,
+        "content-type": "application/json",
         ...(key === null ? {} : { "idempotency-key": key })
-      }
+      },
+      body: currentPassword === null ? {} : { currentPassword }
     }
   );
 }
@@ -196,6 +204,28 @@ describeOrSkip("POST /api/v1/auth/sessions/end-everywhere", () => {
     expect(foreign.status).toBe(401);
     expect(foreign.body).toEqual(unknown.body);
     expect(await revokedAt(STRANGER_B)).toBeNull();
+  });
+
+  test("without a second factor, no current password: 400 and nothing ends", async () => {
+    if (!handlerReady) return;
+
+    const res = await call("key-1", CURRENT, null);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error?.code).toBe("PASSWORD_REQUIRED");
+    expect(await revokedAt(OTHER_B)).toBeNull();
+    expect(await auditCount()).toBe(0);
+  });
+
+  test("without a second factor, a wrong current password: refused and nothing ends", async () => {
+    if (!handlerReady) return;
+
+    const res = await call("key-1", CURRENT, "not-the-password");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error?.code).toBe("INVALID_CREDENTIALS");
+    expect(await revokedAt(OTHER_B)).toBeNull();
+    expect(await auditCount()).toBe(0);
   });
 
   test("with a second factor, an aal1 session is refused a step-up first", async () => {

@@ -1783,7 +1783,7 @@ Ownership is enforced in the UPDATE's WHERE clause, never by a preceding read. U
 - **Security**: bearerAuth + tenantHeader
 
 Issue #1644. Ends every live session of the calling person in every tenant they belong to, except the session making the request, without changing the credential: the person's credential epoch is advanced (so every other session is refused from its next request in every tenant), the calling session is re-stamped, and in each tenant the ended sessions are stamped revoked and one `identity_access` / `own_sessions.ended_everywhere` audit entry is written (counts only).
-Self-service: the subject is the session bearer and the route takes no body and no parameter that could name anybody else. When the caller has an enrolled second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED` otherwise; ADR-0058). `Idempotency-Key` is required; a repeat with the same key replays the first answer. The response is one count across all tenants: no tenant id, name or number of memberships is returned.
+Self-service: the subject is the session bearer and the route takes no parameter that could name anybody else. When the caller has an enrolled second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED` otherwise; ADR-0058); without one, `currentPassword` must be sent and is verified (`400 PASSWORD_REQUIRED` / `400 INVALID_CREDENTIALS`, `429` when locked, `403 REAUTHENTICATION_REQUIRED` for a session with no password to present). Pending tenant-selection tokens are cleared. `Idempotency-Key` is required; a repeat with the same key replays the first answer. The response is one count across all tenants: no tenant id, name or number of memberships is returned.
 
 **Parameters**
 
@@ -1791,6 +1791,8 @@ Self-service: the subject is the session bearer and the route takes no body and 
 | ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
 | `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (optional): object
 
 **Responses**
 

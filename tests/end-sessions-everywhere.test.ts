@@ -23,9 +23,10 @@ describe("the route is self-service and names nobody", () => {
     expect(code).not.toContain("moduleKey:");
   });
 
-  test("no body, no query: the subject comes from the token only", () => {
-    expect(code).not.toContain("readJsonBody");
+  test("no query, and the body carries only the re-authentication password", () => {
     expect(code).not.toContain("request.json");
+    expect(code).toContain("bodyRead.value?.currentPassword");
+    expect(code).not.toMatch(/bodyRead\.value\?\.(?!currentPassword)/);
     expect(code).not.toContain("searchParams");
     expect(code).not.toContain("params.");
     expect(code).toContain("tokenHash");
@@ -70,6 +71,12 @@ describe("the sql/485 function is bound to the caller and returns no tenant", ()
   test("it returns two counts and nothing else", () => {
     expect(migration).toContain(
       "RETURNS TABLE (tenant_count integer, revoked_count integer)"
+    );
+  });
+
+  test("the caller's session must be epoch-current", () => {
+    expect(migration).toContain(
+      "AND COALESCE(s.credential_epoch, 0) >= p.credential_epoch;"
     );
   });
 

@@ -53,8 +53,11 @@ GRANT USAGE ON SCHEMA public TO awcms_session_containment;
 
 GRANT SELECT (id, tenant_id, principal_id)
   ON awcms_identities TO awcms_session_containment;
-GRANT SELECT (id, tenant_id, identity_id, token_hash, revoked_at, expires_at)
+GRANT SELECT (id, tenant_id, identity_id, token_hash, revoked_at, expires_at,
+              credential_epoch)
   ON awcms_sessions TO awcms_session_containment;
+GRANT SELECT (id, credential_epoch)
+  ON awcms_principals TO awcms_session_containment;
 GRANT UPDATE (revoked_at)
   ON awcms_sessions TO awcms_session_containment;
 GRANT SELECT (id, tenant_id, identity_id)
@@ -99,16 +102,18 @@ BEGIN
 
   v_origin := v_origin_text::uuid;
 
-  -- The caller: a live session of THIS tenant, by token hash.
+  -- The caller: a live, epoch-current session of THIS tenant, by token hash.
   SELECT s.id, i.principal_id
     INTO v_keep, v_principal
   FROM awcms_sessions s
   JOIN awcms_identities i
     ON i.id = s.identity_id AND i.tenant_id = s.tenant_id
+  JOIN awcms_principals p ON p.id = i.principal_id
   WHERE s.tenant_id = v_origin
     AND s.token_hash = p_token_hash
     AND s.revoked_at IS NULL
-    AND s.expires_at > now();
+    AND s.expires_at > now()
+    AND COALESCE(s.credential_epoch, 0) >= p.credential_epoch;
 
   IF v_keep IS NULL OR v_principal IS NULL THEN
     RETURN QUERY SELECT 0, 0;

@@ -14,6 +14,11 @@ import {
   checkSharedRateLimit,
   resolveClientIp
 } from "../../../../../lib/security/rate-limit";
+import {
+  bodyTooLargeResponse,
+  readJsonBody
+} from "../../../../../lib/security/request-body-limit";
+import { verifyCurrentPassword } from "../../../../../modules/identity-access/application/current-password";
 import { getMfaStatus } from "../../../../../modules/identity-access/application/mfa";
 import { requireStepUp } from "../../../../../modules/identity-access/application/mfa-session-assurance";
 import {
@@ -31,12 +36,14 @@ import {
  * could name anybody else: no body, no query. The other tenants are reached by
  * the credential epoch and by the sql/485 function bound to this token hash.
  *
- * ## Step-up when the person has a second factor (ADR-0058)
+ * ## Step-up with a second factor, the current password without one
  *
  * The same rule as `POST /auth/password/change`: requiring `aal2` from someone
  * with no enrolled factor would refuse the feature to exactly the people who
- * cannot reach `aal2`. With a factor, a fresh step-up is required, so a stolen
- * aal1 session cannot use this to sign the owner out of everything.
+ * cannot reach `aal2`. With a factor, a fresh step-up is required; without
+ * one, `currentPassword` in the body is verified (`verifyCurrentPassword`, the
+ * #1004 enrolment re-authentication pattern). Either way a stolen session
+ * alone cannot sign its owner out of everything.
  *
  * ## Idempotency-Key required
  *
@@ -57,7 +64,7 @@ const RATE_LIMIT = { maxAttempts: 5, windowMs: 60_000 };
 
 const IDEMPOTENCY_SCOPE = "auth_sessions_end_everywhere";
 
-type Prepared = { idempotencyKey: string };
+type Prepared = { idempotencyKey: string; currentPassword: string | null };
 
 function authRequired(): Response {
   return fail(
@@ -109,7 +116,7 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
       }
     );
   },
-  prepare: ({ request }) => {
+  prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
 
     if (!idempotencyKey || idempotencyKey.length > 200) {
@@ -123,7 +130,29 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
       );
     }
 
-    return { idempotencyKey };
+    // Optional body: `{ "currentPassword": "…" }`, required only from a person
+    // with no second factor (security audit follow-up of #1644).
+    const bodyRead = await readJsonBody<{ currentPassword?: unknown }>(request);
+
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+
+    if (bodyRead.malformed) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "The request body must be JSON.",
+        {},
+        undefined,
+        NO_STORE_HEADERS
+      );
+    }
+
+    const raw = bodyRead.value?.currentPassword;
+
+    return {
+      idempotencyKey,
+      currentPassword: typeof raw === "string" && raw.length > 0 ? raw : null
+    };
   },
   handler: async ({ tx, tenantId, tokenHash, now, prepared, locals }) => {
     const caller = await resolveEverywhereCaller(tx, tenantId, tokenHash, now);
@@ -140,6 +169,60 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
           403,
           "STEP_UP_REQUIRED",
           "This action requires recent multi-factor verification. Complete a step-up and retry.",
+          {},
+          undefined,
+          NO_STORE_HEADERS
+        );
+      }
+    } else {
+      // No second factor: the current password is the re-authentication, as
+      // for MFA enrolment from a session (#1004). Without it a stolen aal1
+      // session could sign its owner out of every tenant.
+      if (!prepared.currentPassword) {
+        return fail(
+          400,
+          "PASSWORD_REQUIRED",
+          "currentPassword is required to end every session from a signed-in session.",
+          {},
+          undefined,
+          NO_STORE_HEADERS
+        );
+      }
+
+      const verified = await verifyCurrentPassword(tx, {
+        tenantId,
+        identityId: caller.identityId,
+        password: prepared.currentPassword,
+        now
+      });
+
+      if (verified.outcome === "invalid") {
+        return fail(
+          400,
+          "INVALID_CREDENTIALS",
+          "The current password is incorrect.",
+          {},
+          undefined,
+          NO_STORE_HEADERS
+        );
+      }
+
+      if (verified.outcome === "locked") {
+        return fail(
+          429,
+          "RATE_LIMITED",
+          "Too many failed attempts. Try again later.",
+          {},
+          undefined,
+          NO_STORE_HEADERS
+        );
+      }
+
+      if (verified.outcome === "no_credential") {
+        return fail(
+          403,
+          "REAUTHENTICATION_REQUIRED",
+          "Re-authentication is not possible from this session. Sign in again.",
           {},
           undefined,
           NO_STORE_HEADERS
