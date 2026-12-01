@@ -2,9 +2,9 @@
 
 # ADR-0179 — Stored contact-identifier hashes use a keyed hash ring where the table holds no raw value
 
-- **Status:** Proposed
-- **Date:** 2026-12-02 (proposed)
-- **Decision maker:** @ahliweb (owner). Nothing here is decided until the owner answers the questions in §"Questions for the owner"; this slice changes no code and no data.
+- **Status:** Accepted
+- **Date:** 2026-12-02 (proposed and accepted)
+- **Decision maker:** @ahliweb (owner), who accepted the recommended option on all five questions on 2026-12-02 (recorded on Issue #1663 and PR #1701). This slice changes no code and no data; the implementation follows in the slices below.
 - **Related:** Issue #1663 (finding LOW-4 of the 2026-12-01 security audit of PR #1658); [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.md) §2-§3 (the key ring and keyed hash this ADR reuses), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.md) (the unkeyed-SHA-256 pattern this ADR narrows, if accepted), [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.md) §5.6 (WhatsApp recipient ring, the first keyed contact hash), [ADR-0151](0151-mailketing-v2-and-multi-account-email-reuse-the-single-email-queue-and-never-trust-an-unauthenticated-callback.md) (suppression purposes), PR #1658 (email test-recipient route).
 
 ## Context
@@ -39,19 +39,19 @@ Adjacent, **not a contact identifier** and not counted above: `awcms_comments_co
 ### Observations that affect the decision
 
 1. **The registry text is wrong today.** `NON_CREDENTIAL_LOOKALIKES` in `scripts/security-readiness.ts` describes rows 3, 4, 6 (as "same lookup hash"), 7, 9 and 10 as a **"keyed hash"**. They are unkeyed. Nothing misbehaves, but a reader of the readiness registry is told a control exists that does not.
-2. **Rows with a raw value beside the hash (1, 2, 3, and 8 for the body) gain nothing from keying the hash**: whoever can read the database reads the value. The exposure there is the raw column, which is a separate question (see Q4).
+2. **Rows with a raw value beside the hash (1, 2, 3, and 8 for the body) gain nothing from keying the hash**: whoever can read the database reads the value. The exposure there is the raw column, which is a separate question (see decision 4).
 3. **Rows without a raw value (4, 5, 6, 7) are the real exposure**, and they cannot be re-hashed later: there is nothing to hash from. This is exactly the WhatsApp ring's lesson (ADR-0133 §5.6): "those rows hold no plaintext, so the weakness could never be migrated away later". A key id can never be retired while a row carries it.
 4. **The send-time suppression recheck compares stored hashes by equality** (`suppressionIndex.get(entry.to_address_hash)` in `email-dispatch.ts`) inside `awcms_worker`, which holds **no** hash key and, by sql/304, is kept away from secrets. The moment two hash forms coexist for one address (legacy unkeyed and keyed, or two key ids), equality no longer proves "same address", and a suppressed address could be sent to. The design below must keep this recheck sound without giving the worker a key.
 5. **Suppression must not silently lose entries.** An opt-out or complaint is a legal-compliance record; dropping a key before every row on it is gone would un-suppress addresses.
 6. **Security mail must not depend on the ring.** Invitations, password resets and security notices are `security` mail (ADR-0151) and must still go out if the hash ring is mis-set; a missing ring may stop marketing sends, never a password reset.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Direction: keyed hash where the table holds no raw value, keep and document where it does
 
 For rows 4, 5, 6 (and 3, because it must join with 4 and 6) the hash becomes `keyedHash(normalizedValue, { purpose: "email.recipient", tenantId }, key)` from the existing helper, stored as `keyId:hex`, written under the **first** key and read under **all** keys, exactly the ADR-0137 §2-§3 and ADR-0133 §5.6 contract. The purpose string is **shared** by the four email tables so they stay joinable, and different from every other dataset's purpose so hashes of the same address in two datasets are unrelated. The tenant id is in the domain, so one address in two tenants gives unrelated values.
 
-For rows 1 and 2 the unkeyed hash is **kept**, with the written reason: the raw normalized value is stored in the same row, so the hash is only an equality index, and keying it would make the base `profile_identity` module (and `procurement`) depend on a secret that offline/LAN installs must otherwise provision for no gain in protection. The decision is revisited if the raw column is ever encrypted (Q4); at that point the same helper applies and the raw value makes an in-place re-hash job possible.
+For rows 1 and 2 the unkeyed hash is **kept**, with the written reason: the raw normalized value is stored in the same row, so the hash is only an equality index, and keying it would make the base `profile_identity` module (and `procurement`) depend on a secret that offline/LAN installs must otherwise provision for no gain in protection. The decision is revisited if the raw column is ever encrypted (decision 4); at that point the same helper applies and the raw value makes an in-place re-hash job possible.
 
 ### 2. Ring: one ring per dataset, following the precedent
 
@@ -77,20 +77,20 @@ The ring is held by `awcms_app` only. **`awcms_worker` and the job env allow-lis
 ### 5. Verification the follow-up slices must carry (acceptance of #1663)
 
 - A **static test that fails when the unkeyed function is called for a covered table**: the covered modules may not import `hashIdentifierValue` (or `createHash`/`CryptoHasher` over an address) outside the keyed wrapper; mutation-proven (reintroduce the call, the test goes red).
-- A **behaviour test that fails if a hash can be recomputed without the key**: a row written under `k1` is not matched by a candidate list that omits `k1`, and not matched by `sha256(normalized)` once the cut-off of Q3 has passed.
+- A **behaviour test that fails if a hash can be recomputed without the key**: a row written under `k1` is not matched by a candidate list that omits `k1`, and not matched by `sha256(normalized)` once the cut-off of decision 3 has passed.
 - The `security:readiness` pin for the ring and for "no row on a key id missing from the ring", written as an exact-expression pin plus a behavioural probe, not a substring match.
 - Correct the `NON_CREDENTIAL_LOOKALIKES` text of the affected columns in the same change that makes it true.
 
 ### 6. Comments: stop storing what nothing reads
 
-Row 7 has no reader: the hash is written, indexed and nulled by retention, never queried. The recommendation is to **stop writing it** (and drop the column and its index in a later, owner-approved migration), which removes the exposure entirely instead of protecting an unused value. Row 10 is always `NULL`; the parameter and column are removed the same way. Row 8: drop the raw email from `authorKey` (use `authorUserId ?? ipHash ?? "anon"`); the email is unverified user input, and the fingerprint then no longer embeds it. This is a small behaviour change (the same email from two IPs is no longer one author for duplicate detection), flagged in Q5. Row 9 is keyed under `COMMENTS_EMAIL_HASH_KEYS`, and because its address is recoverable while `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` is set, it can be re-hashed in place.
+Row 7 has no reader: the hash is written, indexed and nulled by retention, never queried. The recommendation is to **stop writing it** (and drop the column and its index in a later, owner-approved migration), which removes the exposure entirely instead of protecting an unused value. Row 10 is always `NULL`; the parameter and column are removed the same way. Row 8: drop the raw email from `authorKey` (use `authorUserId ?? ipHash ?? "anon"`); the email is unverified user input, and the fingerprint then no longer embeds it. This is a small behaviour change (the same email from two IPs is no longer one author for duplicate detection), flagged in decision 5. Row 9 is keyed under `COMMENTS_EMAIL_HASH_KEYS`, and because its address is recoverable while `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` is set, it can be re-hashed in place.
 
 ### Recommendation per table
 
 | #   | Table.column                                         | Recommendation                                                                      | Why                                                                                      |
 | --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 1   | `profile_identifiers.value_hash`                     | **Keep unkeyed**, reason written; revisit with Q4                                   | raw `normalized_value` beside it; no added protection; keeps the base module secret-free |
-| 2   | `procurement_supplier_identifiers.value_hash`        | **Keep unkeyed**, reason written; revisit with Q4                                   | raw `normalized_value` beside it                                                         |
+| 1   | `profile_identifiers.value_hash`                     | **Keep unkeyed**, reason written; revisit with decision 4                           | raw `normalized_value` beside it; no added protection; keeps the base module secret-free |
+| 2   | `procurement_supplier_identifiers.value_hash`        | **Keep unkeyed**, reason written; revisit with decision 4                           | raw `normalized_value` beside it                                                         |
 | 3   | `email_messages.to_address_hash`                     | **Keyed**, new rows only, no backfill                                               | must join with 4 and 6; transient; raw `to_address` already present                      |
 | 4   | `email_suppression_list.recipient_hash`              | **Keyed** (dual-read, upgrade on touch)                                             | hash-only: the real exposure; cannot be re-keyed later                                   |
 | 5   | `email_test_recipients.recipient_hash`               | **Keyed**, ideally **before** #1658's writer ships so no legacy row is ever created | hash-only; the table is new and tiny; cheapest to fix now                                |
@@ -100,26 +100,15 @@ Row 7 has no reader: the hash is written, indexed and nulled by retention, never
 | 9   | `comments_reply_subscriptions.subscriber_email_hash` | **Keyed** under `COMMENTS_EMAIL_HASH_KEYS`, re-hash job                             | dedupe key; address recoverable when the encryption key is set                           |
 | 10  | `comments_reports.reporter_email_hash`               | **Remove** (always `NULL`)                                                          | no writer with a value                                                                   |
 
-## Questions for the owner
+## Owner decisions (2026-12-02)
 
-Each is a choice among exclusive options; the recommended option is first.
+The owner answered the five questions on 2026-12-02 (recorded on Issue #1663 and PR #1701) and chose the recommended option in every case.
 
-1. **Direction for the hash-only email tables (rows 3-6).**
-   - **(Recommended) Keyed ring `EMAIL_RECIPIENT_HASH_KEYS`, dual-read, upgrade on touch.** Closes the exposure for new rows now; legacy rows are upgraded as they are touched. Cost: one more secret ring to provision, a migration for the row-6 check, the dispatcher guard of §4.4.
-   - Keep unkeyed with the written reason that the exposure equals a database read. Cheapest; leaves the audit finding open for the rows that have no raw value, and the registry text still has to be corrected.
-   - Fold the email tables into one shared ring with every other contact hash. Fewer variables; one leaked key then exposes every dataset.
-2. **Ring granularity.**
-   - **(Recommended) One ring per dataset** (`EMAIL_RECIPIENT_HASH_KEYS`, `COMMENTS_EMAIL_HASH_KEYS`), as every existing ring. A leak is contained to one dataset.
-   - One ring owned by `profile_identity` for all contact hashes. One rotation procedure, wider blast radius.
-3. **Legacy rows that are never touched.**
-   - **(Recommended) Keep dual-read with no cut-off for suppression (a compliance record), and set a dated cut-off only for the transient tables** (provider events, messages, test recipients). Suppression never silently loses an opt-out.
-   - A dated cut-off for every table, after which unkeyed hashes stop matching. Strongest, but un-suppresses addresses that were never touched.
-4. **Rows 1 and 2 and the raw column.**
-   - **(Recommended) Keep the unkeyed hash with the written reason, and open a separate issue for the raw `normalized_value` columns** (they hold `national_id` and `tax_id` in plaintext, readable by any `awcms_app` query; this is a larger exposure than the hash and out of this ADR's scope).
-   - Key the hash now anyway. Adds a secret dependency to two modules for no protection while the raw value stays.
-5. **Comments.**
-   - **(Recommended) Stop storing `author_email_hash` and `reporter_email_hash`, and drop the email from the content fingerprint.** Removes data nobody reads; the fingerprint change is a small behaviour change.
-   - Keep all three and key them under `COMMENTS_EMAIL_HASH_KEYS`. Preserves behaviour; protects data that serves no purpose.
+1. **Hash-only email tables (rows 3-6):** a keyed ring **per dataset**, `EMAIL_RECIPIENT_HASH_KEYS`, with dual-read, upgrade on touch, **no bulk backfill**, and the dispatcher guard of §4.4.
+2. **Ring granularity:** **one ring per dataset** (`EMAIL_RECIPIENT_HASH_KEYS`, `COMMENTS_EMAIL_HASH_KEYS`).
+3. **Untouched legacy rows:** a dated cut-off **only for the transient tables** (test recipients, provider events); **suppression has no cut-off** (it is a compliance record).
+4. **Rows 1 and 2:** the unkeyed hash stays, with the written reason. The plaintext `normalized_value` columns (`national_id`, `tax_id`) are tracked separately in **#1704**.
+5. **Comments:** stop storing `author_email_hash` and `reporter_email_hash` (drop the columns in a later migration), drop the email from the content-fingerprint input, and key the reply-subscription hash under `COMMENTS_EMAIL_HASH_KEYS` with a re-hash job.
 
 ## Consequences
 
@@ -137,10 +126,10 @@ Each is a choice among exclusive options; the recommended option is first.
 - **F. Slow password hash (argon2id).** _Against:_ not deterministic, so no equality lookup or unique index. **Rejected**, as in ADR-0137.
 - **G. External KMS.** _Deferred_, as in ADR-0137: `resolveKeyRing()` is the seam; the stored `keyId:hex` format already carries what an envelope scheme needs.
 
-## Follow-up slices (after the owner decides)
+## Follow-up slices
 
 1. Shared keyed wrapper plus ring parsing, `validate-env`, `jobs-env-allowlist` untouched, readiness pins and the corrected registry text.
 2. `email` module: write keyed and read candidates for rows 3-6, migration for the row-6 check, upgrade on touch, the §4.4 cancel-on-suppress guard, rotation runbook. Row 5 first, ideally before #1658's writer reaches users.
 3. `comments`: stop storing / drop (rows 7, 10), fingerprint input, row 9 keyed plus re-hash job.
-4. The tests of §5, mutation-proven, and the dated cut-offs of Q3.
-5. Separate issues: the raw `normalized_value` columns (Q4) and the unkeyed IP/user-agent hashes of `comments`.
+4. The tests of §5, mutation-proven, and the dated cut-offs of decision 3.
+5. Separate issues: the raw `normalized_value` columns (decision 4) and the unkeyed IP/user-agent hashes of `comments`.

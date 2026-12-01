@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0179-stored-contact-identifier-hashes-use-a-keyed-hash-ring-where-the-table-holds-no-raw-value.md)
 
-<!-- i18n-source-hash: sha256:12942813a1b99e86ed6463a0976194ae7b6333b7fb7b39da6485c1e4acec301f -->
+<!-- i18n-source-hash: sha256:5ca3a8da8e5b843f05f23e9b3bb1c611052e62233b313adb41f160bd73aa3ee8 -->
 
 # ADR-0179 — Hash pengenal kontak yang tersimpan memakai ring hash berkunci bila tabelnya tidak menyimpan nilai mentah
 
-- **Status:** Diusulkan
-- **Tanggal:** 2026-12-02 (diusulkan)
-- **Pengambil keputusan:** @ahliweb (pemilik). Belum ada yang diputuskan sampai pemilik menjawab pertanyaan di §"Pertanyaan untuk pemilik"; slice ini tidak mengubah kode maupun data.
+- **Status:** Diterima
+- **Tanggal:** 2026-12-02 (diusulkan dan diterima)
+- **Pengambil keputusan:** @ahliweb (pemilik), yang menerima opsi yang direkomendasikan pada kelima pertanyaan pada 2026-12-02 (dicatat di Issue #1663 dan PR #1701). Slice ini tidak mengubah kode maupun data; implementasi menyusul pada slice di bawah.
 - **Terkait:** Issue #1663 (temuan LOW-4 audit keamanan 2026-12-01 atas PR #1658); [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) §2-§3 (ring kunci dan hash berkunci yang dipakai ulang ADR ini), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.id.md) (pola SHA-256 tanpa kunci yang dipersempit ADR ini, bila diterima), [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.id.md) §5.6 (ring penerima WhatsApp, hash kontak berkunci pertama), [ADR-0151](0151-mailketing-v2-and-multi-account-email-reuse-the-single-email-queue-and-never-trust-an-unauthenticated-callback.id.md) (tujuan suppression), PR #1658 (rute penerima uji email).
 
 ## Konteks
@@ -41,19 +41,19 @@ Bersebelahan, **bukan pengenal kontak** dan tidak dihitung di atas: `awcms_comme
 ### Pengamatan yang mempengaruhi keputusan
 
 1. **Teks registry salah saat ini.** `NON_CREDENTIAL_LOOKALIKES` di `scripts/security-readiness.ts` menggambarkan baris 3, 4, 6 (sebagai "hash pencarian yang sama"), 7, 9, dan 10 sebagai **"keyed hash"**. Semuanya tanpa kunci. Tidak ada yang rusak, tetapi pembaca registry readiness diberi tahu bahwa sebuah kontrol ada padahal tidak.
-2. **Baris dengan nilai mentah di samping hash (1, 2, 3, dan 8 untuk body) tidak mendapat apa-apa dari pengunciannya**: siapa pun yang dapat membaca database membaca nilainya. Paparan di sana adalah kolom mentahnya, yang pertanyaan terpisah (lihat P4).
+2. **Baris dengan nilai mentah di samping hash (1, 2, 3, dan 8 untuk body) tidak mendapat apa-apa dari pengunciannya**: siapa pun yang dapat membaca database membaca nilainya. Paparan di sana adalah kolom mentahnya, yang pertanyaan terpisah (lihat keputusan 4).
 3. **Baris tanpa nilai mentah (4, 5, 6, 7) adalah paparan yang sebenarnya**, dan tidak dapat di-hash ulang kelak: tidak ada yang bisa di-hash. Ini persis pelajaran ring WhatsApp (ADR-0133 §5.6): "baris itu tak menyimpan plaintext, jadi kelemahannya tak pernah bisa dimigrasikan kelak". Id kunci tak pernah bisa dipensiunkan selama masih ada baris yang membawanya.
 4. **Cek ulang suppression saat kirim membandingkan hash tersimpan dengan kesetaraan** (`suppressionIndex.get(entry.to_address_hash)` di `email-dispatch.ts`) di dalam `awcms_worker`, yang **tidak** memegang kunci hash dan, menurut sql/304, dijauhkan dari rahasia. Begitu dua bentuk hash hidup berdampingan untuk satu alamat (tanpa kunci lama dan berkunci, atau dua id kunci), kesetaraan tidak lagi membuktikan "alamat sama", dan alamat yang di-suppress bisa tetap dikirimi. Desain di bawah harus menjaga cek ulang ini tetap sahih tanpa memberi worker kunci.
 5. **Suppression tidak boleh diam-diam kehilangan entri.** Opt-out atau complaint adalah catatan kepatuhan; membuang kunci sebelum setiap baris di atasnya hilang akan membatalkan suppression sebuah alamat.
 6. **Email keamanan tidak boleh bergantung pada ring.** Undangan, reset kata sandi, dan pemberitahuan keamanan adalah email `security` (ADR-0151) dan tetap harus terkirim bila ring hash salah set; ring yang hilang boleh menghentikan pengiriman pemasaran, tidak pernah reset kata sandi.
 
-## Keputusan (usulan)
+## Keputusan
 
 ### 1. Arah: hash berkunci bila tabel tidak menyimpan nilai mentah, pertahankan dan dokumentasikan bila menyimpannya
 
 Untuk baris 4, 5, 6 (dan 3, karena harus bergabung dengan 4 dan 6) hash menjadi `keyedHash(normalizedValue, { purpose: "email.recipient", tenantId }, key)` dari helper yang ada, disimpan sebagai `keyId:hex`, ditulis dengan kunci **pertama** dan dibaca dengan **semua** kunci, persis kontrak ADR-0137 §2-§3 dan ADR-0133 §5.6. String purpose **dibagi** oleh keempat tabel email agar tetap dapat di-join, dan berbeda dari purpose dataset lain sehingga hash alamat yang sama di dua dataset tak berhubungan. Id tenant ada di domain, sehingga satu alamat di dua tenant menghasilkan nilai tak berhubungan.
 
-Untuk baris 1 dan 2 hash tanpa kunci **dipertahankan**, dengan alasan tertulis: nilai ternormalisasi mentah tersimpan di baris yang sama, sehingga hash hanyalah indeks kesetaraan, dan mengunci-nya akan membuat modul dasar `profile_identity` (dan `procurement`) bergantung pada rahasia yang instalasi offline/LAN harus sediakan tanpa tambahan perlindungan. Keputusan ditinjau ulang bila kolom mentah kelak dienkripsi (P4); saat itu helper yang sama berlaku dan nilai mentah memungkinkan job hash-ulang di tempat.
+Untuk baris 1 dan 2 hash tanpa kunci **dipertahankan**, dengan alasan tertulis: nilai ternormalisasi mentah tersimpan di baris yang sama, sehingga hash hanyalah indeks kesetaraan, dan mengunci-nya akan membuat modul dasar `profile_identity` (dan `procurement`) bergantung pada rahasia yang instalasi offline/LAN harus sediakan tanpa tambahan perlindungan. Keputusan ditinjau ulang bila kolom mentah kelak dienkripsi (keputusan 4); saat itu helper yang sama berlaku dan nilai mentah memungkinkan job hash-ulang di tempat.
 
 ### 2. Ring: satu ring per dataset, mengikuti preseden
 
@@ -79,20 +79,20 @@ Ring dipegang `awcms_app` saja. **`awcms_worker` dan allow-list env job tetap be
 ### 5. Verifikasi yang harus dibawa slice lanjutan (penerimaan #1663)
 
 - **Tes statis yang gagal bila fungsi tanpa kunci dipanggil untuk tabel yang tercakup**: modul tercakup tidak boleh mengimpor `hashIdentifierValue` (atau `createHash`/`CryptoHasher` atas alamat) di luar pembungkus berkunci; terbukti lewat mutasi (kembalikan pemanggilan, tes memerah).
-- **Tes perilaku yang gagal bila hash dapat dihitung ulang tanpa kunci**: baris yang ditulis dengan `k1` tidak cocok dengan daftar kandidat yang tidak memuat `k1`, dan tidak cocok dengan `sha256(normalized)` setelah batas waktu P3 lewat.
+- **Tes perilaku yang gagal bila hash dapat dihitung ulang tanpa kunci**: baris yang ditulis dengan `k1` tidak cocok dengan daftar kandidat yang tidak memuat `k1`, dan tidak cocok dengan `sha256(normalized)` setelah batas waktu keputusan 3 lewat.
 - Pin `security:readiness` untuk ring dan untuk "tak ada baris pada id kunci yang tak ada di ring", ditulis sebagai pin ekspresi persis ditambah probe perilaku, bukan pencocokan substring.
 - Koreksi teks `NON_CREDENTIAL_LOOKALIKES` untuk kolom terkait dalam perubahan yang sama yang membuatnya benar.
 
 ### 6. Comments: berhenti menyimpan yang tak dibaca siapa pun
 
-Baris 7 tak punya pembaca: hash ditulis, diindeks, dan dinolkan retensi, tak pernah di-query. Rekomendasinya **berhenti menulisnya** (dan menghapus kolom serta indeksnya di migrasi kemudian yang disetujui pemilik), yang menghilangkan paparan sepenuhnya alih-alih melindungi nilai yang tak terpakai. Baris 10 selalu `NULL`; parameter dan kolomnya dihapus dengan cara sama. Baris 8: buang email mentah dari `authorKey` (pakai `authorUserId ?? ipHash ?? "anon"`); email adalah masukan pengguna yang belum terverifikasi, dan fingerprint lalu tak lagi menyematkannya. Ini perubahan perilaku kecil (email sama dari dua IP tak lagi satu penulis untuk deteksi duplikat), ditandai di P5. Baris 9 berkunci di bawah `COMMENTS_EMAIL_HASH_KEYS`, dan karena alamatnya dapat dipulihkan selama `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` diset, ia dapat di-hash ulang di tempat.
+Baris 7 tak punya pembaca: hash ditulis, diindeks, dan dinolkan retensi, tak pernah di-query. Rekomendasinya **berhenti menulisnya** (dan menghapus kolom serta indeksnya di migrasi kemudian yang disetujui pemilik), yang menghilangkan paparan sepenuhnya alih-alih melindungi nilai yang tak terpakai. Baris 10 selalu `NULL`; parameter dan kolomnya dihapus dengan cara sama. Baris 8: buang email mentah dari `authorKey` (pakai `authorUserId ?? ipHash ?? "anon"`); email adalah masukan pengguna yang belum terverifikasi, dan fingerprint lalu tak lagi menyematkannya. Ini perubahan perilaku kecil (email sama dari dua IP tak lagi satu penulis untuk deteksi duplikat), ditandai di keputusan 5. Baris 9 berkunci di bawah `COMMENTS_EMAIL_HASH_KEYS`, dan karena alamatnya dapat dipulihkan selama `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` diset, ia dapat di-hash ulang di tempat.
 
 ### Rekomendasi per tabel
 
 | #   | Tabel.kolom                                          | Rekomendasi                                                                                        | Alasan                                                                                              |
 | --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 1   | `profile_identifiers.value_hash`                     | **Pertahankan tanpa kunci**, alasan ditulis; tinjau ulang bersama P4                               | `normalized_value` mentah di sampingnya; tak menambah perlindungan; modul dasar tetap bebas rahasia |
-| 2   | `procurement_supplier_identifiers.value_hash`        | **Pertahankan tanpa kunci**, alasan ditulis; tinjau ulang bersama P4                               | `normalized_value` mentah di sampingnya                                                             |
+| 1   | `profile_identifiers.value_hash`                     | **Pertahankan tanpa kunci**, alasan ditulis; tinjau ulang bersama keputusan 4                      | `normalized_value` mentah di sampingnya; tak menambah perlindungan; modul dasar tetap bebas rahasia |
+| 2   | `procurement_supplier_identifiers.value_hash`        | **Pertahankan tanpa kunci**, alasan ditulis; tinjau ulang bersama keputusan 4                      | `normalized_value` mentah di sampingnya                                                             |
 | 3   | `email_messages.to_address_hash`                     | **Berkunci**, hanya baris baru, tanpa backfill                                                     | harus bergabung dengan 4 dan 6; sementara; `to_address` mentah sudah ada                            |
 | 4   | `email_suppression_list.recipient_hash`              | **Berkunci** (dual-read, upgrade saat disentuh)                                                    | hanya-hash: paparan yang sebenarnya; tak bisa diganti kuncinya kelak                                |
 | 5   | `email_test_recipients.recipient_hash`               | **Berkunci**, idealnya **sebelum** penulis #1658 sampai ke pengguna agar tak pernah ada baris lama | hanya-hash; tabel baru dan kecil; paling murah diperbaiki sekarang                                  |
@@ -102,26 +102,15 @@ Baris 7 tak punya pembaca: hash ditulis, diindeks, dan dinolkan retensi, tak per
 | 9   | `comments_reply_subscriptions.subscriber_email_hash` | **Berkunci** di bawah `COMMENTS_EMAIL_HASH_KEYS`, job hash-ulang                                   | kunci dedupe; alamat dapat dipulihkan bila kunci enkripsi diset                                     |
 | 10  | `comments_reports.reporter_email_hash`               | **Hapus** (selalu `NULL`)                                                                          | tak ada penulis dengan nilai                                                                        |
 
-## Pertanyaan untuk pemilik
+## Keputusan pemilik (2026-12-02)
 
-Masing-masing adalah pilihan di antara opsi yang saling eksklusif; opsi yang direkomendasikan di urutan pertama.
+Pemilik menjawab kelima pertanyaan pada 2026-12-02 (dicatat di Issue #1663 dan PR #1701) dan memilih opsi yang direkomendasikan di setiap butir.
 
-1. **Arah untuk tabel email hanya-hash (baris 3-6).**
-   - **(Disarankan) Ring berkunci `EMAIL_RECIPIENT_HASH_KEYS`, dual-read, upgrade saat disentuh.** Menutup paparan untuk baris baru sekarang; baris lama di-upgrade saat disentuh. Biaya: satu ring rahasia lagi untuk disediakan, migrasi untuk check baris 6, penjaga dispatcher §4.4.
-   - Pertahankan tanpa kunci dengan alasan tertulis bahwa paparannya setara pembacaan database. Termurah; membiarkan temuan audit terbuka untuk baris tanpa nilai mentah, dan teks registry tetap harus dikoreksi.
-   - Lebur tabel email ke satu ring bersama dengan semua hash kontak lain. Lebih sedikit variabel; satu kunci bocor lalu mengekspos semua dataset.
-2. **Granularitas ring.**
-   - **(Disarankan) Satu ring per dataset** (`EMAIL_RECIPIENT_HASH_KEYS`, `COMMENTS_EMAIL_HASH_KEYS`), seperti setiap ring yang ada. Kebocoran terbatas pada satu dataset.
-   - Satu ring milik `profile_identity` untuk semua hash kontak. Satu prosedur rotasi, dampak lebih luas.
-3. **Baris lama yang tak pernah disentuh.**
-   - **(Disarankan) Pertahankan dual-read tanpa batas waktu untuk suppression (catatan kepatuhan), dan tetapkan batas waktu bertanggal hanya untuk tabel sementara** (event provider, pesan, penerima uji). Suppression tak pernah diam-diam kehilangan opt-out.
-   - Batas waktu bertanggal untuk setiap tabel, setelah itu hash tanpa kunci berhenti cocok. Paling kuat, tetapi membatalkan suppression alamat yang tak pernah disentuh.
-4. **Baris 1 dan 2 dan kolom mentah.**
-   - **(Disarankan) Pertahankan hash tanpa kunci dengan alasan tertulis, dan buka issue terpisah untuk kolom `normalized_value` mentah** (menyimpan `national_id` dan `tax_id` sebagai plaintext, dapat dibaca query `awcms_app` mana pun; ini paparan lebih besar daripada hash dan di luar cakupan ADR ini).
-   - Kunci hash sekarang juga. Menambah ketergantungan rahasia pada dua modul tanpa perlindungan selama nilai mentah tetap ada.
-5. **Comments.**
-   - **(Disarankan) Berhenti menyimpan `author_email_hash` dan `reporter_email_hash`, dan buang email dari fingerprint konten.** Menghapus data yang tak dibaca siapa pun; perubahan fingerprint adalah perubahan perilaku kecil.
-   - Pertahankan ketiganya dan kunci di bawah `COMMENTS_EMAIL_HASH_KEYS`. Perilaku terjaga; melindungi data yang tak melayani tujuan apa pun.
+1. **Tabel email hanya-hash (baris 3-6):** ring berkunci **per dataset**, `EMAIL_RECIPIENT_HASH_KEYS`, dengan dual-read, upgrade saat disentuh, **tanpa backfill massal**, dan penjaga dispatcher §4.4.
+2. **Granularitas ring:** **satu ring per dataset** (`EMAIL_RECIPIENT_HASH_KEYS`, `COMMENTS_EMAIL_HASH_KEYS`).
+3. **Baris lama yang tak pernah disentuh:** batas waktu bertanggal **hanya untuk tabel sementara** (penerima uji, event provider); **suppression tanpa batas waktu** (catatan kepatuhan).
+4. **Baris 1 dan 2:** hash tanpa kunci dipertahankan, dengan alasan tertulis. Kolom `normalized_value` plaintext (`national_id`, `tax_id`) dilacak terpisah di **#1704**.
+5. **Comments:** berhenti menyimpan `author_email_hash` dan `reporter_email_hash` (kolom dihapus di migrasi kemudian), buang email dari masukan fingerprint konten, dan kunci hash langganan balasan di bawah `COMMENTS_EMAIL_HASH_KEYS` dengan job hash-ulang.
 
 ## Konsekuensi
 
@@ -139,10 +128,10 @@ Masing-masing adalah pilihan di antara opsi yang saling eksklusif; opsi yang dir
 - **F. Hash kata sandi lambat (argon2id).** _Melawan:_ tidak deterministik, jadi tak ada pencarian kesetaraan atau indeks unik. **Ditolak**, seperti di ADR-0137.
 - **G. KMS eksternal.** _Ditangguhkan_, seperti di ADR-0137: `resolveKeyRing()` adalah seam-nya; format `keyId:hex` tersimpan sudah membawa yang dibutuhkan skema envelope.
 
-## Slice lanjutan (setelah pemilik memutuskan)
+## Slice lanjutan
 
 1. Pembungkus berkunci bersama plus parsing ring, `validate-env`, `jobs-env-allowlist` tak disentuh, pin readiness, dan teks registry yang dikoreksi.
 2. Modul `email`: tulis berkunci dan baca kandidat untuk baris 3-6, migrasi untuk check baris 6, upgrade saat disentuh, penjaga batal-saat-suppress §4.4, runbook rotasi. Baris 5 lebih dulu, idealnya sebelum penulis #1658 sampai ke pengguna.
 3. `comments`: berhenti menyimpan / hapus (baris 7, 10), masukan fingerprint, baris 9 berkunci plus job hash-ulang.
-4. Tes §5, terbukti lewat mutasi, dan batas waktu bertanggal P3.
-5. Issue terpisah: kolom `normalized_value` mentah (P4) dan hash IP/user-agent tanpa kunci milik `comments`.
+4. Tes §5, terbukti lewat mutasi, dan batas waktu bertanggal keputusan 3.
+5. Issue terpisah: kolom `normalized_value` mentah (keputusan 4) dan hash IP/user-agent tanpa kunci milik `comments`.
