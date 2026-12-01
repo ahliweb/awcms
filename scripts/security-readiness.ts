@@ -695,15 +695,18 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // not merely by reads.
   awcms_principal_preferences: ["DELETE"],
   // Global passkey credentials (ADR-0168 S2b, sql/472). Global for the reason
-  // the MFA factor two entries up is: a passkey authenticates the HUMAN. All
-  // three writes are forbidden TABLE-WIDE because the runtime holds INSERT and
-  // UPDATE only on named COLUMNS (`has_table_privilege` stays false for those):
-  // the owner, credential id, key, algorithm, backup-eligible flag, RP id and
-  // AAGUID are never in an UPDATE grant, so they cannot change after
-  // registration. DELETE is withheld for good: a revoked credential stays, so
-  // its id can never be attached to anyone again (ADR-0168 section 7). The
-  // exact column sets are pinned by `checkPasskeyStoreGuards`.
-  awcms_principal_passkeys: ["INSERT", "UPDATE", "DELETE"],
+  // the MFA factor two entries up is: a passkey authenticates the HUMAN. Only
+  // DELETE is forbidden here: the runtime holds INSERT and UPDATE on named
+  // COLUMNS only, and the column-level branch of this gate refuses a column
+  // grant on any verb listed as forbidden, so listing them would flag the
+  // reviewed grants themselves. The owner, credential id, key, algorithm,
+  // backup-eligible flag, RP id and AAGUID are never in an UPDATE grant, so
+  // they cannot change after registration; `checkPasskeyStoreGuards` pins the
+  // EXACT INSERT and UPDATE column sets (`has_column_privilege` is true for a
+  // table-wide grant too, so a widened grant fails there). DELETE is withheld
+  // for good: a revoked credential stays, so its id can never be attached to
+  // anyone again (ADR-0168 section 7).
+  awcms_principal_passkeys: ["DELETE"],
   awcms_entitlements: ["INSERT", "UPDATE", "DELETE"],
   awcms_plans: ["INSERT", "UPDATE", "DELETE"],
   awcms_plan_entitlements: ["INSERT", "UPDATE", "DELETE"],
