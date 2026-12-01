@@ -35,6 +35,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { listModules } from "../src/modules";
+import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
+import { ADMIN_ICON_PATHS } from "../src/lib/ui/admin-icons";
 import {
   buildDefaultSidebarModel,
   composeSidebarSections,
@@ -42,6 +44,7 @@ import {
   CORE_NAV_ENTRIES,
   DEFAULT_MENU_TYPES,
   DEFAULT_MODULE_TYPE,
+  DEFAULT_SIDEBAR_ICONS,
   SIDEBAR_LABELS
 } from "../src/modules/module-management/domain/sidebar-menu";
 
@@ -230,7 +233,18 @@ describe("the sidebar model is complete and renderable", () => {
       )
     ]);
 
-    const missing = [...required].filter((key) => !(key in SIDEBAR_LABELS));
+    // Issue #1462 — a label may also be declared on the descriptor's own
+    // navigation entry; both sources are read during the transition.
+    const declared = new Set(
+      listModules().flatMap((module) =>
+        (module.navigation ?? []).flatMap((nav) =>
+          nav.label !== undefined ? [nav.labelKey] : []
+        )
+      )
+    );
+    const missing = [...required].filter(
+      (key) => !(key in SIDEBAR_LABELS) && !declared.has(key)
+    );
     const unused = Object.keys(SIDEBAR_LABELS).filter(
       (key) => !required.has(key)
     );
@@ -323,5 +337,128 @@ describe("composition filters and orders deterministically", () => {
       .map((entry) => entry.path);
 
     expect(current).toEqual([target.path]);
+  });
+});
+
+/**
+ * Issue #1462 — sidebar labels and icons declared on descriptor `navigation`
+ * entries. Every refusal below goes red if its control is removed.
+ */
+describe("descriptor-declared sidebar labels and icons (#1462)", () => {
+  const navEntries = listModules().flatMap((module) =>
+    (module.navigation ?? []).map((nav) => ({ moduleKey: module.key, nav }))
+  );
+
+  test("a declared label is non-blank and does not contradict the central table", () => {
+    const problems: string[] = [];
+
+    for (const { moduleKey, nav } of navEntries) {
+      if (nav.label === undefined) continue;
+
+      if (nav.label.trim() === "") {
+        problems.push(`${moduleKey} ${nav.labelKey}: blank label`);
+      }
+
+      const central = SIDEBAR_LABELS[nav.labelKey];
+      if (central !== undefined && central !== nav.label) {
+        problems.push(
+          `${moduleKey} ${nav.labelKey}: declares "${nav.label}" but the central table owns "${central}"`
+        );
+      }
+    }
+
+    expect(problems).toEqual([]);
+  });
+
+  test("two entries sharing a labelKey agree on its label", () => {
+    const seen = new Map<string, string>();
+    const problems: string[] = [];
+
+    for (const { moduleKey, nav } of navEntries) {
+      if (nav.label === undefined) continue;
+      const previous = seen.get(nav.labelKey);
+
+      if (previous !== undefined && previous !== nav.label) {
+        problems.push(
+          `${moduleKey} ${nav.labelKey}: "${nav.label}" vs "${previous}"`
+        );
+      }
+      seen.set(nav.labelKey, nav.label);
+    }
+
+    expect(problems).toEqual([]);
+  });
+
+  test("every declared icon names a glyph the icon set has", () => {
+    const unknown = navEntries
+      .filter(
+        ({ nav }) => nav.icon !== undefined && !(nav.icon in ADMIN_ICON_PATHS)
+      )
+      .map(
+        ({ moduleKey, nav }) => `${moduleKey} ${nav.labelKey}: "${nav.icon}"`
+      );
+
+    expect(unknown).toEqual([]);
+  });
+
+  test("the central default-icon table names only real glyphs and live keys", () => {
+    const live = new Set(navEntries.map(({ nav }) => nav.labelKey));
+    const core = new Set(CORE_NAV_ENTRIES.map((entry) => entry.labelKey));
+
+    expect(
+      Object.entries(DEFAULT_SIDEBAR_ICONS)
+        .filter(([, icon]) => !(icon in ADMIN_ICON_PATHS))
+        .map(([key]) => key)
+    ).toEqual([]);
+    expect(
+      Object.keys(DEFAULT_SIDEBAR_ICONS).filter(
+        (key) => !live.has(key) && !core.has(key)
+      )
+    ).toEqual([]);
+  });
+
+  test("a descriptor label reaches the rendered sidebar, and the central table wins a conflict", () => {
+    const stub = (label: string | undefined, labelKey: string) =>
+      ({
+        key: "stub",
+        name: "Stub",
+        version: "0.0.0",
+        status: "active",
+        description: "",
+        dependencies: [],
+        navigation: [
+          {
+            labelKey,
+            ...(label !== undefined ? { label } : {}),
+            path: "/admin/stub",
+            icon: "puzzle"
+          }
+        ]
+      }) as ModuleDescriptor;
+
+    const render = (descriptor: ModuleDescriptor) =>
+      composeSidebarSections(buildDefaultSidebarModel([descriptor]), {
+        grantedPermissionKeys: new Set(),
+        tenantDisabledModuleKeys: new Set()
+      })
+        .flatMap((section) => section.groups.flatMap((group) => group.entries))
+        .find((entry) => entry.path === "/admin/stub");
+
+    // A key nobody else owns: the declared text and icon render.
+    expect(
+      render(stub("Stub screen", "admin.layout.nav_stub_unowned"))
+    ).toMatchObject({
+      label: "Stub screen",
+      icon: "puzzle"
+    });
+    // Nothing declared and nothing central: the key shows through (the gate
+    // above is what stops that shipping).
+    expect(
+      render(stub(undefined, "admin.layout.nav_stub_unowned"))?.label
+    ).toBe("admin.layout.nav_stub_unowned");
+    // A key the central table owns keeps its central text.
+    expect(render(stub("Hijacked", "admin.layout.nav_modules"))?.label).toBe(
+      "Modules"
+    );
   });
 });

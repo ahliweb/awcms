@@ -53,9 +53,18 @@ const menuTypeLabels = Object.entries(SIDEBAR_LABELS)
   .filter(([key]) => key.startsWith("admin.menu_type."))
   .map(([, label]) => label);
 
-const navEntryLabels = Object.entries(SIDEBAR_LABELS)
-  .filter(([key]) => !key.startsWith("admin.menu_type."))
-  .map(([, label]) => label);
+// Issue #1462: a label may also live on the descriptor's navigation entry. Both
+// sources reach the screen, so both must be visible to translators.
+const navEntryLabels = [
+  ...Object.entries(SIDEBAR_LABELS)
+    .filter(([key]) => !key.startsWith("admin.menu_type."))
+    .map(([, label]) => label),
+  ...listModules().flatMap((module) =>
+    (module.navigation ?? []).flatMap((nav) =>
+      nav.label !== undefined ? [nav.label] : []
+    )
+  )
+];
 
 const moduleDisplayNames = listModules().map((module) => module.name);
 

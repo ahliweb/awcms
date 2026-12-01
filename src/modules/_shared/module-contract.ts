@@ -125,6 +125,24 @@ export type ModulePermissionDescriptor = {
 
 export type ModuleNavigationEntry = {
   labelKey: string;
+  /**
+   * The ENGLISH text rendered for this link, which is also its gettext msgid
+   * (`4.12.0`, Issue #1462).
+   *
+   * Until this field, every label lived in the central `SIDEBAR_LABELS` table of
+   * `module-management/domain/sidebar-menu.ts`, so each module that added a
+   * screen edited one shared file. A module may now declare its own label here.
+   * Both are read during the transition. The central table WINS when it has the
+   * key (a descriptor can add a label, never change one it does not own), and
+   * `tests/admin-navigation-registry.test.ts` fails when the two disagree, when
+   * two entries sharing a `labelKey` disagree, or when neither supplies one. The
+   * text must be declared in `locales/*.po` (or a module fragment, #1460):
+   * `tests/i18n-sidebar-labels.test.ts` reads descriptor labels too.
+   *
+   * The link's icon needs no new field: `icon` below already wins over the
+   * central default-icon table, and must name a glyph `ADMIN_ICON_PATHS` has.
+   */
+  label?: string;
   path: string;
   icon?: string;
   order?: number;
@@ -1517,6 +1535,12 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.12.0` (Issue #1462) — added the optional `ModuleNavigationEntry.label`
+ * (the English text and msgid of the sidebar link). MINOR: purely additive;
+ * omitting it means "the label comes from the central `SIDEBAR_LABELS` table",
+ * which every existing entry meant. Numbers 4.9.0/4.10.0 are held by open PRs
+ * #1525/#1582 and 4.11.0 by #1603 (#1461).
+
  * `4.11.0` (Issue #1461) — added the optional
  * `ModuleDescriptor.clientAssetAllowance` field plus the
  * `ModuleClientAssetAllowance` type. MINOR: purely additive; omitting it means
@@ -1568,7 +1592,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.11.0";
+export const MODULE_CONTRACT_VERSION = "4.12.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
