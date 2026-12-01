@@ -173,8 +173,13 @@ describe("release.yml actually uses the decision", () => {
 
     for (const command of commands) {
       expect(command).toContain("--latest=");
-      expect(command).toContain("steps.latest_flag.outputs.value");
+      // The decision reaches the shell through `env` (LATEST_FLAG), never by
+      // interpolating `${{ }}` into the script (zizmor template-injection).
+      expect(command).toContain('--latest="${LATEST_FLAG}"');
     }
+    expect(workflow).toContain(
+      "LATEST_FLAG: ${{ steps.latest_flag.outputs.value }}"
+    );
   });
 
   test("the flag comes from the tested script, not from inline shell", () => {

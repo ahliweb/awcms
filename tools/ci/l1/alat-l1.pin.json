@@ -1,0 +1,259 @@
+{
+  "_catatan": "Pin alat L1 (standar lintas-portofolio internal DL-122, aturan 17). Ubah hanya lewat prosedur README: baca rilis resmi, unduh sendiri, hitung ulang sha256, cocokkan dengan sumber checksum, uji, lalu perbarui. Status 'belum-terverifikasi' atau sha256 kosong membuat pemasang menolak (gagal keras).",
+  "diperiksa": "2026-12-01",
+  "sigstore": {
+    "trustedRoot": {
+      "berkas": "sigstore-trusted-root.json",
+      "sha256": "6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66",
+      "sumber": "trusted_root.json dari repositori TUF resmi Sigstore (tuf-repo-cdn.sigstore.dev, targets v14), diambil lewat cosign v3.1.4 pada 2026-12-01; sha256 sama dengan hash target `trusted_root.json` di targets.json TUF. Dipakai hanya untuk verifikasi bundle offline. Perbarui sesuai README bila Sigstore merotasi kunci (verifikasi gagal tertutup sampai itu)."
+    }
+  },
+  "alat": {
+    "cosign": {
+      "versi": "v3.1.4",
+      "rilis": "2026-10-20",
+      "lisensi": "Apache-2.0",
+      "sumberRilis": "https://github.com/sigstore/cosign/releases/tag/v3.1.4",
+      "catatanVersi": "Dipilih karena berumur lebih dari 2 minggu per 2026-12-01. v3.1.5 (2026-11-24) dan v3.1.6 (2026-11-25) lebih baru; naikkan setelah genap 2 minggu dan setelah uji.",
+      "platform": {
+        "linux-x64": {
+          "asset": "cosign-linux-amd64",
+          "url": "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64",
+          "sha256": "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa",
+          "ekstrak": null,
+          "sumberChecksum": "berkas checksum rilis resmi: cosign_checksums.txt (rilis v3.1.4), yang ditandatangani bundle sigstore dan diverifikasi saat pin (identitas keyless@projectsigstore.iam.gserviceaccount.com, penerbit https://accounts.google.com); cocok dengan unduhan dan digest metadata aset",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Pemverifikasi, tidak diverifikasi saat run (sirkular). Kepercayaan awal: sha256 terpin yang ditinjau di PR, dicocokkan dari tiga sumber (hitung ulang unduhan, cosign_checksums.txt bertanda tangan, digest metadata aset). Saat pin: cosign-linux-amd64.sigstore.json diverifikasi offline dengan cosign itu sendiri dan trusted root terpin (Verified OK)."
+    },
+    "slsa-verifier": {
+      "versi": "v2.7.1",
+      "rilis": "2025-06-27",
+      "lisensi": "Apache-2.0",
+      "sumberRilis": "https://github.com/slsa-framework/slsa-verifier/releases/tag/v2.7.1",
+      "platform": {
+        "linux-x64": {
+          "asset": "slsa-verifier-linux-amd64",
+          "url": "https://github.com/slsa-framework/slsa-verifier/releases/download/v2.7.1/slsa-verifier-linux-amd64",
+          "sha256": "946dbec729094195e88ef78e1734324a27869f03e2c6bd2f61cbc06bd5350339",
+          "ekstrak": null,
+          "sumberChecksum": "digest metadata aset rilis (API GitHub) dicocokkan dengan sha256 yang dihitung ulang dari unduhan; rilis tidak punya berkas checksum",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Pemverifikasi, tidak diverifikasi saat run (sirkular). Kepercayaan awal: sha256 terpin yang ditinjau di PR. Saat pin: slsa-verifier-linux-amd64.intoto.jsonl diverifikasi dengan slsa-verifier itu sendiri (source github.com/slsa-framework/slsa-verifier, tag v2.7.1, builder builder_go_slsa3.yml@refs/tags/v2.0.0): PASSED."
+    },
+    "osv-scanner": {
+      "versi": "v2.7.1",
+      "rilis": "2026-11-09",
+      "lisensi": "Apache-2.0",
+      "sumberRilis": "https://github.com/google/osv-scanner/releases/tag/v2.7.1",
+      "platform": {
+        "linux-x64": {
+          "asset": "osv-scanner_linux_amd64",
+          "url": "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64",
+          "sha256": "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8",
+          "ekstrak": null,
+          "sumberChecksum": "berkas checksum rilis resmi: osv-scanner_SHA256SUMS (rilis v2.7.1), cocok dengan unduhan dan digest metadata aset",
+          "status": "terverifikasi",
+          "verifikasi": {
+            "jenis": "slsa-provenance",
+            "provenance": {
+              "url": "https://github.com/google/osv-scanner/releases/download/v2.7.1/multiple.intoto.jsonl",
+              "sha256": "7e07392792f013c036543008bb744272e384a88421a43a2b3dafa6da954589a6"
+            },
+            "sourceUri": "github.com/google/osv-scanner",
+            "sourceTag": "v2.7.1",
+            "builderId": "https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@refs/tags/v2.1.0"
+          }
+        }
+      },
+      "provenance": "multiple.intoto.jsonl (SLSA level 3) diverifikasi slsa-verifier terpin setiap pemasangan: source github.com/google/osv-scanner, tag v2.7.1, builder persis. Butuh jaringan (TUF) saat pemasangan. Status: terverifikasi"
+    },
+    "zizmor": {
+      "versi": "v1.32.0",
+      "rilis": "2026-11-02",
+      "lisensi": "MIT",
+      "sumberRilis": "https://github.com/zizmorcore/zizmor/releases/tag/v1.32.0",
+      "catatanVersi": "Dipilih karena berumur lebih dari 2 minggu per 2026-11-30. v1.33.1 (2026-11-22) lebih baru dan hanya memuat perbaikan bug audit services; naikkan setelah genap 2 minggu dan setelah uji.",
+      "platform": {
+        "linux-x64": {
+          "asset": "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+          "url": "https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b",
+          "ekstrak": {
+            "format": "tar.gz",
+            "anggota": "zizmor",
+            "binerSha256": "04d55fb88e582a8e9a9ce6b4753df723fc44c35e0d1a8e8771db9e017066c6df"
+          },
+          "sumberChecksum": "digest metadata aset rilis (API GitHub) dicocokkan dengan sha256 yang dihitung ulang dari unduhan; rilis tidak punya berkas checksum",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Rilis tanpa bundle sigstore atau intoto di daftar aset. Status: tidak-tersedia"
+    },
+    "actionlint": {
+      "versi": "v1.7.12",
+      "rilis": "2026-03-30",
+      "lisensi": "MIT",
+      "sumberRilis": "https://github.com/rhysd/actionlint/releases/tag/v1.7.12",
+      "platform": {
+        "linux-x64": {
+          "asset": "actionlint_1.7.12_linux_amd64.tar.gz",
+          "url": "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
+          "sha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
+          "ekstrak": {
+            "format": "tar.gz",
+            "anggota": "actionlint",
+            "binerSha256": "c872d6db8c6bf83a8eaa704fc93999f027d55dffbc63b8a6abdccb47df5f4cd4"
+          },
+          "sumberChecksum": "berkas checksum rilis resmi: actionlint_1.7.12_checksums.txt (rilis v1.7.12), cocok dengan unduhan dan digest metadata aset",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Rilis tanpa bundle sigstore atau intoto di daftar aset. Status: tidak-tersedia"
+    },
+    "hadolint": {
+      "versi": "v2.15.1",
+      "rilis": "2026-07-31",
+      "lisensi": "GPL-3.0",
+      "sumberRilis": "https://github.com/hadolint/hadolint/releases/tag/v2.15.1",
+      "platform": {
+        "linux-x64": {
+          "asset": "hadolint-linux-x86_64",
+          "url": "https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64",
+          "sha256": "c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507",
+          "ekstrak": null,
+          "sumberChecksum": "berkas checksum rilis resmi: checksums.sha256 (rilis v2.15.1), cocok dengan unduhan dan digest metadata aset",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Rilis tanpa bundle sigstore atau intoto di daftar aset. Status: tidak-tersedia"
+    },
+    "shellcheck": {
+      "versi": "v0.11.0",
+      "rilis": "2025-08-04",
+      "lisensi": "GPL-3.0",
+      "sumberRilis": "https://github.com/koalaman/shellcheck/releases/tag/v0.11.0",
+      "platform": {
+        "linux-x64": {
+          "asset": "shellcheck-v0.11.0.linux.x86_64.tar.gz",
+          "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.gz",
+          "sha256": "b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6",
+          "ekstrak": {
+            "format": "tar.gz",
+            "anggota": "shellcheck-v0.11.0/shellcheck",
+            "binerSha256": "4da528ddb3a4d1b7b24a59d4e16eb2f5fd960f4bd9a3708a15baddbdf1d5a55b"
+          },
+          "sumberChecksum": "digest metadata aset rilis (API GitHub) dicocokkan dengan sha256 yang dihitung ulang dari unduhan; rilis tidak punya berkas checksum",
+          "status": "terverifikasi"
+        }
+      },
+      "provenance": "Rilis tanpa bundle sigstore atau intoto di daftar aset. Status: tidak-tersedia"
+    },
+    "betterleaks": {
+      "versi": "v1.10.1",
+      "rilis": "2026-11-12",
+      "lisensi": "MIT",
+      "pilot": true,
+      "sumberRilis": "https://github.com/betterleaks/betterleaks/releases/tag/v1.10.1",
+      "catatanVersi": "Pilot (DL-122): TIDAK ikut `pasang semua` dan TIDAK dipanggil runner L1; gitleaks tetap pemindai rahasia WAJIB. Dipasang hanya bila disebut namanya, tanpa verifikasi aktif (`--validation=false`).",
+      "platform": {
+        "linux-x64": {
+          "asset": "betterleaks_1.10.1_linux_x64.tar.gz",
+          "url": "https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz",
+          "sha256": "c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e",
+          "ekstrak": {
+            "format": "tar.gz",
+            "anggota": "betterleaks",
+            "binerSha256": "506082605cad984abd6ecf979a5f00fd6d701bc3ab2104a6029b1d068b3e320c"
+          },
+          "sumberChecksum": "checksums.txt rilis resmi (rilis v1.10.1), ditandatangani bundle sigstore dan diverifikasi setiap pemasangan; sha256 arsip dicocokkan dengan checksums.txt yang sudah terverifikasi dan dengan digest metadata aset",
+          "status": "terverifikasi",
+          "verifikasi": {
+            "jenis": "cosign-bundle-checksums",
+            "checksums": {
+              "url": "https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/checksums.txt",
+              "sha256": "8feef090f9f95bb4a44d8f25a720da99b728605872c8dd1fcd4ea15d1b92f3ce"
+            },
+            "bundle": {
+              "url": "https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/checksums.txt.sigstore.json",
+              "sha256": "dc5bf31159ef6ed9d502a6ca3518be25afe0934659eccc528b9dbaf2660330bc"
+            },
+            "anggota": "betterleaks_1.10.1_linux_x64.tar.gz",
+            "identitas": "https://github.com/betterleaks/betterleaks/.github/workflows/release.yml@refs/tags/v1.10.1",
+            "penerbit": "https://token.actions.githubusercontent.com"
+          }
+        }
+      },
+      "provenance": "Bundle sigstore atas checksums.txt diverifikasi offline dengan trusted root terpin (cosign --bundle --trusted-root). Status: terverifikasi"
+    }
+  },
+  "paketPython": {
+    "bandit": {
+      "versi": "1.9.4",
+      "rilis": "2026-02-25",
+      "lisensi": "Apache-2.0",
+      "sumberRilis": "https://pypi.org/project/bandit/1.9.4/",
+      "pythonMin": "3.10",
+      "requirements": {
+        "berkas": "bandit-1.9.4.requirements.txt",
+        "sha256": "750dcc7b8014da06a0731d0e8de1da25191953feba7355514b4dec603d5fab63"
+      },
+      "paket": [
+        "bandit==1.9.4",
+        "markdown-it-py==4.3.0",
+        "mdurl==0.1.2",
+        "pygments==2.21.0",
+        "pyyaml==6.0.3",
+        "rich==15.0.0",
+        "stevedore==5.8.0"
+      ],
+      "sumberChecksum": "hash SHA256 setiap berkas rilis dari uv pip compile --generate-hashes, lalu dicocokkan ulang satu per satu dengan JSON API PyPI (https://pypi.org/pypi/<paket>/<versi>/json); semua paket berumur minimal 2 minggu per 2026-12-01 (--exclude-newer 2026-11-16)",
+      "provenance": "PyPI tidak menyediakan tanda tangan yang diverifikasi di sini (attestation PyPI tidak diperiksa); integritas dari hash terpin dengan pip --require-hashes --no-deps --only-binary=:all:. Status: hash-terpin",
+      "status": "terverifikasi"
+    }
+  },
+  "phar": {
+    "phpstan": {
+      "versi": "2.3.6",
+      "rilis": "2026-11-15",
+      "lisensi": "MIT",
+      "sumberRilis": "https://github.com/phpstan/phpstan/releases/tag/2.3.6",
+      "catatanVersi": "Dipilih karena berumur lebih dari 2 minggu per 2026-12-01. 2.3.7 (2026-11-19) lebih baru; naikkan setelah genap 2 minggu dan setelah uji.",
+      "asset": {
+        "url": "https://github.com/phpstan/phpstan/releases/download/2.3.6/phpstan.phar",
+        "sha256": "bd5af896c8eb831e10873a4407c37ac33118dcd88de4ea77e13cd6e6702a41cc"
+      },
+      "tandaTangan": {
+        "url": "https://github.com/phpstan/phpstan/releases/download/2.3.6/phpstan.phar.asc",
+        "sha256": "bf7b69e11bc3513fac759f59f60056a3bbf86e4cc01314c867421ab8fe8aa406"
+      },
+      "kunci": {
+        "berkas": "phpstan-bot.asc",
+        "sha256": "baf876724f87c6753bdd8921da2e0ae8b0939ffa0b7b9c90446d5bbfb9484526",
+        "sidikJari": "CA7C2C7A30C8E8E1274A847651C67305FFC2E5C0",
+        "uid": "PHPStan Bot <ondrej+phpstanbot@mirtes.cz>",
+        "sumber": "Kunci publik diambil dari keys.openpgp.org (by-fingerprint) pada 2026-12-01. Sidik jari dikorelasikan dari tiga sumber teramati, BUKAN dari dokumen resmi PHPStan (halaman dokumentasi tidak memuatnya): (1) phpstan.phar.asc rilis 2.3.6 ditandatangani kunci ini; (2) UID kunci memakai email phpstan-bot yang sama dengan workflow resmi phpstan/phpstan-src (.github/workflows/phar.yml, langkah Sign PHAR memakai kunci GPG PHPSTANBOT); (3) commit rilis phpstan/phpstan 2.3.6 berstatus verified di GitHub dan ditandatangani kunci yang sama."
+      },
+      "sumberChecksum": "digest metadata aset rilis (API GitHub) dicocokkan dengan sha256 yang dihitung ulang dari unduhan; rilis tidak punya berkas checksum",
+      "status": "terverifikasi"
+    }
+  },
+  "basisDataOsv": {
+    "sumber": "https://osv-vulnerabilities.storage.googleapis.com/<Ekosistem>/all.zip",
+    "integritas": "Sumber tidak menerbitkan checksum atau tanda tangan; sha256 dan Last-Modified dicatat per unduhan di snapshot.json sebagai bukti, bukan sebagai verifikasi asal. Status: belum-terverifikasi",
+    "ekosistem": [
+      "npm",
+      "Packagist",
+      "PyPI",
+      "Pub",
+      "Maven",
+      "crates.io",
+      "Go",
+      "RubyGems",
+      "NuGet"
+    ]
+  }
+}

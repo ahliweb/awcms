@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import {
   assertNoAdditions,
   buildFindings,
@@ -262,5 +263,234 @@ describe("aturan workflow GitHub Actions", () => {
     expect(
       normalizeRuleId("home.u.rules.yaml.github-actions.security.curl-eval")
     ).toBe("yaml.github-actions.security.curl-eval");
+  });
+});
+
+// ---------------------------------------------------------------- verifikasi tanda tangan OpenGrep (aturan 17)
+
+describe("tanda tangan OpenGrep", () => {
+  test("spek cosign memakai identitas workflow rolling-release persis dan penerbit GitHub Actions", async () => {
+    const {
+      spekOpengrep,
+      OPENGREP_ASSETS,
+      OPENGREP_IDENTITAS,
+      OPENGREP_PENERBIT,
+      OPENGREP_VERSION
+    } = await import("./opengrep-scan");
+    const { periksaSpek } = await import("../l1/verifikasi-tanda-tangan");
+    expect(OPENGREP_IDENTITAS).toBe(
+      "https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main"
+    );
+    expect(OPENGREP_PENERBIT).toBe(
+      "https://token.actions.githubusercontent.com"
+    );
+    for (const pin of Object.values(OPENGREP_ASSETS)) {
+      expect(pin.sigSha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(pin.certSha256).toMatch(/^[0-9a-f]{64}$/);
+      const s = spekOpengrep(pin);
+      expect(periksaSpek(s)).toEqual([]);
+      expect(s.sig.url).toBe(
+        `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}.sig`
+      );
+      expect(s.cert.url).toBe(
+        `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}.cert`
+      );
+    }
+  });
+
+  test("tanda tangan ditolak: binary tidak masuk cache dan unduhan sementara dibuang", async () => {
+    const { ensureOpengrep, OPENGREP_ASSETS } = await import("./opengrep-scan");
+    const { mkdtempSync, existsSync, rmSync, readdirSync } =
+      await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { arch } = await import("node:os");
+    if (arch() !== "x64" && arch() !== "arm64") return;
+    const pin = OPENGREP_ASSETS[arch()]!;
+    // Unduhan palsu lolos sha256 hanya bila sha cocok; di sini sha256 pasti tidak cocok sehingga ditolak lebih awal.
+    const dir = mkdtempSync(join(tmpdir(), "og-uji-"));
+    try {
+      await expect(
+        ensureOpengrep(dir, {
+          unduh: async () => new TextEncoder().encode("palsu")
+        })
+      ).rejects.toThrow(/Checksum OpenGrep tidak cocok/);
+      expect(existsSync(join(dir, "opengrep"))).toBe(false);
+      expect(existsSync(join(dir, "opengrep.part"))).toBe(false);
+      expect(readdirSync(dir)).toEqual([]);
+      expect(pin.asset).toMatch(/^opengrep_linux_/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("OpenGrep: cache hit memverifikasi tanda tangan", () => {
+  const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
+  const hash = (t: string): string =>
+    new Bun.CryptoHasher("sha256").update(t).digest("hex");
+  const BINER = "#!/bin/sh\necho opengrep\n";
+  const pinUji = {
+    asset: "opengrep_uji",
+    sha256: hash(BINER),
+    sigSha256: hash("sig"),
+    certSha256: hash("cert")
+  };
+  const cosign = { exe: "/x/cosign", versi: "v3.1.4", sha256: "c".repeat(64) };
+  const unduh = async (url: string): Promise<Uint8Array> =>
+    url.endsWith(".sig")
+      ? enc("sig")
+      : url.endsWith(".cert")
+        ? enc("cert")
+        : enc("lain");
+  const sementara: string[] = [];
+  async function cache(opsi: { catatan?: string } = {}): Promise<string> {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const d = mkdtempSync(join(tmpdir(), "og-cache-"));
+    sementara.push(d);
+    writeFileSync(join(d, "opengrep"), BINER);
+    if (opsi.catatan !== undefined)
+      writeFileSync(join(d, "verifikasi.json"), opsi.catatan);
+    return d;
+  }
+  function jalankanPalsu(hasil: { kode: number; stdout: string }) {
+    const panggilan: string[][] = [];
+    return {
+      panggilan,
+      jalankan: async (argv: string[]) => (
+        panggilan.push(argv),
+        { kode: hasil.kode, stdout: hasil.stdout, stderr: "" }
+      )
+    };
+  }
+  afterAll(() => {
+    for (const d of sementara) rmSync(d, { recursive: true, force: true });
+  });
+  async function catatanSah(
+    sha: string,
+    ubah: Record<string, unknown> = {}
+  ): Promise<string> {
+    const { spekOpengrep } = await import("./opengrep-scan");
+    return JSON.stringify({
+      binerSha256: sha,
+      versi: "v2.1.0",
+      diverifikasi: "2026-01-01T00:00:00Z",
+      hasil: {
+        jenis: "cosign-blob-cert",
+        mode: "online-rekor-tuf",
+        identitas: spekOpengrep(pinUji).identitas,
+        pemverifikasi: {
+          alat: "cosign",
+          versi: "v3.1.4",
+          sha256: "c".repeat(64)
+        },
+        rincian: ["x"],
+        ...ubah
+      }
+    });
+  }
+
+  test("cache hit tanpa catatan: verifikasi cosign dijalankan atas biner di cache lalu dicatat", async () => {
+    const { ensureOpengrep } = await import("./opengrep-scan");
+    const { readFileSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = await cache();
+    const f = jalankanPalsu({ kode: 0, stdout: "Verified OK\n" });
+    const exe = await ensureOpengrep(dir, {
+      pin: pinUji,
+      cosign,
+      unduh,
+      jalankan: f.jalankan
+    });
+    expect(exe).toBe(join(dir, "opengrep"));
+    expect(f.panggilan.length).toBe(1);
+    expect(f.panggilan[0]).toContain("verify-blob");
+    expect(f.panggilan[0]).toContain(join(dir, "opengrep"));
+    expect(
+      JSON.parse(readFileSync(join(dir, "verifikasi.json"), "utf8")).binerSha256
+    ).toBe(pinUji.sha256);
+    expect(existsSync(`${exe}.part`)).toBe(false);
+    // pemakaian berikutnya: catatan cocok, tanpa verifikasi
+    const g = jalankanPalsu({ kode: 0, stdout: "Verified OK\n" });
+    await ensureOpengrep(dir, {
+      pin: pinUji,
+      cosign,
+      unduh,
+      jalankan: g.jalankan
+    });
+    expect(g.panggilan.length).toBe(0);
+  });
+
+  test("verifikasi gagal: Error, biner tidak dipakai, cache tidak dihapus, catatan tidak ditulis", async () => {
+    const { ensureOpengrep } = await import("./opengrep-scan");
+    const { existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = await cache();
+    const f = jalankanPalsu({
+      kode: 1,
+      stdout: "Error: none of the expected identities matched"
+    });
+    await expect(
+      ensureOpengrep(dir, { pin: pinUji, cosign, unduh, jalankan: f.jalankan })
+    ).rejects.toThrow(/GAGAL/);
+    expect(f.panggilan.length).toBe(1);
+    expect(existsSync(join(dir, "opengrep"))).toBe(true);
+    expect(existsSync(join(dir, "verifikasi.json"))).toBe(false);
+  });
+
+  test("catatan cocok: tidak memicu verifikasi", async () => {
+    const { ensureOpengrep } = await import("./opengrep-scan");
+    const dir = await cache({ catatan: await catatanSah(pinUji.sha256) });
+    const f = jalankanPalsu({ kode: 1, stdout: "tidak boleh dipanggil" });
+    await ensureOpengrep(dir, {
+      pin: pinUji,
+      cosign,
+      unduh,
+      jalankan: f.jalankan
+    });
+    expect(f.panggilan.length).toBe(0);
+  });
+
+  test("catatan untuk sha256 lain, rusak, atau beridentitas lain: memicu verifikasi", async () => {
+    const { ensureOpengrep } = await import("./opengrep-scan");
+    const isi = [
+      await catatanSah("a".repeat(64)),
+      "{rusak",
+      await catatanSah(pinUji.sha256, {
+        identitas:
+          "https://github.com/penyerang/x/.github/workflows/a.yml@refs/heads/main"
+      })
+    ];
+    for (const catatan of isi) {
+      const dir = await cache({ catatan });
+      const f = jalankanPalsu({ kode: 0, stdout: "Verified OK\n" });
+      await ensureOpengrep(dir, {
+        pin: pinUji,
+        cosign,
+        unduh,
+        jalankan: f.jalankan
+      });
+      expect(f.panggilan.length).toBe(1);
+    }
+  });
+
+  test("sha256 biner di cache salah: ditolak dan jalur unduhan (bukan dipakai begitu saja)", async () => {
+    const { ensureOpengrep } = await import("./opengrep-scan");
+    const { writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = await cache();
+    writeFileSync(join(dir, "opengrep"), "diganti");
+    const f = jalankanPalsu({ kode: 0, stdout: "Verified OK\n" });
+    await expect(
+      ensureOpengrep(dir, {
+        pin: pinUji,
+        cosign,
+        unduh: async () => enc("palsu"),
+        jalankan: f.jalankan
+      })
+    ).rejects.toThrow(/Checksum OpenGrep tidak cocok/);
+    expect(f.panggilan.length).toBe(0);
   });
 });
