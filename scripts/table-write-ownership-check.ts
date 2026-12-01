@@ -148,6 +148,22 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "tables."
   })),
   ...[
+    "awcms_crm_follow_up_tasks",
+    "awcms_crm_follow_up_task_actions",
+    "awcms_crm_follow_up_notifications"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeCrmFollowUpRetentionFloors` " +
+      "(Issue #1485) seeds a throwaway tenant and back-dated follow-up tasks, " +
+      "actions and notifications inside ONE transaction that it ALWAYS rolls " +
+      "back (it throws a sentinel), assumes `awcms_worker`, and proves the " +
+      "retention DELETE removes exactly the three rows past their window. " +
+      "Nothing it writes is ever committed, so it is a behavioural probe of " +
+      "the floors, not a second writer of these tables."
+  })),
+  ...[
     "awcms_tenants",
     "awcms_channel_accounts",
     "awcms_channel_webhook_subscriptions",

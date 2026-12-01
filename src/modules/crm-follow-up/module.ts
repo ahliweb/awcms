@@ -1,5 +1,9 @@
 import { defineModule } from "../_shared/module-contract";
-import type { SubjectDataDescriptor } from "../_shared/module-contract";
+import type {
+  HighVolumeTableDescriptor,
+  LifecycleIndexRequirement,
+  SubjectDataDescriptor
+} from "../_shared/module-contract";
 import {
   CONSUMED_LEAD_EVENT_TYPES,
   CRM_FOLLOW_UP_MODULE_KEY,
@@ -7,6 +11,62 @@ import {
   STOP_SIGNALS_ACTIVITY_CODE,
   TASKS_ACTIVITY_CODE
 } from "./domain/crm-follow-up-constants";
+import {
+  CRM_FOLLOW_UP_DEFAULT_RETENTION_DAYS,
+  CRM_FOLLOW_UP_NOTIFICATIONS_LIFECYCLE_KEY,
+  CRM_FOLLOW_UP_RETENTION_MAX_DAYS,
+  CRM_FOLLOW_UP_RETENTION_MIN_DAYS,
+  CRM_FOLLOW_UP_TASKS_LIFECYCLE_KEY,
+  CRM_FOLLOW_UP_TASK_ACTIONS_LIFECYCLE_KEY
+} from "./domain/crm-follow-up-lifecycle";
+
+/**
+ * One retention descriptor of the closed-task record. All three share the
+ * window (twelve months, owner decision K19.8), the delegated adopter and the
+ * reasons that are not per-table.
+ */
+function lifecycle(input: {
+  key: string;
+  tableName: string;
+  cursorColumn: string;
+  retentionClass: "operational_queue" | "communication_log";
+  partitionRationale: string;
+  deletionRationale: string;
+  index: LifecycleIndexRequirement;
+  batchLimit: number;
+}): HighVolumeTableDescriptor {
+  return {
+    key: input.key,
+    tableName: input.tableName,
+    ownerModuleKey: CRM_FOLLOW_UP_MODULE_KEY,
+    scope: "tenant",
+    cursorColumn: input.cursorColumn,
+    retentionClass: input.retentionClass,
+    retentionMinDays: CRM_FOLLOW_UP_RETENTION_MIN_DAYS,
+    retentionMaxDays: CRM_FOLLOW_UP_RETENTION_MAX_DAYS,
+    defaultRetentionDays: CRM_FOLLOW_UP_DEFAULT_RETENTION_DAYS,
+    partition: { eligible: false, rationale: input.partitionRationale },
+    archive: {
+      archivable: false,
+      rationale:
+        "A task holds a tenant-authored title, ids, instants and a closed outcome, and nothing about the prospect; once past the window an archived copy protects nothing. A legal hold, not an archive, is how a dispute keeps it."
+    },
+    deletion: { mode: "hard_delete", rationale: input.deletionRationale },
+    legalHold: { applicable: true, precedence: "overrides_retention" },
+    requiredIndexes: [input.index],
+    batchLimit: input.batchLimit,
+    backupRestoreNotes:
+      "Included in ordinary full-database backup/restore; no standalone archive artifact exists. A restore can bring back tasks past the window: run the retention purge after restoring. A task restored open or escalated is live work again and is never deleted by the purge.",
+    executionMode: "delegated",
+    existingAdopter: {
+      jobCommand: "bun run crm-follow-up:retention:purge",
+      purgeFunctionRef:
+        "src/modules/crm-follow-up/application/crm-follow-up-retention-purge.ts#purgeCrmFollowUp",
+      description:
+        "Deletes whole CLOSED tasks (actions, then notifications, then the task) that have been closed, and whose notifications have been settled, for the whole window, in bounded batches, in one transaction per batch. Skips the tenant when a legal hold covers any of crm_follow_up.tasks, .task_actions or .notifications."
+    }
+  };
+}
 
 function stamps(input: {
   key: string;
@@ -133,7 +193,77 @@ export const crmFollowUpModule = defineModule({
       environmentNotes:
         "Database-only operation, no external network dependency and no credential: the port's enqueue adds one row to the e-mail module's outbox, sent later by `email:dispatch`. Runs as `awcms_worker` under a per-tenant context with the grants of sql/369 (no rule or revision write, no DELETE) and the e-mail category allow-list of sql/371. Inert (visits no tenant) unless CRM_FOLLOW_UP_ENABLED=true; a tenant is visited only when Module Management and its own switch are on. Bounded per-tenant passes (50 items) in the maintenance work class; per-lead advisory lock plus SKIP LOCKED, safe alongside request traffic. `--dry-run` counts the escalations and notices due now.",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run crm-follow-up:retention:purge",
+      schedule: {
+        mode: "cron",
+        expression: "45 4 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Delete whole CLOSED follow-up tasks (actions, then notifications, then the task) that have been closed for the retention window (default and minimum 365 days, owner decision K19.8), for every tenant (legal-hold gated, bounded batches). Never deletes an open or escalated task, a stop signal, a rule or a revision.",
+      recommendedSchedule: "Daily, off-peak.",
+      environmentNotes:
+        "Runs regardless of the follow-up switches: a deployment that switched the module off still holds rows from when it was on. Runs as awcms_worker; sql/466 refuses that role (and, by trigger, every role) a DELETE of anything not closed/settled or younger than 365 days.",
+      safeInOfflineLan: true
     }
+  ],
+  /**
+   * Closed-task retention (Issue #1485, ADR-0159 O4, owner decision K19.8:
+   * twelve months). The three tables are ONE record of a task and are purged
+   * together by one delegated adopter; a legal hold on any of the three keys
+   * stops it. Stop signals, rules and revisions are deliberately NOT here.
+   */
+  dataLifecycle: [
+    lifecycle({
+      key: CRM_FOLLOW_UP_TASKS_LIFECYCLE_KEY,
+      tableName: "awcms_crm_follow_up_tasks",
+      cursorColumn: "terminal_at",
+      retentionClass: "operational_queue",
+      partitionRationale:
+        "At most one task per (rule, source lead event) and a handful of live ones per lead: bounded by lead events times active rules, and the closed tail is deleted rather than kept.",
+      deletionRationale:
+        "Only a task that is completed or cancelled, and has been for the whole window by the database clock (terminal_at), is eligible, and only after its actions and notifications went in the same transaction. An open or escalated task is live work. sql/466 refuses every role anything younger than 365 days.",
+      index: {
+        columns: ["tenant_id", "terminal_at"],
+        purpose:
+          "awcms_crm_follow_up_tasks_retention_idx (sql/466) -- the purge's own path over the closed tasks."
+      },
+      batchLimit: 200
+    }),
+    lifecycle({
+      key: CRM_FOLLOW_UP_TASK_ACTIONS_LIFECYCLE_KEY,
+      tableName: "awcms_crm_follow_up_task_actions",
+      cursorColumn: "occurred_at",
+      retentionClass: "operational_queue",
+      partitionRationale:
+        "A task's status changes at most three times plus one row per owner change of its lead: bounded by tasks times reassignments, deleted with its task.",
+      deletionRationale:
+        "Deleted before its task (foreign key order), only for a task that is itself being purged. sql/466 refuses a delete of an action whose task is not closed past the window.",
+      index: {
+        columns: ["tenant_id", "task_id"],
+        purpose:
+          "awcms_crm_follow_up_task_actions_task_idx (sql/369) -- actions are found and deleted by their task."
+      },
+      batchLimit: 5000
+    }),
+    lifecycle({
+      key: CRM_FOLLOW_UP_NOTIFICATIONS_LIFECYCLE_KEY,
+      tableName: "awcms_crm_follow_up_notifications",
+      cursorColumn: "terminal_at",
+      retentionClass: "communication_log",
+      partitionRationale:
+        "At most one row per (task, kind, recipient) and three kinds: bounded by tasks times their assignees, deleted with its task.",
+      deletionRationale:
+        "Deleted before its task, only for a closed task being purged and only once settled for the whole window; a pending or recently settled notification keeps its task whole. Holds ids, a kind, instants and a closed reason, never content.",
+      index: {
+        columns: ["tenant_id", "terminal_at"],
+        purpose:
+          "awcms_crm_follow_up_notifications_retention_idx (sql/466) -- (tenant, terminal_at) over settled notifications; they are deleted with their task."
+      },
+      batchLimit: 5000
+    })
   ],
   navigation: [
     {

@@ -118,6 +118,10 @@ describe("findSharedTableWrites", () => {
       "awcms_channel_provider_connections",
       "awcms_channel_secrets",
       "awcms_channel_account_capabilities",
+      // #1485: the rolled-back crm_follow_up retention-floor probe.
+      "awcms_crm_follow_up_tasks",
+      "awcms_crm_follow_up_task_actions",
+      "awcms_crm_follow_up_notifications",
       "awcms_telegram_engagement_endpoints",
       "awcms_telegram_engagement_contacts",
       // #1268: the telegram probe's refused forged-opt-in attempt.
