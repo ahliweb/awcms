@@ -2129,6 +2129,14 @@ export const WORKER_SECRET_POLICY_EXPRESSION =
   "((purpose=any(array['provider_access_token','api_token','device_key']))and((exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_secrets.tenant_id)and(a.secret_id=awcms_channel_secrets.id)and(a.provider=any(array['whatsapp_cloud','starsender']))and(a.deleted_atisnull))))or(exists(select1fromawcms_channel_provider_connectionscwhere((c.tenant_id=awcms_channel_secrets.tenant_id)and(c.access_secret_id=awcms_channel_secrets.id)and(c.provider='whatsapp_cloud'))))or((purpose='api_token')and(exists(select1fromawcms_channel_accountsawhere((a.tenant_id=awcms_channel_secrets.tenant_id)and(a.secret_id=awcms_channel_secrets.id)and(a.provider='mailketing')and(a.account_kind='esp_account')and(a.status='connected')and(a.deleted_atisnull)))))))";
 
 import { probeWorkerSecretVisibility } from "./lib/worker-secret-probe";
+import {
+  EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
+  EMAIL_SENDERS_VERIFY_POLICIES,
+  EMAIL_SENDERS_VERIFY_ROLE,
+  pinEmailSendersVerifyRole,
+  probeEmailSendersVerifyRole,
+  type PinnedEmailVerifyPolicy
+} from "./lib/email-senders-verify-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -8883,6 +8891,58 @@ export async function checkTelegramEngagementDispatchRole(options?: {
 }
 
 /**
+ * The sender-verify job's role (`sql/460`, `sql/461`; Issue #1479, ADR-0162 O1,
+ * owner decision K19.1): no table-level privilege, exactly the pinned column
+ * grants, exactly the pinned RESTRICTIVE policies (its view of
+ * `awcms_channel_secrets` is the `api_token` of a live Mailketing ESP account and
+ * nothing else; its writes are bounded per row AND per value), the guard trigger
+ * that bounds transitions and stamps, and a rolled-back probe AS the role. The
+ * pins live in `scripts/lib/email-senders-verify-readiness.ts`.
+ */
+export async function checkEmailSendersVerifyRole(options?: {
+  columns?: typeof EMAIL_SENDERS_VERIFY_COLUMN_GRANTS;
+  policies?: readonly PinnedEmailVerifyPolicy[];
+  guardHash?: string;
+}): Promise<SecurityCheckResult> {
+  const name =
+    "Sender-verify job role sees only live Mailketing ESP tokens and writes only its own values";
+  const severity: CheckSeverity = "critical";
+  const role = EMAIL_SENDERS_VERIFY_ROLE;
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings = await pinEmailSendersVerifyRole(sql, options);
+
+    // The probe is skipped when the pins already say the role is absent.
+    if (!findings.some((finding) => finding.includes("does not exist"))) {
+      const probe = await probeEmailSendersVerifyRole(sql);
+
+      if (probe !== null) findings.push(...probe);
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${role} holds no table-level privilege, exactly its pinned column grants, exactly its ${EMAIL_SENDERS_VERIFY_POLICIES.length} pinned restrictive policies, the reviewed guard trigger, and a rolled-back probe as the role confirms what they allow and refuse.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify ${role}: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * Channel-account access guards (Issue #1215 M-c, `sql/398` and `sql/399`): an
  * account is `assigned` by default, an assigned account cannot lose its last
  * owner by a demotion, an erasure that orphans one leaves an audit row, and an
@@ -8995,7 +9055,8 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
                OR pg_has_role(current_user, r.oid, 'MEMBER') AS can
       FROM pg_roles r
       WHERE r.rolname IN (${WORKER_ROLE}, ${SOCIAL_DISPATCH_ROLE},
-                          'awcms_telegram_engagement_dispatch')
+                          'awcms_telegram_engagement_dispatch',
+                          ${EMAIL_SENDERS_VERIFY_ROLE})
       ORDER BY r.rolname
     `) as { role: string; can: boolean }[];
     const skipped = rows.filter((row) => !row.can).map((row) => row.role);
@@ -9445,6 +9506,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWorkerJobsReachableWithoutWorkerUrl(),
     await checkWorkerCredentialColumnsUnreadable(),
     await checkTelegramEngagementDispatchRole(),
+    await checkEmailSendersVerifyRole(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),

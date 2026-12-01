@@ -29,6 +29,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const ALGORITHM = "aes-256-gcm";
 const KEY_BYTE_LENGTH = 32;
 const IV_BYTE_LENGTH = 12;
+const TAG_BYTE_LENGTH = 16;
 const FORMAT_VERSION = "v1";
 
 /**
@@ -113,7 +114,8 @@ export function openUrlParams(
     const decipher = createDecipheriv(
       ALGORITHM,
       key,
-      Buffer.from(ivPart!, "base64url")
+      Buffer.from(ivPart!, "base64url"),
+      { authTagLength: TAG_BYTE_LENGTH }
     );
     decipher.setAuthTag(Buffer.from(tagPart!, "base64url"));
 

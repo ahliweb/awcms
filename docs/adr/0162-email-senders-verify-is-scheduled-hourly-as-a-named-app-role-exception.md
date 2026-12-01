@@ -2,7 +2,9 @@
 
 # ADR-0162 — `email:senders:verify` is scheduled hourly as a named `awcms_app` exception, and app-role scheduled jobs are a recorded, two-way-tested list
 
-- **Status:** Accepted (the schedule and the exception mechanism); the choice of `awcms_app` as the job's role is provisional pending owner confirmation (O1)
+> **Note (24 November 2026):** the title and Decision item 2 describe the original decision that the job runs as `awcms_app`. That part is **superseded by O1 / K19.1** (Issue #1479): the job runs as its own role `awcms_email_senders_verify` (`sql/460`). The schedule (item 1) and the exceptions-as-data mechanism (item 3) stand. The original text is kept unchanged as history.
+
+- **Status:** Accepted (the schedule and the exception mechanism); O1 RESOLVED on 24 November 2026 (K19.1, Issue #1479): the job no longer runs as `awcms_app` but as its own role `awcms_email_senders_verify` (`sql/460`)
 - **Date:** 2026-11-14
 - **Decision maker:** ahliweb (owner). The decision itself was taken on 11 November 2026 when ADR-0159 was accepted: "`email:senders:verify` is to be scheduled (follow-up PR)" ([`docs/PROJECT_STATE.md`](../PROJECT_STATE.md) §4). The owner decided THAT it is scheduled; the choice of the `awcms_app` login to run it as was made in the implementing PR, not by the owner, and is **provisional** until the owner confirms it (see O1 and the audit addendum). This ADR therefore does not claim to add no authority: it puts the app login and the secret key ring in one scheduled container for the first time. Update 2026-11-24: see the Decision note at the end.
 - **Resolves:** the schedule half of Issue #1160 (the job and the sender routing exist; the job was `manual`).
@@ -23,7 +25,7 @@ Two rules made it `manual`:
 ## Decision
 
 1. **Schedule `email:senders:verify` hourly** (`0 * * * *`, `backlog: "bounded"`). Hourly is six times more often than the 360-minute freshness window, so one or two failed passes do not strand a sender. The job stays a no-op (exit 0) unless `EMAIL_SENDER_ROUTING_ENABLED` is `"true"`, so installing the crontab changes nothing on a deployment that has not turned the feature on.
-2. **It is admitted as the third scheduled `awcms_app` job**, on these bounds, none of which this ADR widens:
+2. **It is admitted as the third scheduled `awcms_app` job**, on these bounds, none of which this ADR widens. _Superseded by O1 / K19.1 (24 November 2026, Issue #1479): the job no longer runs as `awcms_app` but as `awcms_email_senders_verify` (`sql/460`); this item is kept as the record of the original decision, and the bounds below still hold for the job itself._
    - the provider calls are **read-only `GET`s**; the job sends nothing and spends nothing;
    - health and status are written only through `channel_accounts`' own `recordAccountHealth`, in the tenant's transaction, under RLS;
    - one failing tenant does not stop the others (the pass counts it and exits non-zero at the end);
@@ -38,13 +40,13 @@ Two rules made it `manual`:
 
 ## Open decision
 
-**O1 (needs the owner).** Confirm `awcms_app` as this job's role, or move `email:senders:verify` to a dedicated database role `awcms_email_senders_verify` (pattern `awcms_social_dispatch`): a RESTRICTIVE `SELECT` on the `api_token` secret of Mailketing `esp_account` accounts only, `UPDATE` of the health and status columns only (values bounded by CHECK), and the runner withholding every shared login. That is a migration, a role, readiness pins and abuse tests, so it is its own issue. Until the owner decides, the exception stands, and these controls apply:
+**O1 (DECIDED by the owner on 24 November 2026, K19.1; implemented by Issue #1479, `sql/460` and `sql/461`).** The owner chose the dedicated role: `email:senders:verify` connects only through `EMAIL_SENDERS_VERIFY_DATABASE_URL` (no fallback), as `awcms_email_senders_verify`, and the exception for `awcms_app` was removed from `APP_ROLE_SCHEDULED_EXCEPTIONS`; `security:readiness` pins the role. The rest of this paragraph is the original question, kept as the record. Original question: confirm `awcms_app` as this job's role, or move `email:senders:verify` to a dedicated database role `awcms_email_senders_verify` (pattern `awcms_social_dispatch`): a RESTRICTIVE `SELECT` on the `api_token` secret of Mailketing `esp_account` accounts only, `UPDATE` of the health and status columns only (values bounded by CHECK), and the runner withholding every shared login. That is a migration, a role, readiness pins and abuse tests, so it is its own issue. Until the owner decides, the exception stands, and these controls apply:
 
 - the runner withholds `WORKER_DATABASE_URL` from this job (derived from its import closure, `appRoleTargetsWithoutWorkerClient`), so the container holds the app login and the key ring and no third credential;
 - the job exits non-zero when it cannot do its work at all (a failed tenant, an unavailable secret store, accounts present but none probed), so cron monitoring sees a missing or wrong ring instead of a silent hourly success;
 - the exception list is gated on an ADR that really says `Status: Accepted`, and the app-connection detector also catches an aliased import of the app client.
 
-Known residue: a compromised dependency in the job's closure, or code execution in its container, can read every tenant's channel secrets through `awcms_app` while it runs. The web process holds the same pair continuously, but the job adds a second, scheduled exposure.
+Known residue _(as originally decided; superseded by O1 / K19.1: with the dedicated role the job reads only live Mailketing ESP `api_token` secrets and writes only the pinned health, status and DNS evidence values, but it can still move live Mailketing accounts and senders between pending, connected and degraded, including `pending -> connected`, which the database cannot check against the provider; see the header of `sql/460`)_: a compromised dependency in the job's closure, or code execution in its container, can read every tenant's channel secrets through `awcms_app` while it runs. The web process holds the same pair continuously, but the job adds a second, scheduled exposure.
 
 ## Consequences
 

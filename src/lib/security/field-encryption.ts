@@ -346,7 +346,9 @@ export function decryptField(
   }
 
   try {
-    const decipher = createDecipheriv(ALGORITHM, entry.key, iv);
+    const decipher = createDecipheriv(ALGORITHM, entry.key, iv, {
+      authTagLength: TAG_BYTE_LENGTH
+    });
     decipher.setAAD(aad);
     decipher.setAuthTag(tag);
 

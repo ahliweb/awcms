@@ -44,6 +44,7 @@ import {
 
 /** Jobs that run as their own database role and receive no shared login (Issues #1146, #1156). */
 const DEDICATED_ROLE_JOBS = new Set([
+  "email:senders:verify",
   "payroll:catalog-boundary:job",
   "social-publishing:dispatch",
   "telegram-engagement:dispatch"
@@ -873,7 +874,7 @@ describe("DATABASE_URL is withheld from jobs that never open the app connection 
       )
     );
 
-    expect(NO_WORKER_JOBS.has("email:senders:verify")).toBe(true);
+    expect(NO_WORKER_JOBS.has("omnichannel-inbox:sla")).toBe(true);
 
     for (const job of scheduled) {
       const { lines, exitCode } = await runSelection(

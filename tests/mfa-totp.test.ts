@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * Unit tests for the MFA/TOTP primitives (Issue #184) — pure, no database.
  * Covers RFC 6238 test vectors, clock window, recovery-code hashing, secret
@@ -160,6 +161,35 @@ describe("secret encryption at rest", () => {
     ct[0] = ct[0]! ^ 0xff;
     parts[3] = ct.toString("base64");
     expect(() => decryptMfaSecret(parts.join(":"), key)).toThrow();
+  });
+
+  test("a truncated or extended auth tag is rejected, a full 16-byte tag passes", () => {
+    const secret = generateTotpSecret();
+    const parts = encryptMfaSecret(secret, key).split(":");
+    const tag = Buffer.from(parts[2]!, "base64");
+    expect(tag.length).toBe(16);
+
+    const withTag = (t: Buffer) =>
+      [parts[0], parts[1], t.toString("base64"), parts[3]].join(":");
+
+    expect(decryptMfaSecret(withTag(tag), key).equals(secret)).toBe(true);
+    // A prefix of the genuine tag is the truncation forgery; it must not authenticate.
+    expect(() => decryptMfaSecret(withTag(tag.subarray(0, 12)), key)).toThrow();
+    expect(() => decryptMfaSecret(withTag(tag.subarray(0, 4)), key)).toThrow();
+    expect(() =>
+      decryptMfaSecret(withTag(Buffer.concat([tag, Buffer.from([0])])), key)
+    ).toThrow();
+  });
+
+  test("the decipher call itself pins authTagLength (source pin; Bun already rejects other lengths at runtime, Node does not)", () => {
+    const source = readFileSync(
+      new URL("../src/lib/auth/mfa-secret-crypto.ts", import.meta.url),
+      "utf8"
+    );
+    const call =
+      /createDecipheriv\([^;]*?\{\s*authTagLength:\s*TAG_BYTE_LENGTH\s*\}\s*\)/s;
+    expect(call.test(source)).toBe(true);
+    expect(/const TAG_BYTE_LENGTH = 16;/.test(source)).toBe(true);
   });
 
   test("resolveMfaEncryptionKey returns null (no default) for missing/short key", () => {

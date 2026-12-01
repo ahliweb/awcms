@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f644a3e024723bad6ec7647b9094f3b9a5550f96ce53b82ba74ce0eec9abf6d8 -->
+<!-- i18n-source-hash: sha256:c2871bb2d45dff43d0609af2a6a0bb928fbc7f6557e2fe6cf9cf11ac3c749c94 -->
 
 # Email
 
@@ -291,7 +291,7 @@ token di JSON pengaturan atau di browser.
   token induknya hanya selama induk `connected`. Kapabilitas (`dm` untuk email
   transaksional) diberikan dengan bukti lewat rute `channel_accounts` yang ada.
 - **Terverifikasi berarti provider yang menyatakannya.**
-  `bun run email:senders:verify` (sebagai `awcms_app`) memanggil
+  `bun run email:senders:verify` (sebagai role-nya sendiri `awcms_email_senders_verify`) memanggil
   `GET /api/v2/credits` dan `GET /api/v2/senders` yang hanya-baca per akun dan
   mencatat health: pengirim yang terdaftar terverifikasi menjadi `connected`;
   yang tidak terdaftar `degraded`/`SENDER_UNVERIFIED`; respons yang tak
@@ -299,10 +299,23 @@ token di JSON pengaturan atau di browser.
   401 mengeluarkan akun dari layanan; probe yang tak mempelajari apa pun tidak
   menulis apa pun (faktanya menjadi basi); hasil dibuang bila token akun diganti
   selama probe berjalan. **Job ini dijadwalkan per jam di crontab yang
-  di-generate** (`0 * * * *`, ADR-0162), sebagai pengecualian `awcms_app`
-  bernama (ia menulis health channel-account, yang hanya boleh `awcms_app`;
-  pengecualiannya terdaftar di `APP_ROLE_SCHEDULED_EXCEPTIONS` dan diuji dua
-  arah). Ia tetap no-op kecuali `EMAIL_SENDER_ROUTING_ENABLED` bernilai `true`.
+  di-generate** (`0 * * * *`, ADR-0162), sebagai **job ber-role khusus**
+  (ADR-0162 O1, keputusan pemilik K19.1, Isu #1479): ia terhubung HANYA lewat
+  `EMAIL_SENDERS_VERIFY_DATABASE_URL` (tanpa fallback; runner menahan setiap
+  login bersama dan job menolak mulai bila ada satu pun atau bila server tidak
+  menyatakan ia role itu) sebagai `awcms_email_senders_verify` (`sql/460`), yang
+  dari secret kanal hanya membaca `api_token` akun ESP Mailketing yang hidup dan
+  hanya menulis nilai status dan health yang ditulis job ini, masing-masing
+  dibatasi per baris dan per nilai; `security:readiness` mem-pin dan mengujinya.
+  **Bukti DNS advisory** (`sql/461`, ADR-0151 Q9, K19.2): setelah vonis provider,
+  job juga mencari record SPF, DMARC dan (dengan `EMAIL_SENDER_DKIM_SELECTORS`)
+  DKIM domain tiap pengirim dari container jobs saja, lalu menyimpan kode
+  tertutup dan tanggal cek di `awcms_email_sender_dns_evidence`. Ia bukan vonis:
+  tidak pernah mengubah status pengirim, tidak pernah dibaca dispatcher, dan
+  resolver yang tak bisa memastikan tidak menulis apa pun
+  (`EMAIL_SENDER_DNS_EVIDENCE_ENABLED=false` mematikannya). Aktivasi ada di
+  operator: `ALTER ROLE awcms_email_senders_verify LOGIN PASSWORD '<secret>'`,
+  lalu atur `EMAIL_SENDERS_VERIFY_DATABASE_URL`. Ia tetap no-op kecuali `EMAIL_SENDER_ROUTING_ENABLED` bernilai `true`.
   Ia harus terus berjalan lebih sering dari
   `EMAIL_SENDER_HEALTH_MAX_AGE_MINUTES` (360): tanpa jalannya, setiap pengirim
   tenant menjadi basi setelah 360 menit, emailnya ditahan lalu GAGAL
@@ -359,7 +372,7 @@ token di JSON pengaturan atau di browser.
 Keputusan terbuka (pilihan fail-closed diambil, perlu konfirmasi maintainer):
 bentuk respons live `/senders` dan `/credits` belum diverifikasi (parser hanya
 menerima `verified: true` / `status: "verified"` eksplisit dan saldo numerik);
-`email:senders:verify` berjalan sebagai `awcms_app` di crontab, pilihan yang dibuat di PR implementasi dan sementara sampai pemilik mengonfirmasi (ADR-0162 O1: konfirmasi, atau pindahkan ke role database khusus; sementara itu runner menahan `WORKER_DATABASE_URL` darinya dan job keluar non-nol bila secret store tak tersedia atau tak ada yang bisa diperiksa); 401/403 saat kirim tidak langsung menurunkan status akun (worker tak bisa menulis
+`email:senders:verify` berjalan di crontab sebagai role database-nya sendiri `awcms_email_senders_verify` (ADR-0162 O1, diputuskan pemilik 24 November 2026; job keluar non-nol bila login-nya tak ada, secret store tak tersedia atau tak ada yang bisa diperiksa); 401/403 saat kirim tidak langsung menurunkan status akun (worker tak bisa menulis
 health; breaker per akun menghentikan jalur dan putaran verify berikutnya
 mencatatnya); notifikasi workflow tidak memakai kebijakan default (hanya
 pengumuman).
