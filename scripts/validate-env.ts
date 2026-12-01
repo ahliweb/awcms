@@ -577,6 +577,8 @@ export function validateEnv(
           problems.push(`${rule.name} harus bilangan bulat, dapat "${value}".`);
         } else if (rule.min !== undefined && Number(value) < rule.min) {
           problems.push(`${rule.name} harus >= ${rule.min}, dapat ${value}.`);
+        } else if (rule.max !== undefined && Number(value) > rule.max) {
+          problems.push(`${rule.name} harus <= ${rule.max}, dapat ${value}.`);
         }
         break;
       }

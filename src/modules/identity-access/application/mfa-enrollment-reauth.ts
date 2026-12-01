@@ -96,7 +96,8 @@ export async function reauthenticateForEnrollment(
     tenantId,
     identityId,
     currentPassword,
-    now
+    now,
+    { tokenHash }
   );
 }
 
@@ -120,7 +121,9 @@ export async function reauthenticateGrantForEnrollment(
     tenantId,
     identityId,
     currentPassword,
-    now
+    now,
+    // No session on the grant path: no per-session budget (#1641).
+    null
   );
 }
 
@@ -129,7 +132,8 @@ async function reauthenticateByPassword(
   tenantId: string,
   identityId: string,
   currentPassword: string | null,
-  now: Date
+  now: Date,
+  budget: { tokenHash: string } | null
 ): Promise<EnrollmentReauthResult> {
   if (await isPasswordLoginDisabledForIdentity(tx, tenantId, identityId)) {
     return { outcome: "reauthentication_required", identityId };
@@ -143,7 +147,8 @@ async function reauthenticateByPassword(
     tenantId,
     identityId,
     password: currentPassword,
-    now
+    now,
+    budget
   });
 
   switch (verified.outcome) {
@@ -155,6 +160,9 @@ async function reauthenticateByPassword(
       // A live session whose identity is gone or deactivated, or an SSO-only
       // account with no password at all: neither is "a wrong password".
       return { outcome: "reauthentication_required", identityId };
+    case "session_ended":
+      // The session spent its current-password failure budget and is gone.
+      return { outcome: "unauthenticated" };
     case "invalid":
       return { outcome: "invalid_credentials", identityId };
   }

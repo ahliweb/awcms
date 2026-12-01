@@ -1,80 +1,68 @@
 /**
- * A login lockout ends the person's live sessions (#1641, S3 of #1531).
+ * What a LOGIN lockout does about the person's live sessions (#1641, S3 of
+ * #1531) — owner decision 2026-12-01, option A: it ends NONE of them.
  *
- * Before this, reaching the failed-attempt threshold refused NEW logins and left
- * every existing session working — so "the account is locked" did not end a
- * stolen session that was already in use, which is the case a lockout most
- * often follows (somebody holding a session is now guessing the password it did
- * not come with, e.g. through `POST /auth/password/change`).
+ * Anyone who knows an address can reach the lockout threshold. If a lock
+ * ended sessions, every stranger would hold a remote "sign this person out
+ * everywhere" button. So a login lockout blocks new logins only (unchanged
+ * from before #1641) and TELLS the person instead: one security notice, at
+ * most once an hour per identity, saying the account was locked after N
+ * failed sign-ins and that if it was not them they can end all their
+ * sessions (#1644, `POST /api/v1/auth/sessions/end-everywhere`, reachable from
+ * the account page).
  *
- * ## Two halves, because a lockout is principal-wide and a transaction is not
+ * The notice goes through the email module's outbox (`AuthNotificationPort`)
+ * with the tenant's `system.security_notice` template. It is opt-in in the
+ * same way every security notice is: a tenant with no active template sends
+ * nothing. Every lock is audited either way (`login_lockout.notice`, outcome
+ * `enqueued` | `no_template` | `rate_limited` | `no_member`). No PII beyond
+ * the recipient address the outbox already holds: no IP, no identifier.
  *
- * The lockout lives on the PRINCIPAL (ADR-0086: one human, one counter, no
- * tenant column). The transaction that records the failure is scoped to at most
- * one tenant, and `awcms_sessions` is FORCE RLS. So:
- *
- * 1. `recordPrincipalLoginFailure` advances `credential_epoch` in the same
- *    statement that sets `locked_until`. Every session minted before the lock is
- *    refused by every reader in every tenant — the password-reset mechanism
- *    (sql/144), reused rather than re-invented.
- * 2. This function additionally stamps `revoked_at` on the identity's sessions
- *    in the tenant the failure happened in, and writes the audit entry there.
- *    The epoch already refuses them; the stamp makes the end of each session a
- *    FACT in the row (the instant an investigation reads), not an inference
- *    from two columns.
- *
- * Other tenants get the epoch only: no transaction here can write their rows or
- * their audit trail. Their sessions stop working on the next request all the
- * same.
- *
- * ## This is a denial-of-service lever, knowingly
- *
- * Anyone who knows an address can already lock it by failing N logins. With
- * this change the same N failures also sign the person out everywhere. The
- * owner decided (2026-12-01) that a lock which leaves a stolen session alive is
- * the worse failure; the per-source rate limit on login is the backstop against
- * using it at scale. Recorded as an open decision in the module README.
+ * The current-password check (password change, MFA enrolment re-auth) does
+ * NOT come through here: it has its own per-session budget
+ * (`current-password.ts`), and never writes the login counter.
  *
  * ## The only caller of `recordPrincipalLoginFailure`
  *
- * Every path that counts a failed password goes through `countLoginFailure`, so
- * none can count a failure, trip the lock, and forget the sessions. Pinned by
- * `tests/lockout-ends-sessions.test.ts`.
+ * Both login paths go through `countLoginFailure`; pinned by
+ * `tests/login-lockout-and-reauth-budget.test.ts`.
  */
+import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { MFA_SECURITY_NOTICE_TEMPLATE_KEY } from "./mfa-security-notice";
 import { recordPrincipalLoginFailure } from "./principal-store";
 
-/** Audit action written when a lockout ends the identity's sessions in a tenant. */
-export const LOCKOUT_SESSIONS_ENDED_AUDIT_ACTION = "sessions.ended_by_lockout";
+export const LOCKOUT_NOTICE_AUDIT_ACTION = "login_lockout.notice";
 
-/** At most this many session ids are listed in one audit row; the count stays exact. */
-const AUDITED_SESSION_ID_LIMIT = 100;
+/** At most one notice per identity in this window. */
+export const LOCKOUT_NOTICE_INTERVAL_SEC = 3600;
+
+export type LockoutNoticeOutcome =
+  "enqueued" | "no_template" | "rate_limited" | "no_member";
 
 export type LoginFailureTenantScope = {
   tenantId: string;
   identityId: string;
   now: Date;
   correlationId?: string;
+  notifications: AuthNotificationPort;
+  /** Absolute URL of the account page where the person can end every session. */
+  accountUrl: string;
 };
 
 export type CountLoginFailureInput = {
   principalId: string;
   maxFailedAttempts: number;
   lockoutCandidateAt: Date;
-  /**
-   * The tenant the failure happened in, or `null` for the tenantless login
-   * (ADR-0088), which runs outside any tenant context. With `null` the
-   * principal-wide epoch still ends every session; there is simply no tenant
-   * whose rows or audit trail this transaction may write.
-   */
+  /** `null` for the tenantless login (ADR-0088): no tenant, no notice. */
   tenant: LoginFailureTenantScope | null;
 };
 
 export type CountLoginFailureResult = {
   /** True when THIS failure locked (or re-locked) the principal. */
   lockedOut: boolean;
-  /** Sessions stamped revoked in `tenant`; 0 when not locked or tenantless. */
-  revokedCount: number;
+  /** What happened to the notice; `null` when nothing locked or tenantless. */
+  notice: LockoutNoticeOutcome | null;
 };
 
 export async function countLoginFailure(
@@ -88,43 +76,92 @@ export async function countLoginFailure(
     input.lockoutCandidateAt
   );
 
-  if (!lockedOut || !input.tenant) return { lockedOut, revokedCount: 0 };
+  if (!lockedOut || !input.tenant) return { lockedOut, notice: null };
 
-  const { tenantId, identityId, now, correlationId } = input.tenant;
+  const notice = await sendLockoutNotice(
+    tx,
+    input.tenant,
+    input.maxFailedAttempts
+  );
 
-  // Live rows only: an expired session already ended on its own, and
-  // `revoked_at IS NULL` keeps the FIRST revocation instant on revoked ones.
-  const revoked = (await tx`
-    UPDATE awcms_sessions
-    SET revoked_at = ${now}
+  return { lockedOut, notice };
+}
+
+async function sendLockoutNotice(
+  tx: Bun.SQL,
+  scope: LoginFailureTenantScope,
+  attempts: number
+): Promise<LockoutNoticeOutcome> {
+  const { tenantId, identityId, correlationId } = scope;
+
+  // Serialize concurrent locks of the same identity, so K parallel failures
+  // past the threshold send one notice, not K.
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`lockout-notice:${identityId}`}, 0))
+  `;
+
+  const recent = (await tx`
+    SELECT 1 FROM awcms_audit_events
     WHERE tenant_id = ${tenantId}
-      AND identity_id = ${identityId}
-      AND revoked_at IS NULL
-      AND expires_at > ${now}
-    RETURNING id
-  `) as { id: string }[];
+      AND action = ${LOCKOUT_NOTICE_AUDIT_ACTION}
+      AND resource_type = 'identity'
+      AND resource_id = ${identityId}
+      AND attributes->>'outcome' <> 'rate_limited'
+      AND created_at > now() - interval '1 second' * ${LOCKOUT_NOTICE_INTERVAL_SEC}::int
+    LIMIT 1
+  `) as unknown[];
 
-  // Audited even when nothing was live here: "the lock fired and there was
-  // nothing to end in this tenant" is still the moment every other tenant's
-  // sessions stopped, and this is the only trail that can say so.
+  let outcome: LockoutNoticeOutcome;
+
+  if (recent.length > 0) {
+    outcome = "rate_limited";
+  } else {
+    const members = (await tx`
+      SELECT id FROM awcms_tenant_users
+      WHERE tenant_id = ${tenantId} AND identity_id = ${identityId}
+        AND status = 'active'
+    `) as { id: string }[];
+    const tenantUserId = members[0]?.id;
+
+    if (!tenantUserId) {
+      outcome = "no_member";
+    } else {
+      const result = await scope.notifications.enqueueAuthNotification(tx, {
+        tenantId,
+        templateKey: MFA_SECURITY_NOTICE_TEMPLATE_KEY,
+        recipientTenantUserId: tenantUserId,
+        variables: {
+          eventDescription:
+            `Your account was locked after ${attempts} failed sign-in attempts. ` +
+            `If this was not you, end all your sessions from ${scope.accountUrl} ` +
+            "(this signs you out everywhere, in every organisation). / " +
+            `Akun Anda dikunci setelah ${attempts} kali percobaan masuk gagal. ` +
+            `Bila itu bukan Anda, akhiri semua sesi Anda dari ${scope.accountUrl} ` +
+            "(ini mengeluarkan Anda dari semua sesi, di semua organisasi).",
+          occurredAt: scope.now.toISOString(),
+          // The notice must not carry the guesser's address: no IP at all.
+          ipAddress: "-"
+        },
+        correlationId
+      });
+
+      outcome = result.enqueued ? "enqueued" : "no_template";
+    }
+  }
+
+  // Audited whatever happened: the row is also the rate-limit memory, and
+  // "locked, nobody told" is exactly what an investigation needs to see.
   await recordAuditEvent(tx, {
     tenantId,
     moduleKey: "identity_access",
-    action: LOCKOUT_SESSIONS_ENDED_AUDIT_ACTION,
+    action: LOCKOUT_NOTICE_AUDIT_ACTION,
     resourceType: "identity",
     resourceId: identityId,
     severity: "warning",
-    message: `Login lockout ended ${revoked.length} live session(s) in this tenant and invalidated the person's sessions in every other tenant.`,
-    attributes: {
-      revokedCount: revoked.length,
-      revokedSessionIds: revoked
-        .slice(0, AUDITED_SESSION_ID_LIMIT)
-        .map((row) => row.id),
-      revokedSessionIdsTruncated: revoked.length > AUDITED_SESSION_ID_LIMIT,
-      allTenantsInvalidated: true
-    },
+    message: `Login lockout engaged; security notice: ${outcome}.`,
+    attributes: { outcome, attempts },
     correlationId
   });
 
-  return { lockedOut, revokedCount: revoked.length };
+  return outcome;
 }

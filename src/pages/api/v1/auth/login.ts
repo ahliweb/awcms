@@ -62,6 +62,8 @@ import {
   promotePrincipalCredential
 } from "../../../../modules/identity-access/application/principal-store";
 import { countLoginFailure } from "../../../../modules/identity-access/application/lockout-containment";
+import { createEmailAuthNotificationAdapter } from "../../../../modules/email/application/auth-notification-port-adapter";
+import { resolveRequestOrigin } from "../../../../lib/http/site-origin";
 import {
   generatePrincipalSelectionToken,
   hashPrincipalSelectionToken
@@ -378,9 +380,9 @@ async function handleTenantlessLogin(
 
     if (!principal || lockedOut || !passwordMatches) {
       if (principal && !lockedOut && !passwordMatches) {
-        // Tenantless (ADR-0088): no tenant to revoke in or audit to; the
-        // principal-wide epoch still ends every session if this locks (#1641).
-        const counted = await countLoginFailure(tx, {
+        // Tenantless (ADR-0088): no tenant to notify in; the lock still
+        // counts (#1641 option A: a login lockout ends no session).
+        await countLoginFailure(tx, {
           principalId: principal.id,
           maxFailedAttempts: policy.maxFailedAttempts,
           lockoutCandidateAt: new Date(
@@ -388,14 +390,6 @@ async function handleTenantlessLogin(
           ),
           tenant: null
         });
-
-        if (counted.lockedOut) {
-          log("warning", "auth.lockout.sessions_ended", {
-            moduleKey: "identity_access",
-            correlationId: locals.correlationId,
-            scope: "principal"
-          });
-        }
       }
 
       log("info", "auth.login.tenantless_failed", {
@@ -643,9 +637,9 @@ export const POST: APIRoute = async ({
         // `sql/112` links every identity it can see and refuses to run if it
         // cannot, so an unlinked row is a repair job, not a login policy.
         //
-        // #1641 — the failure that LOCKS also ends the person's live sessions:
-        // principal-wide by credential epoch, and stamped revoked + audited in
-        // this tenant (`lockout-containment.ts`).
+        // #1641 (owner decision, option A) — a login lockout ends NO session:
+        // anyone who knows the address can trigger it. The person is told
+        // instead (`lockout-containment.ts`), with a way to end every session.
         if (principal) {
           await countLoginFailure(tx, {
             principalId: principal.id,
@@ -657,7 +651,9 @@ export const POST: APIRoute = async ({
               tenantId,
               identityId: identityRow.id,
               now,
-              correlationId: locals.correlationId
+              correlationId: locals.correlationId,
+              notifications: createEmailAuthNotificationAdapter(),
+              accountUrl: `${resolveRequestOrigin(new URL(request.url), request)}/admin/account`
             }
           });
         }
