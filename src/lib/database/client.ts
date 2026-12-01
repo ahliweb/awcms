@@ -232,6 +232,27 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
   return client;
 }
 
+/**
+ * Close every pool this process opened (graceful shutdown, Issue #1505).
+ * Idempotent and best-effort: a pool that fails to close is reported to the
+ * caller as one aggregate error AFTER every other pool was attempted, and the
+ * memo is cleared first so a later call cannot double-close.
+ */
+export async function closeDatabaseClients(): Promise<void> {
+  const clients = [...sharedClients.values()];
+
+  sharedClients.clear();
+
+  const results = await Promise.allSettled(
+    clients.map((client) => client.close())
+  );
+  const failed = results.filter((r) => r.status === "rejected").length;
+
+  if (failed > 0) {
+    throw new Error(`${failed} database pool(s) failed to close`);
+  }
+}
+
 /** The "web runtime" connection (role `awcms_app`, `sql/019`) — every ordinary HTTP request. */
 export function getDatabaseClient(): Bun.SQL {
   return getNamedDatabaseClient("app");

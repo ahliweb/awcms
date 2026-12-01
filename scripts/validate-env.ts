@@ -20,6 +20,7 @@ import {
   effectiveInstanceCount,
   parseAppProcessCount
 } from "../src/lib/server/app-process-count";
+import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -144,6 +145,8 @@ const RULES: readonly Rule[] = [
   // vCPU cap are checked by the cross-rule below via `parseAppProcessCount`, the
   // same function the entrypoint calls at boot, so the two cannot disagree.
   { name: "APP_PROCESS_COUNT", required: false, type: "string" },
+  // Hard timeout of the drain (#1505, ADR-0172); bounds checked by the cross-rule below.
+  { name: "APP_SHUTDOWN_TIMEOUT_MS", required: false, type: "string" },
   { name: "TRUSTED_PROXY_ENABLED", required: false, type: "bool" },
   { name: "TRUSTED_PROXY_HOP_COUNT", required: false, type: "int", min: 1 },
   {
@@ -1936,6 +1939,15 @@ export function validateEnv(
       problems.push(
         describeAppProcessCountProblem(rawProcessCount, processCount)
       );
+    }
+  }
+
+  // `APP_SHUTDOWN_TIMEOUT_MS` (#1505, ADR-0172): batas keras drain, 1000-120000 ms.
+  {
+    const shutdownTimeout = parseShutdownTimeoutMs(env.APP_SHUTDOWN_TIMEOUT_MS);
+
+    if (!shutdownTimeout.ok) {
+      problems.push(shutdownTimeout.message);
     }
   }
 
