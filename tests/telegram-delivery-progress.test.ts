@@ -21,9 +21,11 @@ import {
   encodeTelegramCursor,
   parseTelegramCursor,
   parseTelegramProgressResourceId,
+  TELEGRAM_PROGRESS_COUNT_CAP,
   TELEGRAM_PROGRESS_GUARD,
   zeroTelegramCursor
 } from "../src/modules/telegram-delivery/application/telegram-delivery-progress";
+import { TELEGRAM_MESSAGE_STATUSES } from "../src/modules/telegram-delivery/domain/telegram-constants";
 import { telegramDeliveryModule } from "../src/modules/telegram-delivery/module";
 
 const MIGRATION = "sql/520_awcms_telegram_delivery_progress_stream.sql";
@@ -64,10 +66,43 @@ describe("sql/520 widens nothing", () => {
       "ON awcms_telegram_messages (tenant_id, updated_at, id)"
     );
     expect(code).toContain(
-      "ON awcms_telegram_messages (tenant_id, created_at)"
+      "ON awcms_telegram_messages (tenant_id, status, created_at)"
     );
     expect(code.match(/CREATE INDEX IF NOT EXISTS/g)).toHaveLength(2);
     expect(/CONCURRENTLY/i.test(code)).toBe(false);
+  });
+});
+
+describe("sql/520 lock discipline and bounded counts (audit M-1, L-3)", () => {
+  test("no DROP TRIGGER (ACCESS EXCLUSIVE) and a lock_timeout guards the locks it does take", () => {
+    expect(/DROP\s+TRIGGER/i.test(code)).toBe(false);
+    expect(code).toContain("SET LOCAL lock_timeout");
+    // The header must say what the locks are, not that they are cheap.
+    expect(migration).toContain("ACCESS EXCLUSIVE");
+    expect(migration).toContain("SHARE ROW EXCLUSIVE");
+  });
+
+  test("the count is capped per status over a LIMITed range, never a bare GROUP BY over the window", () => {
+    const counts = projection.slice(
+      projection.indexOf("export async function readTelegramCounts")
+    );
+
+    expect(counts).toContain("LIMIT ${TELEGRAM_PROGRESS_COUNT_CAP}");
+    expect(
+      /GROUP BY/i.test(counts.slice(0, counts.indexOf("return counts")))
+    ).toBe(false);
+    expect(TELEGRAM_PROGRESS_COUNT_CAP).toBe(10_000);
+  });
+
+  test("the literal status list of the count is exactly TELEGRAM_MESSAGE_STATUSES", () => {
+    const values = projection.match(
+      /FROM \(VALUES ([\s\S]*?)\) AS s\(status\)/
+    );
+    const listed = [...(values?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map(
+      (m) => m[1]
+    );
+
+    expect(listed).toEqual([...TELEGRAM_MESSAGE_STATUSES]);
   });
 });
 
@@ -117,7 +152,9 @@ describe("the projection", () => {
 
   test("every read is bounded to the tenant explicitly (on top of RLS)", () => {
     const reads = projection.match(/FROM awcms_telegram_messages/g) ?? [];
-    const scoped = projection.match(/WHERE tenant_id = \$\{tenantId\}/g) ?? [];
+    const scoped =
+      projection.match(/(?:WHERE|AND) (?:m\.)?tenant_id = \$\{tenantId\}/g) ??
+      [];
 
     expect(reads.length).toBe(scoped.length);
   });

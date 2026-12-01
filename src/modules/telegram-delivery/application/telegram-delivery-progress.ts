@@ -66,12 +66,23 @@ export const TELEGRAM_PROGRESS_GUARD = {
 export const TELEGRAM_PROGRESS_RESOURCE_ID = "telegram";
 
 /**
- * The counting window: counters cover messages CREATED in the last seven days,
- * read from `awcms_telegram_messages_progress_window_idx` (`sql/520`). A burst
- * lives inside it; an all-time count would grow with the queue's whole
+ * The counting window: counters cover messages CREATED in the last seven days.
+ * A burst lives inside it; an all-time count would grow with the queue's whole
  * retention and be paid on every tick of every open stream.
  */
 export const TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS = 7;
+
+/**
+ * The cost ceiling of one count (audit M-1). A window of seven days can still
+ * hold a very large queue, and the counts run on every tick of every open
+ * stream, so a plain `GROUP BY` over the window is a scan whose size follows
+ * the data. Each status is instead counted over AT MOST this many index
+ * entries (`awcms_telegram_messages_progress_status_idx`, `sql/520`), so a tick
+ * costs at most `statuses x cap` index entries however large the queue is.
+ * A counter that equals the cap means "at least this many": the REST snapshot
+ * and every frame state `countCap` so a client can render `10000+`.
+ */
+export const TELEGRAM_PROGRESS_COUNT_CAP = 10_000;
 
 export type TelegramProgressCounts = Record<TelegramMessageStatus, number>;
 
@@ -241,12 +252,23 @@ export async function readTelegramCounts(
   tx: Bun.SQL,
   tenantId: string
 ): Promise<TelegramProgressCounts> {
+  // The status list is a literal (a bound array would arrive as joined text,
+  // the Bun.SQL array trap); `tests/telegram-delivery-progress.test.ts` pins it
+  // to `TELEGRAM_MESSAGE_STATUSES`. Each status is counted over a LIMITed index
+  // range, so the cost is bounded by the cap, not by the queue.
   const rows = (await tx`
-    SELECT status, count(*)::int AS n
-    FROM awcms_telegram_messages
-    WHERE tenant_id = ${tenantId}
-      AND created_at >= now() - make_interval(days => ${TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS}::int)
-    GROUP BY status
+    SELECT s.status,
+           (SELECT count(*)::int
+            FROM (
+              SELECT 1
+              FROM awcms_telegram_messages AS m
+              WHERE m.tenant_id = ${tenantId}
+                AND m.status = s.status
+                AND m.created_at >= now() - make_interval(days => ${TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS}::int)
+              LIMIT ${TELEGRAM_PROGRESS_COUNT_CAP}
+            ) AS bounded) AS n
+    FROM (VALUES ('queued'), ('retry_wait'), ('sending'), ('sent'),
+                 ('failed'), ('cancelled'), ('expired')) AS s(status)
   `) as { status: string; n: number }[];
   const counts = emptyCounts();
 
@@ -295,6 +317,8 @@ export type TelegramProgressSnapshot = {
   counts: TelegramProgressCounts;
   /** The counting window of `counts`, in days (messages created within it). */
   countWindowDays: number;
+  /** A counter equal to this is a lower bound ("at least"), not an exact count. */
+  countCap: number;
   /** The most recently changed messages (id, status, when), newest first. */
   recent: TelegramProgressChange[];
 };
@@ -324,6 +348,7 @@ export async function readTelegramProgressSnapshot(
     at: context.now.toISOString(),
     counts,
     countWindowDays: TELEGRAM_PROGRESS_COUNT_WINDOW_DAYS,
+    countCap: TELEGRAM_PROGRESS_COUNT_CAP,
     recent: rows.flatMap((row) =>
       isStatus(row.status)
         ? [

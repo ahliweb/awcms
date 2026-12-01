@@ -66,7 +66,8 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
 - **Topic `telegram.delivery.progress`:** the tenant's Telegram delivery
   progress, projected from `awcms_telegram_messages` (Issue #1597, ADR-0178: one
   topic per channel). Counts per status over messages created in the last seven
-  days; per changed message only its id, status and time. Never the chat id
+  days, each capped at 10,000 (a counter equal to the cap means "at least"; the
+  cost of a tick is bounded by the cap, not by the queue); per changed message only its id, status and time. Never the chat id
   (raw, ciphertext, hash or mask), binding, recipient, template key or
   variable, body, provider message id, failure code or error text.
   - Stream: `GET /api/v1/telegram/progress/stream`
