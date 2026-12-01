@@ -202,4 +202,87 @@ describe("iterateTenantsInBatches (Issue #697)", () => {
     expect(processedTenants).toEqual(["tenant-a"]);
     expect(result.aborted).toBe(true);
   });
+
+  test("Issue #1598: one tenant's thrown error is isolated, later tenants still run, the failure is surfaced with the error CLASS only", async () => {
+    const tenants: TenantRow[] = [
+      { id: "tenant-1" },
+      { id: "tenant-2" },
+      { id: "tenant-3" }
+    ];
+    const visited: string[] = [];
+
+    class DatabaseUnavailableError extends Error {}
+
+    const result = await iterateTenantsInBatches(
+      {} as unknown as Bun.SQL,
+      async (tenantId) => {
+        visited.push(tenantId);
+
+        if (tenantId === "tenant-2") {
+          throw new DatabaseUnavailableError("password=hunter2 for a@b.c");
+        }
+
+        // One non-empty pass then drained.
+        return {
+          count: visited.filter((v) => v === tenantId).length === 1 ? 2 : 0
+        };
+      },
+      { tenants }
+    );
+
+    // Tenants 1 and 3 were fully processed.
+    expect(visited).toEqual([
+      "tenant-1",
+      "tenant-1",
+      "tenant-2",
+      "tenant-3",
+      "tenant-3"
+    ]);
+    expect(result.perTenant.get("tenant-1")!.totalCount).toBe(2);
+    expect(result.perTenant.get("tenant-3")!.totalCount).toBe(2);
+    expect(result.totalCount).toBe(4);
+    expect(result.aborted).toBe(false);
+
+    // The failure is visible, class only, no message/PII.
+    expect(result.failedTenants).toEqual([
+      { tenantId: "tenant-2", errorClass: "DatabaseUnavailableError" }
+    ]);
+    expect(result.perTenant.get("tenant-2")!.failed).toEqual({
+      errorClass: "DatabaseUnavailableError"
+    });
+    expect(JSON.stringify(result.failedTenants)).not.toContain("hunter2");
+    expect(JSON.stringify([...result.perTenant])).not.toContain("a@b.c");
+  });
+
+  test("Issue #1598: no failure leaves failedTenants empty; abort semantics are unchanged by a failing tenant", async () => {
+    const clean = await iterateTenantsInBatches(
+      {} as unknown as Bun.SQL,
+      async () => ({ count: 0 }),
+      { tenants: [{ id: "tenant-a" }] }
+    );
+
+    expect(clean.failedTenants).toEqual([]);
+
+    const controller = new AbortController();
+    const visited: string[] = [];
+
+    const aborted = await iterateTenantsInBatches(
+      {} as unknown as Bun.SQL,
+      async (tenantId) => {
+        visited.push(tenantId);
+        controller.abort();
+        throw new Error("boom");
+      },
+      {
+        tenants: [{ id: "tenant-a" }, { id: "tenant-b" }],
+        signal: controller.signal
+      }
+    );
+
+    expect(visited).toEqual(["tenant-a"]);
+    expect(aborted.aborted).toBe(true);
+    expect(aborted.failedTenants).toEqual([
+      { tenantId: "tenant-a", errorClass: "Error" }
+    ]);
+  });
 });

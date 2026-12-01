@@ -49,7 +49,8 @@ import {
 } from "../src/lib/jobs/job-runner";
 import {
   fetchActiveTenants,
-  iterateTenantsInBatches
+  iterateTenantsInBatches,
+  type TenantBatchFailure
 } from "../src/lib/jobs/batching";
 import {
   AUDIT_EVENT_DEFAULT_RETENTION_DAYS,
@@ -103,6 +104,7 @@ export type AuditLogPurgeResult = {
   cutoffIso: string;
   /** Tenant ids whose backlog was NOT fully drained this run. Non-empty makes the job report `status: "partial"`. */
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
 };
 
 /**
@@ -139,29 +141,31 @@ export async function runAuditLogPurge(
       tenantsChecked: tenants.length,
       totalPurged: totalWouldPurge,
       cutoffIso: cutoff.toISOString(),
-      tenantsHitPassLimit: []
+      tenantsHitPassLimit: [],
+      failedTenants: []
     };
   }
 
-  const { tenants, totalCount, perTenant } = await iterateTenantsInBatches(
-    sql,
-    async (tenantId) => {
-      const result = await purgeExpiredAuditEvents(
-        sql,
-        tenantId,
-        legalHoldGuardPortAdapter,
-        {
-          retentionDays,
-          now,
-          batchLimit: options.batchLimit,
-          correlationId: ctx.correlationId
-        }
-      );
+  const { tenants, totalCount, perTenant, failedTenants } =
+    await iterateTenantsInBatches(
+      sql,
+      async (tenantId) => {
+        const result = await purgeExpiredAuditEvents(
+          sql,
+          tenantId,
+          legalHoldGuardPortAdapter,
+          {
+            retentionDays,
+            now,
+            batchLimit: options.batchLimit,
+            correlationId: ctx.correlationId
+          }
+        );
 
-      return { count: result.purgedCount };
-    },
-    { signal: ctx.signal, maxPasses: options.maxPasses }
-  );
+        return { count: result.purgedCount };
+      },
+      { signal: ctx.signal, maxPasses: options.maxPasses }
+    );
 
   const tenantsHitPassLimit = [...perTenant.entries()]
     .filter(([, outcome]) => outcome.hitPassLimit)
@@ -171,7 +175,8 @@ export async function runAuditLogPurge(
     tenantsChecked: tenants.length,
     totalPurged: totalCount,
     cutoffIso: cutoff.toISOString(),
-    tenantsHitPassLimit
+    tenantsHitPassLimit,
+    failedTenants
   };
 }
 
@@ -193,6 +198,7 @@ async function main() {
             retentionDays
           });
           const hitPassLimit = purgeResult.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = purgeResult.failedTenants.length > 0;
 
           console.log(
             `logs:audit:purge complete — correlationId=${ctx.correlationId} ` +
@@ -205,15 +211,18 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit ? "partial" : "success",
+            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
             itemCounts: {
               tenantsChecked: purgeResult.tenantsChecked,
               purged: purgeResult.totalPurged,
-              tenantsHitPassLimit: purgeResult.tenantsHitPassLimit.length
+              tenantsHitPassLimit: purgeResult.tenantsHitPassLimit.length,
+              failedTenants: purgeResult.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${purgeResult.tenantsHitPassLimit.join(", ")}`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${purgeResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${purgeResult.tenantsHitPassLimit.join(", ")}`
+                : undefined
           };
         }
       },

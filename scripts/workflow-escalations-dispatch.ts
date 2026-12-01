@@ -17,7 +17,8 @@
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import {
   fetchActiveTenants,
-  iterateTenantsInBatches
+  iterateTenantsInBatches,
+  type TenantBatchFailure
 } from "../src/lib/jobs/batching";
 import {
   applyJobExitCode,
@@ -44,6 +45,7 @@ export type WorkflowEscalationsDispatchRunResult = {
   tenantsChecked: number;
   escalated: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
 };
 
 /** Core logic, extracted from `main()` so integration tests can exercise it directly without spawning a subprocess (same pattern `runDomainEventsDispatch` established). */
@@ -60,11 +62,12 @@ export async function runWorkflowEscalationsDispatch(
     return {
       tenantsChecked: tenants.length,
       escalated: 0,
-      tenantsHitPassLimit: []
+      tenantsHitPassLimit: [],
+      failedTenants: []
     };
   }
 
-  const { tenants, perTenant } = await iterateTenantsInBatches(
+  const { tenants, perTenant, failedTenants } = await iterateTenantsInBatches(
     sql,
     async (tenantId) => {
       const result = await escalateDueTasksForTenant(
@@ -88,7 +91,12 @@ export async function runWorkflowEscalationsDispatch(
     .flatMap((outcome) => outcome.passes)
     .reduce((sum, pass) => sum + pass.count, 0);
 
-  return { tenantsChecked: tenants.length, escalated, tenantsHitPassLimit };
+  return {
+    tenantsChecked: tenants.length,
+    escalated,
+    tenantsHitPassLimit,
+    failedTenants
+  };
 }
 
 async function main() {
@@ -104,6 +112,7 @@ async function main() {
         handler: async (ctx) => {
           const dispatchResult = await runWorkflowEscalationsDispatch(sql, ctx);
           const hitPassLimit = dispatchResult.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = dispatchResult.failedTenants.length > 0;
 
           console.log(
             `workflow:escalations:dispatch complete — correlationId=${ctx.correlationId} ` +
@@ -115,14 +124,17 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit ? "partial" : "success",
+            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
             itemCounts: {
               tenantsChecked: dispatchResult.tenantsChecked,
-              escalated: dispatchResult.escalated
+              escalated: dispatchResult.escalated,
+              failedTenants: dispatchResult.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${dispatchResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
+                : undefined
           };
         }
       },

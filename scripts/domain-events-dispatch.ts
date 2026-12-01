@@ -23,7 +23,8 @@
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import {
   fetchActiveTenants,
-  iterateTenantsInBatches
+  iterateTenantsInBatches,
+  type TenantBatchFailure
 } from "../src/lib/jobs/batching";
 import {
   applyJobExitCode,
@@ -56,6 +57,7 @@ export type DomainEventsDispatchOptions = {
 export type DomainEventsDispatchRunResult = DispatchDomainEventsResult & {
   tenantsChecked: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
 };
 
 /**
@@ -84,7 +86,8 @@ export async function runDomainEventsDispatch(
       retried: 0,
       deadLettered: 0,
       skipped: 0,
-      tenantsHitPassLimit: []
+      tenantsHitPassLimit: [],
+      failedTenants: []
     };
   }
 
@@ -93,7 +96,7 @@ export async function runDomainEventsDispatch(
   // cross-tenant aggregate instead of whichever tenant ran last.
   const backlogByTenant = new Map<string, DomainEventBacklogRow[]>();
 
-  const { tenants, perTenant } = await iterateTenantsInBatches(
+  const { tenants, perTenant, failedTenants } = await iterateTenantsInBatches(
     sql,
     async (tenantId) => {
       const result = await dispatchDomainEventsForTenant(sql, tenantId, {
@@ -148,6 +151,7 @@ export async function runDomainEventsDispatch(
   return {
     tenantsChecked: tenants.length,
     tenantsHitPassLimit,
+    failedTenants,
     ...aggregated
   };
 }
@@ -166,6 +170,7 @@ async function main() {
         handler: async (ctx) => {
           const dispatchResult = await runDomainEventsDispatch(sql, ctx);
           const hitPassLimit = dispatchResult.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = dispatchResult.failedTenants.length > 0;
 
           console.log(
             `domain-events:dispatch complete — correlationId=${ctx.correlationId} ` +
@@ -179,18 +184,21 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit ? "partial" : "success",
+            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
             itemCounts: {
               tenantsChecked: dispatchResult.tenantsChecked,
               claimed: dispatchResult.claimed,
               delivered: dispatchResult.delivered,
               retried: dispatchResult.retried,
               deadLettered: dispatchResult.deadLettered,
-              skipped: dispatchResult.skipped
+              skipped: dispatchResult.skipped,
+              failedTenants: dispatchResult.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${dispatchResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
+                : undefined
           };
         }
       },
