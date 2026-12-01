@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:bcdca5efac8e1270f341ce5141574610967db942006c9ba5b15d7e6fdbe76425 -->
+<!-- i18n-source-hash: sha256:224b8ddaf5adb8e56d0790a0f5de7093142ec03f3073460108c718f4ffe90dfe -->
 
 # Deployment Profiles
 
@@ -196,6 +196,7 @@ Prinsip konfigurasi wajib: "Konfigurasi tervalidasi saat boot; nilai wajib yang 
 - Kondisional: bila storage objek eksternal (`R2_ENABLED=true`), maka kredensial R2 terkait wajib diisi.
 - Tidak pernah mencetak nilai secret asli — hanya nama variabel yang hilang/tidak valid. Exit code bukan nol bila ada kegagalan.
 - Kondisional (multi-instance, #1285): `APP_INSTANCE_COUNT` (bilangan bulat >= 1, default 1) menyatakan jumlah instance app yang melayani deployment. Di atas 1, `REDIS_ENABLED=true` dan `REDIS_URL` wajib, bila tidak `config:validate` gagal: tanpa Redis bersama tiap instance menghitung jendela rate limit sendiri dan setiap batas dikalikan jumlah instance (ADR-0066). Repo ini tidak menyediakan Redis. Bila preflight dilewati dan limiter tetap berjalan per-proses dengan jumlah di atas 1, ia mencatat `security.rate_limit.multi_instance_without_redis` pada level `error` sekali per proses; ia tidak pernah beralih diam-diam. Redis terkonfigurasi yang tak terjangkau tetap **mengizinkan** (fail-open, ADR-0066 — tidak berubah); penguncian per-identitas di PostgreSQL tidak terpengaruh.
+- `APP_PROCESS_COUNT` (bilangan bulat positif, bawaan 1, tidak pernah di atas jumlah vCPU node; #1502, ADR-0172): berapa proses aplikasi yang dijalankan image di balik satu port (`node:cluster`, bagian runtime Bun). Pada 1 tidak ada yang berubah dan supervisor tidak dimuat. Nilai tak sah ditolak oleh `config:validate` dan oleh boot. **Jangan set di atas 1 pada profil mana pun dulu**: ADR-0172 Keputusan 3 menggerbanginya pada issue rate limit (instance efektif = replika x proses), anggaran koneksi, shutdown anggun, dan observabilitas serta baseline mirip-produksi (#1281). Profil offline-LAN tetap 1 kecuali Redis lokal disediakan. Job dan cron tetap container terpisah.
 
 `bun run production:preflight` (direncanakan) menjalankan `config:validate` sebagai tahap pertama, sebelum `db:migrate` — konfigurasi harus valid sebelum ada percobaan koneksi/migrasi apa pun.
 
