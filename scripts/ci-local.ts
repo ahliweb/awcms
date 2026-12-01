@@ -1558,7 +1558,9 @@ echo "OK: tidak ada berkas .env yang ter-track."`
       "actions/checkout": GITHUB_ACTION_OMISSIONS["actions/checkout"],
       "Setup Bun": GITHUB_ACTION_OMISSIONS["Setup Bun"],
       "Cache Bun install cache":
-        GITHUB_ACTION_OMISSIONS["Cache Bun install cache"]
+        GITHUB_ACTION_OMISSIONS["Cache Bun install cache"],
+      "Real-Redis rate-limit suites (ACL-restricted Redis, shard 1 only)":
+        "starts a throwaway ACL-restricted Redis container on the runner and runs the real-Redis suite with REQUIRE_REDIS_TEST=1 (Issue #1540); ci:local does not provision containers beyond the database — run the suite by hand against a local Redis (docs/awcms/redis-readiness.md)"
     }
   },
   {
