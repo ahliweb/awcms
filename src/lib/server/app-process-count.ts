@@ -86,3 +86,31 @@ export function resolveAppProcessCount(
 
   return result.count;
 }
+
+/**
+ * Lenient read for the rate limiter and its preflight (Issue #1503): a value
+ * that is not a plain positive decimal integer reads as 1. The vCPU cap is NOT
+ * applied here. `parseAppProcessCount` / `config:validate` / the boot are what
+ * refuse a bad value; this reader must not let a typo make the limiter look
+ * multi-process, nor hide a multi-process request behind a cap error.
+ */
+function lenientPositiveInt(raw: string | undefined): number {
+  const text = (raw ?? "").trim();
+
+  return /^[1-9][0-9]{0,5}$/.test(text) ? Number(text) : 1;
+}
+
+/**
+ * The number of independent in-process counters a deployment runs:
+ * replicas (`APP_INSTANCE_COUNT`) x processes per replica (`APP_PROCESS_COUNT`).
+ * Without a shared store every rate limit is multiplied by this (ADR-0066,
+ * ADR-0172 Decision 3.2). `APP_INSTANCE_COUNT` keeps meaning REPLICAS.
+ */
+export function effectiveInstanceCount(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): number {
+  return (
+    lenientPositiveInt(env.APP_INSTANCE_COUNT) *
+    lenientPositiveInt(env[APP_PROCESS_COUNT_ENV])
+  );
+}

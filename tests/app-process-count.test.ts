@@ -71,7 +71,13 @@ describe("parseAppProcessCount", () => {
 describe("config:validate", () => {
   const has = (value: string | undefined, vcpus: number) =>
     validateEnv(
-      value === undefined ? {} : { APP_PROCESS_COUNT: value },
+      {
+        ...(value === undefined ? {} : { APP_PROCESS_COUNT: value }),
+        // Above 1 needs a shared store (#1503); this block tests only the
+        // shape and the cap, so give it one.
+        REDIS_ENABLED: "true",
+        REDIS_URL: "redis://127.0.0.1:6379/0"
+      },
       vcpus
     ).some((p) => p.includes("APP_PROCESS_COUNT"));
 
