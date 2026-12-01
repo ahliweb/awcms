@@ -9,11 +9,12 @@
  *   scenario WITHOUT Redis multiplies the limit by the process count (the
  *   defect the Redis requirement exists for), so the assertion is sensitive.
  *
- * Not covered here (see the PR): the ABAC policy disable (exact per-request
- * version check, #1487) is proven by
- * `tests/integration/abac-policy-cache-cross-process.integration.test.ts` with
- * one test process standing in for two; a session created on A valid on B needs
- * the database harness; the scaling measurement needs the #1283 harness.
+ * Not covered here (see the PR): the ABAC policy disable and session revocation
+ * across two real processes need the database harness and live in
+ * `tests/integration/two-process-authz-revocation.integration.test.ts` (the
+ * version-check mechanism itself is proven by
+ * `tests/integration/abac-policy-cache-cross-process.integration.test.ts`); the
+ * scaling measurement needs the #1283 harness.
  *
  * The Redis cases need a real Redis: set `AWCMS_TEST_REDIS_URL`
  * (for example `redis://127.0.0.1:6390`); without it they are skipped, never
