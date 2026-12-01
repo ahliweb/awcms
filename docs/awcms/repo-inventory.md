@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 303   |
+| Migrations                          | 305   |
 | `awcms_*` tables                    | 281   |
 | Tables with `FORCE` RLS             | 262   |
 | RLS-free tables (global, by design) | 19    |
-| Test files                          | 964   |
+| Test files                          | 965   |
 | Route files                         | 708   |
 | ADR                                 | 350   |
 
@@ -362,12 +362,14 @@
 | 295 | `sql/428_awcms_social_dispatch_session_timeouts.sql`                   |
 | 296 | `sql/430_awcms_crm_leads_deleted_list_index.sql`                       |
 | 297 | `sql/432_awcms_abac_policy_version_counter.sql`                        |
-| 298 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
-| 299 | `sql/443_awcms_session_step_up_method.sql`                             |
-| 300 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
-| 301 | `sql/460_awcms_email_senders_verify_role.sql`                          |
-| 302 | `sql/461_awcms_email_sender_dns_evidence.sql`                          |
-| 303 | `sql/468_awcms_email_test_send.sql`                                    |
+| 298 | `sql/436_awcms_telegram_dispatch_health_report_function.sql`           |
+| 299 | `sql/437_awcms_telegram_dispatch_session_timeouts.sql`                 |
+| 300 | `sql/442_awcms_principal_recovery_codes_factor_independent.sql`        |
+| 301 | `sql/443_awcms_session_step_up_method.sql`                             |
+| 302 | `sql/446_awcms_session_handoff_step_up_freshness.sql`                  |
+| 303 | `sql/460_awcms_email_senders_verify_role.sql`                          |
+| 304 | `sql/461_awcms_email_sender_dns_evidence.sql`                          |
+| 305 | `sql/468_awcms_email_test_send.sql`                                    |
 
 ### Tables & Row-Level Security
 
@@ -661,7 +663,7 @@
 | ------------- | ---------- |
 | `(root)`      | 710        |
 | `e2e`         | 34         |
-| `integration` | 218        |
+| `integration` | 219        |
 | `unit`        | 2          |
 
 ### Routes
