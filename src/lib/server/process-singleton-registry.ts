@@ -157,6 +157,14 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Used only outside production; production refuses to start without the configured secret (ADR-0145), so no process ever disagrees there.",
     "Hanya dipakai di luar produksi; produksi menolak mulai tanpa secret terkonfigurasi (ADR-0145), jadi tak ada proses yang berbeda di sana."
   ),
+  "src/lib/security/public-form-challenge-ledger.ts#defaultLedger": pure(
+    "Memoized adapter over the pooled database client; the burns themselves live in the shared table (sql/470), so every process sees the same ledger.",
+    "Adapter yang dimemo di atas klien database pool; burn-nya sendiri ada di tabel bersama (sql/470), sehingga setiap proses melihat ledger yang sama."
+  ),
+  "src/lib/security/public-form-challenge-ledger.ts#pendingSweeps": pure(
+    "Promises of this process's own fire-and-forget expiry sweeps, kept only so tests can await them; no correctness effect.",
+    "Promise dari sapuan kedaluwarsa fire-and-forget milik proses ini, disimpan hanya agar tes dapat menunggunya; tanpa efek kebenaran."
+  ),
   "src/lib/security/public-form-challenge.ts#burned": coord(
     "Replay set of redeemed challenge tokens is per process, so one token can be redeemed once per process (N times) inside its TTL.",
     "Himpunan replay token tantangan yang ditebus bersifat per proses, sehingga satu token dapat ditebus sekali per proses (N kali) dalam TTL-nya.",
