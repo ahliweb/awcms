@@ -35,22 +35,22 @@ are listed and owned); NOT MET — owner activity.
 ### G5 per-input timing (MEDIUM-1)
 
 Worst-case corpus, `supportedCoseAlgorithms()` warmed first. N = 200 calls
-(crypto) or 500 (parsing), 20 unmeasured warm-up calls. Measured on a loaded
-development machine, Bun 1.4.5:
+(crypto) or 500 (parsing) inputs, 20 unmeasured warm-up calls; the time of an input is the minimum of 3 repetitions of it (a really slow input is slow in all three, a GC or scheduler pause hits one), and max and p99 are taken over those per-input values. Worst of three consecutive runs
+(min-of-3 per input) on a loaded development machine, Bun 1.4.5:
 
 | Input                                                                                       | Max      | p99      | Asserted bound             |
 | ------------------------------------------------------------------------------------------- | -------- | -------- | -------------------------- |
-| ES256 valid assertion                                                                       | 0.12 ms  | 0.09 ms  | max <= 25 ms               |
-| Ed25519 valid assertion                                                                     | 0.07 ms  | 0.06 ms  | max <= 25 ms               |
-| RSA-2048 valid assertion                                                                    | 0.05 ms  | 0.04 ms  | max <= 25 ms               |
-| RSA-4096 valid assertion (accepted: n up to 4096 bits)                                      | 0.50 ms  | 0.10 ms  | max <= 25 ms               |
-| RSA-4096 wrong signature                                                                    | 0.47 ms  | 0.10 ms  | max <= 25 ms               |
-| 16 KiB clientDataJSON, JSON nested 7,457 deep, 1,024-byte challenge, full path to signature | 2.5 ms   | 1.9 ms   | max <= 25 ms               |
-| 16 KiB unbalanced JSON (rejected)                                                           | 3.0 ms   | 2.9 ms   | p99 <= 10 ms, max <= 25 ms |
-| CBOR array of 16,381 items (accepted)                                                       | 0.60 ms  | 0.23 ms  | p99 <= 2 ms, max <= 5 ms   |
-| CBOR map holding an array of 16,378 items (accepted)                                        | 0.25 ms  | 0.21 ms  | p99 <= 2 ms, max <= 5 ms   |
-| CBOR map announcing 2^53 - 1 entries (rejected)                                             | 0.015 ms | 0.005 ms | p99 <= 1 ms, max <= 5 ms   |
-| 16 KiB attestationObject                                                                    | 0.52 ms  | 0.06 ms  | p99 <= 2 ms, max <= 5 ms   |
+| ES256 valid assertion                                                                       | 0.107 ms | 0.085 ms | max <= 25 ms               |
+| Ed25519 valid assertion                                                                     | 0.138 ms | 0.123 ms | max <= 25 ms               |
+| RSA-2048 valid assertion                                                                    | 0.051 ms | 0.036 ms | max <= 25 ms               |
+| RSA-4096 valid assertion (accepted: n up to 4096 bits)                                      | 0.159 ms | 0.151 ms | max <= 25 ms               |
+| RSA-4096 wrong signature                                                                    | 0.141 ms | 0.095 ms | max <= 25 ms               |
+| 16 KiB clientDataJSON, JSON nested 7,457 deep, 1,024-byte challenge, full path to signature | 0.592 ms | 0.464 ms | max <= 25 ms               |
+| 16 KiB unbalanced JSON (rejected)                                                           | 0.924 ms | 0.852 ms | p99 <= 10 ms, max <= 25 ms |
+| CBOR array of 16,381 items (accepted)                                                       | 0.224 ms | 0.211 ms | p99 <= 2 ms, max <= 5 ms   |
+| CBOR map holding an array of 16,378 items (accepted)                                        | 0.216 ms | 0.206 ms | p99 <= 2 ms, max <= 5 ms   |
+| CBOR map announcing 2^53 - 1 entries (rejected)                                             | 0.002 ms | 0.002 ms | p99 <= 1 ms, max <= 5 ms   |
+| 16 KiB attestationObject                                                                    | 0.056 ms | 0.039 ms | p99 <= 2 ms, max <= 5 ms   |
 
 Why these bounds. Crypto: the slowest legitimate input measures ~0.5 ms; 25 ms is
 about fifty times that, enough for a shared CI runner, and still far below what a
@@ -59,7 +59,7 @@ tens to thousands of ms) would cost. Parsing: the ADR's 1 ms is held as the p99
 for the CBOR parser; the single-call max gets 5 ms because one garbage-collection
 pause on a loaded runner can exceed 1 ms without any regression, while a
 super-linear parser moves every sample and trips the p99. `JSON.parse` of 16 KiB
-of nesting is the runtime's own code and measures ~3 ms, so it has its own bounds
+of nesting is the runtime's own code and costs ~3 ms in a first single-call measurement (about 1 ms with min-of-3), so it has its own bounds
 (10 ms p99, 25 ms max); this is a finding against the ADR's flat "1 ms per input"
 wording, which holds for the CBOR parser and the signature path but not for
 `JSON.parse` on a maximum-size hostile `clientDataJSON`. It is still bounded by
