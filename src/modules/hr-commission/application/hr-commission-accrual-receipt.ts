@@ -92,33 +92,53 @@ export function pickReceipt(raw: unknown): Record<string, unknown> {
   return out;
 }
 
-/** A stored `approve|release|pay|void` body (`data` is the accrual) projected to receipts. */
-export function projectStoredMutationBody(body: unknown): unknown {
-  if (body === null || typeof body !== "object") return body;
-
-  const record = body as Record<string, unknown>;
-
-  return Object.hasOwn(record, "data")
-    ? { ...record, data: pickReceipt(record.data) }
-    : body;
+/**
+ * The envelope a stored body is rebuilt into (Issue #1095 follow-up): exactly
+ * `{ success: true, data, meta: {} }`, which is what `runIdempotent` stores,
+ * whatever the stored row holds. Fail-closed: a stored body that is not an
+ * object, has no `data` key, or carries other top-level keys (a shape this code
+ * never wrote) is NOT returned as stored; only the projected `data` survives,
+ * and an unrecognised `data` becomes the bare marker.
+ */
+function storedEnvelope(data: unknown): {
+  success: true;
+  data: unknown;
+  meta: Record<string, never>;
+} {
+  return { success: true, data, meta: {} };
 }
 
-/** A stored `POST /accruals` body (`data.accrual` is the accrual) projected to receipts. */
+function storedData(body: unknown): unknown {
+  return body !== null && typeof body === "object"
+    ? (body as Record<string, unknown>).data
+    : undefined;
+}
+
+/**
+ * A stored `approve|release|pay|void` body (`data` is the accrual) projected to
+ * the receipt. Always an allow-listed envelope: an unexpected shape projects to
+ * `{ success, data: { masked: true }, meta: {} }`, never to the stored value.
+ */
+export function projectStoredMutationBody(body: unknown): unknown {
+  return storedEnvelope(pickReceipt(storedData(body)));
+}
+
+/**
+ * A stored `POST /accruals` body (`data.accrual` is the accrual) projected to
+ * the receipt. `data` is rebuilt from its two known keys (`replayed`,
+ * `accrual`); anything else stored under `data` is dropped.
+ */
 export function projectStoredAccrueBody(body: unknown): unknown {
-  if (body === null || typeof body !== "object") return body;
+  const data = storedData(body);
+  const record =
+    data !== null && typeof data === "object"
+      ? (data as Record<string, unknown>)
+      : {};
 
-  const record = body as Record<string, unknown>;
-  const data = record.data;
-
-  if (data === null || typeof data !== "object") return body;
-
-  return {
-    ...record,
-    data: {
-      ...(data as Record<string, unknown>),
-      accrual: pickReceipt((data as Record<string, unknown>).accrual)
-    }
-  };
+  return storedEnvelope({
+    replayed: record.replayed === true,
+    accrual: pickReceipt(record.accrual)
+  });
 }
 
 export function toMutationReceipt(

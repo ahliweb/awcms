@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:52e9d7c30664438c63862ea9f679c6a29d035dc04b8d582ec511a0992842356f -->
+<!-- i18n-source-hash: sha256:fc10e104946cf01707a6e951c7a57082248c6f03bc7db6a4346409654dece2b6 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1518,7 +1518,14 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   mengembalikan tanda terima, pada accrual pertama maupun replay, dan menyimpan
   tanda terima itu untuk Idempotency-Key-nya, jadi replay pun tidak butuh audit
   baca), dan replay body yang tersimpan sebelum penyamaran diproyeksikan ke
-  kunci tanda terima (`pickReceipt`), bukan dikembalikan apa adanya. Batas
+  kunci tanda terima (`pickReceipt`), bukan dikembalikan apa adanya. Proyeksi
+  itu fail-closed: body replay DIBANGUN ULANG sebagai
+  `{ success: true, data, meta: {} }` dengan `data` disusutkan ke kunci tanda
+  terima (dan, untuk `POST /accruals`, ke `replayed` dan `accrual`), sehingga
+  body tersimpan berbentuk apa pun yang tidak pernah ditulis kode ini (tanpa
+  amplop, tanpa `data`, kunci tambahan di tingkat atas atau di `data`, string
+  atau array) diproyeksikan ke penanda polos `{ masked: true }`, bukan
+  dikembalikan apa adanya. Batas
   gerbangnya sendiri: ia membuktikan penyamar _dipanggil_ di berkas, bukan bahwa
   hasilnya yang dikembalikan; handler yang memanggil penyamar lalu mengembalikan
   accrual penuh (penyamar "dipanggil lalu dibuang") lolos pemindaian teks, dan
@@ -1527,9 +1534,8 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   divalidasi dengan `ajv` terhadap body respons sungguhan). Sisa entri `auditExemptImporters` hanya pembaca own-only
   (penghasilan karyawan sendiri) dan poster intake, yang membuang accrual yang
   ia posting. **Residual:** gerbang membuktikan penyamar dipanggil di berkas,
-  bukan di setiap jalur handler (batas dead-branch), dan replay idempoten yang
-  tersimpan SEBELUM perubahan ini masih mengembalikan isi penuh lama sampai
-  catatan idempotensinya kedaluwarsa.
+  bukan di setiap jalur handler (batas dead-branch). Replay body yang tersimpan
+  SEBELUM penyamaran BUKAN residual: setiap replay melewati proyeksi di atas.
 - _Pemeriksaan katalog terjadwal (Issue #1095, keputusan pemilik K3)._
   `bun run payroll:catalog-boundary:job` berjalan harian (03:17, entri job
   registry `hr_commission`, jadi `ops/awcms-jobs.crontab` memuatnya) terhadap
