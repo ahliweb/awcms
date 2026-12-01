@@ -25,19 +25,43 @@
  * Pure: reads `locales/`, writes `src/lib/i18n/catalogs/`. No database, no
  * network.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  readdirSync,
+  statSync
+} from "node:fs";
+import { join, relative } from "node:path";
 
 import { parsePo, catalogKey, type PoFile } from "../src/lib/i18n/po";
 import {
   PLURAL_FORM_COUNT,
   SUPPORTED_LOCALES,
+  isSupportedLocale,
   type Locale
 } from "../src/lib/i18n/locales";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const LOCALES_DIR = join(REPO_ROOT, "locales");
 const OUTPUT_DIR = join(REPO_ROOT, "src", "lib", "i18n", "catalogs");
+const MODULES_DIR = join(REPO_ROOT, "src", "modules");
+
+/** Directory, inside a module, that holds its catalogue fragments (#1460). */
+export const MODULE_LOCALES_DIRNAME = "locales";
+
+/**
+ * One parsed `.po` source of a locale: the central catalogue or a module
+ * fragment. `label` is the repo-relative path, used in every error message so a
+ * duplicate or a bad header names the FILE it is in, not just a line number.
+ */
+export interface PoSource {
+  readonly label: string;
+  readonly parsed: PoFile;
+  /** True for `src/modules/<module>/locales/<locale>.po`. */
+  readonly fragment: boolean;
+}
 
 export interface CompiledLocale {
   readonly locale: Locale;
@@ -73,7 +97,11 @@ export function outputPathFor(locale: Locale): string {
  * writing anything — the freshness check is a byte comparison against this
  * exact function's output.
  */
-export function compileCatalog(locale: Locale, parsed: PoFile): CompiledLocale {
+export function compileCatalog(
+  locale: Locale,
+  parsed: PoFile,
+  fragments: readonly PoSource[] = []
+): CompiledLocale {
   const declaredLanguage = parsed.headers["language"];
 
   if (declaredLanguage !== locale) {
@@ -93,51 +121,76 @@ export function compileCatalog(locale: Locale, parsed: PoFile): CompiledLocale {
     );
   }
 
+  // A fragment may omit its header (the central file owns Project-Id-Version
+  // and the plural rule), but one that DOES declare a language must agree with
+  // its filename, for the same reason the central header must.
+  for (const fragment of fragments) {
+    const fragmentLanguage = fragment.parsed.headers["language"];
+
+    if (fragmentLanguage !== undefined && fragmentLanguage !== locale) {
+      throw new CatalogCompileError(
+        `${fragment.label} declares "Language: ${fragmentLanguage}" but must declare "${locale}" (or omit the header).`
+      );
+    }
+  }
+
+  const sources: readonly PoSource[] = [
+    {
+      label: `locales/${locale}.po`,
+      parsed,
+      fragment: false
+    },
+    ...fragments
+  ];
+
   // A duplicate key means two translations of the same string, and whichever
   // lost the race is dead weight that a translator will keep maintaining. The
-  // entry is identified by line so the second one is findable.
-  const seen = new Map<string, number>();
+  // entry is identified by file + line so the second one is findable. Across
+  // files it is an error too: a msgid owned by a module AND by the central
+  // file (or by two modules) has no single owner to maintain it.
+  const seen = new Map<string, string>();
   const catalog: Record<string, string[]> = {};
   const declaredKeys: string[] = [];
   let translatedCount = 0;
   let untranslatedCount = 0;
 
-  for (const entry of parsed.entries) {
-    const key = catalogKey(entry.msgid, entry.context);
-    const previousLine = seen.get(key);
+  for (const source of sources)
+    for (const entry of source.parsed.entries) {
+      const key = catalogKey(entry.msgid, entry.context);
+      const previous = seen.get(key);
 
-    if (previousLine !== undefined) {
-      throw new CatalogCompileError(
-        `locales/${locale}.po line ${entry.line}: duplicate entry for msgid "${entry.msgid}"${entry.context ? ` (context "${entry.context}")` : ""}, first defined on line ${previousLine}.`
-      );
+      if (previous !== undefined) {
+        throw new CatalogCompileError(
+          `${source.label} line ${entry.line}: duplicate entry for msgid "${entry.msgid}"${entry.context ? ` (context "${entry.context}")` : ""}, first defined at ${previous}.`
+        );
+      }
+
+      seen.set(key, `${source.label} line ${entry.line}`);
+      declaredKeys.push(key);
+
+      if (entry.msgidPlural !== null && entry.msgstr.length !== expectedForms) {
+        throw new CatalogCompileError(
+          `${source.label} line ${entry.line}: plural entry "${entry.msgid}" has ${entry.msgstr.length} form(s), expected ${expectedForms}.`
+        );
+      }
+
+      // Fuzzy is UNTRANSLATED, as gettext treats it: the string changed and the
+      // old translation may now be wrong. Emitting it would ship a translation
+      // nobody approved.
+      const usable = entry.fuzzy
+        ? []
+        : entry.msgstr.filter((form) => form !== "");
+
+      if (usable.length === 0) {
+        untranslatedCount += 1;
+        // Omitted from the emitted object entirely — `createTranslator` falls back
+        // to the msgid, which is the correct English.
+        continue;
+      }
+
+      translatedCount += 1;
+      catalog[key] = [...entry.msgstr];
     }
-
-    seen.set(key, entry.line);
-    declaredKeys.push(key);
-
-    if (entry.msgidPlural !== null && entry.msgstr.length !== expectedForms) {
-      throw new CatalogCompileError(
-        `locales/${locale}.po line ${entry.line}: plural entry "${entry.msgid}" has ${entry.msgstr.length} form(s), expected ${expectedForms}.`
-      );
-    }
-
-    // Fuzzy is UNTRANSLATED, as gettext treats it: the string changed and the
-    // old translation may now be wrong. Emitting it would ship a translation
-    // nobody approved.
-    const usable = entry.fuzzy
-      ? []
-      : entry.msgstr.filter((form) => form !== "");
-
-    if (usable.length === 0) {
-      untranslatedCount += 1;
-      // Omitted from the emitted object entirely — `createTranslator` falls back
-      // to the msgid, which is the correct English.
-      continue;
-    }
-
-    translatedCount += 1;
-    catalog[key] = [...entry.msgstr];
-  }
 
   const body = Object.keys(catalog)
     .sort()
@@ -174,9 +227,74 @@ ${body}
   };
 }
 
-/** Reads and compiles one locale, throwing on a missing or invalid file. */
-export function compileLocale(locale: Locale): CompiledLocale {
-  const path = poPathFor(locale);
+/**
+ * Finds every module catalogue fragment (`src/modules/<m>/locales/<locale>.po`,
+ * #1460), validated against the objects it names:
+ *
+ * - the directory must belong to a real module (`module.ts` beside it) — a
+ *   fragment under a name that is not a module is orphaned text no one owns;
+ * - the file must be `<locale>.po` for a locale in `SUPPORTED_LOCALES` — a
+ *   `fr.po` nobody compiles would be a translation that silently never ships;
+ * - nothing else may live in the directory.
+ *
+ * Returned sorted by path so the merge order is deterministic. A deployment
+ * with no fragment directories gets an empty list and compiles exactly as
+ * before.
+ */
+export function discoverFragments(
+  modulesDir: string = MODULES_DIR,
+  repoRoot: string = REPO_ROOT
+): readonly { readonly locale: Locale; readonly path: string }[] {
+  if (!existsSync(modulesDir)) return [];
+
+  const found: { locale: Locale; path: string }[] = [];
+
+  for (const moduleName of readdirSync(modulesDir).sort()) {
+    const localesDir = join(modulesDir, moduleName, MODULE_LOCALES_DIRNAME);
+
+    if (!existsSync(localesDir) || !statSync(localesDir).isDirectory())
+      continue;
+
+    const label = relative(repoRoot, localesDir);
+
+    if (!existsSync(join(modulesDir, moduleName, "module.ts"))) {
+      throw new CatalogCompileError(
+        `${label} declares catalogue fragments, but src/modules/${moduleName} has no module.ts — a fragment must belong to a real module.`
+      );
+    }
+
+    for (const fileName of readdirSync(localesDir).sort()) {
+      const match = /^([A-Za-z0-9_-]+)\.po$/.exec(fileName);
+      const locale = match?.[1];
+
+      if (locale === undefined || !isSupportedLocale(locale)) {
+        throw new CatalogCompileError(
+          `${label}/${fileName} is not a catalogue fragment of a supported locale. Allowed: ${SUPPORTED_LOCALES.map((l) => `${l}.po`).join(", ")}.`
+        );
+      }
+
+      found.push({ locale, path: join(localesDir, fileName) });
+    }
+  }
+
+  return found;
+}
+
+/**
+ * Every parsed `.po` source of `locale`: the central file first, then module
+ * fragments in path order. Both are read during the transition; entries may
+ * live in either (but never both — see the duplicate check).
+ */
+export function loadLocaleSources(
+  locale: Locale,
+  options: {
+    readonly localesDir?: string;
+    readonly modulesDir?: string;
+    readonly repoRoot?: string;
+  } = {}
+): readonly PoSource[] {
+  const repoRoot = options.repoRoot ?? REPO_ROOT;
+  const path = join(options.localesDir ?? LOCALES_DIR, `${locale}.po`);
 
   if (!existsSync(path)) {
     throw new CatalogCompileError(
@@ -184,7 +302,38 @@ export function compileLocale(locale: Locale): CompiledLocale {
     );
   }
 
-  return compileCatalog(locale, parsePo(readFileSync(path, "utf8")));
+  const sources: PoSource[] = [
+    {
+      label: `locales/${locale}.po`,
+      parsed: parsePo(readFileSync(path, "utf8")),
+      fragment: false
+    }
+  ];
+
+  for (const fragment of discoverFragments(
+    options.modulesDir ?? MODULES_DIR,
+    repoRoot
+  )) {
+    if (fragment.locale !== locale) continue;
+
+    sources.push({
+      label: relative(repoRoot, fragment.path),
+      parsed: parsePo(readFileSync(fragment.path, "utf8")),
+      fragment: true
+    });
+  }
+
+  return sources;
+}
+
+/** Reads and compiles one locale, throwing on a missing or invalid file. */
+export function compileLocale(
+  locale: Locale,
+  options: Parameters<typeof loadLocaleSources>[1] = {}
+): CompiledLocale {
+  const [central, ...fragments] = loadLocaleSources(locale, options);
+
+  return compileCatalog(locale, central!.parsed, fragments);
 }
 
 export function compileAll(): readonly CompiledLocale[] {
