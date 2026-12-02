@@ -24,6 +24,9 @@
  *   never stops the others: it is counted and logged with a closed code.
  * - Nothing here logs, stores or returns the token or a provider body; the
  *   audit row carries ids and a closed `TG_RIGHTS_<verdict>` code only.
+ * - The pass has a wall-clock budget (`telegramVerifyBudgetMs`): channels it
+ *   does not reach stay as they are (`deferred`), so an outage cannot delay
+ *   the tenant's publish claim for more than the budget plus one call.
  * - Only rows the role may see are asked about: a Telegram channel that is
  *   `pending` or `degraded` whose bot is `connected`, least recently touched
  *   first, bounded per pass.
@@ -40,7 +43,8 @@ import { SOCIAL_DISPATCH_AUDIT_MESSAGES } from "../domain/social-dispatch-vocabu
 import type { SocialPublishHttp } from "../domain/social-publish-adapter";
 import {
   SOCIAL_PUBLISHING_MODULE_KEY,
-  isSocialPublishingTelegramEnabled
+  isSocialPublishingTelegramEnabled,
+  telegramVerifyBudgetMs
 } from "../domain/social-publishing-constants";
 import { rightsReasonCode } from "../domain/telegram-channel-rights";
 import { verifyChannelRights } from "../infrastructure/telegram-channel-rights";
@@ -56,6 +60,10 @@ export type VerifyTelegramChannelsOptions = {
   correlationId?: string;
   limit?: number;
   env?: NodeJS.ProcessEnv;
+  /** Wall-clock budget of this call in ms; default `telegramVerifyBudgetMs(env)`. */
+  budgetMs?: number;
+  /** Tests only: the clock the budget is measured on. */
+  clock?: () => number;
 };
 
 export type VerifyTelegramChannelsResult = {
@@ -69,6 +77,8 @@ export type VerifyTelegramChannelsResult = {
   skipped: number;
   /** A channel whose check threw (logged with a closed code). */
   errors: number;
+  /** Channels the wall-clock budget did not reach: still pending, asked next pass. */
+  deferred: number;
 };
 
 function zero(): VerifyTelegramChannelsResult {
@@ -78,7 +88,8 @@ function zero(): VerifyTelegramChannelsResult {
     degraded: 0,
     unavailable: 0,
     skipped: 0,
-    errors: 0
+    errors: 0,
+    deferred: 0
   };
 }
 
@@ -118,7 +129,20 @@ export async function verifyTelegramChannels(
     })
   );
 
-  for (const channel of due) {
+  const clock = options.clock ?? Date.now;
+  const deadline = clock() + (options.budgetMs ?? telegramVerifyBudgetMs(env));
+
+  for (const [index, channel] of due.entries()) {
+    // The budget is checked before each channel (the caller also bounds the
+    // in-flight request): a Telegram outage must not hold this tenant's, or the
+    // next tenant's, publications behind a long serial pass. A channel not
+    // reached is simply not verified: it stays as it was (pending is
+    // fail-closed) and comes first again at the next pass.
+    if (clock() >= deadline) {
+      result.deferred += due.length - index;
+      break;
+    }
+
     try {
       const credential = await inTenantWork(sql, tenantId, (tx) =>
         options.credentials.resolvePublishVerificationCredential(tx, {

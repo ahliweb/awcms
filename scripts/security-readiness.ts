@@ -3487,13 +3487,18 @@ export async function probeSocialDispatchSecretVisibility(
         channelDeleted?: boolean;
         botDeleted?: boolean;
         botAuthMode?: string;
+        /** The PARENT's provider and kind (default: a Telegram bot). */
+        parent?: { provider: string; kind: string };
+        /** The CHILD's provider and kind (default: a Telegram channel). */
+        child?: { provider: string; kind: string };
       }): Promise<string> => {
         const secretId = await secret(input.purpose);
         const botRow = (await tx`
           INSERT INTO awcms_channel_accounts
             (tenant_id, provider, account_kind, external_id, display_name,
              auth_mode, status, secret_id, deleted_at)
-          VALUES (${tenant}, 'telegram', 'bot', ${`probe-${(seq += 1)}`},
+          VALUES (${tenant}, ${input.parent?.provider ?? "telegram"},
+                  ${input.parent?.kind ?? "bot"}, ${`probe-${(seq += 1)}`},
                   'probe', ${input.botAuthMode ?? "bot_token"},
                   ${input.botDeleted ? "deleted" : input.botStatus}, ${secretId},
                   ${input.botDeleted ? new Date() : null})
@@ -3505,7 +3510,8 @@ export async function probeSocialDispatchSecretVisibility(
             INSERT INTO awcms_channel_accounts
               (tenant_id, provider, account_kind, external_id, display_name,
                auth_mode, status, parent_account_id, deleted_at)
-            VALUES (${tenant}, 'telegram', 'channel', ${`probe-${(seq += 1)}`},
+            VALUES (${tenant}, ${input.child?.provider ?? "telegram"},
+                    ${input.child?.kind ?? "channel"}, ${`probe-${(seq += 1)}`},
                     'probe', 'bot_token',
                     ${input.channelDeleted ? "deleted" : input.channelStatus},
                     ${botRow[0]!.id},
@@ -3566,6 +3572,50 @@ export async function probeSocialDispatchSecretVisibility(
         channelStatus: "connected",
         botAuthMode: "api_token"
       });
+      // The BEHAVIOUR of each provider and kind test of the bot branch (a pin
+      // alone passes a policy mutated in a way no fixture notices): a bot whose
+      // only child is another kind (a second bot) or another provider (a
+      // Facebook Page); a parent of another kind or another provider with a
+      // live Telegram channel child.
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        child: { provider: "telegram", kind: "bot" }
+      });
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        child: { provider: "facebook", kind: "page" }
+      });
+      // The provider tests ALONE (the kind matches): a `channel` of another
+      // provider under a Telegram bot, and a Telegram channel under a `bot` of
+      // another provider.
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        child: { provider: "youtube", kind: "channel" }
+      });
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        parent: { provider: "facebook", kind: "bot" }
+      });
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        parent: { provider: "telegram", kind: "channel" }
+      });
+      await bot({
+        purpose: "bot_token",
+        botStatus: "connected",
+        channelStatus: "connected",
+        parent: { provider: "whatsapp_cloud", kind: "waba" }
+      });
 
       await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
 
@@ -3598,6 +3648,263 @@ export async function probeSocialDispatchSecretVisibility(
   }
 
   return { ran: true };
+}
+
+/**
+ * The behavioural half of the sql/570 pin of
+ * `awcms_social_report_telegram_channel_check` (Issue #1157, security audit
+ * LOW-1): in ONE transaction that is always rolled back, as the dispatcher's
+ * role, prove the verdict function is closed (another tenant's argument 42501,
+ * a foreign verdict 22023, a bot id and a channel of a bot that is not
+ * connected `NOT_A_CHANNEL`), that `OK` connects a pending channel with a
+ * granted `publish` capability but never overwrites an administrator's
+ * `denied`, that a failing verdict degrades a connected channel exactly once
+ * (`version + 1`, then `UNCHANGED`) and leaves a pending one alone, and that the
+ * role still cannot write the account, health or capability rows around it.
+ * Skipped (and says so) when the connection cannot assume the role.
+ */
+export async function probeSocialTelegramChannelCheck(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
+    FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const failures: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+
+      for (const id of [tenant, other]) {
+        await tx`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${`probe-${id.slice(0, 8)}`}, ${`probe-${id.slice(0, 8)}`})
+        `;
+      }
+
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      let seq = 0;
+      const bot = async (status: string): Promise<string> =>
+        (
+          (await tx`
+            INSERT INTO awcms_channel_accounts
+              (tenant_id, provider, account_kind, external_id, display_name,
+               auth_mode, status)
+            VALUES (${tenant}, 'telegram', 'bot', ${`probe-${(seq += 1)}`},
+                    'probe', 'bot_token', ${status})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      const channel = async (parent: string): Promise<string> =>
+        (
+          (await tx`
+            INSERT INTO awcms_channel_accounts
+              (tenant_id, provider, account_kind, external_id, display_name,
+               auth_mode, status, parent_account_id)
+            VALUES (${tenant}, 'telegram', 'channel', ${`probe-${(seq += 1)}`},
+                    'probe', 'bot_token', 'pending', ${parent})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      const liveBot = await bot("connected");
+      const idleBot = await bot("pending");
+      const okChannel = await channel(liveBot);
+      const deniedChannel = await channel(liveBot);
+      const orphan = await channel(idleBot);
+      const quietChannel = await channel(liveBot);
+
+      await tx`
+        INSERT INTO awcms_channel_account_capabilities
+          (tenant_id, account_id, capability, state, matrix_version)
+        VALUES (${tenant}, ${deniedChannel}, 'publish', 'denied', 1)
+      `;
+
+      const verdict = async (
+        tenantArg: string,
+        account: string,
+        value: string
+      ): Promise<string> =>
+        (
+          (await tx`
+            SELECT awcms_social_report_telegram_channel_check(
+              ${tenantArg}::uuid, ${account}::uuid, ${value}
+            ) AS code
+          `) as { code: string }[]
+        )[0]!.code;
+      /** The SQLSTATE of a refusal (or "allowed"), the statement undone either way. */
+      const refusal = async (run: () => Promise<unknown>): Promise<string> => {
+        try {
+          await tx.savepoint(async () => {
+            await run();
+            throw new RollbackProbe();
+          });
+        } catch (error) {
+          if (error instanceof RollbackProbe) return "allowed";
+
+          return (error as { errno?: string }).errno ?? "error";
+        }
+
+        return "allowed";
+      };
+      const read = async (account: string) =>
+        (
+          (await tx`
+            SELECT a.status, a.version, c.state AS capability
+            FROM awcms_channel_accounts a
+            LEFT JOIN awcms_channel_account_capabilities c
+              ON c.tenant_id = a.tenant_id AND c.account_id = a.id
+             AND c.capability = 'publish'
+            WHERE a.id = ${account}
+          `) as { status: string; version: number; capability: string | null }[]
+        )[0]!;
+
+      await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+
+      const expect = (label: string, got: unknown, want: unknown) => {
+        if (got !== want) failures.push(`${label} (got ${String(got)})`);
+      };
+
+      expect(
+        "another tenant's argument is not refused with 42501",
+        await refusal(() => verdict(other, okChannel, "OK")),
+        "42501"
+      );
+      expect(
+        "a foreign verdict is not refused with 22023",
+        await refusal(() => verdict(tenant, okChannel, "MAYBE")),
+        "22023"
+      );
+      expect(
+        "a bot id is not NOT_A_CHANNEL",
+        await verdict(tenant, liveBot, "OK"),
+        "NOT_A_CHANNEL"
+      );
+      expect(
+        "a channel of a bot that is not connected is not NOT_A_CHANNEL",
+        await verdict(tenant, orphan, "OK"),
+        "NOT_A_CHANNEL"
+      );
+
+      // The role holds no write around the function.
+      for (const [what, run] of [
+        [
+          "a direct account status write",
+          () =>
+            tx`UPDATE awcms_channel_accounts SET status = 'connected' WHERE id = ${okChannel}`
+        ],
+        [
+          "a direct capability insert",
+          () =>
+            tx`INSERT INTO awcms_channel_account_capabilities (tenant_id, account_id, capability, state, evidence_kind, evidence_ref, matrix_version, verified_at) VALUES (${tenant}, ${orphan}, 'publish', 'granted', 'scope_list_hash', 'x', 1, now())`
+        ],
+        [
+          "a direct health write",
+          () =>
+            tx`UPDATE awcms_channel_account_health SET state = 'ok' WHERE account_id = ${okChannel}`
+        ]
+      ] as const) {
+        expect(`${what} is not refused`, await refusal(run), "42501");
+      }
+
+      expect(
+        "OK on a pending channel is not CONNECTED",
+        await verdict(tenant, okChannel, "OK"),
+        "CONNECTED"
+      );
+      expect(
+        "OK on an administrator's denied channel is not CONNECTED",
+        await verdict(tenant, deniedChannel, "OK"),
+        "CONNECTED"
+      );
+      const quietBefore = await (async () => {
+        await tx.unsafe("RESET ROLE");
+
+        const row = await read(quietChannel);
+
+        await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+
+        return row;
+      })();
+
+      expect(
+        "a failing verdict on a pending channel is not UNCHANGED",
+        await verdict(tenant, quietChannel, "NOT_ADMIN"),
+        "UNCHANGED"
+      );
+
+      await tx.unsafe("RESET ROLE");
+
+      const connected = await read(okChannel);
+
+      const quiet = await read(quietChannel);
+
+      expect(
+        "a failing verdict moved a pending channel",
+        quiet.status,
+        quietBefore.status
+      );
+      expect(
+        "a failing verdict on a pending channel moved its version",
+        quiet.version,
+        quietBefore.version
+      );
+      expect("OK did not connect the channel", connected.status, "connected");
+      expect(
+        "OK did not record the publish capability",
+        connected.capability,
+        "granted"
+      );
+      expect(
+        "an administrator's denied capability was overwritten",
+        (await read(deniedChannel)).capability,
+        "denied"
+      );
+
+      await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+      expect(
+        "a failing verdict on a connected channel is not DEGRADED",
+        await verdict(tenant, okChannel, "NOT_ADMIN"),
+        "DEGRADED"
+      );
+      expect(
+        "a second failing verdict is not UNCHANGED",
+        await verdict(tenant, okChannel, "RIGHT_MISSING"),
+        "UNCHANGED"
+      );
+      await tx.unsafe("RESET ROLE");
+
+      const degraded = await read(okChannel);
+
+      expect("the channel was not degraded", degraded.status, "degraded");
+      expect(
+        "the version did not move by exactly one",
+        degraded.version,
+        connected.version + 1
+      );
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the awcms_social_report_telegram_channel_check probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  return failures.length === 0
+    ? { ran: true }
+    : {
+        ran: true,
+        finding: `awcms_social_report_telegram_channel_check does not behave as reviewed (sql/570): ${failures.join("; ")}`
+      };
 }
 
 /**
@@ -6168,6 +6475,11 @@ export async function checkWorkerSetupRoleGrants(
       const writeProbe = await probeSocialDispatchWriteBoundary(sql);
 
       if (writeProbe.finding) findings.push(writeProbe.finding);
+
+      // sql/570 (Issue #1157): the Telegram channel rights verdict function.
+      const channelProbe = await probeSocialTelegramChannelCheck(sql);
+
+      if (channelProbe.finding) findings.push(channelProbe.finding);
 
       // sql/386 (Issue #1145, ADR-0157 L8): the dispatch-time source re-check.
       // The two SECURITY DEFINER functions are pinned exactly (body, owner,

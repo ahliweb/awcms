@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0180-telegram-channel-publishing-runs-in-the-social-publishing-dispatcher-role-and-verifies-the-bots-admin-rights-before-and-at-delivery.md)
 
-<!-- i18n-source-hash: sha256:69c3fe2788dd6aa3f1befbcbd789d3f2615b1e87d858bd78b21c021560d53e7c -->
+<!-- i18n-source-hash: sha256:ebd722bfe42ff484e756909416b6a3f13a64cd6eb14bf61d3aa85cd4662418c1 -->
 
 # ADR-0180 — Penerbitan kanal Telegram berjalan di peran dispatcher `social_publishing` dan memverifikasi hak admin bot sebelum kanal bisa dijadwalkan dan lagi saat pengiriman
 
@@ -36,6 +36,20 @@ ADR-0152 mengakui pengiriman ke kanal Telegram oleh bot dan menaruh tindakan men
 | Perawatan           | Satu job, satu urutan antrean, satu kosakata                                 | Port lintas-modul untuk satu panggilan, dua migrasi                                  | Langkah klaim harus menyaring per provider                    |
 | Radius dampak       | Dispatcher yang diretas membaca token bot penerbit (dinyatakan)              | Job engagement yang diretas juga membacanya                                          | Lebih kecil per peran, lebih besar total                      |
 | Kesesuaian ADR-0152 | Menyimpang dari kata "port sempit"; semua invarian (TG9) terjaga             | Sesuai kata-katanya                                                                  | Netral                                                        |
+
+## Keputusan pemilik diminta: bot percakapan sebagai induk kanal penerbit (audit LOW-2)
+
+Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegram `connected` yang menjadi induk kanal hidup, termasuk bot yang juga dipakai `telegram_engagement` untuk percakapan pelanggan. Desain TIDAK diubah oleh PR ini; opsinya:
+
+- **(a) Terima risiko, sarankan bot tersendiri untuk kiriman kanal (keadaan sekarang).** Tanpa kode. Paparan terbatas pada bot yang sengaja dijadikan induk kanal oleh tenant, pada deployment yang menyalakan flag. Disarankan **untuk rilis pertama**, karena terdokumentasi dan flag mati secara default.
+- **(b) Penanda eksplisit "boleh menerbitkan" pada bot.** Bot membawa kolom atau kapabilitas yang ditetapkan orang dengan izin berisiko tinggi; policy baris dan verifikasi mensyaratkannya. Radius dampak terkecil yang masih membolehkan satu bot melayani dua tujuan dengan sengaja. Biaya: satu migrasi dan satu field layar. **Disarankan sebelum flag dinyalakan di produksi.**
+- **(c) Tolak bot yang dipakai `telegram_engagement` (punya endpoint hidup) sebagai induk kanal.** Pemisahan terkuat, tanpa penanda baru, tetapi mengikat status dua modul dan melarang setup sah "satu bot merek untuk keduanya".
+
+## Catatan operasional
+
+- **Peran migrasi (audit INFO I1).** `sql/570` mengganti `awcms_social_report_credential_rejected` (dibuat `sql/426`) dengan `CREATE OR REPLACE FUNCTION` dan tidak mengubah pemilik, sehingga peran yang menjalankan migrasi harus boleh mengganti fungsi milik `awcms_social_credential_report` (anggota peran itu, atau superuser/pemilik yang biasanya dipakai runner). Harus dicoba dalam gladi migrasi pada salinan produksi (`awcms-migration-rehearsal-on-prod-copy`) sebelum rilis; runner tanpa hak itu gagal dengan `must be owner of function` dan seluruh migrasi di-rollback.
+- **Konsekuensi metrik bila baca gagal saat pengiriman (audit LOW-4).** Bila `getChatMember` saat pengiriman gagal (gangguan atau pembatasan laju), adapter mengembalikan `rate_limited` dengan `TG_RIGHTS_CHECK_UNAVAILABLE`, bukan `retryable`, karena dispatcher membaca `retryable` setelah permintaan ambigu sebagai hasil tak diketahui dan akan memarkir kiriman yang tak pernah terkirim. Akibatnya kegagalan itu dihitung sebagai pembatasan laju provider, bukan kegagalan sementara: ia TIDAK membebani circuit breaker per akun (hasil `rate_limited` tidak pernah), sehingga gangguan Telegram muncul di penghitung rate-limit dan anggaran retry job, dan breaker tidak akan terbuka karenanya. Pasang alarm pada kode galat `TG_RIGHTS_CHECK_UNAVAILABLE` di job dan attempt, bukan pada status breaker.
+- **Anggaran verifikasi (audit LOW-3).** Pass per tenant dibatasi `SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS` (default 20, 5 sampai 120); kanal yang tak terjangkau tetap `pending` dan didaftar paling awal pada pass berikutnya, dan baris `telegramChannelsDeferred=` pada ringkasan job menghitungnya.
 
 ## Konsekuensi
 

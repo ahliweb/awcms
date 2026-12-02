@@ -968,3 +968,50 @@ describe("the switch: registry, capabilities and credential composition (default
     ).toBe(true);
   });
 });
+
+describe("the verification pass has a wall-clock budget (audit LOW-3)", () => {
+  const defaultBudget = 20_000;
+
+  test("the budget reads a bounded integer and never falls back to unbounded", async () => {
+    const { telegramVerifyBudgetMs } =
+      await import("../src/modules/social-publishing/domain/social-publishing-constants");
+    const env = (value?: string) =>
+      ({
+        SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS: value
+      }) as unknown as NodeJS.ProcessEnv;
+
+    expect(telegramVerifyBudgetMs(env())).toBe(defaultBudget);
+    expect(telegramVerifyBudgetMs(env("30"))).toBe(30_000);
+    expect(telegramVerifyBudgetMs(env("5"))).toBe(5_000);
+    expect(telegramVerifyBudgetMs(env("120"))).toBe(120_000);
+
+    for (const bad of [
+      "",
+      " ",
+      "0",
+      "4",
+      "121",
+      "99999",
+      "-5",
+      "1e3",
+      "abc",
+      "20s"
+    ]) {
+      expect(telegramVerifyBudgetMs(env(bad)), bad).toBe(defaultBudget);
+    }
+  });
+
+  test("config:validate refuses a budget under 5", () => {
+    const problems = validateEnv({
+      DATABASE_URL: "postgres://awcms_app:s@db:5432/awcms",
+      APP_URL: "https://cms.example",
+      SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS: "1"
+    });
+
+    expect(
+      problems.some((problem) =>
+        problem.includes("SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS")
+      )
+    ).toBe(true);
+  });
+});

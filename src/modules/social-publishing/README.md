@@ -96,6 +96,8 @@ The permissions need **Meta App Review**: a business step, not code. Nothing her
 
 **Rights are checked again at delivery.** The adapter reads `getChatMember` right before every post and never posts when the bot is no longer an administrator with the post right: the job fails `NEEDS_REAUTH`, the account is degraded through `awcms_social_report_credential_rejected` (widened to a Telegram channel), and its sibling jobs are held. A failed READ before the post (an outage, throttling) proves nothing was posted, so it is reported as `rate_limited` (back off and retry), not `retryable`: the dispatcher reads a `retryable` after an ambiguous request as UNKNOWN, which would park a post that was never sent.
 
+**Budget and metrics.** The per-tenant verification pass is bounded by `SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS` (default 20, range 5 to 120): the loop stops starting channels at the budget and the call in flight is cancelled, so a Telegram outage cannot hold a tenant's publish claim for longer; channels not reached stay `pending` (fail-closed), come first at the next pass and are counted as `telegramChannelsDeferred=` in the job summary. A failed delivery-time read is reported as `rate_limited` with `TG_RIGHTS_CHECK_UNAVAILABLE`, which never charges the per-account circuit breaker: an outage shows under the rate-limit counters and the retry budget, so alert on that code, not on breaker state (ADR-0180).
+
 **What it calls (Bot API, `core.telegram.org/bots/api`).**
 
 | Item        | Detail                                                                                                                                                                                                                             |

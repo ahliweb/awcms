@@ -65,7 +65,8 @@ import { createTelegramChannelAdapter } from "../../src/modules/social-publishin
 import {
   checkWorkerSetupRoleGrants,
   probeSocialDispatchSecretVisibility,
-  probeSocialDispatchWriteBoundary
+  probeSocialDispatchWriteBoundary,
+  probeSocialTelegramChannelCheck
 } from "../../scripts/security-readiness";
 import { PUBLICATION_SOURCE_CHECKS } from "../../scripts/social-publishing-dispatch";
 
@@ -788,6 +789,53 @@ suite("the Telegram channel connector against PostgreSQL", () => {
     expect(await verify(TENANT_A)).toMatchObject({ connected: 1 });
   });
 
+  test("the verification pass has a wall-clock budget: channels it does not reach stay pending and are asked first at the next pass (audit LOW-3)", async () => {
+    const bot = await seedBot(TENANT_A);
+    const first = await seedChannel(TENANT_A, bot);
+    const second = await seedChannel(TENANT_A, bot);
+    const third = await seedChannel(TENANT_A, bot);
+    let now = 1_000_000;
+    // The clock moves 6 s per reading: with a 10 s budget the deadline passes
+    // after the first channel was started.
+    const tick = () => (now += 6_000);
+    const limited = await verifyTelegramChannels(roleSql(), TENANT_A, {
+      verification: publishers,
+      credentials,
+      http: botHttp,
+      env: ENV,
+      budgetMs: 10_000,
+      clock: tick
+    });
+
+    expect(limited.deferred).toBeGreaterThanOrEqual(1);
+    expect(limited.checked + limited.deferred).toBe(3);
+
+    const statuses = await Promise.all(
+      [first, second, third].map(
+        async (channel) => (await accountRow(channel.id)).status
+      )
+    );
+
+    // Only the channels the pass reached were verified; the others are still
+    // pending (fail-closed), not failed and not connected.
+    expect(statuses.filter((status) => status === "connected")).toHaveLength(
+      limited.connected
+    );
+    expect(statuses.filter((status) => status === "pending")).toHaveLength(
+      limited.deferred
+    );
+
+    // The next pass (a normal budget) finishes the rest.
+    const rest = await verify(TENANT_A);
+
+    expect(rest.deferred).toBe(0);
+    expect(rest.connected).toBe(limited.deferred);
+
+    for (const channel of [first, second, third]) {
+      expect((await accountRow(channel.id)).status).toBe("connected");
+    }
+  });
+
   test("a channel of a bot that is not connected is never asked about, and its token is never decrypted", async () => {
     const bot = await seedBot(TENANT_A, { status: "pending" });
     const channel = await seedChannel(TENANT_A, bot);
@@ -1254,6 +1302,9 @@ suite("the Telegram channel connector against PostgreSQL", () => {
         expect(await probeSocialDispatchWriteBoundary(admin)).toEqual({
           ran: true
         });
+        expect(await probeSocialTelegramChannelCheck(admin)).toEqual({
+          ran: true
+        });
       } finally {
         await admin.close({ timeout: 1 });
       }
@@ -1280,6 +1331,22 @@ suite("the Telegram channel connector against PostgreSQL", () => {
             "AND ch.provider = 'telegram'\n          AND ch.account_kind = 'channel'",
             "AND true"
           )
+      ],
+      [
+        "the child's provider test dropped",
+        (s) => s.replace("AND ch.provider = 'telegram'", "AND true")
+      ],
+      [
+        "the child's kind test dropped (a bot as its child)",
+        (s) => s.replace("AND ch.account_kind = 'channel'", "AND true")
+      ],
+      [
+        "the parent's provider test dropped",
+        (s) => s.replace("AND b.provider = 'telegram'", "AND true")
+      ],
+      [
+        "the parent's kind test dropped",
+        (s) => s.replace("AND b.account_kind = 'bot'", "AND true")
       ],
       [
         "another purpose admitted",
@@ -1399,6 +1466,57 @@ suite("the Telegram channel connector against PostgreSQL", () => {
       expect(outcome.broken.evidence).toContain(fn);
       expect(outcome.restored).toBe("pass");
     });
+
+    const functionMutations: [string, string, string][] = [
+      [
+        "an administrator's denied capability overwritten",
+        "          updated_at = now()\n      WHERE awcms_channel_account_capabilities.state = 'granted';",
+        "          updated_at = now(), state = 'granted';"
+      ],
+      [
+        "a bot that is not connected accepted as the channel's parent",
+        "IF NOT FOUND OR v_parent_status IS DISTINCT FROM 'connected' THEN",
+        "IF NOT FOUND THEN"
+      ],
+      [
+        "the tenant binding removed",
+        "     OR p_tenant_id IS DISTINCT FROM\n        NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN\n    RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: the tenant is not the transaction tenant'",
+        "     OR false THEN\n    RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: the tenant is not the transaction tenant'"
+      ]
+    ];
+
+    for (const [label, from, to] of functionMutations) {
+      test(`the verdict function with ${label} FAILS the behavioural probe (not only the pin)`, async () => {
+        const original = await statement(
+          "CREATE OR REPLACE FUNCTION awcms_social_report_telegram_channel_check(",
+          "$function$;"
+        );
+        const mutated = original.replace(from, to);
+
+        expect(mutated).not.toBe(original);
+
+        const outcome = await readinessAround(mutated, original, async () => {
+          const admin = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
+
+          try {
+            const result = await probeSocialTelegramChannelCheck(admin);
+
+            return {
+              status: result.finding ? "fail" : "pass",
+              evidence: result.finding ?? ""
+            };
+          } finally {
+            await admin.close({ timeout: 1 });
+          }
+        });
+
+        expect(outcome.broken.status, label).toBe("fail");
+        expect(outcome.broken.evidence).toContain(
+          "awcms_social_report_telegram_channel_check"
+        );
+        expect(outcome.restored).toBe("pass");
+      });
+    }
 
     test("a direct write on the capabilities granted to the role FAILS readiness", async () => {
       const outcome = await readinessAround(
