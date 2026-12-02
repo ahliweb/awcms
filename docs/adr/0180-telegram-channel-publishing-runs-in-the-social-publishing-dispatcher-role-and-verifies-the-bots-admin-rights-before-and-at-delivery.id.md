@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0180-telegram-channel-publishing-runs-in-the-social-publishing-dispatcher-role-and-verifies-the-bots-admin-rights-before-and-at-delivery.md)
 
-<!-- i18n-source-hash: sha256:ebd722bfe42ff484e756909416b6a3f13a64cd6eb14bf61d3aa85cd4662418c1 -->
+<!-- i18n-source-hash: sha256:e82c648919f0d65b9e84abba7e692fe1b5639981b23816ddc1456428cffa3690 -->
 
 # ADR-0180 — Penerbitan kanal Telegram berjalan di peran dispatcher `social_publishing` dan memverifikasi hak admin bot sebelum kanal bisa dijadwalkan dan lagi saat pengiriman
 
-- **Status:** Diusulkan
-- **Tanggal:** 2026-12-02
-- **Pengambil keputusan:** ahliweb (pemilik). Pemilik memutuskan pada 2026-12-02 (isu #1157, "Kerjakan, flag OFF") bahwa konektor dibangun sekarang dengan flag-nya MATI, mendahului #1147, dan bahwa audit keamanan wajib sebelum merge. ADR ini mencatat pilihan desain yang tidak dijawab keputusan itu; statusnya **Diusulkan** sampai maintainer menerimanya, dan tidak ada yang dinyalakan olehnya.
+- **Status:** Diterima
+- **Tanggal:** 2026-12-02 (diputuskan)
+- **Pengambil keputusan:** ahliweb (pemilik). Pemilik memutuskan pada 2026-12-02 (isu #1157, "Kerjakan, flag OFF") bahwa konektor dibangun sekarang dengan flag-nya MATI, mendahului #1147, dan bahwa audit keamanan wajib sebelum merge. ADR ini mencatat pilihan desain yang tidak dijawab keputusan itu. Pemilik **menerimanya pada 2 Desember 2026** (dialog pilihan, termasuk keputusan atas audit LOW-2 di bawah); penerimaan ini tidak menyalakan apa pun: flag tetap MATI.
 - **Menyelesaikan:** titik desain terbuka Issue #1157.
 - **Memperluas:** [ADR-0152](0152-customer-telegram-engagement-is-a-separate-admitted-context-telegram-delivery-stays-staff-only.id.md) (E3 dan TG9: hak administrator bot diverifikasi sebelum penjadwalan dan saat pengiriman, dan penerbitan milik `social_publishing`), [ADR-0157](0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.id.md) (bagian 3 dan 6: adapter adalah plug-in, kredensial sampai ke dispatcher hanya di bawah peran DB-nya sendiri; syarat bahwa konektor kedua memperluas peran itu di migrasinya sendiri), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md), [ADR-0170](0170-an-external-account-id-is-claimed-by-verification-where-a-connector-can-prove-it-with-a-platform-release-action-for-disputes.id.md).
 
@@ -37,13 +37,15 @@ ADR-0152 mengakui pengiriman ke kanal Telegram oleh bot dan menaruh tindakan men
 | Radius dampak       | Dispatcher yang diretas membaca token bot penerbit (dinyatakan)              | Job engagement yang diretas juga membacanya                                          | Lebih kecil per peran, lebih besar total                      |
 | Kesesuaian ADR-0152 | Menyimpang dari kata "port sempit"; semua invarian (TG9) terjaga             | Sesuai kata-katanya                                                                  | Netral                                                        |
 
-## Keputusan pemilik diminta: bot percakapan sebagai induk kanal penerbit (audit LOW-2)
+## Keputusan atas bot percakapan sebagai induk kanal penerbit (audit LOW-2, keputusan pemilik 2 Desember 2026)
 
-Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegram `connected` yang menjadi induk kanal hidup, termasuk bot yang juga dipakai `telegram_engagement` untuk percakapan pelanggan. Desain TIDAK diubah oleh PR ini; opsinya:
+Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegram `connected` yang menjadi induk kanal hidup, termasuk bot yang juga dipakai `telegram_engagement` untuk percakapan pelanggan. Opsinya: (a) terima risiko dan sarankan bot tersendiri untuk kiriman kanal, (b) penanda eksplisit "boleh menerbitkan" pada bot yang disyaratkan policy baris secret dan verifikasi kanal, dan (c) tolak bot yang dipakai `telegram_engagement` sebagai induk kanal.
 
-- **(a) Terima risiko, sarankan bot tersendiri untuk kiriman kanal (keadaan sekarang).** Tanpa kode. Paparan terbatas pada bot yang sengaja dijadikan induk kanal oleh tenant, pada deployment yang menyalakan flag. Disarankan **untuk rilis pertama**, karena terdokumentasi dan flag mati secara default.
-- **(b) Penanda eksplisit "boleh menerbitkan" pada bot.** Bot membawa kolom atau kapabilitas yang ditetapkan orang dengan izin berisiko tinggi; policy baris dan verifikasi mensyaratkannya. Radius dampak terkecil yang masih membolehkan satu bot melayani dua tujuan dengan sengaja. Biaya: satu migrasi dan satu field layar. **Disarankan sebelum flag dinyalakan di produksi.**
-- **(c) Tolak bot yang dipakai `telegram_engagement` (punya endpoint hidup) sebagai induk kanal.** Pemisahan terkuat, tanpa penanda baru, tetapi mengikat status dua modul dan melarang setup sah "satu bot merek untuk keduanya".
+**Diputuskan:**
+
+- **(a) DITERIMA untuk rilis pertama.** Flag `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` mati secara default; tenant sebaiknya memakai bot tersendiri untuk kiriman kanal. Tidak ada kode yang mengubah desain sekarang.
+- **(b) WAJIB sebelum `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` dinyalakan di produksi.** Bot membawa penanda eksplisit "boleh menerbitkan", ditetapkan orang yang memegang izin berisiko tinggi, dan policy baris secret serta verifikasi kanal sama-sama mensyaratkannya. Dilacak di isu **#1712**. Sampai itu selesai, flag ini tidak boleh dinyalakan di deployment produksi.
+- (c) tidak dipilih: ia mengikat status dua modul dan melarang setup sah "satu bot merek untuk keduanya".
 
 ## Catatan operasional
 
@@ -56,4 +58,4 @@ Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegra
 - **Positif:** kanal baru bisa dipakai setelah Telegram mengonfirmasi hak; hak dibaca lagi di setiap kiriman; peran tidak mendapat tulis langsung; token punya satu pembangun URL dan satu jalur redaksi.
 - **Negatif / trade-off:** token bot dari bot yang juga dipakai untuk percakapan bisa dibaca dispatcher sosial selama bot itu mengotorisasi kanal penerbit. Mitigasi yang dikendalikan tenant: bot tersendiri untuk kiriman kanal.
 - **Terbuka (tidak diputuskan di sini):** klaim `(provider, external id)` kanal tetap berbasis `registration` (ADR-0170); memindahkannya ke `verification` membutuhkan id kanonik dari `getChat` disimpan lebih dulu. Grup dan setiap perubahan atau penghapusan kiriman adalah lingkup terpisah.
-- **Sign-off manusia masih dibutuhkan:** penerimaan ADR ini oleh maintainer, audit keamanan `sql/570`, dan bukti dari bot hidup sebelum flag dinyalakan di mana pun.
+- **Sign-off manusia masih dibutuhkan:** audit keamanan `sql/570` sebelum merge, penanda "boleh menerbitkan" dari #1712 dan bukti dari bot hidup sebelum flag dinyalakan di produksi. (Penerimaan ADR ini oleh maintainer diberikan pada 2 Desember 2026.)

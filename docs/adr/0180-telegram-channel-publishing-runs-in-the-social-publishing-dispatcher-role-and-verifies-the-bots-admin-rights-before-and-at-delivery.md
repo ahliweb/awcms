@@ -2,9 +2,9 @@
 
 # ADR-0180 — Telegram channel publishing runs in the `social_publishing` dispatcher role and verifies the bot's admin rights before a channel can be scheduled and again at delivery
 
-- **Status:** Proposed
-- **Date:** 2026-12-02
-- **Decision maker:** ahliweb (owner). The owner decided on 2026-12-02 (issue #1157, "Kerjakan, flag OFF") that the connector is built now with its flag OFF, ahead of #1147, and that a security audit is required before merge. This ADR records the design choices that decision left open; it is **Proposed** until the maintainer accepts it, and nothing here switches anything on.
+- **Status:** Accepted
+- **Date:** 2026-12-02 (decided)
+- **Decision maker:** ahliweb (owner). The owner decided on 2026-12-02 (issue #1157, "Kerjakan, flag OFF") that the connector is built now with its flag OFF, ahead of #1147, and that a security audit is required before merge. This ADR records the design choices that decision left open. The owner **accepted it on 2 December 2026** (choice dialog, including the decision on audit LOW-2 below); accepting it switches nothing on: the flag stays OFF.
 - **Resolves:** the open design points of Issue #1157.
 - **Extends:** [ADR-0152](0152-customer-telegram-engagement-is-a-separate-admitted-context-telegram-delivery-stays-staff-only.md) (E3 and TG9: the bot's administrator rights are verified before scheduling and at delivery, and publishing belongs to `social_publishing`), [ADR-0157](0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.md) (sections 3 and 6: adapters are plug-ins, the credential reaches the dispatcher only under its own DB role; the condition that a second connector widens that role in its own migration), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md), [ADR-0170](0170-an-external-account-id-is-claimed-by-verification-where-a-connector-can-prove-it-with-a-platform-release-action-for-disputes.md).
 
@@ -35,13 +35,15 @@ ADR-0152 admitted Telegram channel posting by a bot and put the act of publishin
 | Blast radius      | A compromised dispatcher reads publishing bot tokens (stated)          | A compromised engagement job reads them too                                           | Smaller per role, larger in total                              |
 | Fit with ADR-0152 | Deviates from "narrow port" wording; the invariants (TG9) are all kept | Matches the wording                                                                   | Neutral                                                        |
 
-## Owner decision requested: a conversation bot as the parent of a publishing channel (audit LOW-2)
+## Decision on a conversation bot as the parent of a publishing channel (audit LOW-2, owner decision of 2 December 2026)
 
-Under the chosen design the social dispatcher can read the token of ANY `connected` Telegram bot that is the parent of a live channel, including a bot `telegram_engagement` also uses for customer conversations. The design is NOT changed by this PR; the options are:
+Under the chosen design the social dispatcher can read the token of ANY `connected` Telegram bot that is the parent of a live channel, including a bot `telegram_engagement` also uses for customer conversations. The options were (a) accept the risk and recommend a bot of its own for channel posts, (b) an explicit "may publish" marker on the bot, required by the row policy and the verification, and (c) refuse a bot that `telegram_engagement` uses as a channel parent.
 
-- **(a) Accept the risk, recommend a bot of its own for channel posts (the current state).** No code. The exposure is limited to bots a tenant itself chose to make the parent of a channel, in a deployment that switched the flag on. Recommended **for the first release**, because it is documented and the flag is off by default.
-- **(b) An explicit "may publish" marker on the bot.** A bot carries a column or capability set by a person with a high-risk permission; the row policy and the verification require it. Smallest blast radius that still lets one bot serve both purposes on purpose. Costs one migration and one screen field. **Recommended before the flag is switched on in production.**
-- **(c) Refuse a bot that `telegram_engagement` uses (it has a live endpoint) as a channel parent.** Strongest separation, no new marker, but couples the two modules' states and forbids the legitimate "one brand bot does both" setup.
+**Decided:**
+
+- **(a) is accepted for the first release.** The flag `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` is OFF by default; a tenant should use a bot of its own for channel posts. No code changes the design now.
+- **(b) is REQUIRED before `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` is switched on in production.** A bot carries an explicit "may publish" marker, set by a person holding a high-risk permission, and both the secret row policy and the channel verification require it. Tracked in issue **#1712**. Until it lands, this flag must not be turned on in a production deployment.
+- (c) is not adopted: it couples the two modules' states and forbids the legitimate "one brand bot does both" setup.
 
 ## Operational notes
 
@@ -54,4 +56,4 @@ Under the chosen design the social dispatcher can read the token of ANY `connect
 - **Positive:** a channel is usable only after Telegram confirmed the right; the right is read again at every post; the role gains no direct write; the token has one URL builder and one redaction path.
 - **Negative / trade-off:** the bot token of a bot that is also used for conversations is readable by the social dispatcher while that bot authorises a publishing channel. Mitigation a tenant controls: a bot of its own for channel posts.
 - **Open (not decided here):** the channel's `(provider, external id)` claim stays on the `registration` basis (ADR-0170); moving it to `verification` needs the canonical id from `getChat` stored first. Groups and any edit or delete of a post are separate scopes.
-- **Human sign-off still needed:** maintainer acceptance of this ADR, the security audit of `sql/570`, and evidence from a live bot before the flag is switched on anywhere.
+- **Human sign-off still needed:** the security audit of `sql/570` before merge, the "may publish" marker of #1712 and evidence from a live bot before the flag is switched on in production. (Maintainer acceptance of this ADR was given on 2 December 2026.)
