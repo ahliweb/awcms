@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4b027740567bb9d7c7b36a6fc83ea348fddfb9fa1ee9ca3fe1a09761a0750463 -->
+<!-- i18n-source-hash: sha256:dadff0e363f89f81df1ecb1b833b4031328b573382e2f4b961dabb99957d6bcf -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-177 target menjalankan berkas di `scripts/`; 72 di antaranya
+178 target menjalankan berkas di `scripts/`; 73 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -126,6 +126,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `family:conformance:check`                | `family-conformance-check.ts`                  | ✅   |
 | `form-drafts:purge`                       | `form-draft-purge.ts`                          | —    |
 | `graph:artifacts:check`                   | `graph-artifacts-check.ts`                     | —    |
+| `harness:hooks:check`                     | `harness-hooks-check.ts`                       | ✅   |
 | `hr-commission:intents:post`              | `hr-commission-intents-post.ts`                | —    |
 | `i18n:catalog:check`                      | `i18n-catalog-check.ts`                        | ✅   |
 | `i18n:compile`                            | `i18n-compile.ts`                              | —    |
