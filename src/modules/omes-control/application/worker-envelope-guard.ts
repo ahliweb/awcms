@@ -17,18 +17,23 @@
  * other `application/worker-*` import call.
  *
  * Order, and why:
- *   1. `tenantId` UUID-shape check — cheap, no DB, no leak (malformed input
- *      is symmetric information regardless of whether the tenant exists).
+ *   1. Identifier shape checks (tenant UUID, server/worker id pattern) — cheap,
+ *      no DB, no leak. The identifiers come ONLY from the request BODY (the
+ *      signed bytes); no header or query value ever supplies them.
  *   2. Enrollment lookup (`checkWorkerEnrollmentStatus`) — the one
- *      unavoidable pre-signature DB read (the stored public key has to come
- *      from somewhere). Read-only, no side effect, and its result never
- *      distinguishes "worker unknown" from "worker revoked" from "tenant
- *      unknown" in what it returns to the route (all three fold to the same
- *      `ok: false`).
- *   3. Envelope freshness (bounded timestamp window) — pure computation.
- *   4. Ed25519 signature verification over the canonical envelope — the
- *      actual identity proof.
- *   5. Nonce consumption — LAST, and only for an otherwise-valid envelope,
+ *      unavoidable pre-signature DB read (the stored public key AND the
+ *      worker's `signature_scheme` have to come from somewhere). Read-only,
+ *      no side effect, and its result never distinguishes "worker unknown"
+ *      from "worker revoked" from "tenant unknown" in what it returns to the
+ *      route (all three fold to the same `ok: false`).
+ *   3. Scheme-specific extraction of timestamp, nonce and signature (ADR-0177
+ *      option C). The scheme is the STORED one, so a request cannot pick a
+ *      weaker scheme by editing a header; a signature presented in the header
+ *      of a different scheme is simply absent for the stored one.
+ *   4. Envelope freshness (bounded timestamp window, strict timestamp shape).
+ *   5. Ed25519 signature verification over the scheme's canonical string, with
+ *      the body hash over the RECEIVED BYTES — the actual identity proof.
+ *   6. Nonce consumption — LAST, and only for an otherwise-valid envelope,
  *      so a captured-and-corrupted (bad signature) request never burns a
  *      nonce slot that the legitimate worker might still need.
  * A failure at any step returns the identical `{ ok: false }` — the route
@@ -36,11 +41,16 @@
  */
 import {
   buildCanonicalEnvelope,
+  buildCanonicalEnvelopeV1,
+  buildCanonicalEnvelopeV2,
   checkEnvelopeFreshness,
   isWellFormedNonce,
   verifyEd25519Signature,
   NONCE_RETENTION_MS,
-  type WorkerRoute
+  WORKER_HEADER,
+  type EnvelopeTimestampFormat,
+  type WorkerRoute,
+  type WorkerSignatureScheme
 } from "../domain/worker-identity";
 import { checkWorkerEnrollmentStatus } from "./worker-enrollment-exchange";
 import { consumeWorkerNonce } from "./worker-nonce-store";
@@ -52,14 +62,34 @@ const SCOPE_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 export type VerifyWorkerEnvelopeInput = {
   route: WorkerRoute;
   method: string;
+  /**
+   * The ONE documented path rule: the route's own constant URL path
+   * (`/api/v1/omes/worker/<route>`, no scheme, host or query), i.e. the path
+   * the verifier serves. A worker signs the path it POSTs to; a reverse proxy
+   * that rewrites the path would make the signed and verified paths differ, so
+   * the deployment must forward the path unchanged.
+   */
   path: string;
+  /** Body-derived identifiers (the signed bytes); `unknown` because they are unvalidated JSON. */
   tenantId: unknown;
   serverId: unknown;
   workerId: unknown;
-  timestamp: unknown;
-  nonce: unknown;
-  rawBody: string;
-  signatureHeader: string | null;
+  /** The RECEIVED request bytes — what the body hash covers. */
+  rawBody: Uint8Array;
+  headers: Pick<Headers, "get">;
+  /**
+   * `omes-worker-legacy` only: timestamp and nonce exactly as the route has
+   * always sourced them (per-route, see `domain/worker-identity.ts`).
+   */
+  legacyTimestamp: unknown;
+  legacyNonce: unknown;
+  /**
+   * `poll` only: the timestamp and nonce its body carries. The producer
+   * contract makes them equal to `X-OMES-Timestamp`/`X-OMES-Nonce`, so for
+   * `omes-worker-sig-v1/v2` a mismatch is refused. Left undefined on routes
+   * whose body timestamp is stamped separately from the header (heartbeat).
+   */
+  bodyEnvelopeFields?: { timestamp: unknown; nonce: unknown };
 };
 
 export type VerifyWorkerEnvelopeResult =
@@ -68,12 +98,62 @@ export type VerifyWorkerEnvelopeResult =
 
 const FAIL: VerifyWorkerEnvelopeResult = { ok: false };
 
+type ResolvedEnvelopeFields = {
+  timestamp: unknown;
+  nonce: unknown;
+  signature: string | null;
+  timestampFormat: EnvelopeTimestampFormat;
+};
+
+function resolveEnvelopeFields(
+  scheme: WorkerSignatureScheme,
+  input: VerifyWorkerEnvelopeInput,
+  workerId: string
+): ResolvedEnvelopeFields | null {
+  if (scheme === "omes-worker-legacy") {
+    return {
+      timestamp: input.legacyTimestamp,
+      nonce: input.legacyNonce,
+      signature: input.headers.get(WORKER_HEADER.legacySignature),
+      timestampFormat: "iso-utc"
+    };
+  }
+
+  // omes-worker-sig-v1 / omes-worker-sig-v2.
+  //
+  // ADR-0177 compensation (a): the worker id the producer sends in a header
+  // must equal the body `worker_id` the enrollment was looked up by. The id
+  // used below is ONLY the body one (compensation (b)).
+  if (input.headers.get(WORKER_HEADER.workerId) !== workerId) {
+    return null;
+  }
+
+  const timestamp = input.headers.get(WORKER_HEADER.timestamp);
+  const nonce = input.headers.get(WORKER_HEADER.nonce);
+
+  if (input.bodyEnvelopeFields) {
+    if (
+      input.bodyEnvelopeFields.timestamp !== timestamp ||
+      input.bodyEnvelopeFields.nonce !== nonce
+    ) {
+      return null;
+    }
+  }
+
+  return {
+    timestamp,
+    nonce,
+    signature: input.headers.get(WORKER_HEADER.signature),
+    timestampFormat: "strict-seconds"
+  };
+}
+
 export async function verifyWorkerEnvelope(
   tx: Bun.SQL,
   input: VerifyWorkerEnvelopeInput,
   now: Date
 ): Promise<VerifyWorkerEnvelopeResult> {
-  const { tenantId, serverId, workerId, timestamp, nonce } = input;
+  const { tenantId, serverId, workerId } = input;
 
   if (
     typeof tenantId !== "string" ||
@@ -81,10 +161,7 @@ export async function verifyWorkerEnvelope(
     typeof serverId !== "string" ||
     !SCOPE_ID_PATTERN.test(serverId) ||
     typeof workerId !== "string" ||
-    !SCOPE_ID_PATTERN.test(workerId) ||
-    typeof timestamp !== "string" ||
-    !isWellFormedNonce(nonce) ||
-    !input.signatureHeader
+    !SCOPE_ID_PATTERN.test(workerId)
   ) {
     return FAIL;
   }
@@ -96,31 +173,57 @@ export async function verifyWorkerEnvelope(
     workerId
   );
 
-  if (enrollment.status !== "active" || !enrollment.publicKeyPem) {
+  if (
+    enrollment.status !== "active" ||
+    !enrollment.publicKeyPem ||
+    !enrollment.signatureScheme
+  ) {
     return FAIL;
   }
 
-  const freshness = checkEnvelopeFreshness(timestamp, now);
+  const scheme = enrollment.signatureScheme;
+  const fields = resolveEnvelopeFields(scheme, input, workerId);
+
+  if (
+    !fields ||
+    typeof fields.timestamp !== "string" ||
+    !isWellFormedNonce(fields.nonce) ||
+    !fields.signature
+  ) {
+    return FAIL;
+  }
+
+  const { timestamp, nonce, signature } = fields;
+
+  const freshness = checkEnvelopeFreshness(
+    timestamp,
+    now,
+    undefined,
+    fields.timestampFormat
+  );
 
   if (!freshness.fresh) {
     return FAIL;
   }
 
-  const canonical = buildCanonicalEnvelope({
-    method: input.method,
-    path: input.path,
-    tenantId,
-    serverId,
-    workerId,
-    timestamp,
-    nonce,
-    rawBody: input.rawBody
-  });
+  let canonical: string;
+
+  try {
+    canonical = buildCanonicalString(scheme, input, {
+      tenantId,
+      serverId,
+      workerId,
+      timestamp,
+      nonce
+    });
+  } catch {
+    return FAIL;
+  }
 
   const signatureValid = verifyEd25519Signature(
     enrollment.publicKeyPem,
     canonical,
-    input.signatureHeader
+    signature
   );
 
   if (!signatureValid) {
@@ -143,4 +246,41 @@ export async function verifyWorkerEnvelope(
   }
 
   return { ok: true, tenantId, serverId, workerId };
+}
+
+function buildCanonicalString(
+  scheme: WorkerSignatureScheme,
+  input: VerifyWorkerEnvelopeInput,
+  ids: {
+    tenantId: string;
+    serverId: string;
+    workerId: string;
+    timestamp: string;
+    nonce: string;
+  }
+): string {
+  switch (scheme) {
+    case "omes-worker-legacy":
+      return buildCanonicalEnvelope({
+        method: input.method,
+        path: input.path,
+        rawBody: input.rawBody,
+        ...ids
+      });
+    case "omes-worker-sig-v1":
+      return buildCanonicalEnvelopeV1({
+        method: input.method,
+        path: input.path,
+        rawBody: input.rawBody,
+        timestamp: ids.timestamp,
+        nonce: ids.nonce
+      });
+    case "omes-worker-sig-v2":
+      return buildCanonicalEnvelopeV2({
+        method: input.method,
+        path: input.path,
+        rawBody: input.rawBody,
+        ...ids
+      });
+  }
 }

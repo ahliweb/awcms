@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 322   |
+| Migrations                          | 323   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1016  |
+| Test files                          | 1019  |
 | Route files                         | 718   |
 | ADR                                 | 358   |
 
@@ -384,9 +384,10 @@
 | 317 | `sql/486_awcms_session_reauth_failure_budget.sql`                      |
 | 318 | `sql/490_awcms_email_test_recipients_manage.sql`                       |
 | 319 | `sql/495_awcms_push_delivery_progress_stream.sql`                      |
-| 320 | `sql/540_awcms_tenant_scoped_fk_parent_keys.sql`                       |
-| 321 | `sql/541_awcms_tenant_scoped_fk_composite_keys.sql`                    |
-| 322 | `sql/542_awcms_tenant_scoped_fk_composite_validate.sql`                |
+| 320 | `sql/500_awcms_omes_enrollments_signature_scheme.sql`                  |
+| 321 | `sql/540_awcms_tenant_scoped_fk_parent_keys.sql`                       |
+| 322 | `sql/541_awcms_tenant_scoped_fk_composite_keys.sql`                    |
+| 323 | `sql/542_awcms_tenant_scoped_fk_composite_validate.sql`                |
 
 ### Tables & Row-Level Security
 
@@ -683,9 +684,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 741        |
+| `(root)`      | 743        |
 | `e2e`         | 34         |
-| `integration` | 239        |
+| `integration` | 240        |
 | `unit`        | 2          |
 
 ### Routes

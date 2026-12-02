@@ -3292,6 +3292,23 @@ export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
+ * sql/500 (ADR-0177, audit INFO-1 of PR #1662): the trigger that makes a worker's
+ * `signature_scheme` immutable. Without it a writer of the row could move a
+ * worker from a producer-form scheme back to `omes-worker-legacy` (a downgrade
+ * the verifier would then honour, since it trusts the stored value). Pinned
+ * exactly (BEFORE UPDATE only, enabled, the pinned function and body).
+ */
+export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_omes_enrollments",
+    trigger: "awcms_omes_enrollments_scheme_immutable",
+    fn: "awcms_omes_enrollments_scheme_immutable",
+    events: "update",
+    body: "BEGIN IF NEW.signature_scheme IS DISTINCT FROM OLD.signature_scheme THEN RAISE EXCEPTION 'awcms_omes_enrollments.signature_scheme is immutable once the enrollment row exists' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * `null` when the policy exists, is RESTRICTIVE, has exactly the pinned command
  * and role, no WITH CHECK, and its canonical expression equals the pin; else a
  * finding that names what differs.
@@ -5979,6 +5996,12 @@ export async function checkWorkerSetupRoleGrants(
       }
 
       for (const pin of CRM_FOLLOW_UP_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of OMES_ENROLLMENT_SCHEME_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);

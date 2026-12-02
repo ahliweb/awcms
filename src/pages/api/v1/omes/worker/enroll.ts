@@ -6,8 +6,13 @@
  * `POST /api/v1/omes/servers/{id}/enrollment-challenges` (#198). Identity is
  * established here, not assumed — `redeemEnrollmentChallenge` requires the
  * caller to prove possession of the Ed25519 private key matching the
- * presented `public_key` (a signature over the raw challenge value, carried
- * in `X-Omes-Enrollment-Signature`, checked before any database work).
+ * presented `public_key`. The signature is carried in
+ * `X-Omes-Enrollment-Signature` (the vendored request schema has no body field
+ * for it) and covers the bytes the challenge row's `signature_scheme` names
+ * (ADR-0177): the raw challenge for `omes-worker-legacy`, the context-binding
+ * `OMES-WORKER-ENROLL-V1` string for `omes-worker-sig-v1/v2`. The scheme comes
+ * from the ROW, never from this request, so the proof is checked after the
+ * challenge lookup and before any write.
  *
  * Every response — including a rejection — is validated against the pinned
  * `worker-enrollment.response` contract before being sent: this module never
@@ -20,17 +25,13 @@ import {
   InvalidWorkerTenantIdError,
   runWorkerTenantWork
 } from "../../../../../modules/omes-control/application/worker-route-runner";
-import {
-  readCappedText,
-  BODY_SIZE_TIER_BYTES
-} from "../../../../../lib/security/request-body-limit";
+import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
   resolveClientIp
 } from "../../../../../lib/security/rate-limit";
 import { validateOmesContractText } from "../../../../../modules/omes-control/domain/contracts";
 import { redeemEnrollmentChallenge } from "../../../../../modules/omes-control/application/worker-enrollment-exchange";
-import { validateEd25519PublicKeyPem } from "../../../../../modules/omes-control/domain/worker-identity";
 
 const RATE_LIMIT = { maxAttempts: 20, windowMs: 60_000 };
 /**
@@ -102,7 +103,7 @@ function neutralResponse(
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const bodyRead = await readCappedText(request, BODY_SIZE_TIER_BYTES.default);
+  const bodyRead = await readWorkerRequestBody(request);
 
   if (bodyRead.tooLarge) {
     return jsonResponse({ status: "rejected" }, { status: 413 });
@@ -172,19 +173,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
 
   const rawChallenge = parsed.enrollment_challenge as string;
-  const publicKeyPem = parsed.public_key as string;
-
-  const keyCheck = validateEd25519PublicKeyPem(publicKeyPem);
-
-  if (!keyCheck.valid) {
-    return neutralResponse(
-      "rejected",
-      tenantId,
-      serverId,
-      "worker_unknown",
-      now
-    );
-  }
+  const presentedPublicKey = parsed.public_key as string;
 
   const signatureHeader = request.headers.get("x-omes-enrollment-signature");
 
@@ -208,7 +197,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           tenantId,
           serverId,
           rawChallenge,
-          publicKeyPem,
+          presentedPublicKey,
           enrollmentSignatureBase64: signatureHeader
         },
         now
