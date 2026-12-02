@@ -76,6 +76,8 @@
 
 import { listModules } from "../src/modules";
 import { INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS } from "../src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry";
+import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { validateModuleExemptions } from "./lib/module-exemptions";
 import { loadMigrations } from "./lib/migrations";
 import { deriveTableRlsStates } from "./lib/table-rls-states";
 import { deriveSealedTables } from "./sql-grants";
@@ -127,31 +129,6 @@ export const BOUNDED_BY_DESIGN: readonly {
     table: "awcms_social_publish_rules",
     reason:
       "ADR-0157 / Issue #1145. Authored by an administrator holding `rules.configure`, unique per (trigger, account) and capped at 200 per tenant by the route and the list bound; a rule is disabled, never deleted. Nothing in a request path or a job inserts one."
-  },
-  {
-    table: "awcms_crm_leads_settings",
-    reason:
-      "ADR-0153 / Issue #1166. One row per tenant (primary key tenant_id), written only by a holder of `pipelines.configure`: the ceiling is the number of tenants. It holds a switch and a window length."
-  },
-  {
-    table: "awcms_crm_pipelines",
-    reason:
-      "ADR-0153 / Issue #1166. AUTHORED by an administrator holding `pipelines.configure`, unique per (tenant, code) and listed at most 200 per tenant; nothing in a request path or a job inserts one. A pipeline is the definition of a process, not traffic."
-  },
-  {
-    table: "awcms_crm_pipeline_revisions",
-    reason:
-      "ADR-0153 / Issue #1166. One row per PUBLISHED revision of an authored pipeline, written only by `pipelines.configure` and only when the definition changes (an identical definition is refused): the ceiling is administrator edits. Immutable by trigger, and must not be purged by age: every lead transition names the revision it happened under (L10)."
-  },
-  {
-    table: "awcms_crm_pipeline_stages",
-    reason:
-      "ADR-0153 / Issue #1166. At most 50 rows per revision (validator and CHECK), written only in the transaction that publishes the revision; bounded by revisions times 50. Immutable by trigger."
-  },
-  {
-    table: "awcms_crm_pipeline_transitions",
-    reason:
-      "ADR-0153 / Issue #1166. At most 400 edges per revision (validator), written only in the transaction that publishes the revision; bounded by revisions times 400. Immutable by trigger."
   },
   {
     table: "awcms_crm_leads",
@@ -648,17 +625,50 @@ export function collectSealedTables(
   });
 }
 
+/**
+ * Descriptor-declared `exemptions.boundedByDesign` (Issue #1467), validated under
+ * the central ceiling and appended to the central list. Nothing declared means
+ * the central list alone, exactly as before.
+ */
+export function collectBoundedByDesign(tables: readonly string[]): {
+  entries: { table: string; reason: string }[];
+  problems: CoverageProblem[];
+} {
+  const { valid, problems } = validateModuleExemptions(
+    listModules(),
+    {
+      tables: new Set(tables),
+      centralBounded: new Set(BOUNDED_BY_DESIGN.map((entry) => entry.table)),
+      centralBoundedLedger: new Set(TABLES_PREDATING_THE_RULE),
+      moduleMentionsTable,
+      fileExists
+    },
+    "boundedByDesign"
+  );
+
+  return {
+    entries: [...BOUNDED_BY_DESIGN, ...valid.boundedByDesign],
+    problems: problems.map((problem) => ({
+      table: problem.module,
+      message: problem.message
+    }))
+  };
+}
+
 function main(): void {
   const tables = collectTables();
   const described = collectDescribedTables();
   const { sealed, refusal } = collectSealedTables(tables);
+  const bounded = collectBoundedByDesign(tables);
   const problems = findCoverageProblems({
     tables,
     described,
-    boundedByDesign: BOUNDED_BY_DESIGN,
+    boundedByDesign: bounded.entries,
     ledger: TABLES_PREDATING_THE_RULE,
     sealed
   });
+
+  problems.push(...bounded.problems);
 
   // Printed before the findings, because it CAUSES them: a refused derivation
   // reports every sealed table as unanswered, and the list of names would send
@@ -673,7 +683,8 @@ function main(): void {
     console.log(
       `data-lifecycle:table-coverage:check OK — ${tables.length} tabel: ` +
         `${described.length} berdeskriptor, ${sealed.length} tersegel (tak ada role ` +
-        `pemegang INSERT), ${BOUNDED_BY_DESIGN.length} dikecualikan beralasan, ` +
+        `pemegang INSERT), ${bounded.entries.length} dikecualikan beralasan ` +
+        `(${bounded.entries.length - BOUNDED_BY_DESIGN.length} dari deskriptor), ` +
         `${TABLES_PREDATING_THE_RULE.length} utang warisan (hanya boleh menyusut).`
     );
     return;

@@ -200,6 +200,49 @@ export const crmLeadsModule = defineModule({
       requiredPermission: "crm_leads.leads.restore"
     }
   ],
+  // Issue #1467: reasoned refusals this module owns, moved verbatim from the
+  // central `BOUNDED_BY_DESIGN` / `NO_SUBJECT_DATA` lists.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_crm_leads_settings",
+        reason:
+          "ADR-0153 / Issue #1166. One row per tenant (primary key tenant_id), written only by a holder of `pipelines.configure`: the ceiling is the number of tenants. It holds a switch and a window length."
+      },
+      {
+        table: "awcms_crm_pipelines",
+        reason:
+          "ADR-0153 / Issue #1166. AUTHORED by an administrator holding `pipelines.configure`, unique per (tenant, code) and listed at most 200 per tenant; nothing in a request path or a job inserts one. A pipeline is the definition of a process, not traffic."
+      },
+      {
+        table: "awcms_crm_pipeline_revisions",
+        reason:
+          "ADR-0153 / Issue #1166. One row per PUBLISHED revision of an authored pipeline, written only by `pipelines.configure` and only when the definition changes (an identical definition is refused): the ceiling is administrator edits. Immutable by trigger, and must not be purged by age: every lead transition names the revision it happened under (L10)."
+      },
+      {
+        table: "awcms_crm_pipeline_stages",
+        reason:
+          "ADR-0153 / Issue #1166. At most 50 rows per revision (validator and CHECK), written only in the transaction that publishes the revision; bounded by revisions times 50. Immutable by trigger."
+      },
+      {
+        table: "awcms_crm_pipeline_transitions",
+        reason:
+          "ADR-0153 / Issue #1166. At most 400 edges per revision (validator), written only in the transaction that publishes the revision; bounded by revisions times 400. Immutable by trigger."
+      }
+    ],
+    noSubjectData: [
+      {
+        table: "awcms_crm_pipeline_stages",
+        reason:
+          "ADR-0153 / Issue #1166. A stage of a pipeline revision: a tenant-chosen key, name, position and closed category. It describes a step of a process; there is no actor stamp on the row (the revision carries `published_by`) and nothing about a person."
+      },
+      {
+        table: "awcms_crm_pipeline_transitions",
+        reason:
+          "ADR-0153 / Issue #1166. An allowed edge between two stages of a revision with its closed guard codes. It describes a process rule; there is no actor stamp on the row and nothing about a person."
+      }
+    ]
+  },
   subjectData: [
     stamps({
       key: "settings",

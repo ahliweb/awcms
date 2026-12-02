@@ -40,7 +40,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { listModules } from "../src/modules";
 import { stripComments } from "./access-chokepoint-check";
+import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { validateModuleExemptions } from "./lib/module-exemptions";
 
 /**
  * The tables that answer "what has been granted to whom".
@@ -281,6 +284,35 @@ export function findGrantReaderProblems(
   return problems;
 }
 
+/**
+ * Descriptor-declared `exemptions.grantReaders` (Issue #1467), validated under
+ * the central ceiling (own directory, existing file, no `identity_access`, no
+ * duplicate of a central entry) and appended to `GRANT_READERS`. The grant-table
+ * lists and the descriptor-`tableName` allowance stay central.
+ */
+export function collectGrantReaders(): {
+  entries: GrantReaderEntry[];
+  problems: string[];
+} {
+  const { valid, problems } = validateModuleExemptions(
+    listModules(),
+    {
+      tables: new Set(),
+      centralGrantReaderFiles: new Set(
+        GRANT_READERS.map((entry) => entry.file)
+      ),
+      moduleMentionsTable,
+      fileExists
+    },
+    "grantReaders"
+  );
+
+  return {
+    entries: [...GRANT_READERS, ...valid.grantReaders],
+    problems: problems.map((problem) => problem.message)
+  };
+}
+
 function main(): void {
   const files: string[] = [];
   collectSourceFiles(SOURCE_ROOT, files);
@@ -288,11 +320,18 @@ function main(): void {
   const sources = new Map(
     files.map((file) => [file, readFileSync(file, "utf8")])
   );
-  const problems = findGrantReaderProblems(sources);
+  const declared = collectGrantReaders();
+  const problems = [
+    ...findGrantReaderProblems(sources, declared.entries),
+    ...declared.problems.map((message) => ({
+      file: "module descriptor",
+      message
+    }))
+  ];
 
   if (problems.length === 0) {
     console.log(
-      `access:grant-readers:check OK — ${GRANT_READERS.length} recorded reader(s) of ${GRANT_TABLES.length} grant table(s); no file assembles its own grant join unrecorded.`
+      `access:grant-readers:check OK — ${declared.entries.length} recorded reader(s) of ${GRANT_TABLES.length} grant table(s); no file assembles its own grant join unrecorded.`
     );
     return;
   }
