@@ -293,14 +293,21 @@ describe("Issue #1008: proof of possession and idempotency on the routes", () =>
 });
 
 describe("the admin ledger", () => {
-  test("only the ledgered progress read is left on NOT_YET_SCREENED", async () => {
+  test("only the progress read is pending a screen, declared on the descriptor", async () => {
     const { NOT_YET_SCREENED } =
       await import("../scripts/admin-screen-coverage-ledger");
 
-    // The one ledgered key (Issue #1597, ADR-0178): the live progress topic has
-    // routes and no screen yet.
+    // The one pending key (Issue #1597, ADR-0178): the live progress topic has
+    // routes and no screen yet. Since #1463 a module declares it as
+    // `screensPending` on its descriptor, never on the central ledger.
     expect(
       NOT_YET_SCREENED.filter((key) => key.startsWith("telegram_delivery."))
+    ).toEqual([]);
+    const descriptor = listModules().find(
+      (module) => module.key === "telegram_delivery"
+    );
+    expect(
+      (descriptor?.screensPending ?? []).map((entry) => entry.permission)
     ).toEqual(["telegram_delivery.progress.read"]);
     expect(EXPECTED).toHaveLength(6);
   });
