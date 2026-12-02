@@ -3809,10 +3809,13 @@ paths:
 
         It changes no credential and clears no lockout counter: ending stray
         sessions proves nothing new about the password, and folding the two
-        together would make session hygiene a lockout-reset oracle. Not audited —
-        `awcms_audit_events` records what administrators do to OTHER people; the
-        paired admin endpoint under /api/v1/users/{id}/sessions/revoke-all writes
-        that entry.
+        together would make session hygiene a lockout-reset oracle.
+
+        Audited (#1643): every call writes one `identity_access` /
+        `own_sessions.revoked_all` audit entry in the same transaction as the
+        revocation, also when nothing else was live. The entry carries the
+        revoked session ids (at most 100) and the exact count only — never a
+        token, token hash, IP or User-Agent.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
