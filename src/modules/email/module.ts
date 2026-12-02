@@ -17,6 +17,14 @@ export const emailModule = defineModule({
   name: "Email",
   version: "0.6.0",
   status: "active",
+  // Issue #1627: the test-send recipient allowlist manager on
+  // /admin/email-senders ships its own screen script. Measured on CI as the APP
+  // delta against main (425,578 B vs 424,184 B); the central budget is unchanged.
+  clientAssetAllowance: {
+    appBytes: 1_394,
+    reason:
+      "Test-send recipient allowlist manager on the email senders screen (#1627)."
+  },
   description:
     "Reusable, provider-neutral email service (ported from awcms-mini epic #492): message/recipient/attachment DTOs, an `EmailProvider` port, Mailketing configuration, the tenant-scoped schema/RLS/delivery queue (`sql/014`), the real Mailketing adapter plus a safe `log` provider, the claim/send/finalize dispatcher (`bun run email:dispatch`, dispatch-time suppression re-check), template management (CRUD + soft-delete/restore, per-category variable allowlists, i18n locale variants, admin preview) at `/api/v1/email/templates`, bulk announcement/notification workflows (`/api/v1/email/announcements`, tenant/role/explicit-user targeting, two-tier ABAC, idempotent), and admin observability/ops (`/api/v1/email/messages` queue diagnostics + cancel, `/api/v1/email/suppressions` manual suppression CRUD). Generic infrastructure — analogous to `sync_storage`'s object-storage port — for password reset, system announcements, and workflow notifications; not a domain-specific 'send a receipt' feature.",
   dependencies: ["tenant_admin", "profile_identity", "identity_access"],
