@@ -35,6 +35,20 @@ ADR-0152 admitted Telegram channel posting by a bot and put the act of publishin
 | Blast radius      | A compromised dispatcher reads publishing bot tokens (stated)          | A compromised engagement job reads them too                                           | Smaller per role, larger in total                              |
 | Fit with ADR-0152 | Deviates from "narrow port" wording; the invariants (TG9) are all kept | Matches the wording                                                                   | Neutral                                                        |
 
+## Owner decision requested: a conversation bot as the parent of a publishing channel (audit LOW-2)
+
+Under the chosen design the social dispatcher can read the token of ANY `connected` Telegram bot that is the parent of a live channel, including a bot `telegram_engagement` also uses for customer conversations. The design is NOT changed by this PR; the options are:
+
+- **(a) Accept the risk, recommend a bot of its own for channel posts (the current state).** No code. The exposure is limited to bots a tenant itself chose to make the parent of a channel, in a deployment that switched the flag on. Recommended **for the first release**, because it is documented and the flag is off by default.
+- **(b) An explicit "may publish" marker on the bot.** A bot carries a column or capability set by a person with a high-risk permission; the row policy and the verification require it. Smallest blast radius that still lets one bot serve both purposes on purpose. Costs one migration and one screen field. **Recommended before the flag is switched on in production.**
+- **(c) Refuse a bot that `telegram_engagement` uses (it has a live endpoint) as a channel parent.** Strongest separation, no new marker, but couples the two modules' states and forbids the legitimate "one brand bot does both" setup.
+
+## Operational notes
+
+- **Migration role (audit INFO I1).** `sql/570` replaces `awcms_social_report_credential_rejected` (created by `sql/426`) with `CREATE OR REPLACE FUNCTION` and re-owns nothing, so the role that runs the migration must be allowed to replace a function owned by `awcms_social_credential_report` (a member of that role, or the superuser/owner the runner normally is). It must be exercised in the migration rehearsal on a copy of production (`awcms-migration-rehearsal-on-prod-copy`) before the release, as a runner that lacks the right fails with `must be owner of function` and the migration rolls back whole.
+- **Metric consequence of a failed read at delivery (audit LOW-4).** When the delivery-time `getChatMember` read fails (an outage or throttling), the adapter returns `rate_limited` with `TG_RIGHTS_CHECK_UNAVAILABLE`, not `retryable`, because the dispatcher reads a `retryable` after an ambiguous request as an unknown outcome and would park a post that was never sent. The consequence is that such a failure is counted as provider throttling, not as a transient failure: it does NOT charge the per-account circuit breaker (a `rate_limited` outcome never does), so a Telegram outage appears under the rate-limit counters and the job's retry budget, and the breaker will not open for it. Alert on `TG_RIGHTS_CHECK_UNAVAILABLE` in the job and attempt failure codes, not on breaker state.
+- **Verification budget (audit LOW-3).** The per-tenant pass is bounded by `SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS` (default 20, 5 to 120); channels it does not reach stay `pending` and are listed first at the next pass, and the line `telegramChannelsDeferred=` of the job summary counts them.
+
 ## Consequences
 
 - **Positive:** a channel is usable only after Telegram confirmed the right; the right is read again at every post; the role gains no direct write; the token has one URL builder and one redaction path.

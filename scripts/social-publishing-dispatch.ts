@@ -62,7 +62,8 @@ import {
   PROVIDER_CALL_TIMEOUT_MS,
   isSocialPublishCredentialPathEnabled,
   isSocialPublishingEnabled,
-  isSocialPublishingTelegramEnabled
+  isSocialPublishingTelegramEnabled,
+  telegramVerifyBudgetMs
 } from "../src/modules/social-publishing/domain/social-publishing-constants";
 
 const MAX_PASSES_PER_TENANT = 10;
@@ -159,13 +160,6 @@ async function main() {
   const correlationId = crypto.randomUUID();
   const credentials = composePublishCredentialPort();
   const verificationCredentials = composeVerificationCredentialPort();
-  // One client for the pass: each call has its own total-budget timer (the
-  // reads are not raced against a deadline, so there is no shared signal).
-  const verificationHttp = buildAdapterHttp(
-    process.env,
-    undefined,
-    PROVIDER_CALL_TIMEOUT_MS
-  );
 
   try {
     const tenants = (await sql`
@@ -183,6 +177,7 @@ async function main() {
     let channelsConnected = 0;
     let channelsDegraded = 0;
     let channelErrors = 0;
+    let channelsDeferred = 0;
 
     for (const tenant of tenants) {
       try {
@@ -191,13 +186,21 @@ async function main() {
         const verified = await verifyTelegramChannels(sql, tenant.id, {
           verification: channelAccountPortAdapter,
           credentials: verificationCredentials,
-          http: verificationHttp,
+          // Budgeted per tenant: the loop stops starting channels at the
+          // budget and the signal cancels the call in flight, so an outage
+          // at Telegram delays this tenant's claim by at most the budget.
+          http: buildAdapterHttp(
+            process.env,
+            AbortSignal.timeout(telegramVerifyBudgetMs(process.env)),
+            PROVIDER_CALL_TIMEOUT_MS
+          ),
           correlationId
         });
 
         channelsConnected += verified.connected;
         channelsDegraded += verified.degraded;
         channelErrors += verified.errors;
+        channelsDeferred += verified.deferred;
 
         for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
           const result = await dispatchSocialPublishQueue(sql, tenant.id, {
@@ -244,6 +247,7 @@ async function main() {
         `telegramChannelsConnected=${channelsConnected} ` +
         `telegramChannelsDegraded=${channelsDegraded} ` +
         `telegramChannelErrors=${channelErrors} ` +
+        `telegramChannelsDeferred=${channelsDeferred} ` +
         `credentialPath=${credentials === noPublishCredentialPort ? "off" : "on"}`
     );
   } catch (error) {

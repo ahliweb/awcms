@@ -54,6 +54,37 @@ export function isSocialPublishingTelegramEnabled(
   );
 }
 
+export const TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS = 20;
+export const TELEGRAM_VERIFY_BUDGET_MIN_SECONDS = 5;
+export const TELEGRAM_VERIFY_BUDGET_MAX_SECONDS = 120;
+
+/**
+ * The wall-clock budget, in milliseconds, of ONE tenant's Telegram channel
+ * verification pass (`SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS`, default
+ * 20, bounded to 5..120; a blank, non-integer or out-of-range value falls back
+ * to the default, never to "unbounded"). The pass runs before the tenant's
+ * publish claim, so without a bound a Telegram outage (20 channels x 2 calls x
+ * the call timeout) would hold every tenant's publications behind it. A channel
+ * the budget did not reach stays `pending` (fail-closed) and is asked at the
+ * next pass.
+ */
+export function telegramVerifyBudgetMs(
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const raw =
+    env.SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS?.trim() ?? "";
+  const value = /^[0-9]{1,4}$/.test(raw)
+    ? Number(raw)
+    : TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS;
+
+  return (
+    (value >= TELEGRAM_VERIFY_BUDGET_MIN_SECONDS &&
+    value <= TELEGRAM_VERIFY_BUDGET_MAX_SECONDS
+      ? value
+      : TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS) * 1000
+  );
+}
+
 /**
  * Whether the dispatcher may be composed with the REAL publish credential port
  * (ADR-0157 section 6). True only when at least one connector is switched on:
