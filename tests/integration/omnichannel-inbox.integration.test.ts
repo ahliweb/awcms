@@ -1870,18 +1870,32 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
         now: new Date(now),
         correlationId: "corr-summary"
       });
+    // Every injected clock is anchored on the DATABASE's tomorrow (UTC). The
+    // rows above are seeded with the database's now(); a fixed calendar date
+    // turned this test red for every PR once the real clock passed its send
+    // hour, because the seeded scope grant then started "after" the injected
+    // now.
+    const { tomorrow } = (
+      (await admin()`
+        SELECT to_char((now() AT TIME ZONE 'UTC')::date + 1, 'YYYY-MM-DD') AS tomorrow
+      `) as { tomorrow: string }[]
+    )[0]!;
+    const day = (offset: number) =>
+      new Date(Date.parse(`${tomorrow}T00:00:00Z`) + offset * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
     const countFor = (user: string) =>
       sent
         .filter((n) => n.recipients.includes(user))
         .map((n) => n.variables.unassignedBreachedCount);
 
     // Before the send hour: nothing, and nothing recorded.
-    expect(await run("2026-12-02T00:30:00Z")).toBe("not_due");
+    expect(await run(`${day(0)}T00:30:00Z`)).toBe("not_due");
     expect(sent).toHaveLength(0);
 
     // A failing outbox rolls the whole day back, so it is retried.
     failNext = true;
-    await expect(run("2026-12-02T01:05:00Z")).rejects.toThrow();
+    await expect(run(`${day(0)}T01:05:00Z`)).rejects.toThrow();
     failNext = false;
     expect(
       (await admin()`SELECT count(*)::int AS n FROM awcms_inbox_sla_summaries`) as {
@@ -1889,7 +1903,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
       }[]
     ).toEqual([{ n: 0 }]);
 
-    const first = await run("2026-12-02T01:10:00Z");
+    const first = await run(`${day(0)}T01:10:00Z`);
 
     expect(first).toMatchObject({ unassignedBreached: 4, truncated: false });
     // Unconfined holders see all four (tenant-wide included); the brand-A holder
@@ -1910,19 +1924,19 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     // Once per day: a later run the same UTC day sends nothing.
     const before = sent.length;
 
-    expect(await run("2026-12-02T09:00:00Z")).toBe("already_sent");
+    expect(await run(`${day(0)}T09:00:00Z`)).toBe("already_sent");
     expect(sent).toHaveLength(before);
 
     // Two concurrent runs on a new day produce ONE summary.
     const [r1, r2] = await Promise.all([
-      run("2026-12-03T01:10:00Z"),
-      run("2026-12-03T01:10:00Z")
+      run(`${day(1)}T01:10:00Z`),
+      run(`${day(1)}T01:10:00Z`)
     ]);
     expect([r1, r2].filter((r) => r === "already_sent")).toHaveLength(1);
     expect(
       (await admin()`
         SELECT count(*)::int AS n FROM awcms_inbox_sla_summaries
-        WHERE summary_date = '2026-12-03'
+        WHERE summary_date = ${day(1)}
       `) as { n: number }[]
     ).toEqual([{ n: 1 }]);
 
@@ -1951,7 +1965,7 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
     `;
     const quiet = sent.length;
 
-    expect(await run("2026-12-04T01:10:00Z")).toMatchObject({
+    expect(await run(`${day(2)}T01:10:00Z`)).toMatchObject({
       unassignedBreached: 0,
       queued: 0
     });
