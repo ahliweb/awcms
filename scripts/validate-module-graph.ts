@@ -11,6 +11,7 @@
 import { readdir } from "node:fs/promises";
 
 import { listModules } from "../src/modules";
+import { validateRegisterAfter } from "../src/modules/_shared/module-registry-order";
 import {
   formatModuleDependencyGraphIssue,
   validateModuleDependencyGraph
@@ -104,6 +105,7 @@ async function libNamespaces(): Promise<string[]> {
 export async function main(): Promise<void> {
   const modules = listModules();
   const result = validateModuleDependencyGraph(modules);
+  const orderProblems = validateRegisterAfter(modules);
   const namespaces = await libNamespaces();
   const libViolations = findLibNamespaceViolations(
     namespaces,
@@ -120,7 +122,11 @@ export async function main(): Promise<void> {
     return;
   }
 
-  if (result.valid && libViolations.length === 0) {
+  if (
+    result.valid &&
+    libViolations.length === 0 &&
+    orderProblems.length === 0
+  ) {
     console.log(
       `modules:dag:check OK — ${modules.length} modul terdaftar membentuk DAG yang valid; ` +
         `${namespaces.length} namespace ${LIB_ROOT} tidak ada yang menyandang nama modul ` +
@@ -135,6 +141,10 @@ export async function main(): Promise<void> {
     for (const issue of result.issues) {
       console.error(`  ${formatModuleDependencyGraphIssue(issue)}`);
     }
+  }
+
+  for (const problem of orderProblems) {
+    console.error(`  registerAfter: ${problem}`);
   }
 
   for (const violation of libViolations) {

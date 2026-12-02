@@ -61,6 +61,17 @@ Ported and adapted from the awcms-mini module-management module.
   the central ledger, and never a `DELIBERATELY_UNSCREENED` decision. Moved so
   far: `comments` (3) and `form_drafts` (2).
 
+  **Registry order on the descriptor (Issue #1465, contract 4.14.0).** A module
+  may declare `registerAfter: "<module key>"` instead of depending on where it
+  sits in `src/modules/index.ts`. The base registry is `positionalModules` plus
+  `anchoredModules` (array order irrelevant, kept alphabetical), resolved by
+  `orderByRegisterAfter` in `_shared/module-registry-order.ts`: a follower lands
+  immediately after its anchor's block, anchors may be anchored, and an
+  unresolvable declaration is appended last rather than thrown (module load
+  never validates). `modules:dag:check` fails on an unknown, self or blank
+  anchor and on a cycle. Moved so far: `telegram_engagement`, `crm_follow_up`,
+  `omnichannel_inbox`; the resulting order is unchanged.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That
