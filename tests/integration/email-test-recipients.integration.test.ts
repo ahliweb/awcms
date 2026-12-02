@@ -1,0 +1,887 @@
+/**
+ * The management of the test-send recipient allowlist against a real PostgreSQL,
+ * the real route handlers, the real chokepoint and the real test-send route
+ * (Issue #1627, follow-up of #1521).
+ *
+ * What a source-text test cannot show, and this does:
+ *
+ *   * the default is deny: no `email.test_recipients.manage`, no read, no add, no
+ *     remove (a holder of `email.senders.test` alone is refused too), and a
+ *     machine credential cannot add or remove;
+ *   * a new tenant's owner role HOLDS the permission (the seed reaches new
+ *     tenants);
+ *   * ISOLATION: another tenant's manager neither sees nor removes this tenant's
+ *     entry, an unknown id, another tenant's id and a malformed id are one `404`,
+ *     and the same address listed in two tenants is two rows;
+ *   * only a hash and the masked form are stored; the raw address reaches
+ *     neither the audit row, the idempotency record nor any response;
+ *   * `Idempotency-Key` is required, a replay answers the stored response and
+ *     changes nothing, a different request under the same key is a conflict;
+ *   * an address added here is then really accepted by the test-send route, and
+ *     is refused again once removed;
+ *   * the list is bounded (25), duplicates are a no-op without a second audit;
+ *   * `awcms_app` holds exactly SELECT, INSERT and DELETE on the table, and RLS
+ *     binds it (a forged `tenant_id` and another tenant's row are out of reach).
+ *
+ * Gated on `DATABASE_URL` (harness section Gating).
+ */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "bun:test";
+import { randomBytes } from "node:crypto";
+
+import {
+  assertRejected,
+  ensureHandlerDatabaseReady,
+  getHandlerAdminSql,
+  getHandlerDatabaseClient,
+  integrationEnabled,
+  invoke,
+  resetHandlerDatabase,
+  teardownHandlerDatabase
+} from "./harness";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { decideEmailTestRecipient } from "../../src/modules/email/application/email-test-send";
+import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../../src/modules/email/domain/email-test-recipients";
+import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
+import {
+  hashIdentifierValue,
+  maskIdentifierValue
+} from "../../src/modules/profile-identity/domain/identifier";
+import { DELETE as removeRecipient } from "../../src/pages/api/v1/email/test-recipients/[id]";
+import {
+  GET as listRecipients,
+  POST as addRecipient
+} from "../../src/pages/api/v1/email/test-recipients/index";
+import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
+
+const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
+const MANAGE_KEY = "email.test_recipients.manage";
+const SENDERS_TEST_KEY = "email.senders.test";
+
+type Member = { tenantUserId: string; token: string; login: string };
+type Env = { tenantId: string; manager: Member; plain: Member };
+
+let env: Env;
+let counter = 0;
+let keySeq = 0;
+let handlerReady = false;
+const admin = () => getHandlerAdminSql();
+
+async function insertSession(
+  tenantId: string,
+  identityId: string
+): Promise<string> {
+  const opaque = generateSessionToken();
+
+  await admin()`
+    INSERT INTO awcms_sessions
+      (tenant_id, identity_id, token_hash, expires_at, assurance_level,
+       last_authenticated_at)
+    VALUES (${tenantId}, ${identityId}, ${hashSessionToken(opaque)},
+            now() + interval '8 hours', 'aal1', now())
+  `;
+
+  return opaque;
+}
+
+async function seedMember(
+  tenantId: string,
+  label: string,
+  permissionKeys: readonly string[]
+): Promise<Member> {
+  counter += 1;
+  const sql = admin();
+  const tag = `${label}-${counter}`;
+  const login = `${tag}@example.com`;
+  const profile = (await sql`
+    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+    VALUES (${tenantId}, 'person', ${`User ${tag}`}) RETURNING id
+  `) as { id: string }[];
+  const identity = (await sql`
+    INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+    VALUES (${tenantId}, ${profile[0]!.id}, ${login}, 'fixture-no-login')
+    RETURNING id
+  `) as { id: string }[];
+  const tenantUser = (await sql`
+    INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+    VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
+  `) as { id: string }[];
+  const token = await insertSession(tenantId, identity[0]!.id);
+  const role = (await sql`
+    INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+    VALUES (${tenantId}, ${`role-${tag}`}, ${`Role ${tag}`}) RETURNING id
+  `) as { id: string }[];
+
+  for (const key of permissionKeys) {
+    const [moduleKey, activityCode, action] = key.split(".");
+    const permission = (await sql`
+      SELECT id FROM awcms_permissions
+      WHERE module_key = ${moduleKey!} AND activity_code = ${activityCode!}
+        AND action = ${action!}
+    `) as { id: string }[];
+
+    if (!permission[0]) throw new Error(`fixture: ${key} is not seeded`);
+
+    await sql`
+      INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+      VALUES (${tenantId}, ${role[0]!.id}, ${permission[0].id})
+    `;
+  }
+
+  await withTenantOrThrow(getHandlerDatabaseClient(), tenantId, (tx) =>
+    grantRolePolicy(tx, tenantId, {
+      tenantUserId: tenantUser[0]!.id,
+      roleId: role[0]!.id,
+      grantedByTenantUserId: null,
+      reason: "email test send fixture"
+    })
+  );
+
+  return { tenantUserId: tenantUser[0]!.id, token, login };
+}
+
+async function bootstrap(): Promise<Env> {
+  const setup = await invoke<{ data: { tenantId: string } }>(setupInitialize, {
+    method: "POST",
+    path: "/api/v1/setup/initialize",
+    headers: { "content-type": "application/json" },
+    body: {
+      tenantName: "Recipients Co",
+      tenantCode: "rcp-co",
+      officeCode: "hq",
+      officeName: "HQ",
+      ownerLoginIdentifier: "rcp-owner@example.com",
+      ownerPassword: OWNER_PASSWORD,
+      ownerDisplayName: "Owner"
+    }
+  });
+
+  expect(setup.status).toBe(200);
+
+  const tenantId = setup.body.data.tenantId;
+
+  return {
+    tenantId,
+    manager: await seedMember(tenantId, "manager", [MANAGE_KEY]),
+    // Holds the probe permission only: it may send tests, not manage who gets them.
+    plain: await seedMember(tenantId, "plain", [SENDERS_TEST_KEY])
+  };
+}
+
+async function otherTenantWithManager(code: string) {
+  const id = crypto.randomUUID();
+
+  await admin()`
+    INSERT INTO awcms_tenants (id, tenant_code, tenant_name, status, default_locale, default_theme)
+    VALUES (${id}, ${code}, ${code}, 'active', 'en', 'light')
+  `;
+
+  return { tenantId: id, manager: await seedMember(id, "other", [MANAGE_KEY]) };
+}
+
+type Body = {
+  success: boolean;
+  data?: Record<string, unknown>;
+  error?: { code: string; message: string };
+};
+type Result = { status: number; body: Body };
+
+function headersFor(
+  tenantId: string,
+  token: string,
+  key: string | null | undefined
+): Record<string, string> {
+  keySeq += 1;
+
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${token}`,
+    "x-awcms-tenant-id": tenantId
+  };
+
+  if (key !== null) headers["idempotency-key"] = key ?? `key-${keySeq}`;
+
+  return headers;
+}
+
+async function list(tenantId: string, token: string): Promise<Result> {
+  const res = await invoke<Body>(listRecipients, {
+    method: "GET",
+    path: "/api/v1/email/test-recipients",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "x-awcms-tenant-id": tenantId
+    }
+  });
+
+  return { status: res.status, body: res.body };
+}
+
+async function add(options: {
+  tenantId: string;
+  token: string;
+  recipient?: unknown;
+  key?: string | null;
+  rawBody?: unknown;
+}): Promise<Result> {
+  const res = await invoke<Body>(addRecipient, {
+    method: "POST",
+    path: "/api/v1/email/test-recipients",
+    headers: headersFor(options.tenantId, options.token, options.key),
+    body:
+      options.rawBody !== undefined
+        ? options.rawBody
+        : { recipient: options.recipient }
+  });
+
+  return { status: res.status, body: res.body };
+}
+
+async function remove(options: {
+  tenantId: string;
+  token: string;
+  id: string;
+  key?: string | null;
+}): Promise<Result> {
+  const res = await invoke<Body>(removeRecipient, {
+    method: "DELETE",
+    path: `/api/v1/email/test-recipients/${options.id}`,
+    params: { id: options.id },
+    headers: headersFor(options.tenantId, options.token, options.key)
+  });
+
+  return { status: res.status, body: res.body };
+}
+
+async function rows(tenantId: string) {
+  return (await admin()`
+    SELECT id, recipient_hash, recipient_masked, created_by
+    FROM awcms_email_test_recipients WHERE tenant_id = ${tenantId}
+    ORDER BY created_at
+  `) as {
+    id: string;
+    recipient_hash: string;
+    recipient_masked: string;
+    created_by: string | null;
+  }[];
+}
+
+async function audits(tenantId: string, action: string) {
+  return (await admin()`
+    SELECT severity, message, attributes, resource_id
+    FROM awcms_audit_events
+    WHERE tenant_id = ${tenantId} AND action = ${action}
+    ORDER BY created_at
+  `) as {
+    severity: string;
+    message: string;
+    attributes: unknown;
+    resource_id: string;
+  }[];
+}
+
+const ADDRESS = "Partner.Person@Partner.Example";
+const NORMALIZED = ADDRESS.toLowerCase();
+
+const suite = integrationEnabled ? describe : describe.skip;
+
+suite("email test-recipient allowlist management (Issue #1627)", () => {
+  beforeAll(async () => {
+    handlerReady = await ensureHandlerDatabaseReady();
+  });
+
+  afterAll(async () => {
+    await teardownHandlerDatabase();
+  });
+
+  beforeEach(async () => {
+    if (!handlerReady) return;
+    await resetHandlerDatabase();
+    env = await bootstrap();
+  });
+
+  test("default deny: no key, or only the probe key, is refused on all three routes and nothing changes", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: "keep@partner.example"
+    });
+    const [existing] = await rows(env.tenantId);
+
+    for (const token of [env.plain.token, "not-a-session"]) {
+      expect((await list(env.tenantId, token)).status).toBeGreaterThanOrEqual(
+        401
+      );
+      expect(
+        (await add({ tenantId: env.tenantId, token, recipient: ADDRESS }))
+          .status
+      ).toBeGreaterThanOrEqual(401);
+      expect(
+        (await remove({ tenantId: env.tenantId, token, id: existing!.id }))
+          .status
+      ).toBeGreaterThanOrEqual(401);
+    }
+
+    expect((await list(env.tenantId, env.plain.token)).status).toBe(403);
+    expect(
+      (
+        await add({
+          tenantId: env.tenantId,
+          token: env.plain.token,
+          recipient: ADDRESS
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await remove({
+          tenantId: env.tenantId,
+          token: env.plain.token,
+          id: existing!.id
+        })
+      ).status
+    ).toBe(403);
+    expect(await rows(env.tenantId)).toHaveLength(1);
+  });
+
+  test("a new tenant's owner role holds the permission (the seed reaches new tenants)", async () => {
+    if (!handlerReady) return;
+
+    const held = (await admin()`
+      SELECT 1
+      FROM awcms_roles r
+      JOIN awcms_role_permissions rp
+        ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id
+      JOIN awcms_permissions p ON p.id = rp.permission_id
+      WHERE r.tenant_id = ${env.tenantId} AND r.role_code = 'owner'
+        AND p.module_key = 'email' AND p.activity_code = 'test_recipients'
+        AND p.action = 'manage'
+    `) as unknown[];
+
+    expect(held).toHaveLength(1);
+  });
+
+  test("add: 201, a hash and the masked form stored, the raw address nowhere", async () => {
+    if (!handlerReady) return;
+
+    const res = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: `  ${ADDRESS}  `,
+      key: "add-1"
+    });
+    const masked = maskIdentifierValue(NORMALIZED, "email");
+
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      alreadyListed: false,
+      entry: { recipientMasked: masked, createdBy: env.manager.tenantUserId }
+    });
+
+    const stored = await rows(env.tenantId);
+
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      recipient_hash: hashIdentifierValue(NORMALIZED),
+      recipient_masked: masked,
+      created_by: env.manager.tenantUserId
+    });
+
+    const trail = await audits(env.tenantId, "email_test_recipient.added");
+
+    expect(trail).toHaveLength(1);
+    expect(trail[0]).toMatchObject({
+      severity: "warning",
+      resource_id: stored[0]!.id
+    });
+    expect(JSON.stringify(trail[0]!.attributes)).toContain(masked);
+
+    // The raw address, in any case, appears in no audit row, idempotency
+    // record or response; only the masked form does.
+    const idem = await admin()`
+      SELECT response_body FROM awcms_idempotency_keys
+      WHERE tenant_id = ${env.tenantId} AND idempotency_key = 'add-1'
+    `;
+    const everything = JSON.stringify([
+      res.body,
+      trail,
+      idem,
+      await list(env.tenantId, env.manager.token)
+    ]).toLowerCase();
+
+    expect(everything).not.toContain(NORMALIZED);
+    expect(everything).not.toContain("partner.person@");
+  });
+
+  test("list: masked entries and the limit, only for a manager", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    const res = await list(env.tenantId, env.manager.token);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data?.limit).toBe(EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT);
+    expect(res.body.data?.entries).toHaveLength(1);
+    expect(JSON.stringify(res.body)).not.toContain(NORMALIZED);
+  });
+
+  test("Idempotency-Key is required; a replay changes nothing; the same key with another address conflicts", async () => {
+    if (!handlerReady) return;
+
+    const missing = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key: null
+    });
+
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe("IDEMPOTENCY_REQUIRED");
+    expect(await rows(env.tenantId)).toHaveLength(0);
+
+    const first = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key: "same"
+    });
+    const replay = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key: "same"
+    });
+    const conflict = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: "someone.else@partner.example",
+      key: "same"
+    });
+
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect(replay.body).toEqual(first.body);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe("IDEMPOTENCY_CONFLICT");
+    expect(await rows(env.tenantId)).toHaveLength(1);
+    expect(
+      await audits(env.tenantId, "email_test_recipient.added")
+    ).toHaveLength(1);
+
+    const noKeyDelete = await remove({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      id: (await rows(env.tenantId))[0]!.id,
+      key: null
+    });
+
+    expect(noKeyDelete.status).toBe(400);
+    expect(await rows(env.tenantId)).toHaveLength(1);
+  });
+
+  test("validation runs after authorization; a bad body is 400 and nothing is stored", async () => {
+    if (!handlerReady) return;
+
+    for (const recipient of [
+      "",
+      "not-an-address",
+      5,
+      null,
+      `${"a".repeat(250)}@b.cc`
+    ]) {
+      const res = await add({
+        tenantId: env.tenantId,
+        token: env.manager.token,
+        recipient
+      });
+
+      expect(res.status, String(recipient)).toBe(400);
+      expect(res.body.error?.code).toBe("VALIDATION_ERROR");
+    }
+
+    // Unauthorised AND invalid is the authorization answer, never validation.
+    const denied = await add({
+      tenantId: env.tenantId,
+      token: env.plain.token,
+      recipient: "not-an-address"
+    });
+
+    expect(denied.status).toBe(403);
+    expect(await rows(env.tenantId)).toHaveLength(0);
+  });
+
+  test("a duplicate is a no-op without a second row or a second audit", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+    const again = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: NORMALIZED.toUpperCase().replace(
+        "@PARTNER.EXAMPLE",
+        "@partner.example"
+      )
+    });
+
+    expect(again.status).toBe(200);
+    expect(again.body.data).toEqual({ alreadyListed: true });
+    expect(await rows(env.tenantId)).toHaveLength(1);
+    expect(
+      await audits(env.tenantId, "email_test_recipient.added")
+    ).toHaveLength(1);
+  });
+
+  test("the list is bounded: the 26th address is 409 LIST_FULL", async () => {
+    if (!handlerReady) return;
+
+    for (let i = 0; i < EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT; i += 1) {
+      await admin()`
+        INSERT INTO awcms_email_test_recipients
+          (tenant_id, recipient_hash, recipient_masked)
+        VALUES (${env.tenantId}, ${`bulk-${i}`}, 'b***@bulk.example')
+      `;
+    }
+
+    const res = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe("LIST_FULL");
+    expect(await rows(env.tenantId)).toHaveLength(
+      EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT
+    );
+
+    const listed = await list(env.tenantId, env.manager.token);
+
+    expect(listed.body.data?.entries).toHaveLength(
+      EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT
+    );
+  });
+
+  test("parallel adds cannot pass the limit", async () => {
+    if (!handlerReady) return;
+
+    for (let i = 0; i < EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT - 1; i += 1) {
+      await admin()`
+        INSERT INTO awcms_email_test_recipients
+          (tenant_id, recipient_hash, recipient_masked)
+        VALUES (${env.tenantId}, ${`bulk-${i}`}, 'b***@bulk.example')
+      `;
+    }
+
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((n) =>
+        add({
+          tenantId: env.tenantId,
+          token: env.manager.token,
+          recipient: `racer${n}@partner.example`
+        })
+      )
+    );
+
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(3);
+    expect(await rows(env.tenantId)).toHaveLength(
+      EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT
+    );
+  });
+
+  test("remove: 200, the row is gone, audited with the masked address, a replay answers the same", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    const [row] = await rows(env.tenantId);
+    const first = await remove({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      id: row!.id,
+      key: "rm-1"
+    });
+    const replay = await remove({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      id: row!.id,
+      key: "rm-1"
+    });
+
+    expect(first.status).toBe(200);
+    expect(first.body.data).toEqual({ removed: true, id: row!.id });
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual(first.body);
+    expect(await rows(env.tenantId)).toHaveLength(0);
+
+    const trail = await audits(env.tenantId, "email_test_recipient.removed");
+
+    expect(trail).toHaveLength(1);
+    expect(trail[0]!.severity).toBe("warning");
+    expect(JSON.stringify(trail[0]!.attributes)).toContain(
+      row!.recipient_masked
+    );
+    expect(JSON.stringify(trail).toLowerCase()).not.toContain(NORMALIZED);
+
+    // A fresh key for an id that is already gone is the uniform not-found.
+    const gone = await remove({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      id: row!.id
+    });
+
+    expect(gone.status).toBe(404);
+  });
+
+  test("ISOLATION: another tenant's manager neither sees nor removes this tenant's entry, and every miss is the same 404", async () => {
+    if (!handlerReady) return;
+
+    const other = await otherTenantWithManager("rcp-other");
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    const [mine] = await rows(env.tenantId);
+    const theirView = await list(other.tenantId, other.manager.token);
+
+    expect(theirView.body.data?.entries).toEqual([]);
+
+    const aimed = await remove({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      id: mine!.id
+    });
+    const unknown = await remove({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      id: crypto.randomUUID()
+    });
+    const malformed = await remove({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      id: "not-a-uuid"
+    });
+
+    for (const res of [aimed, unknown, malformed]) {
+      expect(res.status).toBe(404);
+      expect(res.body.error?.code).toBe("NOT_FOUND");
+    }
+
+    expect(aimed.body).toEqual(unknown.body);
+    expect(aimed.body).toEqual(malformed.body);
+    expect(await rows(env.tenantId)).toHaveLength(1);
+    expect(await rows(other.tenantId)).toHaveLength(0);
+
+    // The same address in the other tenant is its own row; it never collides
+    // with, or reveals, this tenant's.
+    const theirs = await add({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      recipient: ADDRESS
+    });
+
+    expect(theirs.status).toBe(201);
+    expect(await rows(other.tenantId)).toHaveLength(1);
+    expect(await rows(env.tenantId)).toHaveLength(1);
+
+    // The token of one tenant is no credential in the other.
+    expect(
+      (await list(other.tenantId, env.manager.token)).status
+    ).toBeGreaterThanOrEqual(401);
+    expect(
+      (
+        await remove({
+          tenantId: other.tenantId,
+          token: env.manager.token,
+          id: (await rows(other.tenantId))[0]!.id
+        })
+      ).status
+    ).toBeGreaterThanOrEqual(401);
+    expect(await rows(other.tenantId)).toHaveLength(1);
+  });
+
+  test("a machine credential cannot add or remove", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    const [row] = await rows(env.tenantId);
+    const issued = await withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      env.tenantId,
+      (tx) =>
+        issueMachineCredential(
+          tx,
+          env.tenantId,
+          env.manager.tenantUserId,
+          {
+            name: "probe",
+            tenantUserId: env.manager.tenantUserId,
+            allowedPermissionKeys: [MANAGE_KEY],
+            allowedWriteActions: ["manage"],
+            allowedIpCidrs: ["127.0.0.1/32"],
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000)
+          },
+          new Date()
+        )
+    );
+
+    if (issued.outcome !== "issued") {
+      throw new Error(`credential fixture failed: ${issued.outcome}`);
+    }
+
+    const machineAdd = await add({
+      tenantId: env.tenantId,
+      token: issued.token,
+      recipient: "machine@partner.example"
+    });
+    // The CHOKEPOINT refuses it (ACCESS_DENIED) before the route runs; the
+    // route's own `personOnlyRefusal` is a backup layer, tested in
+    // tests/email-test-recipients.test.ts.
+    expect(machineAdd.status).toBe(403);
+    expect(machineAdd.body.error?.code).toBe("ACCESS_DENIED");
+    expect(
+      (
+        await remove({
+          tenantId: env.tenantId,
+          token: issued.token,
+          id: row!.id
+        })
+      ).status
+    ).toBe(403);
+    expect(await rows(env.tenantId)).toHaveLength(1);
+  });
+
+  test("an address added here is accepted for a test send, and refused again once removed", async () => {
+    if (!handlerReady) return;
+
+    const decide = () =>
+      withTenantOrThrow(getHandlerDatabaseClient(), env.tenantId, (tx) =>
+        decideEmailTestRecipient(
+          tx,
+          env.tenantId,
+          env.plain.tenantUserId,
+          ADDRESS
+        )
+      );
+
+    expect((await decide()).allowed).toBe(false);
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    const decision = await decide();
+
+    expect(decision.allowed).toBe(true);
+    expect(decision.allowed && decision.recipient.source).toBe("allowlist");
+
+    await remove({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      id: (await rows(env.tenantId))[0]!.id
+    });
+
+    expect((await decide()).allowed).toBe(false);
+  });
+
+  test("awcms_app holds exactly SELECT, INSERT and DELETE, and RLS binds it", async () => {
+    if (!handlerReady) return;
+
+    const other = await otherTenantWithManager("rcp-grants");
+
+    await admin()`
+      INSERT INTO awcms_email_test_recipients
+        (tenant_id, recipient_hash, recipient_masked)
+      VALUES (${other.tenantId}, 'their-hash', 't***@theirs.example')
+    `;
+
+    const asApp = <T>(fn: (tx: Bun.TransactionSQL) => Promise<T>) =>
+      withTenantOrThrow(
+        getHandlerDatabaseClient(),
+        env.tenantId,
+        async (tx) => {
+          await tx`SET LOCAL ROLE awcms_app`;
+
+          return fn(tx);
+        }
+      );
+
+    // Own tenant: INSERT and DELETE work.
+    const inserted = (await asApp(
+      (tx) => tx`
+        INSERT INTO awcms_email_test_recipients
+          (tenant_id, recipient_hash, recipient_masked)
+        VALUES (${env.tenantId}, 'my-hash', 'm***@mine.example') RETURNING id`
+    )) as { id: string }[];
+
+    expect(inserted).toHaveLength(1);
+
+    // Another tenant's tenant_id is refused by the WITH CHECK (42501).
+    const forged = (await assertRejected(
+      asApp(
+        (tx) => tx`
+          INSERT INTO awcms_email_test_recipients
+            (tenant_id, recipient_hash, recipient_masked)
+          VALUES (${other.tenantId}, 'forged', 'f***@forged.example')`
+      ),
+      "a forged tenant_id"
+    )) as Error & { errno?: unknown };
+
+    expect(String(forged.errno)).toBe("42501");
+
+    // UPDATE is not granted: refused as a privilege error, not a filtered row.
+    const update = (await assertRejected(
+      asApp(
+        (tx) => tx`UPDATE awcms_email_test_recipients SET recipient_hash = 'x'`
+      ),
+      "an UPDATE"
+    )) as Error & { errno?: unknown };
+
+    expect(String(update.errno)).toBe("42501");
+
+    // DELETE reaches only this tenant's rows.
+    const deleted = (await asApp(
+      (tx) =>
+        tx`DELETE FROM awcms_email_test_recipients RETURNING recipient_hash`
+    )) as { recipient_hash: string }[];
+
+    expect(deleted.map((r) => r.recipient_hash)).toEqual(["my-hash"]);
+    expect(await rows(other.tenantId)).toHaveLength(1);
+  });
+});

@@ -804,13 +804,16 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
   awcms_access_assignments: ["SELECT"],
-  // Issue #1521 / `sql/468`. NOT retired: the tenant's test-recipient allowlist
-  // for the email test send. It is READ by the request path and written by none
-  // yet (no management route ships with the test send), so the request role
-  // holds SELECT only. A verb the runtime never uses is a verb a compromised
-  // process could use to add an address a test may then be mailed to; the change
-  // that adds the management route adds its grant with it.
-  awcms_email_test_recipients: ["SELECT"],
+  // Issues #1521 and #1627 / `sql/468`, `sql/490`. NOT retired: the tenant's
+  // test-recipient allowlist for the email test send, read by the test-send route
+  // and added to / removed from by the management routes. The request role holds
+  // exactly SELECT, INSERT and DELETE. UPDATE stays revoked on purpose: a row is
+  // never edited (a different address is a different hash), and a verb no route
+  // uses is one a compromised process could use to repoint an allowed hash at an
+  // address of its choosing. The exact set is enforced both ways by
+  // `checkRuntimeRoleGrants`; `checkEmailTestRecipientsGrants` proves it by
+  // behaviour as `awcms_app` under FORCE RLS.
+  awcms_email_test_recipients: ["SELECT", "INSERT", "DELETE"],
   // ADR-0087 / `sql/114`. The tenant-scoped MFA factor and its recovery codes,
   // superseded by the principal-scoped pair. Retained populated as history (the
   // ADR-0079 disposition) and narrowed to SELECT, which is the part that makes
@@ -2291,6 +2294,7 @@ import {
   SESSION_CONTAINMENT_FUNCTION,
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";
+import { probeEmailTestRecipientsGrants } from "./lib/email-test-recipients-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -3284,6 +3288,23 @@ export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_crm_follow_up_notifications_delete_floor",
     events: "delete",
     body: "BEGIN IF OLD.status = 'pending' OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' OR NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a notification is deleted only with its closed task, by retention, once settled for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
+/**
+ * sql/500 (ADR-0177, audit INFO-1 of PR #1662): the trigger that makes a worker's
+ * `signature_scheme` immutable. Without it a writer of the row could move a
+ * worker from a producer-form scheme back to `omes-worker-legacy` (a downgrade
+ * the verifier would then honour, since it trusts the stored value). Pinned
+ * exactly (BEFORE UPDATE only, enabled, the pinned function and body).
+ */
+export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_omes_enrollments",
+    trigger: "awcms_omes_enrollments_scheme_immutable",
+    fn: "awcms_omes_enrollments_scheme_immutable",
+    events: "update",
+    body: "BEGIN IF NEW.signature_scheme IS DISTINCT FROM OLD.signature_scheme THEN RAISE EXCEPTION 'awcms_omes_enrollments.signature_scheme is immutable once the enrollment row exists' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -5975,6 +5996,12 @@ export async function checkWorkerSetupRoleGrants(
       }
 
       for (const pin of CRM_FOLLOW_UP_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of OMES_ENROLLMENT_SCHEME_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);
@@ -10175,6 +10202,53 @@ export async function checkEmailSendersVerifyRole(options?: {
 }
 
 /**
+ * `awcms_email_test_recipients` (Issue #1627, `sql/490`): the request role holds
+ * exactly SELECT, INSERT and DELETE (the exact set is pinned by
+ * `checkRuntimeRoleGrants`), and the rolled-back probe as `awcms_app` shows what
+ * that set and the FORCE RLS policy really allow: own-tenant insert and delete
+ * work, a forged `tenant_id` is refused, another tenant's row is neither seen
+ * nor deleted, and UPDATE is refused outright.
+ */
+export async function checkEmailTestRecipientsGrants(): Promise<SecurityCheckResult> {
+  const name =
+    "Email test-recipient allowlist is writable by the request role only as INSERT/DELETE within its own tenant";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const probe = await probeEmailTestRecipientsGrants(getDatabaseClient());
+
+    if (probe.findings.length > 0) {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `The request role's reach over awcms_email_test_recipients is not what sql/490 grants: ${probe.findings.join("; ")}.`
+      };
+    }
+
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: probe.ran
+        ? "A rolled-back probe as awcms_app inserted and deleted its own tenant's row, was refused a forged tenant_id and an UPDATE, and neither saw nor deleted another tenant's row."
+        : "The behavioural probe did NOT run (the connection is not a superuser, or awcms_app is not provisioned), so the exact privilege pin of checkRuntimeRoleGrants is the only guard here; the 'Behavioural probes of the dedicated DB roles ran' warning names it."
+    };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the test-recipient allowlist grants: ${errorMessage(error)}.`
+    };
+  }
+}
+
+/**
  * Channel-account access guards (Issue #1215 M-c, `sql/398` and `sql/399`): an
  * account is `assigned` by default, an assigned account cannot lose its last
  * owner by a demotion, an erasure that orphans one leaves an audit row, and an
@@ -10300,6 +10374,9 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
     if (!superuser[0]?.rolsuper) {
       skipped.push(
         `the tenant-isolation probe (${LEAST_PRIVILEGE_APP_ROLE}, ${SOCIAL_SOURCE_CHECK_ROLE})`
+      );
+      skipped.push(
+        `the test-recipient grant probe (${LEAST_PRIVILEGE_APP_ROLE} on awcms_email_test_recipients)`
       );
     }
 
@@ -10740,6 +10817,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkTelegramEngagementDispatchRole(),
     await checkEmailSendersVerifyRole(),
     await checkSessionContainmentFunction(),
+    await checkEmailTestRecipientsGrants(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),

@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b5f4771dec3806013d6e6f3e03e19107aff5731807c3c188833a5ca8a6d64426",
-  "contentSha256": "a0764d2ce59171d869b3964a27c75c132d9396e51b37e8909d04b472f9e29f2a",
+  "contractSha256": "a25344ba3244852c617767e74f2aa105320b68f2f2b5404741f707544dfa22c9",
+  "contentSha256": "36d778051480aaee88075b9a3854b96c3a3258d5ab705c8f20d5990288c551ed",
   "summary": {
-    "operations": 754,
-    "fixtures": 1817,
+    "operations": 757,
+    "fixtures": 1826,
     "declared": 21,
-    "generated": 1796,
+    "generated": 1805,
     "skipped": 5
   },
   "sharedResponses": {
@@ -19366,6 +19366,171 @@
         }
       },
       "operationId": "emailRestoreTemplate"
+    },
+    "GET /api/v1/email/test-recipients": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "entries": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "recipientMasked": "example",
+                  "createdAt": "2026-01-01T00:00:00Z",
+                  "createdBy": "00000000-0000-4000-8000-000000000000"
+                }
+              ],
+              "limit": 1
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "emailListTestRecipients"
+    },
+    "POST /api/v1/email/test-recipients": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "alreadyListed": true
+            },
+            "meta": {}
+          }
+        },
+        "201": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "alreadyListed": false,
+              "entry": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "recipientMasked": "example",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "createdBy": "00000000-0000-4000-8000-000000000000"
+              }
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "emailAddTestRecipient",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "recipient": "user@example.test"
+        }
+      }
+    },
+    "DELETE /api/v1/email/test-recipients/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "removed": true,
+              "id": "00000000-0000-4000-8000-000000000000"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "emailRemoveTestRecipient"
     },
     "GET /api/v1/email/webhook-callbacks": {
       "responses": {

@@ -3,8 +3,10 @@
  *
  * Session-UNauthenticated. `worker-result.request` carries no `nonce`/
  * `timestamp` field (unlike `worker-poll.request`), so replay protection
- * here is entirely header-based: `X-Omes-Nonce` / `X-Omes-Timestamp` /
- * `X-Omes-Worker-Signature`. `verifyWorkerEnvelope` (the ADR-0063
+ * here is entirely header-based: `X-Omes-Nonce` / `X-Omes-Timestamp` and the
+ * signature header of the worker's stored `signature_scheme` (ADR-0177:
+ * `X-Omes-Worker-Signature` for `omes-worker-legacy`, `X-OMES-Signature` for
+ * `omes-worker-sig-v1/v2`). `verifyWorkerEnvelope` (the ADR-0063
  * chokepoint) runs first; `ingestWorkerResult` only ever runs for an
  * already-verified envelope.
  *
@@ -34,10 +36,7 @@ import {
   InvalidWorkerTenantIdError,
   runWorkerTenantWork
 } from "../../../../../modules/omes-control/application/worker-route-runner";
-import {
-  readCappedText,
-  BODY_SIZE_TIER_BYTES
-} from "../../../../../lib/security/request-body-limit";
+import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
   resolveClientIp
@@ -83,7 +82,7 @@ function rejected(now: Date): Response {
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const bodyRead = await readCappedText(request, BODY_SIZE_TIER_BYTES.default);
+  const bodyRead = await readWorkerRequestBody(request);
   const now = new Date();
 
   if (bodyRead.tooLarge) {
@@ -164,10 +163,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           tenantId: parsed.tenant_id,
           serverId: parsed.server_id,
           workerId: parsed.worker_id,
-          timestamp: request.headers.get("x-omes-timestamp"),
-          nonce: request.headers.get("x-omes-nonce"),
-          rawBody: bodyRead.text,
-          signatureHeader: request.headers.get("x-omes-worker-signature")
+          rawBody: bodyRead.bytes,
+          headers: request.headers,
+          legacyTimestamp: request.headers.get("x-omes-timestamp"),
+          legacyNonce: request.headers.get("x-omes-nonce")
         },
         now
       );

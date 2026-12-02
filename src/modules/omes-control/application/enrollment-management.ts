@@ -5,6 +5,10 @@
  * only its sha256 hash is ever persisted (sql/158).
  */
 import {
+  LEGACY_WORKER_SIGNATURE_SCHEME,
+  type WorkerSignatureScheme
+} from "../domain/worker-identity";
+import {
   issueEnrollmentChallenge as mintChallenge,
   type EnrollmentChallenge
 } from "../domain/server-registration";
@@ -32,7 +36,17 @@ export async function issueEnrollmentChallengeForServer(
   tx: Bun.SQL,
   tenantId: string,
   serverRowId: string,
-  now: Date
+  now: Date,
+  /**
+   * The request-signature scheme the redeeming worker will be pinned to
+   * (ADR-0177 option C, `sql/500`). Chosen HERE, on the operator side, and
+   * immutable afterwards; the worker's enroll request never supplies it. The
+   * default is the scheme in force before ADR-0177. NOT exposed by the
+   * issuance route yet: offering `omes-worker-sig-v1/v2` to operators waits for
+   * the producer's enrollment wire shape to be reconciled (module README,
+   * "Open decisions").
+   */
+  signatureScheme: WorkerSignatureScheme = LEGACY_WORKER_SIGNATURE_SCHEME
 ): Promise<IssueChallengeOutcome> {
   const serverRows = (await tx`
     SELECT server_id, status FROM awcms_omes_servers
@@ -69,10 +83,10 @@ export async function issueEnrollmentChallengeForServer(
 
   await tx`
     INSERT INTO awcms_omes_enrollments
-      (tenant_id, server_id, worker_id, status, enrollment_challenge_hash, challenge_expires_at)
+      (tenant_id, server_id, worker_id, status, enrollment_challenge_hash, challenge_expires_at, signature_scheme)
     VALUES (
       ${tenantId}, ${server.server_id}, ${challenge.workerId}, 'pending',
-      ${challenge.challengeHash}, ${challenge.expiresAt}
+      ${challenge.challengeHash}, ${challenge.expiresAt}, ${signatureScheme}
     )
   `;
 

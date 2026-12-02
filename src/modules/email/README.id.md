@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7096eefe383d5b0b26ef3f1a4564cd875f072d01fd1b06cf6b806284bcc1e3d3 -->
+<!-- i18n-source-hash: sha256:92dcc3c8c81e4d49661ffe3d35c1c3f6258bde1ee92ee6363ca2e0d1d0c47d7d -->
 
 # Email
 
@@ -756,13 +756,48 @@ system.test_send`, `purpose = transactional`, `sender_selection = explicit`)
   tenant menyala, dan untuk pengirim yang siap sekarang; selain itu nonaktif
   beserta alasannya.
 
-Keputusan terbuka: (1) daftar izin belum punya route pengelolaan: role request
-hanya memegang SELECT dan operator menambah baris dengan pernyataan yang
-ditinjau; perubahan yang menambah route menambah grant, izin dan tesnya sendiri.
-(2) Sistem tidak punya bendera "alamat login terverifikasi" terpisah, jadi
-"alamat login terverifikasi sendiri" berarti login identifier aktif pemanggil
-bila berupa alamat email. (3) Baris subjek disimpan dalam locale default tenant
-saat enqueue; isi dirender dalam locale yang sama saat dispatch.
+Keputusan terbuka: (1) Sistem tidak punya bendera "alamat login terverifikasi"
+terpisah, jadi "alamat login terverifikasi sendiri" berarti login identifier
+aktif pemanggil bila berupa alamat email. (2) Baris subjek disimpan dalam locale
+default tenant saat enqueue; isi dirender dalam locale yang sama saat dispatch.
+
+### Mengelola daftar penerima uji (Issue #1627)
+
+Daftar izin pada bagian di atas punya permukaan pengelolaan sendiri, sehingga
+operator tidak lagi menambah baris lewat SQL:
+
+- **Route:** `GET /api/v1/email/test-recipients` (daftar, tersamar),
+  `POST /api/v1/email/test-recipients` (`{ recipient }`) dan
+  `DELETE /api/v1/email/test-recipients/{id}`. Di `/admin/email-senders`, bagian
+  "Daftar penerima uji" (hanya untuk pemegang kunci) menampilkan alamat tersamar
+  dengan **Hapus** dan formulir **Tambah**.
+- **Izin:** `email.test_recipients.manage` (`sql/490`, dideklarasikan di
+  `module.ts`, ditegakkan ketiga route; `manage` adalah aksi berisiko tinggi).
+  Bukan `email.senders.test`: yang boleh menembakkan email uji tidak otomatis
+  menentukan siapa yang boleh menerimanya. Tenant baru menerimanya pada `owner`;
+  tenant lama menjalankan `bun run identity-access:permissions:backfill`
+  (dry-run secara bawaan, `--commit` untuk menulis) sebelum role-nya memegangnya.
+- **Pengaman:** `Idempotency-Key` wajib pada kedua mutasi (hash permintaan
+  membawa hash pencarian alamat, tidak pernah alamatnya), orang yang sedang
+  masuk (kredensial mesin ditolak), paling banyak 25 alamat per tenant
+  (`409 LIST_FULL`, dihitung di bawah advisory lock per tenant), menambah alamat
+  yang sudah terdaftar adalah no-op (`200 alreadyListed`), dan penghapusan adalah
+  DELETE keras dengan id tak dikenal, milik tenant lain, dan malformed menjadi
+  satu `404`. Tiap perubahan menulis baris audit `warning` dengan id dan alamat
+  TERSAMAR saja.
+- **Grant:** `awcms_app` mendapat tepat INSERT dan DELETE pada
+  `awcms_email_test_recipients` (SELECT sudah dipegang); UPDATE tetap dicabut
+  karena baris tidak pernah diedit. FORCE RLS dan kebijakan isolasi tenant tidak
+  disentuh. `security:readiness` mengunci himpunan persisnya
+  (`RETIRED_TENANT_TABLE_PRIVILEGES`) dan `checkEmailTestRecipientsGrants`
+  membuktikannya lewat perilaku sebagai `awcms_app`.
+- **Keputusan tercatat:** tanpa step-up. ADR-0151 meminta step-up untuk
+  pengelolaan kredensial; daftar ini tidak memuat kredensial, setiap pengiriman
+  tetap butuh `email.senders.test`, konfirmasi wajib, dan batas laju, dan
+  mutasi email saudaranya (kebijakan pengirim, callback webhook) tidak
+  memakainya. Perubahan
+  berikutnya yang menginginkan lebih dapat mendeklarasikan
+  `requiresMfaEnrolment: true` pada izin ini (ADR-0141) tanpa migrasi.
 
 ## Perilaku saat nonaktif / offline-LAN
 

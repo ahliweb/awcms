@@ -2,10 +2,13 @@
  * `POST /api/v1/omes/worker/poll` — ahliweb/omes#199.
  *
  * Session-UNauthenticated. `nonce`/`timestamp` are carried in the pinned
- * `worker-poll.request` body (its schema already commits to that shape);
- * the Ed25519 signature over the canonical envelope travels in
- * `X-Omes-Worker-Signature` (see `domain/worker-identity.ts` for why it
- * cannot be a body field). `verifyWorkerEnvelope` — the ADR-0063 chokepoint
+ * `worker-poll.request` body (its schema already commits to that shape) and
+ * are the values signed for `omes-worker-legacy`; for `omes-worker-sig-v1/v2`
+ * the signed values are the `X-OMES-Nonce`/`X-OMES-Timestamp` headers and the
+ * body values must EQUAL them (producer contract). The Ed25519 signature over
+ * the canonical envelope travels in the signature header of the worker's
+ * stored scheme (see `domain/worker-identity.ts` for why it cannot be a body
+ * field and for the scheme list). `verifyWorkerEnvelope` — the ADR-0063 chokepoint
  * — runs FIRST, inside the same transaction as everything else, before any
  * job-queue promotion/lease or nonce persistence becomes visible.
  *
@@ -23,10 +26,7 @@ import {
   InvalidWorkerTenantIdError,
   runWorkerTenantWork
 } from "../../../../../modules/omes-control/application/worker-route-runner";
-import {
-  readCappedText,
-  BODY_SIZE_TIER_BYTES
-} from "../../../../../lib/security/request-body-limit";
+import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
   resolveClientIp
@@ -70,7 +70,7 @@ function reEnrollRequired(tenantId: string, serverId: string): Response {
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const bodyRead = await readCappedText(request, BODY_SIZE_TIER_BYTES.default);
+  const bodyRead = await readWorkerRequestBody(request);
 
   if (bodyRead.tooLarge) {
     return jsonResponse({ status: "re-enroll_required" }, { status: 413 });
@@ -142,10 +142,14 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           tenantId: parsed.tenant_id,
           serverId: parsed.server_id,
           workerId: parsed.worker_id,
-          timestamp: parsed.timestamp,
-          nonce: parsed.nonce,
-          rawBody: bodyRead.text,
-          signatureHeader: request.headers.get("x-omes-worker-signature")
+          rawBody: bodyRead.bytes,
+          headers: request.headers,
+          legacyTimestamp: parsed.timestamp,
+          legacyNonce: parsed.nonce,
+          bodyEnvelopeFields: {
+            timestamp: parsed.timestamp,
+            nonce: parsed.nonce
+          }
         },
         now
       );

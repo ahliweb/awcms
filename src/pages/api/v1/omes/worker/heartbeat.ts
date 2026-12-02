@@ -1,9 +1,14 @@
 /**
  * `POST /api/v1/omes/worker/heartbeat` — ahliweb/omes#199.
  *
- * Session-UNauthenticated, header-based replay protection (same shape as
- * `/worker/result` — `worker-heartbeat.request` has a `timestamp` field but
- * no `nonce`, so `X-Omes-Nonce` is still required as a header). A failed
+ * Session-UNauthenticated. Where the envelope fields come from depends on
+ * the worker's stored `signature_scheme` (ADR-0177). `omes-worker-legacy`:
+ * the TIMESTAMP is the BODY's `timestamp` (not a header, unlike
+ * `/worker/result`) and the NONCE is the `X-Omes-Nonce` header, because
+ * `worker-heartbeat.request` has a `timestamp` field but no `nonce`.
+ * `omes-worker-sig-v1/v2`: both come from the `X-OMES-Timestamp` and
+ * `X-OMES-Nonce` headers; the body timestamp is stamped separately by the
+ * producer and is NOT cross-checked. A failed
  * envelope check answers the pinned contract's own `re-enroll_required`
  * status — see `poll.ts`'s header for why that is the right neutral
  * response shape here, not an HTTP error.
@@ -22,10 +27,7 @@ import {
   InvalidWorkerTenantIdError,
   runWorkerTenantWork
 } from "../../../../../modules/omes-control/application/worker-route-runner";
-import {
-  readCappedText,
-  BODY_SIZE_TIER_BYTES
-} from "../../../../../lib/security/request-body-limit";
+import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
   resolveClientIp
@@ -72,7 +74,7 @@ function reEnrollRequired(serverId: string): Response {
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  const bodyRead = await readCappedText(request, BODY_SIZE_TIER_BYTES.default);
+  const bodyRead = await readWorkerRequestBody(request);
 
   if (bodyRead.tooLarge) {
     return jsonResponse({ status: "re-enroll_required" }, { status: 413 });
@@ -144,10 +146,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
           tenantId: parsed.tenant_id,
           serverId: parsed.server_id,
           workerId: parsed.worker_id,
-          timestamp: parsed.timestamp,
-          nonce: request.headers.get("x-omes-nonce"),
-          rawBody: bodyRead.text,
-          signatureHeader: request.headers.get("x-omes-worker-signature")
+          rawBody: bodyRead.bytes,
+          headers: request.headers,
+          legacyTimestamp: parsed.timestamp,
+          legacyNonce: request.headers.get("x-omes-nonce")
         },
         now
       );
