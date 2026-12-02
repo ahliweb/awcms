@@ -635,7 +635,7 @@
         }
       ],
       "permissionCount": 9,
-      "navigationCount": 0,
+      "navigationCount": 3,
       "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,

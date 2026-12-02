@@ -741,3 +741,28 @@
 .channel-account-link {
   overflow-wrap: anywhere;
 }
+
+/* Issue #1634 — the social-publishing screens. A caption is shown exactly as it
+   will be published, so its line breaks are kept and a long unbroken word or
+   address wraps instead of widening a 360px page (the detail list already wraps
+   its values); the same holds for a failure code in a table cell. A chosen-account row may carry a long name
+   and a reason, so it wraps rather than overflows. */
+.social-caption {
+  white-space: pre-wrap;
+}
+
+#social-publication-jobs-table td,
+#social-rules-table td,
+#social-publishing-accounts label,
+#social-publishing-accounts span {
+  overflow-wrap: anywhere;
+}
+
+#social-publishing-accounts .checkbox-label {
+  flex-wrap: wrap;
+}
+
+#social-publishing-accounts input[type="checkbox"] {
+  flex: none;
+  width: auto;
+}

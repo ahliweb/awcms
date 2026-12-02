@@ -5,15 +5,16 @@ description: Modul social_publishing ADA di repo ini (Issue #1145, ADR-0157; mig
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:e767860ce2d17a746ef31fa20fb0e84957bb22b3cb1b15a86ea1728224515829 -->
+<!-- i18n-source-hash: sha256:6d52d160ae8e9bf4433c290fa37c4c09358f5b34c54ca41cf1aff9656da581c7 -->
 
 # AWCMS — Social Publishing (publikasi dan job berbasis akun)
 
 > **STATUS — fondasi terimplementasi, tanpa konektor.** `src/modules/social-publishing/`
 > ada, berstatus `experimental` dan MATI secara default (`SOCIAL_PUBLISHING_ENABLED`).
 > Modul ini dikirim **tanpa adapter provider**: sampai sebuah konektor (#1146 sampai
-> #1151) mendaftarkannya, mengaktifkan modul tidak menerbitkan apa pun. Layar admin
-> belum dibangun (sembilan permission ada di ledger `NOT_YET_SCREENED`). Baca
+> #1151) mendaftarkannya, mengaktifkan modul tidak menerbitkan apa pun. Layar operator
+> ada (Issue #1634: `/admin/social-publishing`, `/new`, `/{id}`, `/rules`; kesembilan
+> permission diklaim layar itu). Baca
 > [`ADR-0157`](../../../docs/adr/0157-social-publishing-is-an-account-scoped-publication-intent-and-per-account-job-module.id.md),
 > [`docs/awcms/social-publishing.id.md`](../../../docs/awcms/social-publishing.id.md) dan
 > [`src/modules/social-publishing/README.id.md`](../../../src/modules/social-publishing/README.id.md)
