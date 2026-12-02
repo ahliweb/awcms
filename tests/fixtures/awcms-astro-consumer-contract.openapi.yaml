@@ -107,6 +107,7 @@ paths:
       description: "PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth."
       operationId: analyticsCollect
       security: []
+      x-awcms-session-free: The reader beacon. Rate-limited per IP in the handler; a session would defeat its purpose.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -880,6 +881,7 @@ paths:
         - Newsletter
       summary: Confirm a pending subscription
       security: []
+      x-awcms-session-free: Carries the confirmation token from that email.
       description: |-
         Anonymous and per-IP rate-limited. The moment consent is recorded: `consent_at` and `consent_ip_hash` are written here, because what happened is that somebody followed a link from an inbox.
 
@@ -915,6 +917,7 @@ paths:
         - Newsletter
       summary: Subscribe an address to this tenant's newsletter
       security: []
+      x-awcms-session-free: A reader subscribes; confirmation is by email.
       description: |-
         Anonymous and per-IP rate-limited. Idempotent (FR-NWL-005): a second POST for the same address does not create a second row — the unique index over `(tenant_id, email_normalized)` and one `ON CONFLICT` statement do that, not a read-then-write two concurrent submissions could interleave with.
 
@@ -995,6 +998,7 @@ paths:
         - Newsletter
       summary: End a subscription
       security: []
+      x-awcms-session-free: Must work from an email link, for someone who may never have had an account.
       description: |-
         Anonymous, and that is a REQUIREMENT rather than a convenience (PRD §30): unsubscribing must be easy and must not require a login. Takes the token and nothing else — no session, no tenant header, no email address. Requiring any of those would mean a person who wants out has to prove who they are first, and the token already proves they hold the link.
 

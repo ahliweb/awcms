@@ -675,7 +675,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 731        |
+| `(root)`      | 732        |
 | `e2e`         | 34         |
 | `integration` | 231        |
 | `unit`        | 2          |
