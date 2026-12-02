@@ -145,6 +145,29 @@ Ported and adapted from the awcms-mini module-management module.
   module-bound) stay central. No module declares one yet. Nothing declared means
   the central list alone.
 
+  **Narrowed `awcms_app` privileges on the descriptor (Issue #1471, contract 4.19.0,
+  security-reviewed).** A module may declare `expectedPrivileges: [{ table, appMay,
+reason }]` for a tenant-scoped (FORCE RLS) table of its own that `awcms_app` holds
+  FEWER than the default four verbs on, instead of editing the central
+  `RETIRED_TENANT_TABLE_PRIVILEGES` map in `scripts/security-readiness.ts`.
+  `security:readiness` merges the valid entries into the same comparison against a
+  migrated database (exact set, both directions, plus TRUNCATE/TRIGGER/REFERENCES
+  and column-level checks) and fails closed on an invalid one;
+  `db:expected-privileges:check` validates without a database. A declaration is an
+  EXPECTATION, not a grant: privileges still come only from migrations, and there
+  is no field for any role but `awcms_app`, so `awcms_worker`, the setup role and
+  every dedicated-role job are unreachable. The central ceiling,
+  `scripts/lib/module-expected-privileges.ts`: the table exists, has FORCE RLS and
+  is named by the module's own source; it is not RLS-free
+  (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES` stays central) and not owned by any central
+  matrix (`RETIRED_TENANT_TABLE_PRIVILEGES`, `WORKER_ROLE_GRANTS`, the setup,
+  dispatch and credential-report matrices): the central entry always wins, and is
+  also spread last in the merge; `appMay` is a non-empty subset of
+  SELECT/INSERT/UPDATE/DELETE STRICTLY narrower than all four; a real reason; one
+  declaration per table. Moved so far: `crm_leads` (12 tables), the merged map
+  byte-identical to before; the audit/ledger pins and every other central entry
+  stay central. Nothing declared means the central matrices alone.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

@@ -1338,6 +1338,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
     kind: "tooling",
     reason:
       "CI gate that walks the module registry; it imports the OMES poller's config module but runs in the repository checkout and calls no provider"
+  },
+  {
+    target: "db:expected-privileges:check",
+    kind: "tooling",
+    reason:
+      "CI gate (#1471) that walks the module registry to compare declared expected privileges with the central matrices; it runs in the repository checkout, reads no secret and calls no provider"
   }
 ];
 

@@ -257,6 +257,25 @@ export type ModuleMigrationSetting = {
   reason: string;
 };
 
+export type ModuleAppPrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+
+/**
+ * The runtime privileges `awcms_app` is expected to hold on ONE tenant-scoped
+ * (FORCE RLS) table of THIS module, when that is NARROWER than the default of all
+ * four verbs (`4.19.0`, Issue #1471): the descriptor-side twin of an entry in
+ * `RETIRED_TENANT_TABLE_PRIVILEGES` in `scripts/security-readiness.ts`. It
+ * DECLARES an expectation about the migrated database; it grants nothing, and it
+ * has no field for any role other than `awcms_app`.
+ */
+export type ModuleExpectedPrivilege = {
+  /** `awcms_*` table; MUST exist in `sql/`, have FORCE RLS and be named by this module. */
+  table: string;
+  /** The exact set `awcms_app` may hold: non-empty and STRICTLY narrower than all four. */
+  appMay: ModuleAppPrivilege[];
+  /** Why the table is narrower than the default. Substantive. */
+  reason: string;
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -584,6 +603,21 @@ export type ModuleDescriptor = {
    * allow-list and the tenant GUC stay central. Omitting it changes nothing.
    */
   migrationSettings?: ModuleMigrationSetting[];
+  /**
+   * Narrowed `awcms_app` table privileges this module expects (`4.19.0`, Issue
+   * #1471, SECURITY-REVIEWED). Merged by `security:readiness` into the central
+   * `RETIRED_TENANT_TABLE_PRIVILEGES` comparison (exact set, both directions, plus
+   * the TRUNCATE/TRIGGER/REFERENCES and column-level checks), and validated
+   * without a database by `db:expected-privileges:check` under a central ceiling
+   * (`scripts/lib/module-expected-privileges.ts`): a descriptor may only DECLARE a
+   * narrower expectation for a FORCE-RLS table of its own; it can never add a
+   * privilege, name an RLS-free table, touch a table a central matrix already
+   * owns (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`, `RETIRED_TENANT_TABLE_PRIVILEGES`,
+   * `WORKER_ROLE_GRANTS`), or reach `awcms_worker` or any dedicated role. An
+   * invalid declaration turns `security:readiness` RED. Omitting it changes
+   * nothing.
+   */
+  expectedPrivileges?: ModuleExpectedPrivilege[];
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1731,6 +1765,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.19.0` (Issue #1471) — added the optional `ModuleDescriptor.expectedPrivileges`
+ * (`{ table, appMay, reason }[]`), the descriptor-side half of the narrowed
+ * `awcms_app` privilege matrix. MINOR: purely additive; omitting it means "the
+ * central matrices decide", which every existing module meant.
+ *
  * `4.18.0` (Issue #1470) — added the optional `ModuleDescriptor.migrationSettings`
  * (`{ name, reason }[]`), the descriptor-side half of the migration non-tenant
  * GUC allow-list. MINOR: purely additive; omitting it means "the central
@@ -1818,7 +1857,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.18.0";
+export const MODULE_CONTRACT_VERSION = "4.19.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

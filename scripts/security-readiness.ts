@@ -96,6 +96,10 @@ import {
 import { hashPassword } from "../src/lib/auth/password";
 import { listModules } from "../src/modules";
 import {
+  realExpectedPrivilegeFacts,
+  validateModuleExpectedPrivileges
+} from "./lib/module-expected-privileges";
+import {
   collectRequiredEntitlementKeys,
   runEntitlementBackfill
 } from "../src/modules/identity-access/application/entitlement-backfill-job";
@@ -854,24 +858,6 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_social_publications: ["SELECT", "INSERT", "UPDATE"],
   awcms_social_publish_jobs: ["SELECT", "INSERT", "UPDATE"],
   awcms_social_publish_attempts: ["SELECT", "INSERT"],
-  // ADR-0153 / `sql/342` (Issue #1166). NOT retired -- the lead pipeline, all
-  // actively written. DELETE is removed everywhere: a lead is soft-deleted or
-  // anonymised, a conversion is reversed, a merge rolled back, never removed by
-  // the runtime. UPDATE is ALSO removed from the immutable catalog (revisions,
-  // stages, edges) and the append-only touches and assignments; the triggers of
-  // sql/344 bind the owner as well.
-  awcms_crm_leads_settings: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_pipelines: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_pipeline_revisions: ["SELECT", "INSERT"],
-  awcms_crm_pipeline_stages: ["SELECT", "INSERT"],
-  awcms_crm_pipeline_transitions: ["SELECT", "INSERT"],
-  awcms_crm_leads: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_lead_contact_points: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_lead_source_touches: ["SELECT", "INSERT"],
-  awcms_crm_lead_transitions: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_lead_assignments: ["SELECT", "INSERT"],
-  awcms_crm_lead_conversions: ["SELECT", "INSERT", "UPDATE"],
-  awcms_crm_lead_merges: ["SELECT", "INSERT", "UPDATE"],
   // `sql/464` (Issue #1500). NOT retired -- the shared contact link evidence,
   // actively written. DELETE is removed (a link is revoked in place, never
   // removed; a trigger also refuses it, and TRUNCATE) and the worker reads only
@@ -1368,7 +1354,59 @@ export type RuntimeRoleGrantsPolicy = {
   forbiddenPrivileges: Record<string, string[]>;
   /** Tenant-scoped tables narrowed on purpose — see `RETIRED_TENANT_TABLE_PRIVILEGES`. */
   retiredTablePrivileges: Record<string, string[]>;
+  /**
+   * Problems with the privileges modules declare on `expectedPrivileges` (Issue
+   * #1471). Any entry makes `checkRuntimeRoleGrants` fail closed.
+   */
+  descriptorProblems?: readonly string[];
 };
+
+/**
+ * Keys of every central privilege matrix: a table owned by any of them cannot be
+ * declared on a descriptor (the central entry always wins).
+ */
+export function centralPrivilegeOwners(): Set<string> {
+  return new Set([
+    ...Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES),
+    ...Object.keys(RETIRED_TENANT_TABLE_PRIVILEGES),
+    ...Object.keys(WORKER_ROLE_GRANTS),
+    ...Object.keys(SETUP_ROLE_GRANTS),
+    ...Object.keys(WORKER_COLUMN_GRANTS),
+    ...Object.keys(SETUP_COLUMN_GRANTS),
+    ...Object.keys(SOCIAL_DISPATCH_ROLE_GRANTS),
+    ...Object.keys(SOCIAL_DISPATCH_COLUMN_GRANTS),
+    ...Object.keys(SOCIAL_SOURCE_CHECK_ROLE_GRANTS),
+    ...Object.keys(SOCIAL_SOURCE_CHECK_COLUMN_GRANTS),
+    ...Object.keys(SOCIAL_CREDENTIAL_REPORT_ROLE_GRANTS),
+    ...Object.keys(SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS),
+    ...Object.keys(SOCIAL_TOKEN_ROLE_GRANTS),
+    ...Object.keys(SOCIAL_TOKEN_COLUMN_GRANTS),
+    ...Object.keys(TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS),
+    ...Object.keys(TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS)
+  ]);
+}
+
+/**
+ * The privileges modules declare on `ModuleDescriptor.expectedPrivileges`, under
+ * the central ceiling (`scripts/lib/module-expected-privileges.ts`). Valid
+ * entries only NARROW what `awcms_app` is expected to hold on a table the module
+ * owns and are merged into the same comparison as the central map; the central
+ * map is spread LAST, so it wins on any key.
+ */
+export function collectDescriptorPrivileges(): {
+  narrowed: Record<string, string[]>;
+  problems: string[];
+} {
+  const { narrowed, problems } = validateModuleExpectedPrivileges(
+    listModules(),
+    realExpectedPrivilegeFacts({
+      centralOwned: centralPrivilegeOwners(),
+      rlsFree: new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES))
+    })
+  );
+
+  return { narrowed, problems: problems.map((problem) => problem.message) };
+}
 
 /**
  * The real, internally-consistent policy `checkRuntimeRoleGrants` uses by
@@ -1377,11 +1415,25 @@ export type RuntimeRoleGrantsPolicy = {
  * `forbiddenPrivileges`) to exercise the fail-closed guard, without mutating
  * shared module state.
  */
-export function defaultRuntimeRoleGrantsPolicy(): RuntimeRoleGrantsPolicy {
+export function defaultRuntimeRoleGrantsPolicy(
+  // Injectable so a test can plant a descriptor entry that collides with a
+  // central one; the real call site passes nothing.
+  declared: {
+    narrowed: Record<string, string[]>;
+    problems: string[];
+  } = collectDescriptorPrivileges()
+): RuntimeRoleGrantsPolicy {
   return {
     rlsFreeTables: RLS_FREE_TABLES,
     forbiddenPrivileges: GLOBAL_TABLE_FORBIDDEN_PRIVILEGES,
-    retiredTablePrivileges: RETIRED_TENANT_TABLE_PRIVILEGES
+    // Descriptor entries first, the central map spread LAST: the central entry
+    // wins on any key (the ceiling already refuses a duplicate; this is the
+    // second layer).
+    retiredTablePrivileges: {
+      ...declared.narrowed,
+      ...RETIRED_TENANT_TABLE_PRIVILEGES
+    },
+    descriptorProblems: declared.problems
   };
 }
 
@@ -1393,8 +1445,20 @@ export async function checkRuntimeRoleGrants(
   const rlsFreeTables = policy?.rlsFreeTables ?? RLS_FREE_TABLES;
   const forbiddenPrivileges =
     policy?.forbiddenPrivileges ?? GLOBAL_TABLE_FORBIDDEN_PRIVILEGES;
+  const defaults = defaultRuntimeRoleGrantsPolicy();
   const retiredTablePrivileges =
-    policy?.retiredTablePrivileges ?? RETIRED_TENANT_TABLE_PRIVILEGES;
+    policy?.retiredTablePrivileges ?? defaults.retiredTablePrivileges;
+  const descriptorProblems =
+    policy?.descriptorProblems ?? defaults.descriptorProblems ?? [];
+
+  if (descriptorProblems.length > 0) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `A module's expectedPrivileges declaration is invalid (a descriptor may only NARROW a FORCE-RLS table it owns, and never one a central matrix owns): ${descriptorProblems.join("; ")}.`
+    };
+  }
 
   try {
     if (!process.env.DATABASE_URL) {

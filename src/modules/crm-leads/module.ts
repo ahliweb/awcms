@@ -59,6 +59,19 @@ const LEAD_PERSON_NOTE =
  * off); with the deployment switch off the screens say so instead of failing.
  * Every route is default-deny.
  */
+/**
+ * Why every crm_leads table below is narrower than the default of all four verbs
+ * (ADR-0153 / `sql/342`, Issue #1166, moved from the central
+ * `RETIRED_TENANT_TABLE_PRIVILEGES` map by Issue #1471): NOT retired, the lead
+ * pipeline is actively written. DELETE is removed everywhere (a lead is
+ * soft-deleted or anonymised, a conversion is reversed, a merge rolled back,
+ * never removed by the runtime). UPDATE is ALSO removed from the immutable
+ * catalog (revisions, stages, edges) and the append-only touches and
+ * assignments; the triggers of sql/344 bind the owner as well.
+ */
+const CRM_LEADS_PRIVILEGE_REASON =
+  "ADR-0153 / sql/342 (Issue #1166). The lead pipeline is actively written but never deleted by the runtime: DELETE is removed everywhere, and UPDATE is also removed from the immutable catalog (revisions, stages, edges) and the append-only touches and assignments; the triggers of sql/344 bind the owner as well.";
+
 export const crmLeadsModule = defineModule({
   key: CRM_LEADS_MODULE_KEY,
   name: "CRM Leads",
@@ -198,6 +211,71 @@ export const crmLeadsModule = defineModule({
       path: "/admin/crm-leads/deleted",
       order: 89,
       requiredPermission: "crm_leads.leads.restore"
+    }
+  ],
+  // Issue #1471: the narrowed `awcms_app` privileges, moved verbatim from the
+  // central `RETIRED_TENANT_TABLE_PRIVILEGES` map. Compared exactly, both ways,
+  // by `security:readiness`.
+  expectedPrivileges: [
+    {
+      table: "awcms_crm_leads_settings",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_pipelines",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_pipeline_revisions",
+      appMay: ["SELECT", "INSERT"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_pipeline_stages",
+      appMay: ["SELECT", "INSERT"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_pipeline_transitions",
+      appMay: ["SELECT", "INSERT"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_leads",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_contact_points",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_source_touches",
+      appMay: ["SELECT", "INSERT"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_transitions",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_assignments",
+      appMay: ["SELECT", "INSERT"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_conversions",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_merges",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
     }
   ],
   // Issue #1467: reasoned refusals this module owns, moved verbatim from the

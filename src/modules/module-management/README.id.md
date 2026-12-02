@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ddccb1081c6d2ae120718d68f5827a05c3e7f640d2a330ca40d0e98f3dd88116 -->
+<!-- i18n-source-hash: sha256:706e572a9be5e58948e5cbc8f3a0bb33af3e28cd50837755ab307f3795f48dca -->
 
 # Module Management
 
@@ -151,6 +151,29 @@ reason }]`, tanpa menambah baris `await` di `invoke` pada
   entri pusat (`transaction_isolation`, `awcms.realtime_wake` yang tidak terikat
   modul) tetap pusat. Belum ada modul yang mendeklarasikannya. Tanpa deklarasi,
   hanya daftar pusat yang berlaku.
+
+  **Hak `awcms_app` yang dipersempit di deskriptor (Issue #1471, kontrak 4.19.0,
+  ditinjau keamanan).** Modul boleh mendeklarasikan `expectedPrivileges: [{ table,
+appMay, reason }]` untuk tabel tenant-scoped (FORCE RLS) miliknya yang hak
+  `awcms_app`-nya LEBIH SEDIKIT dari default empat verba, tanpa mengedit peta pusat
+  `RETIRED_TENANT_TABLE_PRIVILEGES` di `scripts/security-readiness.ts`.
+  `security:readiness` menggabungkan entri valid ke perbandingan yang sama terhadap
+  database termigrasi (himpunan tepat, dua arah, plus pemeriksaan
+  TRUNCATE/TRIGGER/REFERENCES dan tingkat-kolom) dan gagal tertutup pada entri tak
+  valid; `db:expected-privileges:check` memvalidasi tanpa database. Deklarasi
+  adalah EKSPEKTASI, bukan pemberian hak: hak tetap hanya datang dari migrasi, dan
+  tidak ada field untuk role selain `awcms_app`, sehingga `awcms_worker`, role
+  setup, dan semua job role-khusus tak terjangkau. Plafon pusat,
+  `scripts/lib/module-expected-privileges.ts`: tabel ada, ber-FORCE RLS, dan
+  disebut sumber modul itu sendiri; bukan RLS-free (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`
+  tetap pusat) dan bukan milik matriks pusat mana pun
+  (`RETIRED_TENANT_TABLE_PRIVILEGES`, `WORKER_ROLE_GRANTS`, matriks setup, dispatch,
+  dan credential-report): entri pusat selalu menang, dan juga di-spread terakhir
+  saat penggabungan; `appMay` himpunan tak kosong dari
+  SELECT/INSERT/UPDATE/DELETE yang LEBIH SEMPIT dari keempatnya; alasan nyata; satu
+  deklarasi per tabel. Sudah dipindah: `crm_leads` (12 tabel), peta gabungan
+  identik byte dengan sebelumnya; pin audit/ledger dan semua entri pusat lain tetap
+  pusat. Tanpa deklarasi, hanya matriks pusat yang berlaku.
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan
