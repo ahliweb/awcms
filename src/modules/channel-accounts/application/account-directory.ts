@@ -675,10 +675,13 @@ export async function writeAccountCredential(
   // it borrows its account's token. A token stored on it would be one the
   // worker's row policy hides (sql/348) and the dispatcher never reads, i.e. a
   // dead copy of a live secret.
+  // Issue #1157: nor does a Telegram CHANNEL; it borrows its authorising bot's
+  // token, and a token stored on it would never be read.
   if (
     !purpose ||
     (account.provider === "mailketing" &&
-      account.accountKind === "sender_identity")
+      account.accountKind === "sender_identity") ||
+    (account.provider === "telegram" && account.accountKind === "channel")
   ) {
     return { outcome: "refused", code: "CREDENTIAL_NOT_APPLICABLE" };
   }

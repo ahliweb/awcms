@@ -91,7 +91,7 @@ Guards: an endpoint's identity is immutable and a revoked endpoint is terminal (
 
 ## Out of scope (other issues)
 
-Channel publishing (#1157, in `social_publishing`), the cross-channel inbox (#1164, consumes the events), group activity and Telegram Business connections (not admitted, ADR-0152 section 7), broadcast, an admin screen.
+Channel publishing (#1157, in `social_publishing`, which also runs the bot's channel-rights verification, ADR-0180; this module only shares the Bot API URL builder and answer parser in `_shared/telegram-bot-api.ts`, and its own role, policies and tables are untouched by it), the cross-channel inbox (#1164, consumes the events), group activity and Telegram Business connections (not admitted, ADR-0152 section 7), broadcast, an admin screen.
 
 ## Open decisions (recorded, not guessed)
 
