@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](social-publishing.md)
 
-<!-- i18n-source-hash: sha256:5cfd6e4882dc77ca5355da7b7edd8c6d56d01a5dab1f2bd2796b70aa33c238cc -->
+<!-- i18n-source-hash: sha256:9d994ff664e24dfd9fa22db83b31c0daf68e2554b3632be163bf21bca4cb2da7 -->
 
 # Penerbitan sosial (`social_publishing`)
 
