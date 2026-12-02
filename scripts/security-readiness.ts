@@ -7083,7 +7083,7 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_principal_ensure",
   "awcms_principal_reach",
   "awcms_procurement_lifecycle_counter",
-  // sql/485 (Issue #1644): owns `awcms_end_own_sessions_everywhere`; column
+  // sql/485 (Issue #1644, re-created by sql/580): owns `awcms_end_own_sessions_everywhere`; column
   // grants on sessions/identities/tenant users/audit events, one cross-tenant
   // read policy on awcms_identities, nothing else.
   "awcms_session_containment",
