@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:ff302dfd1272639c582a01289cfd9913f19602b1515a87974d5fc50f60112f46 -->
+<!-- i18n-source-hash: sha256:5a60de0fe5378ac382db64547ffc1fb7e143b37bd4df7209d698a7fc7815dd32 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
