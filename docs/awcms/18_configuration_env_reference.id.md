@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:04eba5145e9d3525023837c74a791fc3a7a0c261c5840c5a1c45864af9810f11 -->
+<!-- i18n-source-hash: sha256:36690cf797febfa27da1aad0d443eb14dcef0c1004107a4597c64c237a589638 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -412,17 +412,18 @@ Direncanakan sebagai modul base reusable untuk password reset, system
 announcement, dan notifikasi workflow (mis. approval finance/procurement
 yang butuh persetujuan berjenjang) — provider-neutral.
 
-| Var                               | Wajib      | Default       | Sensitif | Fungsi                                                                                                                                                    |
-| --------------------------------- | ---------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EMAIL_ENABLED`                   | –          | `false`       | –        | Aktifkan modul email                                                                                                                                      |
-| `EMAIL_PROVIDER`                  | bila aktif | –             | –        | Adapter provider email (`log` untuk dev tanpa kredensial)                                                                                                 |
-| `EMAIL_FROM_ADDRESS`              | bila aktif | –             | –        | Alamat pengirim default                                                                                                                                   |
-| `EMAIL_FROM_NAME`                 | –          | `AWCMS`       | –        | Nama pengirim default                                                                                                                                     |
-| `EMAIL_SEND_TIMEOUT_MS`           | –          | `10000`       | –        | Timeout satu percobaan kirim (dispatcher)                                                                                                                 |
-| `EMAIL_SEND_MAX_RETRIES`          | –          | `5`           | –        | Batas percobaan retry sebelum `failed` final                                                                                                              |
-| `EMAIL_MAILKETING_API_VERSION`    | –          | `v1`          | –        | Versi API Mailketing: `v1` (bawaan) atau `v2` (opt-in, host tetap, token hanya di header; Issue #1159)                                                    |
-| `EMAIL_MAILKETING_V2_AUTH_SCHEME` | –          | `x-api-token` | –        | Header pembawa token Mailketing v2: `x-api-token` (bawaan; ada bukti live) atau `bearer`; nilai lain adalah galat konfigurasi (Issue #1159, ADR-0151 Q12) |
-| `EMAIL_MAILKETING_V2_VERIFIED`    | –          | kosong        | –        | Pengakuan tahap 2 untuk Mailketing v2; v2 produksi BELUM disetujui sampai pemeriksaan live selesai (hanya membungkam peringatan UNVERIFIED)               |
+| Var                                      | Wajib      | Default       | Sensitif | Fungsi                                                                                                                                                    |
+| ---------------------------------------- | ---------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_ENABLED`                          | –          | `false`       | –        | Aktifkan modul email                                                                                                                                      |
+| `EMAIL_PROVIDER`                         | bila aktif | –             | –        | Adapter provider email (`log` untuk dev tanpa kredensial)                                                                                                 |
+| `EMAIL_FROM_ADDRESS`                     | bila aktif | –             | –        | Alamat pengirim default                                                                                                                                   |
+| `EMAIL_FROM_NAME`                        | –          | `AWCMS`       | –        | Nama pengirim default                                                                                                                                     |
+| `EMAIL_SEND_TIMEOUT_MS`                  | –          | `10000`       | –        | Timeout satu percobaan kirim (dispatcher)                                                                                                                 |
+| `EMAIL_SEND_MAX_RETRIES`                 | –          | `5`           | –        | Batas percobaan retry sebelum `failed` final                                                                                                              |
+| `EMAIL_MAILKETING_API_VERSION`           | –          | `v1`          | –        | Versi API Mailketing: `v1` (bawaan) atau `v2` (opt-in, host tetap, token hanya di header; Issue #1159)                                                    |
+| `EMAIL_MAILKETING_V2_AUTH_SCHEME`        | –          | `x-api-token` | –        | Header pembawa token Mailketing v2: `x-api-token` (bawaan; ada bukti live) atau `bearer`; nilai lain adalah galat konfigurasi (Issue #1159, ADR-0151 Q12) |
+| `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –          | kosong        | –        | Opt-in: peringatkan bahwa Mailketing v1 usang selama v1 dipakai; tidak mengubah perilaku                                                                  |
+| `EMAIL_MAILKETING_V2_VERIFIED`           | –          | kosong        | –        | Pengakuan tahap 2 untuk Mailketing v2; v2 produksi BELUM disetujui sampai pemeriksaan live selesai (hanya membungkam peringatan UNVERIFIED)               |
 
 Akun Mailketing milik tenant dan pengirim terverifikasi (Issue #1160, ADR-0151
 bagian 2). Akun, token, dan identitas pengirim adalah catatan
