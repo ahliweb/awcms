@@ -72,6 +72,30 @@ Ported and adapted from the awcms-mini module-management module.
   anchor and on a cycle. Moved so far: `telegram_engagement`, `crm_follow_up`,
   `omnichannel_inbox`; the resulting order is unchanged.
 
+  **Environment on the descriptor (Issue #1466, contract 4.15.0).** A module may
+  declare `environment: { rules, exampleFragment, computedReads, jobScoped }` for
+  the variables it owns instead of editing `validate-env`'s central rules,
+  `.env.example`, `COMPUTED_ENV_READS` and `JOB_SCOPED`. `config:validate` applies
+  the declared rules after the central ones; `config:env:coverage:check` accepts
+  fragment names as documented and reads declared computed reads;
+  `jobs:env-allowlist` merges declared job scoping into the generated
+  `ops/awcms-jobs.env-*` files (byte-identical to before for what was moved).
+  The central ceiling, enforced by `jobs:env-allowlist:check` through
+  `scripts/lib/module-environment.ts`: a descriptor only ADDS or NARROWS. A rule
+  must be a new name, never `required`, and read by the module's own code; a
+  secret-looking name appears in a fragment only as a commented placeholder;
+  computed reads live in the module's own files and must still match the code;
+  job scoping can only narrow a secret the module itself reads to scripts that
+  exist, and cannot touch a name `JOB_SCOPED`/`WEB_ONLY`/`TOOLING_ONLY`/
+  `GLOBAL_SECRETS` already classify. The global forbidden list and the
+  dedicated-role job class stay central. Moved so far: `push_delivery`'s job
+  scoping (3 secrets) and two rules, `email`'s two sender DNS-evidence rules and
+  `social_publishing`'s two token-exchange rules (the Facebook switch and the
+  Meta app id). The dedicated-role logins (`EMAIL_SENDERS_VERIFY_DATABASE_URL`,
+  `SOCIAL_TOKEN_DATABASE_URL`), the platform process rules
+  (`APP_PROCESS_COUNT`, `APP_SHUTDOWN_TIMEOUT_MS`) and every cross-variable rule
+  stay in `scripts/lib/env-rules.ts` / `scripts/validate-env.ts`.
+
   Ported from awcms-micro's `domain/sidebar-menu.ts` **minus the per-tenant
   override layer** — its `sidebar_menu_types`/`sidebar_menu_items` tables and
   admin editor let a tenant reorder, hide, relabel and re-bucket entries. That

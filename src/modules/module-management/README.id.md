@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:173542db6f4eafec502b1ca86d6c3bdd8eb80d896a6aeedee3a1fe420be688ab -->
+<!-- i18n-source-hash: sha256:862c5f9e6c67c2415861ee0b18a0ed798be2d681e809cfbd3b7842b0a0146fac -->
 
 # Module Management
 
@@ -78,6 +78,31 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   dikenal, diri sendiri, atau kosong, dan pada siklus. Sudah dipindah:
   `telegram_engagement`, `crm_follow_up`, `omnichannel_inbox`; urutan hasilnya
   tidak berubah.
+
+  **Environment di deskriptor (Issue #1466, kontrak 4.15.0).** Modul boleh
+  mendeklarasikan `environment: { rules, exampleFragment, computedReads,
+jobScoped }` untuk variabel miliknya, tanpa mengedit aturan pusat
+  `validate-env`, `.env.example`, `COMPUTED_ENV_READS`, dan `JOB_SCOPED`.
+  `config:validate` menerapkan aturan deklarasi sesudah aturan pusat;
+  `config:env:coverage:check` menerima nama fragmen sebagai terdokumentasi dan
+  membaca computed read deklarasi; `jobs:env-allowlist` menggabungkan scoping job
+  deklarasi ke berkas `ops/awcms-jobs.env-*` ter-generate (identik byte untuk yang
+  dipindah). Plafon pusat, ditegakkan `jobs:env-allowlist:check` lewat
+  `scripts/lib/module-environment.ts`: deskriptor hanya MENAMBAH atau
+  MEMPERSEMPIT. Aturan harus nama baru, tidak pernah `required`, dan dibaca kode
+  modul itu sendiri; nama mirip-secret di fragmen hanya sebagai placeholder
+  ber-komentar; computed read berada di berkas modul sendiri dan harus tetap
+  cocok dengan kode; scoping job hanya boleh mempersempit secret yang dibaca
+  modul itu ke skrip yang ada, dan tidak boleh menyentuh nama yang sudah
+  diklasifikasi `JOB_SCOPED`/`WEB_ONLY`/`TOOLING_ONLY`/`GLOBAL_SECRETS`. Daftar
+  terlarang global dan kelas job peran-khusus tetap pusat. Sudah dipindah:
+  scoping job `push_delivery` (3 secret) dan dua aturan, dua aturan bukti DNS
+  sender milik `email`, dan dua aturan pertukaran token milik
+  `social_publishing` (saklar Facebook dan id aplikasi Meta). Login role-khusus
+  (`EMAIL_SENDERS_VERIFY_DATABASE_URL`, `SOCIAL_TOKEN_DATABASE_URL`), aturan
+  proses platform (`APP_PROCESS_COUNT`, `APP_SHUTDOWN_TIMEOUT_MS`), dan setiap
+  aturan lintas-variabel tetap di `scripts/lib/env-rules.ts` /
+  `scripts/validate-env.ts`.
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan
