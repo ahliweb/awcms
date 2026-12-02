@@ -393,7 +393,11 @@ suite("channel-account write-form access (Issue #1154)", () => {
   test("the capability form needs owner of THIS account, not the permission alone", async () => {
     if (!handlerReady) return;
 
-    const id = await seedDevice({ accessMode: "tenant_wide" });
+    // `assigned`: the mode in which the per-account kind is consulted at all.
+    // On a `tenant_wide` account "the permission alone decides" (README,
+    // "Access mode"), for the endpoint and therefore for the screen too: see
+    // the next test.
+    const id = await seedDevice({ accessMode: "assigned" });
     const owner = await seedUser(env.tenantId, "cap-owner", [READ, CONFIGURE]);
     const viewer = await seedUser(env.tenantId, "cap-viewer", [
       READ,
@@ -412,10 +416,34 @@ suite("channel-account write-form access (Issue #1154)", () => {
     expect(await writeFor(viewer.sessionHash, id)).toMatchObject({
       canConfigureCapabilities: false
     });
-    expect(await writeFor(bystander.sessionHash, id)).toMatchObject({
+    // Holds the permission but is no assignee of an `assigned` account: the
+    // account itself is invisible to them, so no write form is reached at all.
+    expect(await writeFor(bystander.sessionHash, id)).toBe("invisible");
+    // Owner of the account without the permission: no form either.
+    expect(await writeFor(keyless.sessionHash, id)).toMatchObject({
       canConfigureCapabilities: false
     });
-    // Owner of the account without the permission: no form either.
+  });
+
+  test("on a tenant_wide account the permission alone decides: the screen is exactly as generous as the endpoint, no more", async () => {
+    if (!handlerReady) return;
+
+    const id = await seedDevice({ accessMode: "tenant_wide" });
+    const viewer = await seedUser(env.tenantId, "wide-viewer", [
+      READ,
+      CONFIGURE
+    ]);
+    const keyless = await seedUser(env.tenantId, "wide-keyless", [READ]);
+
+    await assign(id, viewer.tenantUserId, "viewer");
+    await assign(id, keyless.tenantUserId, "owner");
+
+    // `loadAuthorizedAccount` (the endpoint's own gate) lets a tenant_wide
+    // account through whatever the assignment kind; the form follows it.
+    expect(await writeFor(viewer.sessionHash, id)).toMatchObject({
+      canConfigureCapabilities: true
+    });
+    // Still never without the permission, owner of the account or not.
     expect(await writeFor(keyless.sessionHash, id)).toMatchObject({
       canConfigureCapabilities: false
     });
@@ -470,6 +498,9 @@ suite("channel-account write-form access (Issue #1154)", () => {
     const tenantWide = await seedUser(env.tenantId, "scope-wide", [READ]);
 
     await assign(id, assigner.tenantUserId, "owner");
+    // The assigner must cover the scope too: a scope-confined account is
+    // invisible (404) to anyone who does not, assignment or not.
+    await holdScope(assigner.tenantUserId, office);
     await holdScope(inScope.tenantUserId, office);
     await holdScope(elsewhere.tenantUserId, other);
 
