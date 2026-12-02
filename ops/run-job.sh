@@ -110,7 +110,7 @@ esac
 # Source: OPERATOR_ONLY_TARGETS in scripts/jobs-env-allowlist.ts, where each
 # entry carries its reason. Do not edit between the markers; regenerate.
 case "$JOB" in
-  bench:booking | config:validate | database:capacity:check | database:pgbouncer:verify | jobs:env-allowlist:check | jobs:env-allowlist:generate | security:readiness | subject-data:coverage:check | telegram:webhook:register)
+  bench:booking | config:validate | database:capacity:check | database:pgbouncer:verify | db:expected-privileges:check | jobs:env-allowlist:check | jobs:env-allowlist:generate | security:readiness | subject-data:coverage:check | telegram:webhook:register)
     log "$JOB is an operator-only command and does not run in a job container; refusing" >&2
     log "  It needs variables the runner never copies (or is a CI/developer gate), so" >&2
     log "  it would run against a partial environment and print a misleading report." >&2
@@ -313,7 +313,7 @@ fi
 # Source: appConnectionTargets() in scripts/jobs-env-allowlist.ts, derived from each
 # target's import closure. Do not edit between the markers; regenerate.
 case "$JOB" in
-  blog:legacy:article-paths | blog:legacy:cutover:verify | blog:legacy:import | blog:legacy:redirects:import | changesets:policy:check | channel-accounts:oauth-state:sweep | channel-accounts:secrets:rekey | check:astro-frontmatter:check | check:astro-scripts:check | check:docs | check:docs:translation | ci:local | data-lifecycle:registry:check | db:expected-privileges:check | db:migrate | deps:audit:check | deps:freshness | deps:issues:sync | deps:license:check | deps:provider-changelog:check | docs:i18n:stamp | docs:i18n:stamp:check | email:templates:seed-defaults | entitlements:backfill | family:conformance:check | graph:artifacts:check | harness:hooks:check | hr-commission:intents:post | identity-access:permissions:backfill | identity:mfa-collisions:preflight | identity:principals:preflight | modules:table-writes:check | omnichannel-inbox:sla | ops:restore-drill | payroll:catalog-boundary:check | payroll:sql-boundary:check | release:verify | telegram:chat:rekey | version:check)
+  blog:legacy:article-paths | blog:legacy:cutover:verify | blog:legacy:import | blog:legacy:redirects:import | changesets:policy:check | channel-accounts:oauth-state:sweep | channel-accounts:secrets:rekey | check:astro-frontmatter:check | check:astro-scripts:check | check:docs | check:docs:translation | ci:local | data-lifecycle:registry:check | db:migrate | deps:audit:check | deps:freshness | deps:issues:sync | deps:license:check | deps:provider-changelog:check | docs:i18n:stamp | docs:i18n:stamp:check | email:templates:seed-defaults | entitlements:backfill | family:conformance:check | graph:artifacts:check | harness:hooks:check | hr-commission:intents:post | identity-access:permissions:backfill | identity:mfa-collisions:preflight | identity:principals:preflight | modules:table-writes:check | omnichannel-inbox:sla | ops:restore-drill | payroll:catalog-boundary:check | payroll:sql-boundary:check | release:verify | telegram:chat:rekey | version:check)
     WITHHOLD_DATABASE_URL=0
     ;;
   *)
