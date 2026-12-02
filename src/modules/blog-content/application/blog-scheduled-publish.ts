@@ -90,6 +90,7 @@ export type PublishDueScheduledPostsResult = {
 type DuePostRow = {
   id: string;
   slug: string;
+  locale: string;
   title: string;
   excerpt: string | null;
   content_json: Record<string, unknown>;
@@ -119,7 +120,7 @@ export async function publishDueScheduledPosts(
     tenantId,
     async (tx) => {
       const due = (await tx`
-        SELECT id, slug, title, excerpt, content_json, content_text,
+        SELECT id, slug, locale, title, excerpt, content_json, content_text,
                featured_media_id, seo_image_media_id, meta_description,
                body_portable_text, seo_title, canonical_url,
                author_tenant_user_id
@@ -367,6 +368,7 @@ export async function publishDueScheduledPosts(
                 articleId: post.id,
                 title: post.title,
                 slug: post.slug,
+                locale: post.locale,
                 excerpt: post.excerpt,
                 featuredMediaId: post.featured_media_id,
                 trigger: "scheduled_published"
