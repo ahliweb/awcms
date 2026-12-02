@@ -1,6 +1,8 @@
 /**
  * `security:readiness` pins for the "end all my sessions in every tenant"
- * function and its owner role (`sql/485`, Issue #1644).
+ * function and its owner role (`sql/485`, Issue #1644; the function was
+ * re-created by `sql/580`, Issue #1650, which added the inactivity check to
+ * its caller lookup and so changed its signature).
  *
  * The function writes into EVERY tenant the caller belongs to, so what it may
  * do is decided by three things this file compares EXACTLY, never by
@@ -14,15 +16,22 @@ import { createHash } from "node:crypto";
 
 export const SESSION_CONTAINMENT_ROLE = "awcms_session_containment";
 export const SESSION_CONTAINMENT_FUNCTION =
-  "awcms_end_own_sessions_everywhere(text,text)";
+  "awcms_end_own_sessions_everywhere(text,text,integer,integer)";
+/** The bare name: EVERY overload of it is judged, not only the reviewed one. */
+export const SESSION_CONTAINMENT_FUNCTION_NAME =
+  "awcms_end_own_sessions_everywhere";
 
-/** sha256 of `pg_proc.prosrc` as created by sql/485. A changed body is a new review. */
+/**
+ * sha256 of `pg_proc.prosrc` as created by sql/580. A changed body is a new
+ * review. The body carries the idle predicate of the caller lookup, so a body
+ * with it removed (or loosened) is a different hash and fails this pin.
+ */
 export const SESSION_CONTAINMENT_BODY_SHA256 =
-  "4f990d86a05ba3c81bbf53818310fd13a6c9e4a79f23e72a5f98bfbfc7d113d0";
+  "6cdff3dd4ff8921e875cf995afbc3ed2ed48b5efa62866da20cdf9e597ab7bed";
 
 type Privilege = "SELECT" | "INSERT" | "UPDATE";
 
-/** Every column privilege the owner role holds, exactly. Kept in step with sql/485. */
+/** Every column privilege the owner role holds, exactly. Kept in step with sql/485 + sql/580. */
 export const SESSION_CONTAINMENT_COLUMN_GRANTS: Record<
   string,
   Partial<Record<Privilege, string[]>>
@@ -30,10 +39,12 @@ export const SESSION_CONTAINMENT_COLUMN_GRANTS: Record<
   awcms_identities: { SELECT: ["id", "principal_id", "tenant_id"] },
   awcms_sessions: {
     SELECT: [
+      "assurance_level",
       "credential_epoch",
       "expires_at",
       "id",
       "identity_id",
+      "last_seen_at",
       "revoked_at",
       "tenant_id",
       "token_hash"
@@ -89,6 +100,24 @@ export async function pinSessionContainment(
     findings.push(`${role} must be NOLOGIN, NOSUPERUSER and NOBYPASSRLS`);
   }
 
+  // sql/580 changed the signature, so sql/485's (text, text) overload had to be
+  // dropped: left in place it would be a second entry point with no idle check
+  // that awcms_app could still call. ANY other function of this name fails.
+  const overloads = (await sql`
+    SELECT pg_get_function_identity_arguments(p.oid) AS args
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE p.proname = ${SESSION_CONTAINMENT_FUNCTION_NAME}
+      AND n.nspname = current_schema()
+      AND p.oid <> COALESCE(to_regprocedure(${SESSION_CONTAINMENT_FUNCTION}), 0::oid)
+  `) as { args: string }[];
+
+  for (const overload of overloads) {
+    findings.push(
+      `unreviewed overload ${SESSION_CONTAINMENT_FUNCTION_NAME}(${overload.args}) exists next to the reviewed ${SESSION_CONTAINMENT_FUNCTION}`
+    );
+  }
+
   const fns = (await sql`
     SELECT p.prosecdef AS definer, r.rolname AS owner, p.proconfig AS config,
            p.prosrc AS source,
@@ -133,7 +162,7 @@ export async function pinSessionContainment(
       );
     }
     if (sha256(fn.source) !== expectedHash) {
-      findings.push("function body differs from the reviewed sql/485 body");
+      findings.push("function body differs from the reviewed sql/580 body");
     }
     if (fn.default_acl || fn.public_execute) {
       findings.push("function is executable by PUBLIC");
