@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:675a1a8c814969254f45d46748d3aefc952cc5c0fdd72f4a863309f1a7aeb3d0 -->
+<!-- i18n-source-hash: sha256:00a18ecf1cd8a1aeefabe83c0343411894df4c588f0344af667d0bc14addd4c4 -->
 
 # AWCMS — Project State & Continuation
 
@@ -136,7 +136,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                                                  | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                                                  | `git rev-list --count v10.12.0..HEAD`                                                   |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                                            | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **316** (`sql/001`–`486`)                                                                                                           | `ls sql/`                                                                               |
+| Migrasi                            | **317** (`sql/001`–`486`)                                                                                                           | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0176** (`0000` = template; status ADR tertinggi: **Accepted**)                                                           | `ls docs/adr/`                                                                          |
 | Layar admin                        | **103** berkas `.astro` di `src/pages/admin/`; **2 dari 40** modul tanpa `navigation:` (`social-publishing`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **126** (75.247 baris) — soal typecheck lihat §6                                                                                    | `find src -name '*.astro'`                                                              |
@@ -3554,10 +3554,10 @@ initialization` sebelum merender apa pun. Ia lolos review, `bun run check`,
 
      Satu penyimpangan dari "resolve statusnya sekali di dalam kedua factory": MENGHILANGKAN
      deklarasinya berarti MENOLAK, dan rute yang harus tetap terjangkau menyatakan
-     `allowedWhileTenantSuspended: "<alasan>"`. Empat rute melakukannya, dengan satu aturan
+     `allowedWhileTenantSuspended: "<alasan>"`. Lima rute melakukannya, dengan satu aturan
      — tenant yang ditangguhkan masih boleh MELIHAT keadaan keamanannya sendiri dan masih
      boleh melakukan hal yang hanya MENGHAPUS aksesnya sendiri (melihat daftar sesi,
-     mengakhiri satu, mengakhiri semua, mencabut pendaftaran perangkat push). Penangguhan
+     mengakhiri satu, mengakhiri semua, mengakhiri semua di setiap tenant, mencabut pendaftaran perangkat push). Penangguhan
      yang menghalangi pelanggan mengakhiri sesi curian justru melindungi penyerangnya.
      `_shared/tenant-route.ts:247-301` dan `:342-379`;
      `auth/profile.ts:125`; `session-handoff/{issue,redeem}.ts`; `auth/password/change.ts:118`.

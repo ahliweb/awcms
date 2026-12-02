@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "1adbeaba9f2f378549df4a6fa30451fb3c0f9ea9686c979fb85688b4072a5fa4",
-  "contentSha256": "e94ff92e18643606117d69d9300ffbae9c85c0da5b7cc328c1a6623ca3f7e0c3",
+  "contractSha256": "11c4b704831270200d9ab294a5458e5df6d6eb2d28d5f9f238fb50b6b6aaa0a4",
+  "contentSha256": "77ac8a6ad9a7d8bf05056cea16cd1e3fe741b01203057ac333b1c3f2a895bfb8",
   "summary": {
-    "operations": 751,
-    "fixtures": 1810,
+    "operations": 752,
+    "fixtures": 1814,
     "declared": 21,
-    "generated": 1789,
+    "generated": 1793,
     "skipped": 4
   },
   "sharedResponses": {
@@ -3145,6 +3145,71 @@
         }
       },
       "operationId": "listOwnAuthSessions"
+    },
+    "POST /api/v1/auth/sessions/end-everywhere": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "revokedCount": 1
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "endOwnSessionsEverywhere",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "currentPassword": "example"
+        }
+      }
     },
     "POST /api/v1/auth/sessions/revoke-all": {
       "responses": {

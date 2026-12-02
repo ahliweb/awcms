@@ -134,7 +134,7 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 | Pending changesets (by bump type) | _run the command in the right-hand column_                                                                                           | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commits since the last release    | _run the command in the right-hand column_                                                                                           | `git rev-list --count v10.12.0..HEAD`                                                   |
 | Base modules                      | **40** (see the list in ARCHITECTURE.md)                                                                                             | `src/modules/index.ts`                                                                  |
-| Migrations                        | **316** (`sql/001`–`486`)                                                                                                            | `ls sql/`                                                                               |
+| Migrations                        | **317** (`sql/001`–`486`)                                                                                                            | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0176** (`0000` = template; highest ADR status: **Accepted**)                                                              | `ls docs/adr/`                                                                          |
 | Admin screens                     | **103** `.astro` files in `src/pages/admin/`; **2 of 40** modules without `navigation:` (`social-publishing`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | `.astro` files                    | **126** (75.247 lines) — on typechecking see §6                                                                                      | `find src -name '*.astro'`                                                              |
@@ -3380,9 +3380,9 @@ to the database.`
 
      One departure from "resolve the status once inside both factories": omitting the
      declaration REFUSES, and a route that must stay reachable states
-     `allowedWhileTenantSuspended: "<reason>"`. Four do, under one rule — a suspended
+     `allowedWhileTenantSuspended: "<reason>"`. Five do, under one rule — a suspended
      tenant may still SEE its own security state and may still do things that only ever
-     REMOVE its own access (list sessions, end one, end all, unregister a push device). A
+     REMOVE its own access (list sessions, end one, end all, end all in every tenant, unregister a push device). A
      suspension that stops a customer ending a stolen session is protecting the attacker.
      `_shared/tenant-route.ts:247-301` and `:342-379`;
      `auth/profile.ts:125`; `session-handoff/{issue,redeem}.ts`; `auth/password/change.ts:118`.

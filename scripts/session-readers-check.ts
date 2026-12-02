@@ -111,6 +111,11 @@ export const LIVE_SESSION_READERS: readonly SessionReaderEntry[] = [
       "Same hazard as the switch, across an organisation boundary: it turns a source-tenant session into access in a partner tenant."
   },
   {
+    file: "src/modules/identity-access/application/end-sessions-everywhere.ts",
+    reason:
+      "#1644: resolves the caller of 'end all my sessions in every tenant' from the token, and (without a principal link) revokes its other sessions here. A stale or idle session must not be the thing that signs the person out everywhere."
+  },
+  {
     file: "src/modules/identity-access/application/password-change.ts",
     reason:
       "Changing the password FROM a session. A session holding a credential that was already replaced elsewhere must not be the thing that replaces it again."

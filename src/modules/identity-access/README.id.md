@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7b9c3409596f508fd8d03ca6ae6796ffc779201d986966810f0e19afa0184fc8 -->
+<!-- i18n-source-hash: sha256:fcd333a3318ebf8cd14eececfd437312a5e2228b00729c79c42b8372d5954f26 -->
 
 # Identity & Access
 
@@ -100,6 +100,14 @@ Sebuah sesi berakhir setelah periode tanpa aktivitas, selain pada `expires_at` a
 - **Permintaan latar tidak dihitung.** Tick SSE (`tenant-route.ts`, `progress-sse-route.ts`) dan permintaan ber-header `x-awcms-background: 1` (dikirim klien polling admin; ditandai di `src/middleware.ts` lewat `withoutSessionActivity`, `application/session-activity.ts`) tetap diperiksa liveness-nya tetapi tidak menggeser `last_seen_at`; `resolveActiveSession` juga menerima `{ countsAsActivity: false }`.
 - **Penolakan idle distempel.** Bila lookup tidak menemukan apa pun, baris belum-dicabut dengan token itu yang menganggur menurut batas saat ini mendapat `revoked_at` (satu pernyataan `SKIP LOCKED` di transaksi permintaan), sehingga melonggarkan env kemudian tidak menghidupkannya kembali.
 - **Batasan.** Sesi yang tidak pernah dipakai lagi setelah menganggur tidak distempel, dan batas yang dilonggarkan akan menghidupkannya. Klien yang memegang sesi tanpa memakainya (misalnya BFF di antara kunjungan) mendapat `401` setelah batasnya dan harus masuk lagi.
+
+### Akhiri semua sesi saya di setiap tenant (#1644, S6 dari #1531)
+
+`POST /api/v1/auth/sessions/end-everywhere` mengakhiri setiap sesi hidup orang yang memanggil di **setiap tenant** tempat ia menjadi anggota, kecuali sesi pemanggil, tanpa mengubah kredensial. Swalayan (tanpa body, tanpa parameter yang bisa menyebut orang lain); `Idempotency-Key` wajib (pengulangan memutar ulang jawaban pertama); bila orangnya punya faktor kedua terdaftar, step-up segar diwajibkan (`403 STEP_UP_REQUIRED`, ADR-0058), dan tanpa faktor kedua `currentPassword` wajib dikirim dan diverifikasi (`verifyCurrentPassword`, pola enrolmen #1004). Token pemilihan tenant yang tertunda dibersihkan, dan `sql/485` hanya menerima pemanggil dengan sesi yang epoch-nya terkini. Jawabannya satu angka, `revokedCount`, lintas semua tenant: tidak ada id, nama, atau jumlah keanggotaan tenant yang sampai ke pemanggil, dan token tak dikenal maupun token tenant lain mendapat `401` yang sama.
+
+- `application/end-sessions-everywhere.ts`: menaikkan `awcms_principals.credential_epoch` (setiap sesi lain di setiap tenant ditolak sejak permintaan berikutnya), menstempel ulang sesi pemanggil, lalu memanggil `awcms_end_own_sessions_everywhere` (`sql/485`).
+- `sql/485`: SECURITY DEFINER, **terikat pada pemanggil** (principal diturunkan dari sesi hidup di tenant transaksi yang hash tokennya diberikan). Untuk setiap identity orang itu ia memindah `app.current_tenant_id` ke tenant tersebut (policy isolasi tenant yang sudah ada mengatur setiap tulis), menstempel `revoked_at` pada sesi hidup kecuali sesi pemanggil, dan menulis satu baris audit `identity_access` / `own_sessions.ended_everywhere` di sana (`revokedCount`, `initiatedHere`; tidak pernah dari mana asalnya), lalu memulihkan tenant pemanggil. Pemilik `awcms_session_containment`: NOLOGIN, tanpa anggota, hanya grant kolom, satu policy baca lintas-tenant yang ditinjau pada `awcms_identities (id, tenant_id, principal_id)`; EXECUTE hanya untuk `awcms_app`. Dipin oleh `security:readiness` (hash body, eksekutor, setelan, grant kolom, policy yang ditinjau, pemilik definer).
+- **Keputusan terbuka:** sesi pemanggil dipertahankan (seperti `revoke-all`; `POST /auth/logout` mengakhirinya); orang tanpa faktor kedua melakukan re-autentikasi dengan kata sandi. Cek idle di dalam `sql/485` menunggu `last_seen_at` (#1642). Belum ada tombol di layar admin.
 
 ## RBAC/ABAC
 

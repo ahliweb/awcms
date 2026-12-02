@@ -3848,6 +3848,87 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/auth/sessions/end-everywhere:
+    post:
+      operationId: endOwnSessionsEverywhere
+      tags:
+        - Identity & Access
+      summary: End every session of the caller in every tenant, except this one (self-service, no permission).
+      description: >-
+        Issue #1644. Ends every live session of the calling person in every
+        tenant they belong to, except the session making the request, without
+        changing the credential: the person's credential epoch is advanced (so
+        every other session is refused from its next request in every tenant),
+        the calling session is re-stamped, and in each tenant the ended sessions
+        are stamped revoked and one `identity_access` /
+        `own_sessions.ended_everywhere` audit entry is written (counts only).
+
+        Self-service: the subject is the session bearer and the route takes no
+        parameter that could name anybody else. When the caller has an enrolled
+        second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED`
+        otherwise; ADR-0058); without one, `currentPassword` must be sent and is
+        verified (`400 PASSWORD_REQUIRED` / `400 INVALID_CREDENTIALS`, `429`
+        when locked, `403 REAUTHENTICATION_REQUIRED` for a session with no
+        password to present). Pending tenant-selection tokens are cleared. `Idempotency-Key` is required; a
+        repeat with the same key replays the first answer. The response is one
+        count across all tenants: no tenant id, name or number of memberships
+        is returned.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  description: Required when the caller has no enrolled second factor.
+      responses:
+        "200":
+          description: How many sessions were ended across every tenant. Zero means there were none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    type: object
+                    required: [revokedCount]
+                    properties:
+                      revokedCount:
+                        type: integer
+                        minimum: 0
+                  meta:
+                    $ref: "#/components/schemas/ApiMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The Idempotency-Key was already used with a different request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Too many revocation requests from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/sessions/{id}:
     delete:
       operationId: revokeOwnAuthSession

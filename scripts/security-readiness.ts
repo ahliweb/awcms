@@ -2222,6 +2222,11 @@ import {
   probeEmailSendersVerifyRole,
   type PinnedEmailVerifyPolicy
 } from "./lib/email-senders-verify-readiness";
+import {
+  pinSessionContainment,
+  SESSION_CONTAINMENT_FUNCTION,
+  SESSION_CONTAINMENT_ROLE
+} from "./lib/session-containment-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -7078,6 +7083,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_principal_ensure",
   "awcms_principal_reach",
   "awcms_procurement_lifecycle_counter",
+  // sql/485 (Issue #1644): owns `awcms_end_own_sessions_everywhere`; column
+  // grants on sessions/identities/tenant users/audit events, one cross-tenant
+  // read policy on awcms_identities, nothing else.
+  "awcms_session_containment",
   // sql/386 (Issue #1145, ADR-0157 L8): owns the two source re-check functions
   // of the social dispatcher; column SELECT on the posts and media columns
   // their bodies read, nothing else.
@@ -10012,6 +10021,44 @@ export async function checkTelegramEngagementDispatchRole(options?: {
 }
 
 /**
+ * Issue #1644 / sql/485 — the "end all my sessions in every tenant" function
+ * writes into every tenant the caller belongs to. Its body (by hash), who may
+ * execute it, and exactly what its owner role may touch are pinned in
+ * `scripts/lib/session-containment-readiness.ts`.
+ */
+export async function checkSessionContainmentFunction(options?: {
+  bodyHash?: string;
+}): Promise<SecurityCheckResult> {
+  const name =
+    "End-everywhere function is the reviewed body, executable only by awcms_app, owned by a column-granted role";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinSessionContainment(getDatabaseClient(), options);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${SESSION_CONTAINMENT_FUNCTION} is SECURITY DEFINER with the reviewed body and search_path, executable only by awcms_app, owned by ${SESSION_CONTAINMENT_ROLE} holding exactly its pinned column grants.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify ${SESSION_CONTAINMENT_FUNCTION}: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The sender-verify job's role (`sql/460`, `sql/461`; Issue #1479, ADR-0162 O1,
  * owner decision K19.1): no table-level privilege, exactly the pinned column
  * grants, exactly the pinned RESTRICTIVE policies (its view of
@@ -10628,6 +10675,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWorkerCredentialColumnsUnreadable(),
     await checkTelegramEngagementDispatchRole(),
     await checkEmailSendersVerifyRole(),
+    await checkSessionContainmentFunction(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),

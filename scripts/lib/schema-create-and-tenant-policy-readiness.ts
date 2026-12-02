@@ -268,6 +268,15 @@ export const REVIEWED_PERMISSIVE_POLICIES: readonly ReviewedPermissivePolicy[] =
       "r",
       "awcms_principal_reach"
     ),
+    // sql/485 (Issue #1644): the owner of the "end all my sessions in every
+    // tenant" function finds the caller's identities in other tenants. Only
+    // the pinned function body can act as this role.
+    REVIEWED_NARROW(
+      "awcms_identities",
+      "awcms_identities_session_containment_read",
+      "r",
+      "awcms_session_containment"
+    ),
     REVIEWED_NARROW(
       "awcms_partner_managed_tenants",
       "awcms_partner_managed_tenants_partner_read",
