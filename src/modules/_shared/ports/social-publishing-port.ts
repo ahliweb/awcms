@@ -42,6 +42,13 @@ export type ArticlePublishedEventInput = {
   articleId: string;
   title: string;
   slug: string;
+  /**
+   * The article's own locale (#1713). Optional so existing callers compile;
+   * absent or unsupported leaves the link bare and the ADR-0098 307 decides.
+   * It is the article's locale, not a request's: the publish may run from a
+   * scheduled job with no request, and the link must be the same either way.
+   */
+  locale?: string | null;
   excerpt: string | null;
   featuredMediaId: string | null;
   trigger: SocialPublishingTriggerEvent;
