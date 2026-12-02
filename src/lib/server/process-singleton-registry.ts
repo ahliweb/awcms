@@ -332,6 +332,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each authorization compares the entry with the tenant's policy version in the database (exact, one cheap query, #1482 / PR #1487, owner decision K19.19); a change on another process is honoured on the very next request. The 5-minute max age is only the backstop.",
     "Setiap otorisasi membandingkan entri dengan versi kebijakan tenant di database (tepat, satu query murah, #1482 / PR #1487, keputusan pemilik K19.19); perubahan di proses lain dihormati pada request berikutnya. Usia maks 5 menit hanyalah cadangan."
   ),
+  "src/modules/identity-access/application/session-idle-policy.ts#warned": pure(
+    "Warn-once memo of out-of-bounds idle-timeout env values; the effect is one notice per process. The clamped value itself is derived from the env, identical in every process.",
+    "Memo peringatan-sekali nilai env batas-diam yang di luar rentang; efeknya satu pemberitahuan per proses. Nilai yang dijepit diturunkan dari env, sama di setiap proses."
+  ),
   "src/modules/identity-access/domain/mfa-required-permissions.ts#cached": pure(
     "Derived from module descriptors, build-time constant.",
     "Diturunkan dari descriptor modul, konstan waktu-build."

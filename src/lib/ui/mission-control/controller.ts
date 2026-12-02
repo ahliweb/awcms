@@ -714,7 +714,8 @@ export function startMissionControl(): void {
     const timer = window.setTimeout(() => abort.abort(), 10_000);
     try {
       const response = await fetch(MISSION_CONTROL_SCENE_API, {
-        headers: { accept: "application/json" },
+        // #1642: automatic poll, not the person's activity.
+        headers: { accept: "application/json", "x-awcms-background": "1" },
         credentials: "same-origin",
         signal: abort.signal
       });

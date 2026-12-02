@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:370bd69c74bd3669089f523844348dfb93ed9eb6a295e22ac1a24eb3e3e560a9 -->
+<!-- i18n-source-hash: sha256:4e38d079fad60d59e8c32bfd1cb19a5e43c3c2154ee652df70b624738da5f578 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -226,6 +226,8 @@ horizontal.
 | Var                                         | Wajib          | Default                                  | Sensitif | Fungsi                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------- | -------------- | ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `AUTH_SESSION_TTL_MIN`                      | –              | `120`                                    | –        | Umur sesi (token opaque, disimpan sebagai `token_hash` — bukan JWT)                                                                                                                                                                                                                                                                                                                        |
+| `AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN`        | –              | `60`                                     | –        | Batas inaktivitas sesi `aal2`, dalam menit (#1642). Rentang yang diizinkan 5–60 (plafonnya angka AAL2 NIST SP 800-63B-4); nilai di luar rentang menggagalkan `config:validate` dan jatuh ke default saat runtime. Ditegakkan dari database di setiap permintaan; stempel aktivitas (`awcms_sessions.last_seen_at`, sql/484) ditulis ulang paling sering sekali per menit.                  |
+| `AUTH_SESSION_IDLE_TIMEOUT_AAL1_MIN`        | –              | `720`                                    | –        | Batas inaktivitas sesi `aal1`, dalam menit (#1642). Rentang yang diizinkan 5–1440; validasi dan penegakannya sama dengan nilai `aal2`. Hanya berlaku bila `AUTH_SESSION_TTL_MIN` lebih panjang darinya.                                                                                                                                                                                    |
 | `AUTH_COOKIE_SECURE`                        | Ya (produksi)  | –                                        | –        | Runtime memasang atribut `Secure` cookie sesi **hanya** bila nilainya persis `"true"` — variabel yang **tidak diset berarti cookie TANPA `Secure`**, itulah alasan aturannya dibalik: `config:validate` di produksi menolak nilai apa pun selain `"true"`, termasuk keadaan tidak diset (gagal-tertutup, `scripts/validate-env.ts`; keadaan-absen digerbangi `tests/validate-env.test.ts`) |
 | `AUTH_LOGIN_MAX_ATTEMPTS`                   | –              | `5`                                      | –        | Lockout login — **per principal**, satu penghitung per manusia lintas seluruh tenant (ADR-0086)                                                                                                                                                                                                                                                                                            |
 | `AUTH_REAUTH_MAX_FAILURES_PER_SESSION`      | –              | `3`                                      | –        | Kata sandi saat ini yang salah yang boleh diajukan satu SESI ke pemeriksaan re-autentikasi (ganti kata sandi, enrolmen MFA) sebelum sesi itu dicabut dan credential epoch orangnya dinaikkan (#1641). Rentang 1–10; di luar rentang menggagalkan `config:validate` dan jatuh ke default saat runtime. Terpisah dari lockout login.                                                         |
@@ -525,6 +527,8 @@ DATABASE_PGBOUNCER=false
 
 # Auth
 AUTH_SESSION_TTL_MIN=120
+AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN=60
+AUTH_SESSION_IDLE_TIMEOUT_AAL1_MIN=720
 AUTH_COOKIE_SECURE=true
 AUTH_LOGIN_MAX_ATTEMPTS=5
 AUTH_REAUTH_MAX_FAILURES_PER_SESSION=3

@@ -1,3 +1,4 @@
+import { withoutSessionActivity } from "../identity-access/application/session-activity";
 import type { APIContext, APIRoute, AstroCookies } from "astro";
 
 import { resolveClientIp } from "../../lib/security/rate-limit";
@@ -663,7 +664,9 @@ export function defineSseTenantRoute<TSnapshot>(
      * how a scope filter computed for one set of rows gets applied to a
      * different set.
      */
-    const authorizeAndRead = async (): Promise<SseTickOutcome<TSnapshot>> => {
+    const authorizeAndReadTick = async (): Promise<
+      SseTickOutcome<TSnapshot>
+    > => {
       try {
         // `withTenant` — not `withTenantOrThrow` — RETURNS a `Response` when
         // the pool or the circuit breaker refuses, rather than throwing. The
@@ -712,6 +715,8 @@ export function defineSseTenantRoute<TSnapshot>(
         return { state: "error" };
       }
     };
+    // #1642 — a tick re-checks liveness but is not the person's activity.
+    const authorizeAndRead = () => withoutSessionActivity(authorizeAndReadTick);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({

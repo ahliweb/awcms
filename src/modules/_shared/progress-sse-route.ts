@@ -1,3 +1,4 @@
+import { withoutSessionActivity } from "../identity-access/application/session-activity";
 import type { APIRoute } from "astro";
 
 import { hashSessionToken } from "../../lib/auth/session-token";
@@ -574,77 +575,80 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
       wokenByHint = false;
 
       try {
-        const outcome = await withTenant<ProgressTickOutcome>(
-          sql,
-          tenantId,
-          async (tx) => {
-            const now = new Date();
-            const auth = await authorizeInTransaction(
-              tx,
-              tenantId,
-              tokenHash,
-              now,
-              topic.authorize,
-              { clientIp }
-            );
-            const context: ProgressTopicContext | null = auth.allowed
-              ? {
-                  tx,
-                  tenantId,
-                  auth,
-                  tokenHash,
-                  request: perTickRequest(request),
-                  clientAddress,
-                  now
-                }
-              : null;
-            const resource = context
-              ? await topic.resolveResource(context, resourceId)
-              : null;
-
-            if (!context || resource === null) {
-              const status = auth.allowed ? 403 : auth.denied.status;
-
-              // ADR-0154 section 8: a denial by revocation is security-relevant,
-              // so it is audited (an ordinary open is not). Same transaction:
-              // the audit row and the decision it records commit together.
-              await recordAuditEvent(tx, {
+        // #1642 — a tick re-checks liveness but is not the person's activity.
+        const outcome = await withoutSessionActivity(() => {
+          return withTenant<ProgressTickOutcome>(
+            sql,
+            tenantId,
+            async (tx) => {
+              const now = new Date();
+              const auth = await authorizeInTransaction(
+                tx,
                 tenantId,
-                actorTenantUserId: actorKey,
-                moduleKey: topic.moduleKey,
-                action: "realtime_stream.revoked",
-                resourceType: "realtime_stream",
+                tokenHash,
+                now,
+                topic.authorize,
+                { clientIp }
+              );
+              const context: ProgressTopicContext | null = auth.allowed
+                ? {
+                    tx,
+                    tenantId,
+                    auth,
+                    tokenHash,
+                    request: perTickRequest(request),
+                    clientAddress,
+                    now
+                  }
+                : null;
+              const resource = context
+                ? await topic.resolveResource(context, resourceId)
+                : null;
+
+              if (!context || resource === null) {
+                const status = auth.allowed ? 403 : auth.denied.status;
+
+                // ADR-0154 section 8: a denial by revocation is security-relevant,
+                // so it is audited (an ordinary open is not). Same transaction:
+                // the audit row and the decision it records commit together.
+                await recordAuditEvent(tx, {
+                  tenantId,
+                  actorTenantUserId: actorKey,
+                  moduleKey: topic.moduleKey,
+                  action: "realtime_stream.revoked",
+                  resourceType: "realtime_stream",
+                  resourceId,
+                  severity: "warning",
+                  message: "Realtime progress stream ended: access revoked.",
+                  attributes: { topic: topic.topic, status }
+                });
+
+                return { state: "denied", status };
+              }
+
+              const next = await readProgressEvents(
+                topic,
+                context,
+                resource,
                 resourceId,
-                severity: "warning",
-                message: "Realtime progress stream ended: access revoked.",
-                attributes: { topic: topic.topic, status }
-              });
+                state,
+                { maxChanges, force: false, validateCursor: false }
+              );
 
-              return { state: "denied", status };
+              state = next.state;
+
+              return { state: "ok", events: next.events };
+            },
+            // Audit M-2b: ticks have their OWN small work class, so hundreds of
+            // open streams can never take the slots of interactive requests. A
+            // full queue returns the 503 `Response` below and ends the stream
+            // with `stream-error` (load shedding, ADR-0154 section 5).
+            {
+              workClass: "realtime_stream",
+              queueTimeoutMs: config.queueTimeoutMs
             }
-
-            const next = await readProgressEvents(
-              topic,
-              context,
-              resource,
-              resourceId,
-              state,
-              { maxChanges, force: false, validateCursor: false }
-            );
-
-            state = next.state;
-
-            return { state: "ok", events: next.events };
-          },
-          // Audit M-2b: ticks have their OWN small work class, so hundreds of
-          // open streams can never take the slots of interactive requests. A
-          // full queue returns the 503 `Response` below and ends the stream
-          // with `stream-error` (load shedding, ADR-0154 section 5).
-          {
-            workClass: "realtime_stream",
-            queueTimeoutMs: config.queueTimeoutMs
-          }
-        );
+          );
+        });
 
         // `withTenant` RETURNS the 503 `Response` when the pool or breaker
         // refuses: load shedding ends the stream, no per-connection retry.

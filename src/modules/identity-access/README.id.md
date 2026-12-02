@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:91ec565044c9df8405a1a17437ecfe9da59a9e20cbf80bfbc5c4db25094dfac6 -->
+<!-- i18n-source-hash: sha256:7b9c3409596f508fd8d03ca6ae6796ffc779201d986966810f0e19afa0184fc8 -->
 
 # Identity & Access
 
@@ -90,6 +90,16 @@ Pembagian layer login: `domain/login-policy.ts` murni fungsi keputusan (`evaluat
 - **Anti-enumerasi** — identifier tak dikenal tetap membayar satu argon2id verify melawan dummy hash konstan (menghapus oracle timing ~75 ms vs ~0 ms), dan deny reason `locked` menjawab persis sama dengan `invalid_credentials`. `tenant_inactive` sengaja tetap dibedakan (tenant disebut caller di header, jadi tidak membocorkan identity mana yang ada).
 - **Ambang env** — dibaca lewat `parsePositiveIntEnv`: nilai non-numerik/nol/negatif jatuh ke default disertai `log("warning", ...)`, bukan `NaN` yang membuat `failedLoginCount >= NaN` selalu false dan mematikan lockout secara diam-diam.
 - **Env baru** — `TRUSTED_PROXY_ENABLED` (default `false`): `X-Forwarded-For` hanya dipercaya sebagai kunci rate limit bila di-set `true`; selain itu `clientAddress` yang dipakai, supaya penyerang pada topologi terekspos-langsung tak bisa memalsukan header per request untuk selalu dapat bucket baru. `TRUSTED_PROXY_HOP_COUNT` (default `1`) menentukan entri mana yang dibaca: dihitung **dari kanan** sejauh angka itu, karena entri di kiri hop tepercaya Anda ditulis oleh sesuatu yang tidak Anda kendalikan (#438) — sebelumnya entri paling kiri yang dibaca, dan di belakang proxy yang MENAMBAH (bukan menimpa) header itu penyerang bisa memilih bucket-nya sendiri kembali. `AUTH_IP_HASH_SECRET` (opsional) meng-key HMAC `ipHash`; bila kosong/placeholder, kunci acak per proses dipakai (tetap non-reversible, tapi `ipHash` tak bisa dibandingkan lintas restart/instance) dan satu warning ditulis.
+
+### Batas inaktivitas sesi (#1642, S4 dari #1531)
+
+Sebuah sesi berakhir setelah periode tanpa aktivitas, selain pada `expires_at` absolutnya. Batasnya bergantung pada `assurance_level` sesi: **60 menit pada `aal2`** (angka AAL2 NIST SP 800-63B-4) dan **720 menit pada `aal1`**, dapat dikonfigurasi lewat `AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN` (5–60) dan `AUTH_SESSION_IDLE_TIMEOUT_AAL1_MIN` (5–1440) — `application/session-idle-policy.ts`. Nilai di luar rentangnya menggagalkan `bun run config:validate` dan jatuh ke default saat runtime (tidak pernah ke "tanpa batas").
+
+- **Ditegakkan dari database di setiap permintaan.** Pemeriksaannya ada di fragmen bersama `sessionCredentialCurrent` yang sudah disematkan setiap pembaca sesi hidup (digerbangi `identity:session-readers:check`), sehingga autentikasi, SSR, daftar sesi sendiri, daftar sesi admin, introspeksi, step-up, pindah tenant, handoff, dan penebusan terdelegasi menolak sesi menganggur dengan cara yang sama. Assurance level selain `aal1` mendapat batas `aal2` yang lebih ketat. Tidak ada cache.
+- **Stempel aktivitas bergeser.** `awcms_sessions.last_seen_at` (`sql/484`, `NOT NULL DEFAULT now()`, sehingga baris yang hidup saat deploy memulai jam menganggurnya pada instan migrasi) ditulis ulang oleh `resolveActiveSession` paling sering sekali per menit, dengan jam database di kedua sisi, lewat `FOR UPDATE SKIP LOCKED` sehingga sebuah permintaan tidak pernah mengantre di belakang permintaan lain dari sesi yang sama.
+- **Permintaan latar tidak dihitung.** Tick SSE (`tenant-route.ts`, `progress-sse-route.ts`) dan permintaan ber-header `x-awcms-background: 1` (dikirim klien polling admin; ditandai di `src/middleware.ts` lewat `withoutSessionActivity`, `application/session-activity.ts`) tetap diperiksa liveness-nya tetapi tidak menggeser `last_seen_at`; `resolveActiveSession` juga menerima `{ countsAsActivity: false }`.
+- **Penolakan idle distempel.** Bila lookup tidak menemukan apa pun, baris belum-dicabut dengan token itu yang menganggur menurut batas saat ini mendapat `revoked_at` (satu pernyataan `SKIP LOCKED` di transaksi permintaan), sehingga melonggarkan env kemudian tidak menghidupkannya kembali.
+- **Batasan.** Sesi yang tidak pernah dipakai lagi setelah menganggur tidak distempel, dan batas yang dilonggarkan akan menghidupkannya. Klien yang memegang sesi tanpa memakainya (misalnya BFF di antara kunjungan) mendapat `401` setelah batasnya dan harus masuk lagi.
 
 ## RBAC/ABAC
 

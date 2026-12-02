@@ -206,7 +206,8 @@ export function mountDeliveryProgress(root: HTMLElement): () => void {
     try {
       const response = await fetch(snapshotUrl, {
         credentials: "same-origin",
-        headers: { accept: "application/json" }
+        // #1642: automatic refresh, not the person's activity.
+        headers: { accept: "application/json", "x-awcms-background": "1" }
       });
 
       if (

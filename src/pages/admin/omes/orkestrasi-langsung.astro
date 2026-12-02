@@ -450,7 +450,8 @@ function formatTimestamp(value: string | null): string {
     if (!activityList || document.hidden) return;
     try {
       const response = await fetch("/api/v1/omes/hermes-orchestration/events", {
-        headers: { accept: "application/json" }
+        // #1642: automatic poll, not the person's activity.
+        headers: { accept: "application/json", "x-awcms-background": "1" }
       });
       if (!response.ok) {
         connectivity.show(
