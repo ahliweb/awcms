@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](realtime-progress-streams.md)
 
-<!-- i18n-source-hash: sha256:af9989b529f5e73655e76f3882ebf62739725935b15188cdc31461d160d72153 -->
+<!-- i18n-source-hash: sha256:b7dfb518819d61f4f231fa88596151548063ba53db5b3a4cd446e90413d04d78 -->
 
 # Stream progres real-time — operasional
 

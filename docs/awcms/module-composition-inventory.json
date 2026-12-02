@@ -689,7 +689,7 @@
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": ["telegram_delivery"],
       "capabilitiesConsumed": [],
-      "permissionCount": 6,
+      "permissionCount": 7,
       "navigationCount": 1,
       "jobCount": 3,
       "hasHealthCheck": false,
