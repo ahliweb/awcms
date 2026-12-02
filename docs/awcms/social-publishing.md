@@ -79,6 +79,8 @@ A database trigger enforces: the snapshot and identity never change; `published`
 
 `SOCIAL_PUBLISHING_ENABLED` (off by default). It needs `CHANNEL_ACCOUNTS_ENABLED=true` and `SOCIAL_PUBLISHING_DATABASE_URL` as a login distinct from the app and worker ones (`config:validate` refuses the combination otherwise), and `CHANNEL_SECRETS_ENCRYPTION_KEYS` for the dispatcher. `SOCIAL_PUBLISHING_FACEBOOK_ENABLED` (off by default, needs the module switch) registers the Facebook Pages connector and composes the credential path. `APP_URL` must be `https` for an article event to carry a link; otherwise the event is recorded as a refused publication (`LINK_INVALID`).
 
+The token-exchange job (ADR-0174 slice S2): `SOCIAL_TOKEN_DATABASE_URL` is the login of the role `awcms_social_token` (job-scoped, no fallback; unset makes the job a no-op), distinct from every other login including the dispatcher's (`config:validate` refuses a shared user). `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED` (off by default, refused unless `APP_ENV` is explicitly `development` or `test`, until Meta app review, ADR-0174 Q10) composes the Facebook exchange with the public `SOCIAL_META_APP_ID` and the job-only `SOCIAL_META_APP_SECRET`, which `config:validate` refuses in the application environment and the dispatcher refuses in its own (Q5, Q6). Details: `src/modules/channel-accounts/README.md`, "The token-exchange job".
+
 ## 8. Acceptance matrix (issue #1145) and its tests
 
 | Acceptance                                                | Test                                                                                                                      |

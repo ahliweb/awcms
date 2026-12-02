@@ -37,6 +37,7 @@
  */
 import {
   assertConnectedAsSocialDispatchRole,
+  assertNoMintingAuthority,
   assertNoSharedLogins,
   getSocialPublishingDispatchDatabaseClient
 } from "../src/lib/database/social-publishing-dispatch-client";
@@ -94,6 +95,7 @@ export function composePublishCredentialPort(
 async function openDispatchConnection(): Promise<Bun.SQL | null> {
   try {
     assertNoSharedLogins();
+    assertNoMintingAuthority();
 
     const connection = getSocialPublishingDispatchDatabaseClient();
 

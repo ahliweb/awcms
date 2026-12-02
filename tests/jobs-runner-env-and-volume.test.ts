@@ -47,6 +47,8 @@ const DEDICATED_ROLE_JOBS = new Set([
   "email:senders:verify",
   "payroll:catalog-boundary:job",
   "social-publishing:dispatch",
+  // ADR-0174 slice S2: the token exchange runs as awcms_social_token.
+  "social-publishing:token-exchange",
   "telegram-engagement:dispatch"
 ]);
 

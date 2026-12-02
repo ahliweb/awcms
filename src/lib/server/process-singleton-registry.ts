@@ -92,6 +92,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
+  "src/lib/database/social-token-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
   "src/lib/database/telegram-engagement-dispatch-client.ts#client": pure(
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."

@@ -550,6 +550,22 @@ const RULES: readonly Rule[] = [
   // Advisory SPF/DKIM/DMARC evidence of tenant senders (Issue #1479).
   { name: "EMAIL_SENDER_DNS_EVIDENCE_ENABLED", required: false, type: "bool" },
   { name: "EMAIL_SENDER_DKIM_SELECTORS", required: false, type: "string" },
+  // ADR-0174 slice S2: the token-exchange job's own login (role
+  // awcms_social_token) and the Facebook exchange switch (default off, refused
+  // in production until Meta app review, Q10). The Meta app id is public; the
+  // app SECRET is deliberately not a rule here: config:validate refuses it in
+  // this (the web application's) environment, see below.
+  {
+    name: "SOCIAL_TOKEN_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
+  {
+    name: "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED",
+    required: false,
+    type: "bool"
+  },
+  { name: "SOCIAL_META_APP_ID", required: false, type: "string" },
   // The scheduled payroll catalog check (Issue #1095). Read by the job only.
   {
     name: "PAYROLL_CATALOG_AUDIT_DATABASE_URL",
@@ -1238,6 +1254,109 @@ export function socialDispatchLoginProblems(env: EnvBag): string[] {
 }
 
 /**
+ * ADR-0174 slice S2: the token-exchange job's login must be its OWN role
+ * (awcms_social_token): not a shared login, and not the publish dispatcher's
+ * either, so minting and publishing-decrypt authority never share a principal
+ * (ADR-0174 "separation of authority"). No value is echoed.
+ */
+export function socialTokenLoginProblems(env: EnvBag): string[] {
+  const problems = dedicatedLoginProblems(
+    env,
+    "SOCIAL_TOKEN_DATABASE_URL",
+    "SOCIAL_TOKEN_DATABASE_URL harus berupa URL postgres dengan user (role awcms_social_token, sql/479 dan sql/482); job pertukaran token tidak pernah jatuh balik ke login lain.",
+    (name) =>
+      `SOCIAL_TOKEN_DATABASE_URL memakai user yang sama dengan ${name}; job pertukaran token wajib login sebagai role-nya sendiri (awcms_social_token).`
+  );
+  const userOf = (variable: string): string | null => {
+    try {
+      return (
+        decodeURIComponent(new URL((env[variable] ?? "").trim()).username) ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  };
+  const tokenUser = userOf("SOCIAL_TOKEN_DATABASE_URL");
+
+  if (
+    tokenUser !== null &&
+    tokenUser === userOf("SOCIAL_PUBLISHING_DATABASE_URL")
+  ) {
+    problems.push(
+      "SOCIAL_TOKEN_DATABASE_URL memakai user yang sama dengan SOCIAL_PUBLISHING_DATABASE_URL; otoritas mencetak token dan otoritas membaca token untuk menerbitkan tidak boleh berada di satu role (ADR-0174)."
+    );
+  }
+
+  return problems;
+}
+
+/**
+ * ADR-0174 section 3, owner decision Q5 (a): the OAuth client secret of the
+ * publishing app lives in the environment of the token job ONLY. This check
+ * runs against the deployment's application environment (the web process,
+ * and the source every scheduled job copies from), so ANY variable named
+ * `SOCIAL_META_APP_SECRET...` here (the `_NEXT` of a rotation included) is
+ * refused. Matched by prefix over the names, so the secret is never read.
+ */
+export function socialAppSecretPlacementProblems(env: EnvBag): string[] {
+  return Object.keys(env)
+    .filter(
+      (name) =>
+        name.startsWith("SOCIAL_META_APP_SECRET") &&
+        (env[name] ?? "").trim() !== ""
+    )
+    .sort()
+    .map(
+      (name) =>
+        `${name} tidak boleh ada di environment aplikasi web (ADR-0174 Q5): secret aplikasi Meta hanya milik job social-publishing:token-exchange, dan dispatcher penerbitan tidak pernah memegangnya.`
+    );
+}
+
+/**
+ * ADR-0174 slice S2 and owner decision Q10: the Facebook token exchange is
+ * not production-ready (Meta app review and business verification are a hard
+ * gate, and the provider behaviour it relies on is marked needs verification).
+ */
+export function socialTokenExchangeProblems(env: EnvBag): string[] {
+  const problems: string[] = [];
+
+  if ((env.SOCIAL_TOKEN_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...socialTokenLoginProblems(env));
+  }
+
+  if (env.SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED !== "true") return problems;
+
+  const appEnv = env.APP_ENV?.trim();
+
+  // Security audit L5 of PR #1638: fail closed, an unset APP_ENV counts as
+  // production for this switch.
+  if (appEnv !== "development" && appEnv !== "test") {
+    problems.push(
+      "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED=true ditolak di produksi (APP_ENV yang tidak diset dianggap produksi): konektor belum siap produksi sampai Meta app review dan business verification selesai serta perilaku provider yang ditandai needs verification di ADR-0174 dikonfirmasi (keputusan pemilik Q10)."
+    );
+  }
+
+  if (env.SOCIAL_PUBLISHING_ENABLED !== "true") {
+    problems.push(
+      "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED=true memerlukan SOCIAL_PUBLISHING_ENABLED=true (job pertukaran token adalah bagian dari modul social_publishing)."
+    );
+  }
+
+  if ((env.SOCIAL_TOKEN_DATABASE_URL ?? "").trim() === "") {
+    problems.push(...socialTokenLoginProblems(env));
+  }
+
+  if (!/^[0-9]{1,32}$/.test((env.SOCIAL_META_APP_ID ?? "").trim())) {
+    problems.push(
+      "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED=true memerlukan SOCIAL_META_APP_ID berupa id aplikasi Meta (angka)."
+    );
+  }
+
+  return problems;
+}
+
+/**
  * The shared rule of a dedicated-role job's login: present with a user, and
  * that user is none of the shared logins (app, worker, and since the #1271
  * audit L2 the setup one as well). No value is echoed.
@@ -1614,6 +1733,10 @@ export function validateEnv(
   if ((env.EMAIL_SENDERS_VERIFY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...emailSendersVerifyLoginProblems(env));
   }
+  // ADR-0174 slice S2: the app secret never in this environment, the token
+  // job's own login, and the Facebook exchange switch.
+  problems.push(...socialAppSecretPlacementProblems(env));
+  problems.push(...socialTokenExchangeProblems(env));
 
   if (
     env.SOCIAL_PUBLISHING_FACEBOOK_ENABLED === "true" &&

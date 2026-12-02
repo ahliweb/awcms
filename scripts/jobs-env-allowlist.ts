@@ -502,6 +502,7 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
     "TELEGRAM_ENGAGEMENT_DATABASE_URL",
   "src/lib/database/social-publishing-dispatch-client.ts":
     "SOCIAL_PUBLISHING_DATABASE_URL",
+  "src/lib/database/social-token-client.ts": "SOCIAL_TOKEN_DATABASE_URL",
   "src/lib/database/payroll-catalog-audit-client.ts":
     "PAYROLL_CATALOG_AUDIT_DATABASE_URL",
   "src/lib/database/email-senders-verify-client.ts":
@@ -804,6 +805,11 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "social-publishing:dispatch",
         reason:
           "decrypts a social account's publishing access token in memory, per claimed job, for that job's tenant, and only while a connector is switched on (#1146, ADR-0157 section 6). It connects ONLY as its own role awcms_social_dispatch (sql/358, sql/373), whose RESTRICTIVE policy shows it only the access token of a live, publish-granted facebook/instagram/threads/tiktok/youtube/linkedin account; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start if one is present or if it is not connected as that role, so the ring meets no login that could read a WhatsApp, Mailketing or Telegram secret"
+      },
+      {
+        target: "social-publishing:token-exchange",
+        reason:
+          "decrypts a social OAuth hand-off (authorisation code and PKCE verifier) once, when it claims it, and encrypts the provider tokens it derives (ADR-0174 slice S2). It connects ONLY as its own role awcms_social_token (sql/479, sql/482), which sees the hand-offs and tokens of the six social providers and no WhatsApp, Mailketing or Telegram secret; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start next to another database login or when it is not connected as that role"
       }
     ]
   },
@@ -828,6 +834,30 @@ export const JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "telegram-engagement:dispatch",
         reason:
           "decrypts the chat id and the text of each message it delivers (#1156)"
+      }
+    ]
+  },
+  {
+    name: "SOCIAL_TOKEN_DATABASE_URL",
+    reason:
+      "the login of the awcms_social_token role (sql/479, sql/482); whoever holds it can read the social OAuth hand-offs and the access and refresh tokens of every tenant's live social connections, and write provider tokens, and nothing else of the channel secrets",
+    jobs: [
+      {
+        target: "social-publishing:token-exchange",
+        reason:
+          "its only database connection, with no fallback to another one (ADR-0174 section 1)"
+      }
+    ]
+  },
+  {
+    name: "SOCIAL_META_APP_SECRET",
+    reason:
+      "the OAuth client secret of the platform-owned Meta publishing app (ADR-0174 section 3, owner decisions Q4 and Q5); whoever holds it, with a person's authorisation code, can mint that person's tokens. config:validate refuses it in the web application's environment and the publish dispatcher refuses to start with it",
+    jobs: [
+      {
+        target: "social-publishing:token-exchange",
+        reason:
+          "exchanges an authorisation code for tokens (the only reader, social-token-exchangers.ts). The runner copies scoped secrets from the app container, which config:validate keeps free of it: until a job-only source exists the job runs without it and composes no Facebook exchanger (fail closed, recorded as an open decision of ADR-0174 slice S2)"
       }
     ]
   },
@@ -1508,6 +1538,12 @@ export const GLOBAL_SECRETS: readonly {
   kind: "secret" | "not-a-secret";
   reason: string;
 }[] = [
+  {
+    name: "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED",
+    kind: "not-a-secret",
+    reason:
+      "a boolean switch of the Facebook token exchange (ADR-0174 slice S2, default off); TOKEN is in its name, not in its value"
+  },
   {
     name: "DATABASE_URL",
     kind: "secret",

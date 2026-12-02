@@ -68,6 +68,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { log } from "../logging/logger";
 import { resolveIdempotencyHmacKey } from "../security/idempotency-hmac";
+import { mintingAuthorityNamesIn } from "../security/minting-authority-placement";
 import { buildSecurityHeaders } from "../security/security-headers";
 import { isTurnstileRequired } from "../security/turnstile";
 import { isVideoEmbedEnabled } from "../security/video-embed";
@@ -143,13 +144,25 @@ export function createRequestListener(handler: AstroNodeHandler) {
  * Refuse to start in production without a usable idempotency HMAC secret
  * (ADR-0145). The runtime also fails closed per request, but that would show up
  * as a 500 on the first idempotent mutation, long after the deploy looked
- * healthy; `bun run dev`/`start` never run `config:validate`. Throws only when
- * `APP_ENV=production`.
+ * healthy; `bun run dev`/`start` never run `config:validate`. The HMAC check
+ * throws only when `APP_ENV=production`; the token-minting refusal (ADR-0174)
+ * throws in every environment.
  */
 export function assertStartupConfig(
   env: NodeJS.ProcessEnv = process.env
 ): void {
   resolveIdempotencyHmacKey(env);
+
+  // ADR-0174 Q5/Q6, security audit L5 of PR #1638: the web process never
+  // holds token-minting authority. Refused at start, in every APP_ENV; names
+  // only, never a value.
+  const minting = mintingAuthorityNamesIn(env);
+
+  if (minting.length > 0) {
+    throw new Error(
+      `The web process refuses to start with token-minting authority in its environment (${minting.join(", ")}): it belongs to social-publishing:token-exchange only (ADR-0174).`
+    );
+  }
 }
 
 /**
