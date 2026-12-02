@@ -228,6 +228,27 @@ describeOrSkip("POST /api/v1/auth/sessions/end-everywhere", () => {
     expect(await auditCount()).toBe(0);
   });
 
+  test("wrong current passwords spend the session's re-authentication budget: the session ends and the caller gets 401 (#1641)", async () => {
+    if (!handlerReady) return;
+
+    // DEFAULT_REAUTH_FAILURE_BUDGET is 3: the first two are refused as a bad
+    // password, the third spends the budget and revokes THIS session.
+    for (const key of ["key-b1", "key-b2"]) {
+      const refused = await call(key, CURRENT, "not-the-password");
+      expect(refused.status).toBe(400);
+      expect(refused.body.error?.code).toBe("INVALID_CREDENTIALS");
+    }
+
+    const ended = await call("key-b3", CURRENT, "not-the-password");
+
+    expect(ended.status).toBe(401);
+    expect(ended.body.error?.code).toBe("AUTH_REQUIRED");
+    expect(await revokedAt(CURRENT)).not.toBeNull();
+    // Only the caller's own session ends; nothing "everywhere" happened.
+    expect(await revokedAt(OTHER_B)).toBeNull();
+    expect(await auditCount()).toBe(0);
+  });
+
   test("with a second factor, an aal1 session is refused a step-up first", async () => {
     if (!handlerReady) return;
 

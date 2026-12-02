@@ -193,8 +193,17 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
         tenantId,
         identityId: caller.identityId,
         password: prepared.currentPassword,
-        now
+        now,
+        // #1641: a wrong current password here spends this session's
+        // re-authentication budget, as password change and MFA enrolment do.
+        budget: { tokenHash }
       });
+
+      // The session spent that budget and was revoked: this caller is no
+      // longer signed in (the same answer as password change, #1641).
+      if (verified.outcome === "session_ended") {
+        return authRequired();
+      }
 
       if (verified.outcome === "invalid") {
         return fail(
