@@ -4,9 +4,9 @@
 
 ## Metadata
 
-- Version: v0.1.1
+- Version: v0.1.2
 - Last updated: 2026-12-02
-- Changeset: corrected external references against sources read on 2026-12-02, added the Indonesian mirror and index entries, and fixed internal references (docs only; no changeset needed).
+- Changeset: added pilot rollback and pass/fail criteria to the candidate pilot section (docs only; no changeset needed).
 - Status: research proposal. Non-binding reference; not an ADR, not a Gate 9/15 decision, no install, no deployment. Items marked `proposed` are unapproved.
 - Tracker: [#1716](https://github.com/ahliweb/awcms/issues/1716).
 - Read baseline: `origin/main` at `673a7d27` (2026-12-02), re-read when this revision was written. The first draft cited `38a731fc`, which was not the tip at review time. This is a documentation review, not a full code or CI audit.
@@ -33,6 +33,13 @@ A synthetic module slice, never real tenant data, covering:
 - an additive migration with rollback and restore evidence.
 
 Run repo checks and real PostgreSQL integration only in an approved environment. No API or schema change in this PR.
+
+Pilot rollback: the pilot is synthetic and runs only in an approved non-production environment, with no production mutation. Rollback is to stop the pilot run, discard the pilot artifacts and branch, and drop the synthetic data and any additive pilot migration (apply its documented down step). No production state needs restoring. Reverting this documentation PR alone does not stop a pilot that has started.
+
+Pilot pass/fail criteria:
+
+- Pass: each run produces a handoff note with the commit SHA and evidence; an independent reviewer finds no skipped gate; the cross-tenant denial and concurrent-idempotency cases behave as specified; no rule, ADR or product code changes as a result of the pilot.
+- Fail: evidence is missing, a gate is bypassed, or a claim has no source. On failure the pilot stops and the findings are recorded in the tracker.
 
 ## Evidence and decision status
 
@@ -144,5 +151,6 @@ Acceptance: evidence for each proposed pilot before any normative adoption. No r
 
 ## Changelog
 
+- v0.1.2 (2026-12-02): added pilot rollback and pass/fail criteria.
 - v0.1.1 (2026-12-02): corrected external references and claim labels, fixed the 12207 link, replaced internal references with checked ones, added the Indonesian mirror and index entries.
 - v0.1.0 (2026-12-02): initial non-binding research and pilot proposal.

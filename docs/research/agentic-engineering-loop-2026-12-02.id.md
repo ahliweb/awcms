@@ -1,14 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](agentic-engineering-loop-2026-12-02.md)
 
-<!-- i18n-source-hash: sha256:d42fdd6c8be197d79611e63e59e115be060bde58c2f700d5c3ddab7769ec0afb -->
+<!-- i18n-source-hash: sha256:84181db80029f49efd5a6c57697bf811e97e55ad74eb044194b7bb282c7cea17 -->
 
 # Agentic engineering loop — AWCMS: admisi modul generik dan keamanan tenant
 
 ## Metadata
 
-- Versi: v0.1.1
+- Versi: v0.1.2
 - Terakhir diperbarui: 2026-12-02
-- Changeset: rujukan eksternal dikoreksi terhadap sumber yang dibaca pada 2026-12-02, cermin bahasa Indonesia dan entri indeks ditambahkan, rujukan internal diperbaiki (hanya dokumen; tanpa changeset).
+- Changeset: menambahkan rollback pilot dan kriteria lulus/gagal pada bagian kandidat pilot (hanya dokumen; tanpa changeset).
 - Status: usulan riset. Referensi tidak mengikat; bukan ADR, bukan keputusan Gate 9/15, tanpa instalasi, tanpa deployment. Butir bertanda `proposed` belum disetujui.
 - Pelacak: [#1716](https://github.com/ahliweb/awcms/issues/1716).
 - Baseline bacaan: `origin/main` pada `673a7d27` (2026-12-02), dibaca ulang saat revisi ini ditulis. Draf pertama menyebut `38a731fc`, yang bukan ujung branch saat ditinjau. Ini tinjauan dokumen, bukan audit kode atau CI penuh.
@@ -35,6 +35,13 @@ Satu irisan modul sintetis, tanpa data tenant nyata, yang mencakup:
 - migrasi aditif dengan bukti rollback dan restore.
 
 Jalankan pemeriksaan repo dan integrasi PostgreSQL sungguhan hanya di lingkungan yang disetujui. Tidak ada perubahan API atau skema di PR ini.
+
+Rollback pilot: pilot bersifat sintetis dan hanya berjalan di lingkungan non-produksi yang disetujui, tanpa mutasi produksi. Rollback = hentikan run pilot, buang artefak dan branch pilot, hapus data sintetis dan migrasi aditif pilot (jalankan langkah down yang terdokumentasi). Tidak ada state produksi yang perlu dipulihkan. Revert PR dokumen ini saja tidak menghentikan pilot yang sudah berjalan.
+
+Kriteria lulus/gagal pilot:
+
+- Lulus: setiap run menghasilkan catatan handoff dengan SHA commit dan bukti; reviewer independen tidak menemukan gerbang yang dilompati; kasus penolakan lintas-tenant dan idempotency bersamaan berperilaku sesuai spesifikasi; tidak ada perubahan aturan, ADR, atau kode produk akibat pilot.
+- Gagal: bukti hilang, ada gerbang yang dilewati, atau ada klaim tanpa sumber. Bila gagal, pilot dihentikan dan temuan dicatat di pelacak.
 
 ## Bukti dan status keputusan
 
@@ -146,5 +153,6 @@ Penerimaan: bukti untuk setiap pilot yang diusulkan sebelum adopsi normatif. Tan
 
 ## Changelog
 
+- v0.1.2 (2026-12-02): menambahkan rollback pilot dan kriteria lulus/gagal.
 - v0.1.1 (2026-12-02): rujukan eksternal dan label klaim dikoreksi, tautan 12207 diperbaiki, rujukan internal diganti dengan yang sudah diperiksa, cermin bahasa Indonesia dan entri indeks ditambahkan.
 - v0.1.0 (2026-12-02): usulan riset dan pilot awal yang tidak mengikat.
