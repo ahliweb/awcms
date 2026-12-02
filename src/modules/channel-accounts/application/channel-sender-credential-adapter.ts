@@ -51,6 +51,7 @@ import type {
   ChannelEmailAccountCredentialPort,
   ChannelEmailCredentialPort,
   ChannelPublisherCredentialPort,
+  ChannelPublisherVerificationCredentialPort,
   ChannelSenderCredentialPort,
   EmailSenderUnavailableReason,
   PublisherUnavailableReason,
@@ -161,16 +162,23 @@ async function referenceFor(
       ? "api_token"
       : account.auth_mode === "device_key"
         ? "device_key"
-        : null;
+        : // Issue #1157: only a Telegram account holds a bot token; no other
+          // provider's resolver can be steered to that purpose.
+          account.auth_mode === "bot_token" && account.provider === "telegram"
+          ? "bot_token"
+          : null;
 
   if (!purpose) return { reason: "CREDENTIAL_UNAVAILABLE" };
 
   // Issue #1160: a Mailketing sender identity never uses a token of its own,
   // even if one was stored on it by a path that bypassed the credential route;
-  // it only ever borrows its (connected, scope-containing) account's.
+  // it only ever borrows its (connected, scope-containing) account's. Issue
+  // #1157: the same for a Telegram CHANNEL, which only ever borrows its
+  // authorising bot's token.
   let secretId =
-    account.provider === "mailketing" &&
-    account.account_kind === "sender_identity"
+    (account.provider === "mailketing" &&
+      account.account_kind === "sender_identity") ||
+    (account.provider === "telegram" && account.account_kind === "channel")
       ? null
       : account.secret_id;
 
@@ -198,6 +206,7 @@ export function createChannelSenderCredentialAdapter(
   options: ChannelSenderCredentialOptions = {}
 ): ChannelSenderCredentialPort &
   ChannelPublisherCredentialPort &
+  ChannelPublisherVerificationCredentialPort &
   ChannelEmailCredentialPort &
   ChannelEmailAccountCredentialPort {
   const store = options.store ?? defaultSecretStore;
@@ -216,7 +225,15 @@ export function createChannelSenderCredentialAdapter(
      */
     gate?: (
       account: SenderAccountRow
-    ) => Promise<SenderUnavailableReason | null>
+    ) => Promise<SenderUnavailableReason | null>,
+    /**
+     * The account statuses that may be asked for a credential. The default is
+     * `connected` only; the Telegram rights check (Issue #1157) is how a
+     * channel BECOMES connected, so it also asks for `pending` and `degraded`.
+     */
+    statusReasonOf: (
+      status: string
+    ) => SenderUnavailableReason | null = reasonForAccountStatus
   ): Promise<
     | { ok: true; credential: string }
     | {
@@ -241,7 +258,7 @@ export function createChannelSenderCredentialAdapter(
       return { ok: false, reason: wrongKindReason };
     }
 
-    const statusReason = reasonForAccountStatus(account.status);
+    const statusReason = statusReasonOf(account.status);
 
     if (statusReason) return { ok: false, reason: statusReason };
 
@@ -487,6 +504,41 @@ export function createChannelSenderCredentialAdapter(
       return result.ok
         ? result
         : { ok: false, reason: result.reason as PublisherUnavailableReason };
+    },
+
+    /**
+     * Issue #1157 (ADR-0152 E3): the bot token a Telegram channel borrows from
+     * its authorising bot, for the rights check that makes the channel usable.
+     * Only a Telegram CHANNEL qualifies (`isPublisherShape` excludes the bot
+     * and every other provider's account), in a live status short of revoked or
+     * disabled, and the lender must really be this channel's `connected` bot
+     * (`loadLendingParent`, the same rule the publish path follows). No publish
+     * capability is required: the verification is what records it.
+     */
+    async resolvePublishVerificationCredential(
+      tx,
+      input
+    ): Promise<ResolvePublishCredentialResult> {
+      const result = await resolveFor(
+        tx,
+        input,
+        (account) =>
+          account.provider === "telegram" &&
+          account.account_kind === "channel" &&
+          isPublisherShape(account.provider, account.account_kind),
+        "NOT_A_PUBLISHER",
+        undefined,
+        (status) =>
+          status === "pending" ||
+          status === "connected" ||
+          status === "degraded"
+            ? null
+            : reasonForAccountStatus(status)
+      );
+
+      return result.ok
+        ? result
+        : { ok: false, reason: result.reason as PublisherUnavailableReason };
     }
   };
 }
@@ -494,5 +546,6 @@ export function createChannelSenderCredentialAdapter(
 /** The adapter the dispatchers' composition roots hand to `whatsapp_delivery` and `email`. */
 export const channelSenderCredentialAdapter: ChannelSenderCredentialPort &
   ChannelPublisherCredentialPort &
+  ChannelPublisherVerificationCredentialPort &
   ChannelEmailCredentialPort &
   ChannelEmailAccountCredentialPort = createChannelSenderCredentialAdapter();

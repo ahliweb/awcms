@@ -72,10 +72,8 @@ const ROLE = "awcms_social_dispatch";
 const ROLE_PASSWORD = "t1145c-fixture-password";
 const TELEGRAM_ROLE = "awcms_telegram_engagement_dispatch";
 const TELEGRAM_PASSWORD = "t1145c-telegram-fixture-password";
-const REPORT_FILE =
-  "sql/426_awcms_social_dispatch_credential_report_function.sql";
-const BOUNDS_FILE =
-  "sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql";
+const REPORT_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+const BOUNDS_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(
@@ -1093,7 +1091,7 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
         "the owner role given a table-level UPDATE (HIGH)",
         "GRANT UPDATE ON awcms_channel_accounts TO awcms_social_credential_report",
         // A table-level REVOKE also revokes the column grants: put them back.
-        "REVOKE UPDATE ON awcms_channel_accounts FROM awcms_social_credential_report; GRANT UPDATE (status, status_reason, updated_at, version) ON awcms_channel_accounts TO awcms_social_credential_report"
+        "REVOKE UPDATE ON awcms_channel_accounts FROM awcms_social_credential_report; GRANT UPDATE (status, status_reason, updated_at, version, connected_at) ON awcms_channel_accounts TO awcms_social_credential_report"
       ],
       [
         "the idle-in-transaction timeout reset on the role (re-audit Low-2)",

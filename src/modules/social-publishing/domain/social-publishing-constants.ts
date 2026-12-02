@@ -36,14 +36,67 @@ export function isSocialPublishingFacebookEnabled(
 }
 
 /**
+ * The Telegram channel connector's switch (Issue #1157, ADR-0152 E3 and TG9).
+ * Off unless exactly `"true"`, and meaningless without
+ * {@link isSocialPublishingEnabled}. While it is off: the registry has no
+ * Telegram adapter (enqueue refuses a Telegram channel with
+ * `PROVIDER_ADAPTER_UNAVAILABLE`), the channel-rights verification pass does
+ * not run, and, unless another connector is on, the dispatcher is composed with
+ * the credential port that refuses every request, so NO bot token is decrypted.
+ * Read on every call.
+ */
+export function isSocialPublishingTelegramEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return (
+    isSocialPublishingEnabled(env) &&
+    env.SOCIAL_PUBLISHING_TELEGRAM_ENABLED === "true"
+  );
+}
+
+export const TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS = 20;
+export const TELEGRAM_VERIFY_BUDGET_MIN_SECONDS = 5;
+export const TELEGRAM_VERIFY_BUDGET_MAX_SECONDS = 120;
+
+/**
+ * The wall-clock budget, in milliseconds, of ONE tenant's Telegram channel
+ * verification pass (`SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS`, default
+ * 20, bounded to 5..120; a blank, non-integer or out-of-range value falls back
+ * to the default, never to "unbounded"). The pass runs before the tenant's
+ * publish claim, so without a bound a Telegram outage (20 channels x 2 calls x
+ * the call timeout) would hold every tenant's publications behind it. A channel
+ * the budget did not reach stays `pending` (fail-closed) and is asked at the
+ * next pass.
+ */
+export function telegramVerifyBudgetMs(
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const raw =
+    env.SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS?.trim() ?? "";
+  const value = /^[0-9]{1,4}$/.test(raw)
+    ? Number(raw)
+    : TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS;
+
+  return (
+    (value >= TELEGRAM_VERIFY_BUDGET_MIN_SECONDS &&
+    value <= TELEGRAM_VERIFY_BUDGET_MAX_SECONDS
+      ? value
+      : TELEGRAM_VERIFY_BUDGET_DEFAULT_SECONDS) * 1000
+  );
+}
+
+/**
  * Whether the dispatcher may be composed with the REAL publish credential port
- * (ADR-0157 section 6). True only when at least one connector is switched on;
- * today that is Facebook alone.
+ * (ADR-0157 section 6). True only when at least one connector is switched on:
+ * Facebook Pages or the Telegram channel connector.
  */
 export function isSocialPublishCredentialPathEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
-  return isSocialPublishingFacebookEnabled(env);
+  return (
+    isSocialPublishingFacebookEnabled(env) ||
+    isSocialPublishingTelegramEnabled(env)
+  );
 }
 
 /** The three events `blog_content` can raise, as `SocialPublishingTriggerEvent` names them. */

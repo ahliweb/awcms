@@ -43,19 +43,27 @@ import {
 } from "../src/lib/database/social-publishing-dispatch-client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { recordCounter } from "../src/lib/observability/metrics-port";
-import type { ChannelPublisherCredentialPort } from "../src/modules/_shared/ports/channel-account-port";
+import type {
+  ChannelPublisherCredentialPort,
+  ChannelPublisherVerificationCredentialPort
+} from "../src/modules/_shared/ports/channel-account-port";
 import { channelAccountPortAdapter } from "../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { channelSenderCredentialAdapter } from "../src/modules/channel-accounts/application/channel-sender-credential-adapter";
 import { articlePublicationStatusAdapter } from "../src/modules/blog-content/application/article-publication-status-adapter";
 import { mediaPublicationRecheckAdapter } from "../src/modules/media-library/application/media-publication-recheck-adapter";
 import {
+  buildAdapterHttp,
   dispatchSocialPublishQueue,
   noPublishCredentialPort,
   type PublicationSourceChecks
 } from "../src/modules/social-publishing/application/social-publish-dispatch";
+import { verifyTelegramChannels } from "../src/modules/social-publishing/application/telegram-channel-verification";
 import {
+  PROVIDER_CALL_TIMEOUT_MS,
   isSocialPublishCredentialPathEnabled,
-  isSocialPublishingEnabled
+  isSocialPublishingEnabled,
+  isSocialPublishingTelegramEnabled,
+  telegramVerifyBudgetMs
 } from "../src/modules/social-publishing/domain/social-publishing-constants";
 
 const MAX_PASSES_PER_TENANT = 10;
@@ -88,6 +96,32 @@ export function composePublishCredentialPort(
   return {
     resolvePublishCredential: (tx, input) =>
       channelSenderCredentialAdapter.resolvePublishCredential(tx, input)
+  };
+}
+
+/**
+ * The credential port of the Telegram rights verification (Issue #1157): the
+ * REAL one only while the Telegram connector is switched on; otherwise every
+ * request is refused and nothing is decrypted (and the pass does not run).
+ */
+export function composeVerificationCredentialPort(
+  env: NodeJS.ProcessEnv = process.env
+): ChannelPublisherVerificationCredentialPort {
+  if (!isSocialPublishingTelegramEnabled(env)) {
+    return {
+      resolvePublishVerificationCredential: async () => ({
+        ok: false,
+        reason: "CREDENTIAL_UNAVAILABLE"
+      })
+    };
+  }
+
+  return {
+    resolvePublishVerificationCredential: (tx, input) =>
+      channelSenderCredentialAdapter.resolvePublishVerificationCredential(
+        tx,
+        input
+      )
   };
 }
 
@@ -125,6 +159,7 @@ async function main() {
 
   const correlationId = crypto.randomUUID();
   const credentials = composePublishCredentialPort();
+  const verificationCredentials = composeVerificationCredentialPort();
 
   try {
     const tenants = (await sql`
@@ -139,9 +174,34 @@ async function main() {
     let superseded = 0;
     let unknown = 0;
     let failedTenants = 0;
+    let channelsConnected = 0;
+    let channelsDegraded = 0;
+    let channelErrors = 0;
+    let channelsDeferred = 0;
 
     for (const tenant of tenants) {
       try {
+        // Issue #1157: a Telegram channel is verified BEFORE its jobs can be
+        // claimed (a no-op while the connector is off).
+        const verified = await verifyTelegramChannels(sql, tenant.id, {
+          verification: channelAccountPortAdapter,
+          credentials: verificationCredentials,
+          // Budgeted per tenant: the loop stops starting channels at the
+          // budget and the signal cancels the call in flight, so an outage
+          // at Telegram delays this tenant's claim by at most the budget.
+          http: buildAdapterHttp(
+            process.env,
+            AbortSignal.timeout(telegramVerifyBudgetMs(process.env)),
+            PROVIDER_CALL_TIMEOUT_MS
+          ),
+          correlationId
+        });
+
+        channelsConnected += verified.connected;
+        channelsDegraded += verified.degraded;
+        channelErrors += verified.errors;
+        channelsDeferred += verified.deferred;
+
         for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
           const result = await dispatchSocialPublishQueue(sql, tenant.id, {
             correlationId,
@@ -184,6 +244,10 @@ async function main() {
         `retried=${retried} failed=${failed} held=${held} ` +
         `unknown=${unknown} superseded=${superseded} ` +
         `failedTenants=${failedTenants} ` +
+        `telegramChannelsConnected=${channelsConnected} ` +
+        `telegramChannelsDegraded=${channelsDegraded} ` +
+        `telegramChannelErrors=${channelErrors} ` +
+        `telegramChannelsDeferred=${channelsDeferred} ` +
         `credentialPath=${credentials === noPublishCredentialPort ? "off" : "on"}`
     );
   } catch (error) {

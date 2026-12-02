@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5de2239293d0a40858a89286e3976a01691bf13aa72b32b56670a5cdadf80156 -->
+<!-- i18n-source-hash: sha256:58ca5b48d25ad4c49266c3b26d98c6930f5375695fc5d4eb74048910aec2fea0 -->
 
 # `channel_accounts`
 
@@ -143,6 +143,10 @@ ADR-0174 (keputusan pemilik Q1 (a)): job yang kelak menukar kode otorisasi menja
 - **Menyatakan dan mengatestasi butuh step-up segar dari orang yang punya faktor MFA** (bersyarat, aturan yang sama dengan rute kredensial, ADR-0141); orang tanpa faktor tidak terkunci dan tidak ada pendaftaran yang dipaksakan.
 - **Atestasi, bukan verifikasi.** Kesehatan akun dilaporkan konektor dan tidak pernah ditegaskan seseorang, dengan SATU pengecualian tercatat: StarSender tidak mendokumentasikan panggilan status tanpa efek samping, jadi `POST accounts/{id}/attest-device` memungkinkan operator yang memegang pernyataan aktifnya **sendiri** mengatestasi bahwa perangkat sudah terpasang (kredensial tersimpan, akun `pending` atau `degraded`, `WHATSAPP_STARSENDER_ENABLED=true`). Kesehatan berbunyi `OPERATOR_ATTESTED`; respons berkata `basis: operator_attested`. Bila StarSender membuktikan panggilan status, konektor menggantikannya.
 - Worker (`awcms_worker`) hanya memegang `SELECT` per kolom pada `(id, tenant_id, provider, text_version, revoked_at)` dan tidak ada lagi dari tabel ini.
+
+## Kanal Telegram adalah anak dari botnya (Issue #1157, ADR-0180)
+
+Matriks provider memberi jenis `channel` `telegram` `parentKind: "bot"` dan jenis `bot` `denied: ["publish"]`. Kanal didaftarkan dengan bot pengotorisasinya sebagai `parentAccountId`, tidak menyimpan kredensial sendiri (rute kredensial menjawab `CREDENTIAL_NOT_APPLICABLE`; adapter kredensial mengabaikan `secret_id` yang tersimpan dan meminjam token bot yang `connected` lewat `loadLendingParent`), dan bot tidak pernah menjadi penerbit (`isPublisherShape` dan `cellGrantability` menolaknya). `ChannelPublisherPort.resolvePublisher` juga menolak kanal yang botnya bukan induknya yang `connected`, saat enqueue dan di setiap klaim. Kapabilitas `channel_account` 1.5.0 menambah `ChannelPublisherVerificationPort` dan `ChannelPublisherVerificationCredentialPort` untuk verifikasi hak oleh `social_publishing`: kanal berpindah dari `pending` ke `connected` hanya lewat fungsi SECURITY DEFINER `awcms_social_report_telegram_channel_check` (`sql/570`), yang mencatat hak terverifikasi sebagai kapabilitas `publish`-nya. Klaim `(provider, external id)` kanal tetap berbasis `registration` (ADR-0170).
 
 ## Pengikatan WABA Meta dan webhook bertanda tangan (Issue #1143)
 
