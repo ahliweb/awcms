@@ -22,6 +22,7 @@
  * not every covert channel; the residual is stated in the module README.
  */
 import type { PublisherUnavailableReason } from "../../_shared/ports/channel-account-port";
+import { CHANNEL_RIGHTS_VERDICTS } from "./telegram-channel-rights";
 
 /** Fixed, code-defined phrases: a provider body or a thrown message never reaches a row. */
 export const SOCIAL_DISPATCH_PHRASES = {
@@ -84,14 +85,29 @@ export const SOCIAL_DISPATCH_AUDIT_MESSAGES = {
     "A social publish job's outcome is unknown; it waits for an operator and will not be retried automatically.",
   SOURCE_WITHDRAWN:
     "A social publish job was stopped before sending: its source can no longer be published.",
-  FAILED: "A social publish job failed."
+  FAILED: "A social publish job failed.",
+  // Issue #1157 (`sql/570`): the Telegram channel rights verification.
+  CHANNEL_VERIFIED:
+    "A Telegram channel was verified: its bot is an administrator that may post.",
+  CHANNEL_VERIFICATION_FAILED:
+    "A Telegram channel could not be verified: its bot may not post to it."
 } as const satisfies Record<string, string>;
 
-/** The three audit actions the dispatcher writes. */
+/** The three audit actions the dispatcher writes about a JOB (resource type `social_publish_job`). */
 export const SOCIAL_DISPATCH_AUDIT_ACTIONS: readonly string[] = [
   "social_publishing.job.published",
   "social_publishing.job.failed",
   "social_publishing.job.outcome_unknown"
+];
+
+/**
+ * The two audit actions the dispatcher writes about a Telegram CHANNEL's rights
+ * verification (Issue #1157, resource type `channel_account`): a transition
+ * only (`connected` or `degraded`), never one row per check.
+ */
+export const SOCIAL_DISPATCH_CHANNEL_AUDIT_ACTIONS: readonly string[] = [
+  "social_publishing.telegram_channel.verified",
+  "social_publishing.telegram_channel.verification_failed"
 ];
 
 /**
@@ -110,8 +126,9 @@ export const SOCIAL_DISPATCH_AUDIT_ATTRIBUTE_KEYS: readonly string[] = [
 ];
 
 /**
- * The six providers the social tables admit (sql/330). Closed, so a `provider`
- * value in an audit row or an event payload cannot carry text.
+ * The providers a `provider` value in an audit row or an event payload may
+ * name: the six the social tables admit (sql/330) and Telegram (sql/570).
+ * Closed, so the value cannot carry text.
  */
 export const SOCIAL_DISPATCH_PROVIDERS: readonly string[] = [
   "facebook",
@@ -119,7 +136,9 @@ export const SOCIAL_DISPATCH_PROVIDERS: readonly string[] = [
   "threads",
   "tiktok",
   "youtube",
-  "linkedin"
+  "linkedin",
+  // Issue #1157 (`sql/570`): the Telegram channel connector.
+  "telegram"
 ];
 
 /** Every value of {@link PublisherUnavailableReason}; the compile-time check below keeps it exhaustive. */
@@ -173,9 +192,10 @@ const DISPATCHER_CODES = [
 ] as const;
 
 /**
- * The error codes of every ADMITTED adapter (`SocialPublishAdapter.errorCodes`).
- * Only Facebook today; a test holds this list equal to the adapter's own. A
- * second connector (#1147) adds its codes here and in a migration.
+ * The error codes of every ADMITTED adapter (`SocialPublishAdapter.errorCodes`):
+ * Facebook Pages (#1146) and Telegram channels (#1157); a test holds this list
+ * equal to the adapters' own. A further connector (#1147) adds its codes here
+ * and in a migration.
  */
 export const ADMITTED_ADAPTER_ERROR_CODES: readonly string[] = [
   "FB_TOKEN_INVALID",
@@ -193,8 +213,31 @@ export const ADMITTED_ADAPTER_ERROR_CODES: readonly string[] = [
   "FB_ANSWER_LOST",
   "FB_PAGE_ID_INVALID",
   "FB_MEDIA_INVALID",
-  "FB_VARIANT_UNSUPPORTED"
+  "FB_VARIANT_UNSUPPORTED",
+  "TG_TOKEN_INVALID",
+  "TG_ADMIN_RIGHTS_MISSING",
+  "TG_RATE_LIMITED",
+  "TG_RIGHTS_CHECK_UNAVAILABLE",
+  "TG_CONTENT_REJECTED",
+  "TG_MEDIA_REJECTED",
+  "TG_REQUEST_REJECTED",
+  "TG_CHAT_MIGRATED",
+  "TG_UPSTREAM_UNKNOWN",
+  "TG_RESPONSE_UNREADABLE",
+  "TG_NETWORK_NOT_SENT",
+  "TG_ANSWER_LOST",
+  "TG_CHAT_ID_INVALID",
+  "TG_MEDIA_INVALID",
+  "TG_VARIANT_UNSUPPORTED"
 ];
+
+/**
+ * The verdict codes of the Telegram channel rights verification, as the `code`
+ * of its audit row (`TG_RIGHTS_<verdict>`). Not an adapter error code: the
+ * adapter never returns one.
+ */
+export const TELEGRAM_RIGHTS_CODES: readonly string[] =
+  CHANNEL_RIGHTS_VERDICTS.map((verdict) => `TG_RIGHTS_${verdict}`);
 
 /**
  * Every failure code the role may write (`failure_code`, `error_code`, the
@@ -206,6 +249,7 @@ export const SOCIAL_DISPATCH_FAILURE_CODES: readonly string[] = [
   ...new Set([
     ...DISPATCHER_CODES,
     ...ADMITTED_ADAPTER_ERROR_CODES,
+    ...TELEGRAM_RIGHTS_CODES,
     ...PUBLISHER_UNAVAILABLE_REASONS.map((reason) =>
       `ACCOUNT_${reason}`.slice(0, 64)
     ),
@@ -215,8 +259,19 @@ export const SOCIAL_DISPATCH_FAILURE_CODES: readonly string[] = [
   ])
 ].sort();
 
-/** The post id shape of the admitted adapters (Facebook: `<page>_<post>`). */
+/** The post id shape of the Facebook adapter (`<page>_<post>`). */
 export const ADMITTED_EXTERNAL_POST_ID_PATTERN = "^[0-9]{1,32}_[0-9]{1,32}$";
 
-/** The post URL the admitted adapter stores: exactly this prefix followed by the post id. */
+/** The post URL the Facebook adapter stores: exactly this prefix followed by the post id. */
 export const ADMITTED_EXTERNAL_POST_URL_PREFIX = "https://www.facebook.com/";
+
+/** The post id shape of the Telegram adapter: a message id (Issue #1157). */
+export const ADMITTED_TELEGRAM_POST_ID_PATTERN = "^[1-9][0-9]{0,15}$";
+
+/**
+ * The post URL the Telegram adapter stores, only for a PUBLIC channel
+ * (`@username`): `https://t.me/<username>/<message id>`, the id being the
+ * job's own `external_post_id` (the policy checks the suffix too).
+ */
+export const ADMITTED_TELEGRAM_POST_URL_PATTERN =
+  "^https://t\\.me/[A-Za-z][A-Za-z0-9_]{4,31}/[1-9][0-9]{0,15}$";

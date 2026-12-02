@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:42344d5f7efb116c9f9b39bbc5b3a6c0013e28a9ea040cd8aec4d2e195e76a3c -->
+<!-- i18n-source-hash: sha256:53683bbf2a2a70a0d34b89ec5d91a718421d7fd5ed90961fda5f7000f2404132 -->
 
 # `telegram_engagement`
 
@@ -93,7 +93,7 @@ Guard: identitas endpoint tak dapat diubah dan endpoint yang dicabut bersifat te
 
 ## Di luar cakupan (isu lain)
 
-Publikasi ke channel (#1157, di `social_publishing`), inbox lintas-kanal (#1164, mengonsumsi event), aktivitas grup dan koneksi Telegram Business (tidak diterima, ADR-0152 bagian 7), broadcast, layar admin.
+Publikasi ke channel (#1157, di `social_publishing`, yang juga menjalankan verifikasi hak bot atas kanal, ADR-0180; modul ini hanya berbagi pembangun URL dan pengurai jawaban Bot API di `_shared/telegram-bot-api.ts`, dan peran, kebijakan, serta tabelnya sendiri tidak disentuh olehnya), inbox lintas-kanal (#1164, mengonsumsi event), aktivitas grup dan koneksi Telegram Business (tidak diterima, ADR-0152 bagian 7), broadcast, layar admin.
 
 ## Keputusan terbuka (dicatat, tidak ditebak)
 

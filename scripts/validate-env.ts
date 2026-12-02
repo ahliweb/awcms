@@ -888,6 +888,15 @@ export function validateEnv(
     );
   }
 
+  if (
+    env.SOCIAL_PUBLISHING_TELEGRAM_ENABLED === "true" &&
+    env.SOCIAL_PUBLISHING_ENABLED !== "true"
+  ) {
+    problems.push(
+      "SOCIAL_PUBLISHING_TELEGRAM_ENABLED=true memerlukan SOCIAL_PUBLISHING_ENABLED=true (konektor kanal Telegram adalah bagian dari modul social_publishing)."
+    );
+  }
+
   if (env.CHANNEL_ACCOUNTS_ENABLED === "true") {
     const channelRing = resolveChannelSecretsRing(env as NodeJS.ProcessEnv);
 

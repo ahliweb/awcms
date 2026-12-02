@@ -131,7 +131,7 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     id: "telegram-bot-api",
     hosts: ["api.telegram.org"],
     provider: "Telegram Bot API",
-    surface: "Bot API methods (delivery and engagement)",
+    surface: "Bot API methods (delivery, engagement and channel publishing)",
     status: "active",
     usedVersion: "Bot API (unversioned: the host serves the current API)",
     changelogUrl: "https://core.telegram.org/bots/api-changelog",
@@ -141,7 +141,9 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
         literal: 'TELEGRAM_API_HOST = "api.telegram.org"'
       },
       {
-        file: "src/modules/telegram-engagement/infrastructure/bot-api-client.ts",
+        // Issue #1157: the customer-side URL builder moved here, shared by
+        // `telegram_engagement` and `social_publishing`.
+        file: "src/modules/_shared/telegram-bot-api.ts",
         literal: 'TELEGRAM_API_HOST = "api.telegram.org"'
       }
     ],
@@ -150,6 +152,8 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
       "src/modules/telegram-delivery/domain/telegram-redaction.ts",
       "src/modules/telegram-delivery/infrastructure/telegram-http-client.ts",
       "src/modules/telegram-delivery/module.ts",
+      "src/modules/_shared/telegram-bot-api.ts",
+      "src/modules/social-publishing/infrastructure/telegram-channel-adapter.ts",
       "src/modules/telegram-engagement/infrastructure/bot-api-client.ts",
       "src/modules/telegram-engagement/module.ts"
     ],

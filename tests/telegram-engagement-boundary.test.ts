@@ -126,13 +126,17 @@ describe("secret handling seams (TG11)", () => {
     ]);
   });
 
-  test("the bot API URL is built in exactly one file", () => {
-    const builders = CUSTOMER_FILES.filter((file) =>
-      readFileSync(file, "utf8").includes("/bot${token}/")
-    );
+  test("the bot API URL is built in exactly one file, shared by the customer-side code (Issue #1157)", () => {
+    // The customer module no longer holds the template: the neutral shared
+    // builder does, for `telegram_engagement` and `social_publishing` alike.
+    const builders = [
+      ...CUSTOMER_FILES,
+      ...files("src/modules/social-publishing/**/*.ts"),
+      ...files("src/pages/api/v1/social-publishing/**/*.ts"),
+      "scripts/social-publishing-dispatch.ts",
+      "src/modules/_shared/telegram-bot-api.ts"
+    ].filter((file) => readFileSync(file, "utf8").includes("/bot${token}/"));
 
-    expect(builders).toEqual([
-      "src/modules/telegram-engagement/infrastructure/bot-api-client.ts"
-    ]);
+    expect(builders).toEqual(["src/modules/_shared/telegram-bot-api.ts"]);
   });
 });

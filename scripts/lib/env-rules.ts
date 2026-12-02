@@ -473,6 +473,20 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "bool"
   },
+  // Issue #1157: the Telegram channel connector. OFF by default, like Facebook.
+  {
+    name: "SOCIAL_PUBLISHING_TELEGRAM_ENABLED",
+    required: false,
+    type: "bool"
+  },
+  {
+    name: "SOCIAL_PUBLISHING_TELEGRAM_VERIFY_BUDGET_SECONDS",
+    required: false,
+    type: "int",
+    // The upper bound (120) is enforced by the reader, which falls back to the
+    // default for any value outside 5..120 and never to "unbounded".
+    min: 5
+  },
   {
     name: "SOCIAL_PUBLISHING_DATABASE_URL",
     required: false,

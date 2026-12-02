@@ -24,11 +24,14 @@
  */
 import type {
   ChannelAccountPort,
+  ChannelDueForVerification,
   ChannelEmailAccountDirectoryPort,
   ChannelEmailSenderPort,
   EmailAccountSummary,
   ChannelPublisherHealthPort,
   ChannelPublisherPort,
+  ChannelPublisherVerificationPort,
+  ChannelRightsReport,
   EmailSenderUnavailableReason,
   PublisherUnavailableReason,
   ResolveEmailSenderResult,
@@ -370,17 +373,44 @@ export function isPublisherShape(
 
   if (!kind || kind.container === true) return false;
 
+  // A kind that never publishes (a Telegram bot: its channel is the
+  // destination, Issue #1157) is not a publisher whatever the provider's cell.
+  if (kind.denied?.includes("publish")) return false;
+
   const cell = row.cells.publish;
 
   return cell === "candidate" || cell === "restricted" || cell === "unverified";
 }
+
+/** The verdicts `awcms_social_report_telegram_channel_check` (`sql/570`) accepts. */
+const CHANNEL_RIGHTS_VERDICTS: ReadonlySet<string> = new Set([
+  "OK",
+  "NOT_ADMIN",
+  "RIGHT_MISSING",
+  "CHAT_UNREACHABLE",
+  "NOT_A_CHANNEL",
+  "TOKEN_REJECTED",
+  "ID_MISMATCH"
+]);
+
+const CHANNEL_RIGHTS_REPORTS: ReadonlySet<string> =
+  new Set<ChannelRightsReport>([
+    "CONNECTED",
+    "UNCHANGED",
+    "DEGRADED",
+    "INACTIVE",
+    "NOT_A_CHANNEL"
+  ]);
+
+const MAX_VERIFICATION_BATCH = 50;
 
 export function createChannelAccountPortAdapter(
   options: ChannelAccountPortOptions = {}
 ): ChannelAccountPort &
   ChannelPublisherPort &
   ChannelEmailSenderPort &
-  ChannelPublisherHealthPort {
+  ChannelPublisherHealthPort &
+  ChannelPublisherVerificationPort {
   const envOf = () => options.env ?? process.env;
 
   return {
@@ -485,6 +515,28 @@ export function createChannelAccountPortAdapter(
         };
 
       const account = evaluation.account;
+
+      // Issue #1157: a Telegram channel posts with its authorising bot's token,
+      // so it is a publisher only while that bot really is its `connected`
+      // parent (the rule the credential adapter lends under, so the two ports
+      // cannot disagree). A revoked, disabled or foreign bot stops its
+      // channels at enqueue and at every claim, before any credential is read.
+      if (
+        account.provider === "telegram" &&
+        account.account_kind === "channel"
+      ) {
+        const binding = await loadLendingParent(tx, input.tenantId, account);
+
+        if ("reason" in binding) {
+          return {
+            usable: false,
+            reason:
+              binding.reason === "CREDENTIAL_UNAVAILABLE"
+                ? "CONTAINER_BINDING_INVALID"
+                : binding.reason
+          };
+        }
+      }
 
       return {
         usable: true,
@@ -610,6 +662,72 @@ export function createChannelAccountPortAdapter(
       // account already degraded, revoked or disabled answers `false`
       // (`UNCHANGED`), and the audit row's `accountDegraded` says the same.
       return { recorded: reported[0]?.code === "DEGRADED" };
+    },
+
+    /**
+     * Issue #1157: the Telegram channels the verification pass should ask
+     * Telegram about. Columns the dispatcher's role may read (`sql/358`,
+     * `sql/570`), nothing secret. The authorising bot must be `connected`: a
+     * channel whose bot is not live has no token to ask with, and the pass
+     * would only fail.
+     */
+    async listChannelsDueForVerification(
+      tx,
+      input
+    ): Promise<ChannelDueForVerification[]> {
+      if (!isChannelAccountsEnabled(envOf())) return [];
+
+      const limit = Math.max(
+        1,
+        Math.min(Math.trunc(input.limit), MAX_VERIFICATION_BATCH)
+      );
+      const rows = (await tx`
+        SELECT a.id, a.external_id
+        FROM awcms_channel_accounts a
+        JOIN awcms_channel_accounts b
+          ON b.tenant_id = a.tenant_id AND b.id = a.parent_account_id
+        WHERE a.tenant_id = ${input.tenantId}
+          AND a.provider = 'telegram' AND a.account_kind = 'channel'
+          AND a.deleted_at IS NULL
+          AND a.status IN ('pending', 'degraded')
+          AND a.updated_at < now() - interval '60 seconds'
+          AND b.provider = 'telegram' AND b.account_kind = 'bot'
+          AND b.deleted_at IS NULL AND b.status = 'connected'
+        ORDER BY a.updated_at, a.id
+        LIMIT ${limit}
+      `) as { id: string; external_id: string }[];
+
+      return rows.map((row) => ({
+        accountId: row.id,
+        externalId: row.external_id
+      }));
+    },
+
+    /**
+     * Issue #1157: ONE call of the fixed-body SECURITY DEFINER function
+     * `awcms_social_report_telegram_channel_check` (`sql/570`). The dispatcher's
+     * role holds no direct write on the accounts, the health table or the
+     * capabilities: it states a verdict, the function decides every value. An
+     * answer or a verdict outside the closed sets is a programming error and
+     * throws (fail closed).
+     */
+    async reportChannelRights(tx, input): Promise<ChannelRightsReport> {
+      if (!CHANNEL_RIGHTS_VERDICTS.has(input.verdict)) {
+        throw new Error("channel-accounts: unknown channel rights verdict");
+      }
+
+      const rows = (await tx`
+        SELECT awcms_social_report_telegram_channel_check(
+          ${input.tenantId}::uuid, ${input.accountId}::uuid, ${input.verdict}
+        ) AS code
+      `) as { code: string | null }[];
+      const code = rows[0]?.code ?? null;
+
+      if (code === null || !CHANNEL_RIGHTS_REPORTS.has(code)) {
+        throw new Error("channel-accounts: unexpected channel rights report");
+      }
+
+      return code as ChannelRightsReport;
     }
   };
 }
@@ -618,7 +736,8 @@ export function createChannelAccountPortAdapter(
 export const channelAccountPortAdapter: ChannelAccountPort &
   ChannelPublisherPort &
   ChannelEmailSenderPort &
-  ChannelPublisherHealthPort = createChannelAccountPortAdapter();
+  ChannelPublisherHealthPort &
+  ChannelPublisherVerificationPort = createChannelAccountPortAdapter();
 
 /**
  * Issue #1160: the Mailketing accounts of one tenant and their sender

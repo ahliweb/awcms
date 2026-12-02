@@ -10,6 +10,10 @@
  *
  * Pure module.
  */
+import { BOT_TOKEN_PATTERN } from "../../_shared/telegram-bot-api";
+
+/** Bot token shape, whole-string (`<id>:<secret>`): the shared definition. */
+export { BOT_TOKEN_PATTERN };
 
 /** `bot<id>:<secret>` or a bare `<id>:<secret>`, anywhere in a string. */
 const TOKEN_IN_TEXT = /(?:bot)?\d{5,20}:[A-Za-z0-9_-]{30,}/g;
@@ -22,9 +26,6 @@ const CALLBACK_IN_TEXT =
 const NUMBER_RUN = /-?\d{6,}/g;
 
 export const REDACTED = "[redacted]";
-
-/** Bot token shape, whole-string (`<id>:<secret>`), as BotFather issues it. */
-export const BOT_TOKEN_PATTERN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
 
 export function redactSecrets(text: string, token?: string | null): string {
   let result = text;

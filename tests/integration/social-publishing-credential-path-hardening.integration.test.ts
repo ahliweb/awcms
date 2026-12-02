@@ -72,10 +72,8 @@ const ROLE = "awcms_social_dispatch";
 const ROLE_PASSWORD = "t1145c-fixture-password";
 const TELEGRAM_ROLE = "awcms_telegram_engagement_dispatch";
 const TELEGRAM_PASSWORD = "t1145c-telegram-fixture-password";
-const REPORT_FILE =
-  "sql/426_awcms_social_dispatch_credential_report_function.sql";
-const BOUNDS_FILE =
-  "sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql";
+const REPORT_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+const BOUNDS_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(

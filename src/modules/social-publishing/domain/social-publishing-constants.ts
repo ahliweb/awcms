@@ -36,14 +36,36 @@ export function isSocialPublishingFacebookEnabled(
 }
 
 /**
+ * The Telegram channel connector's switch (Issue #1157, ADR-0152 E3 and TG9).
+ * Off unless exactly `"true"`, and meaningless without
+ * {@link isSocialPublishingEnabled}. While it is off: the registry has no
+ * Telegram adapter (enqueue refuses a Telegram channel with
+ * `PROVIDER_ADAPTER_UNAVAILABLE`), the channel-rights verification pass does
+ * not run, and, unless another connector is on, the dispatcher is composed with
+ * the credential port that refuses every request, so NO bot token is decrypted.
+ * Read on every call.
+ */
+export function isSocialPublishingTelegramEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return (
+    isSocialPublishingEnabled(env) &&
+    env.SOCIAL_PUBLISHING_TELEGRAM_ENABLED === "true"
+  );
+}
+
+/**
  * Whether the dispatcher may be composed with the REAL publish credential port
- * (ADR-0157 section 6). True only when at least one connector is switched on;
- * today that is Facebook alone.
+ * (ADR-0157 section 6). True only when at least one connector is switched on:
+ * Facebook Pages or the Telegram channel connector.
  */
 export function isSocialPublishCredentialPathEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
-  return isSocialPublishingFacebookEnabled(env);
+  return (
+    isSocialPublishingFacebookEnabled(env) ||
+    isSocialPublishingTelegramEnabled(env)
+  );
 }
 
 /** The three events `blog_content` can raise, as `SocialPublishingTriggerEvent` names them. */
