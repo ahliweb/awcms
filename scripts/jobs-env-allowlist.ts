@@ -1423,6 +1423,12 @@ export const UNTRACEABLE_IMPORT_SITES: readonly {
     reason:
       "CI gate that imports module files by computed path inside the repository checkout; it is not a job and no job imports it"
   },
+  {
+    file: "scripts/harness-hooks-check.ts",
+    expression: "pathToFileURL(path.resolve(hook.file)).href",
+    reason:
+      "CI gate (#1469) that loads each module-declared integration-harness hook file to prove it exports harnessRequestHook; it is not a job and no job imports it"
+  },
   ...[
     "scripts/dependency-license-check.ts",
     "scripts/provider-changelog-check.ts"

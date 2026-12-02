@@ -207,6 +207,44 @@ export type ModuleExemptions = {
   grantReaders?: ModuleFileExemption[];
 };
 
+/**
+ * What a module's integration-harness request hook is shown (`4.17.0`, Issue
+ * #1469). Deliberately small and read-only: no headers to rewrite, no `locals`,
+ * no handler, no database.
+ */
+export type ModuleHarnessRequest = {
+  method: string;
+  /** Path without the query string. */
+  pathname: string;
+  /** The `X-AWCMS-Tenant-Id` header the test sent, if any. */
+  tenantHeader: string | null;
+};
+
+/**
+ * A hook returns JSON-body fields to ADD to the request (e.g. a solved
+ * challenge) or `null`. The harness merges them UNDER the caller's own fields,
+ * so a hook can never overwrite what a test deliberately sent.
+ */
+export type ModuleHarnessRequestHook = (
+  request: ModuleHarnessRequest
+) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null;
+
+/**
+ * A pre-request requirement of this module's own routes that the integration
+ * harness must satisfy for every `invoke` (`4.17.0`, Issue #1469), instead of a
+ * hand-added line in `tests/integration/harness.ts`.
+ */
+export type ModuleHarnessHook = {
+  /** Unique kebab-case key; a test opts out with `invoke(..., { hooks: { [key]: false } })`. */
+  key: string;
+  /** Repo-relative `src/modules/<key>/testing/*.ts` exporting `harnessRequestHook`. */
+  file: string;
+  /** Paths of the module's OWN OpenAPI fragment the hook applies to (`{param}` allowed). */
+  paths: string[];
+  /** Why the harness must add this on the module's behalf. Substantive. */
+  reason: string;
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -512,6 +550,17 @@ export type ModuleDescriptor = {
    * lists and the grant-table lists stay central. Omitting it changes nothing.
    */
   exemptions?: ModuleExemptions;
+  /**
+   * Integration-harness request hooks this module contributes (`4.17.0`, Issue
+   * #1469). Read by `tests/integration/harness.ts` after the central hooks, and
+   * checked by `harness:hooks:check` under a central ceiling
+   * (`scripts/lib/module-harness-hooks.ts`): a hook file inside the module's own
+   * `testing/` directory that exports `harnessRequestHook`, applies only to
+   * paths of the module's own OpenAPI fragment, can only ADD body fields under
+   * the caller's, and every hook has an opt-out by key. The central `challenge`
+   * hook and its opt-out stay central. Omitting it changes nothing.
+   */
+  harnessHooks?: ModuleHarnessHook[];
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1659,6 +1708,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.17.0` (Issue #1469) — added the optional `ModuleDescriptor.harnessHooks`
+ * (`{ key, file, paths, reason }[]`), the module-side registration of
+ * integration-harness request hooks. MINOR: purely additive; omitting it means
+ * "only the central hooks run", which every existing module meant.
+ *
  * `4.16.0` (Issue #1467) — added the optional `ModuleDescriptor.exemptions`
  * (`boundedByDesign`, `noSubjectData`, `grantReaders`), the descriptor-side half
  * of three central reasoned-refusal lists. MINOR: purely additive; omitting it
@@ -1736,7 +1790,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.16.0";
+export const MODULE_CONTRACT_VERSION = "4.17.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
