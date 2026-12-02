@@ -4184,6 +4184,20 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       if (!handlerReady) return;
 
       const holder = await plainTenant("rel-shape");
+      // Issue #1157: a Telegram channel is the child of a bot of its tenant.
+      const parentBot = await register(
+        "7000000770",
+        holder.token,
+        {
+          provider: "telegram",
+          accountKind: "bot",
+          authMode: "bot_token"
+        },
+        holder.tenantId
+      );
+
+      expect(parentBot.status).toBe(201);
+
       const bot = (id: string) =>
         register(
           id,
@@ -4191,7 +4205,8 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
           {
             provider: "telegram",
             accountKind: "channel",
-            authMode: "bot_token"
+            authMode: "bot_token",
+            parentAccountId: parentBot.body.data!.id
           },
           holder.tenantId
         );
