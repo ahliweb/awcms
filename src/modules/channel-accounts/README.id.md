@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5de2239293d0a40858a89286e3976a01691bf13aa72b32b56670a5cdadf80156 -->
+<!-- i18n-source-hash: sha256:453be7e0f081b68f976f51d6e0bb7235d0fd1ae2d6e8a981fd9ece4efdae5f62 -->
 
 # `channel_accounts`
 
@@ -173,7 +173,7 @@ Sebuah akun meminjamkan token connection-nya kepada siapa pun yang dapat bertind
 | tenant-wide       | boleh       | boleh   | boleh   |
 | scope A           | ditolak     | boleh   | ditolak |
 
-"Tercakup" berarti **kesamaan persis `(type, id)`** untuk connection ber-scope; hierarki business-scope (ADR-0060) tidak dipakai (pembacaan paling ketat, gagal tertutup; lihat pertanyaan terbuka). Penolakan dijawab seperti connection yang tidak ada (`422 CONNECTION_NOT_FOUND`). Pemeriksaan ini berjalan sebelum setiap pemeriksaan wewenang, jadi administrator tenant juga terikat. Wewenang datang setelah cakupan: connection yang belum punya akun hanya dapat diikat oleh pembuatnya atau pemegang break-glass (wewenang yang sama dengan mencabutnya); yang sudah punya akun membutuhkan wewenang `owner` atas semuanya, yang hanya dilewati administrator tenant. Baris audit `account.create` membawa `connectionId` internal (UUID).
+"Tercakup" berarti **kesamaan persis `(type, id)`** untuk connection ber-scope; hierarki business-scope (ADR-0060) tidak dipakai (pembacaan paling ketat, gagal tertutup; diputuskan pemilik pada 1 Desember 2026, #1629). Penolakan dijawab seperti connection yang tidak ada (`422 CONNECTION_NOT_FOUND`). Pemeriksaan ini berjalan sebelum setiap pemeriksaan wewenang, jadi administrator tenant juga terikat. Wewenang datang setelah cakupan: connection yang belum punya akun hanya dapat diikat oleh pembuatnya atau pemegang break-glass (wewenang yang sama dengan mencabutnya); yang sudah punya akun membutuhkan wewenang `owner` atas semuanya, yang hanya dilewati administrator tenant. Baris audit `account.create` membawa `connectionId` internal (UUID).
 
 `canSeeAllAccounts` (bypass administrator) mensyaratkan `assignments.assign` lewat **grant tenant-wide** (`scope_type = 'tenant'`) selain izin chokepoint: ADR-0080 membiarkan kunci grant ber-scope tetap tingkat tenant di chokepoint, sehingga tanpa ini grant yang dikurung ke satu office bertindak sebagai administrator semua office. Penulis grant hari ini hanya menulis `tenant`; ini adalah **syarat mengikat untuk PR yang menambah penulis grant ber-scope** (`holdsTenantWidePermissionKey`, dipaku oleh `tests/integration/channel-accounts-api.integration.test.ts`, LOW-1).
 
@@ -241,7 +241,8 @@ Ditutup pada perubahan ini, masing-masing dengan tes yang memerah bila kontrolny
 
 Mendaftarkan id jenis berdasar `registration` (setiap pasangan pada tabel di atas kecuali Telegram `bot` dan Mailketing `sender_identity`) dijawab `409 ACCOUNT_ALREADY_REGISTERED` bila baris hidup **tenant mana pun** memegangnya. Jawabannya sama untuk duplikat milik tenant sendiri maupun tenant lain, sehingga pemanggil tidak dapat tahu milik siapa, dan `422 EXTERNAL_ID_INVALID` hanya bergantung pada input. Yang tersisa satu bit: "id ini terdaftar di suatu tempat di platform". Ia tidak dapat diseragamkan karena klaim itulah intinya: id yang dipegang satu tenant harus ditolak bagi pendaftar berikutnya, dan penolakan adalah sebuah pengamatan. Semua alternatif lebih buruk: menerima duplikat sebagai pemegang hidup kedua menghapus klaim (cacat squatting lagi); menunda atau mengacak jawaban tidak menyembunyikan penolakan deterministik; dan memindahkan pemeriksaan ke verifikasi persis basis `verification` ADR-0170, yang sudah berlaku untuk setiap jenis yang dapat dibuktikan konektor (di sana duplikat `pending` diterima tanpa oracle sama sekali). Mitigasi yang berlaku: `accounts.create` diperlukan, tiap pendaftaran diaudit, bentuk id divalidasi per jenis, dan id adalah pengenal publik (id halaman, id nomor telepon), bukan rahasia. Setiap pasangan `registration` keluar dari daftar ini begitu konektornya membuktikan id.
 
+- **Cakupan hierarkis (diputuskan pemilik, 1 Desember 2026, #1629):** kesamaan `(type, id)` persis tetap dipakai, dan hierarki business-scope ADR-0060 tidak dipakai saat mengikat akun ke connection. Perilaku kode tidak berubah.
+
 ### Masih terbuka
 
-- **Cakupan hierarkis (pertanyaan pemilik, tidak disentuh):** bolehkah scope anak (office di bawah region) mengikat connection milik scope induk? Dipilih kesamaan persis; melonggarkannya adalah keputusan pemilik.
 - `sql/318` membawa komentar usang (N10) yang tidak boleh diedit pada migrasi terapan; pernyataan yang akurat ada di README ini dan ADR-0148.
