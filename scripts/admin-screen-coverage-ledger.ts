@@ -32,6 +32,12 @@
  * until #546 built it, which is why those two keys are no longer on this list.
  */
 export const NOT_YET_SCREENED: readonly string[] = [
+  // push_delivery (1) — Issue #1597, ADR-0178: the live `push.delivery.progress`
+  // topic is enforced by `GET /api/v1/push/progress` and its stream; no screen
+  // consumes it yet (like the inbox topic, "low priority until an admin screen
+  // needs it").
+  "push_delivery.progress.read",
+
   // tenant_admin (2) — ADR-0073. Suspension is ENFORCED as of Issue #429; what
   // is missing is the button. `/admin/tenants` already lists every tenant with
   // its status, so this is a screen edit, not a new surface — deliberately not

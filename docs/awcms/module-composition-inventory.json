@@ -511,7 +511,7 @@
       "dependencies": ["tenant_admin", "logging"],
       "capabilitiesProvided": [],
       "capabilitiesConsumed": [],
-      "permissionCount": 3,
+      "permissionCount": 4,
       "navigationCount": 1,
       "jobCount": 4,
       "hasHealthCheck": false,

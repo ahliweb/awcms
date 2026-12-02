@@ -10,7 +10,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
 - **Transport:** Server-Sent Events from the existing Bun process
   (`bun ./dist/standalone-entry.mjs`). No second listener, no second port, no
   WebSocket, no Socket.IO, no Node process.
-- **Two admitted topics.** `whatsapp.sender.progress` is first; `inbox.status.progress` is below it.
+- **Three admitted topics.** `whatsapp.sender.progress` is first; `inbox.status.progress` and `push.delivery.progress` follow it. ADR-0178: per-message delivery status is one topic per channel, each a projection of that channel's own outbox; email and Telegram follow in their own changes.
 - **Topic `whatsapp.sender.progress`:** — the delivery progress of
   one tenant-owned WhatsApp sender, projected from `awcms_whatsapp_messages`.
   - Stream: `GET /api/v1/whatsapp/senders/{id}/progress/stream`
@@ -18,6 +18,26 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
   - Permission: `whatsapp_delivery.progress.read` (seeded by `sql/360`)
   - Screen: the progress panel on `/admin/channel-accounts/{id}` for a WhatsApp
     sender.
+- **Topic `push.delivery.progress`:** the tenant's push delivery progress,
+  projected from `awcms_push_messages` (Issue #1597, ADR-0178). Counts per
+  status over messages created in the last seven days, each count capped at 1000
+  (`countCap`; equal to the cap means "at least"); per changed message only
+  its id, status and time. Never the subscription, endpoint or token (raw,
+  masked or hashed), recipient, title, body, target path, provider name or id,
+  or error text.
+  - Stream: `GET /api/v1/push/progress/stream` (distinct from the ADR-0075
+    summary stream `GET /api/v1/push/stream`, which stays under
+    `diagnostics.read`)
+  - Snapshot and polling fallback: `GET /api/v1/push/progress`
+  - Permission: `push_delivery.progress.read` (seeded by `sql/495`, which also
+    adds the keyset and counting-window indexes and the two wake-hint triggers
+    on `awcms_push_messages`)
+  - One resource per tenant, no path id; a push message has no business scope,
+    so there is no row filter and every holder sees the tenant's whole queue
+    (as `diagnostics.read` already does) and nothing of another tenant. A
+    wake-hint fires on INSERT and on a STATUS change only; a lease renewal or
+    other bookkeeping update notifies nobody.
+  - No admin screen consumes it yet.
 - **Topic `inbox.status.progress`:** the omnichannel inbox's live work counts
   (open, pending, awaiting a reply, unassigned, SLA breached), projected from
   `awcms_inbox_conversations`. It is a **hint**: per changed conversation only
@@ -40,7 +60,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
   - No admin screen consumes it yet: the inbox screens render server-side and
     poll nothing today.
 - **Not built:** a campaign topic (no campaign entity exists) and
-  cross-channel per-message status. Each is added to
+  per-message status for email and Telegram (ADR-0178). Each is added to
   `src/modules/_shared/realtime-topics.ts` in the change that builds its source
   rows. WebSocket stays outside ADR-0154 (a later ADR admits it).
 - **Cross-instance wake-up hint (built, `sql/418`):** see

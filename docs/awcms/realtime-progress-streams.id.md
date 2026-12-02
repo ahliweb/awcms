@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](realtime-progress-streams.md)
 
-<!-- i18n-source-hash: sha256:11450276121c7e743791f6840f48ba44db388156b3afe38bbc0a2c07c2d0ea9b -->
+<!-- i18n-source-hash: sha256:af9989b529f5e73655e76f3882ebf62739725935b15188cdc31461d160d72153 -->
 
 # Stream progres real-time — operasional
 
@@ -12,7 +12,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
 - **Transport:** Server-Sent Events dari proses Bun yang sudah ada
   (`bun ./dist/standalone-entry.mjs`). Tanpa listener kedua, tanpa port kedua,
   tanpa WebSocket, tanpa Socket.IO, tanpa proses Node.
-- **Dua topik yang diadmisi.** `whatsapp.sender.progress` yang pertama; `inbox.status.progress` ada di bawahnya.
+- **Tiga topik yang diadmisi.** `whatsapp.sender.progress` yang pertama; `inbox.status.progress` dan `push.delivery.progress` menyusul. ADR-0178: status pengiriman per pesan adalah satu topik per kanal, masing-masing proyeksi outbox kanal itu sendiri; email dan Telegram menyusul dalam perubahannya sendiri.
 - **Topik `whatsapp.sender.progress`:** — progres pengiriman
   satu pengirim WhatsApp milik tenant, diproyeksikan dari
   `awcms_whatsapp_messages`.
@@ -21,6 +21,25 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
   - Permission: `whatsapp_delivery.progress.read` (di-seed `sql/360`)
   - Layar: panel progres di `/admin/channel-accounts/{id}` untuk pengirim
     WhatsApp.
+- **Topik `push.delivery.progress`:** progres pengiriman push tenant,
+  diproyeksikan dari `awcms_push_messages` (Issue #1597, ADR-0178). Hitungan per
+  status atas pesan yang dibuat dalam tujuh hari terakhir, tiap hitungan dibatasi
+  1000 (`countCap`; sama dengan batas berarti "setidaknya"); per pesan yang
+  berubah hanya id, status dan waktunya. Tidak pernah subscription, endpoint
+  atau token (mentah, tersamar atau hash), penerima, judul, isi, target path,
+  nama atau id provider, maupun teks galat.
+  - Stream: `GET /api/v1/push/progress/stream` (berbeda dari stream ringkasan
+    ADR-0075 `GET /api/v1/push/stream`, yang tetap di bawah `diagnostics.read`)
+  - Snapshot dan fallback polling: `GET /api/v1/push/progress`
+  - Izin: `push_delivery.progress.read` (di-seed `sql/495`, yang juga menambah
+    indeks keyset dan jendela hitung serta dua trigger wake-hint pada
+    `awcms_push_messages`)
+  - Satu resource per tenant, tanpa id di path; pesan push tidak punya business
+    scope, jadi tidak ada filter baris dan setiap pemegang izin melihat seluruh
+    antrean tenant (seperti `diagnostics.read` yang sudah ada) dan tidak ada
+    milik tenant lain. Wake-hint menyala hanya pada INSERT dan perubahan STATUS;
+    pembaruan lease atau pembukuan lain tidak memberi tahu siapa pun.
+  - Belum ada layar admin yang memakainya.
 - **Topik `inbox.status.progress`:** hitungan kerja langsung inbox omnichannel
   (terbuka, tertunda, menunggu balasan, belum ditugaskan, SLA terlampaui),
   diproyeksikan dari `awcms_inbox_conversations`. Ia adalah **petunjuk**: per
@@ -44,7 +63,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
   - Belum ada layar admin yang memakainya: layar inbox dirender di server dan
     belum melakukan polling.
 - **Belum dibangun:** topik kampanye (tidak ada entitas kampanye) dan status
-  per-pesan lintas kanal. Masing-masing ditambahkan ke
+  per-pesan untuk email dan Telegram (ADR-0178). Masing-masing ditambahkan ke
   `src/modules/_shared/realtime-topics.ts` dalam perubahan yang membangun baris
   sumbernya. WebSocket tetap di luar ADR-0154 (ADR berikutnya yang
   mengadmisinya).

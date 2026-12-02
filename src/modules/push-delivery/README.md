@@ -92,7 +92,7 @@ Two classes of endpoint, and the split is an authorization decision — not file
 
 Inventing `push_delivery.subscriptions.create` would instead be exactly the latent-authz trap this repo has already been bitten by: an action seeded into no role denies **everyone including the owner**, while the calling code reads as though it were correctly gated. Push notifications are for ordinary users; a permission wall in front of them is a wall in front of the feature.
 
-**Anything touching someone else's rows, or making the deployment send real traffic, goes through the chokepoint.** Three permissions, and that is all of them: `diagnostics.read`, `messages.cancel`, `diagnostics.check`.
+**Anything touching someone else's rows, or making the deployment send real traffic, goes through the chokepoint.** Four permissions, and that is all of them: `diagnostics.read`, `messages.cancel`, `diagnostics.check`, and `progress.read` (Issue #1597, ADR-0178: the live `push.delivery.progress` topic, `GET /api/v1/push/progress` and `/progress/stream`, ids, statuses and times only, never a device, endpoint, recipient or text; its wake-hint triggers in `sql/495` fire on INSERT and status change only).
 
 Ownership on revocation is enforced **inside the `WHERE`**, not by read-then-compare: there is no window between the two, and no decision to be taken about a row already read but not allowed to be touched — precisely how an existence oracle is born by accident. "Does not exist", "belongs to someone else", and "already revoked" all answer the same **404**.
 

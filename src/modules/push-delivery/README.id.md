@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d0faf854c0a2069c79ff88a179d9fdf3a5d7a5822c78ff0d38e4801cb413f27f -->
+<!-- i18n-source-hash: sha256:d662c968a36a55817a30328fea088d5758fac7103d1cbe7c6bfc8b607d229281 -->
 
 # `push_delivery`
 
@@ -94,7 +94,7 @@ Dua kelas endpoint, dan pembelahannya adalah keputusan otorisasi — bukan penat
 
 Menciptakan `push_delivery.subscriptions.create` justru akan menjadi jebakan latent-authz yang sudah pernah kena di repo ini: aksi yang tak di-seed role mana pun menolak **semua orang termasuk owner**, sementara kode pemanggilnya terbaca seolah tergerbangi dengan benar. Notifikasi push adalah untuk pengguna biasa; tembok permission di depannya adalah tembok di depan fiturnya.
 
-**Yang menyentuh baris orang lain, atau membuat deployment mengirim trafik nyata, lewat chokepoint.** Tiga permission, dan itu seluruhnya: `diagnostics.read`, `messages.cancel`, `diagnostics.check`.
+**Yang menyentuh baris orang lain, atau membuat deployment mengirim trafik nyata, lewat chokepoint.** Empat permission, dan itu seluruhnya: `diagnostics.read`, `messages.cancel`, `diagnostics.check`, dan `progress.read` (Issue #1597, ADR-0178: topik langsung `push.delivery.progress`, `GET /api/v1/push/progress` dan `/progress/stream`, hanya id, status dan waktu, tidak pernah perangkat, endpoint, penerima atau teks; trigger wake-hint-nya di `sql/495` menyala hanya pada INSERT dan perubahan status).
 
 Kepemilikan pada pencabutan ditegakkan **di dalam `WHERE`**, bukan lewat baca-lalu-bandingkan: tak ada jendela di antara keduanya, dan tak ada keputusan yang harus diambil tentang baris yang sudah terbaca tapi tak boleh disentuh — persis cara sebuah oracle keberadaan lahir tanpa sengaja. "Tidak ada", "milik orang lain", dan "sudah dicabut" menjawab **404** yang sama.
 
