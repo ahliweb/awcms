@@ -62,6 +62,14 @@
 --     and an ADR amendment, the same way the 15-minute challenge TTL ceiling is.
 --   * `SECURITY INVOKER`: `awcms_app` is the only role that can INSERT here and
 --     it already holds SELECT on the table and UPDATE on the principal row.
+--   * "Active" means `revoked_at IS NULL`, so a clone-SUSPECTED credential that
+--     has not been revoked still occupies a slot (quarantine is not revocation);
+--     S3 must let a person revoke it to free the slot.
+--   * Lock order for S3 (audit of PR #1707): the PRINCIPAL row first, then
+--     credential rows. This trigger takes the principal and then reads
+--     credentials, and the owner guard below takes a credential `FOR SHARE`;
+--     a code path that locks a credential and then asks for its principal can
+--     deadlock with a registration.
 --
 -- ## 3. A revoked or clone-suspected passkey cannot step up a NEW row
 --
@@ -75,6 +83,23 @@
 -- `sql/472` are untouched), so revoking a passkey never makes the session it
 -- stepped up un-revocable and never blocks an unrelated UPDATE of that session.
 --
+-- The read of `revoked_at` / `clone_suspected_at` is `FOR SHARE`, not a bare
+-- read (audit of PR #1707, LOW-3). The lock is taken by KEY (`WHERE id = ...`)
+-- and the revoked/suspected test is made on the locked row afterwards: a
+-- predicate inside the locking query (`... AND revoked_at IS NOT NULL FOR
+-- SHARE`) never matches the still-live version a concurrent revoke has not
+-- committed, so it would lock nothing and wait for nothing (found by the race
+-- test, which was red on exactly that first form). Without it a session INSERT and a concurrent
+-- revoke are a race: the INSERT reads the credential as live, the revoke
+-- commits, the INSERT commits, and a session stepped up by a credential that was
+-- already revoked exists. `FOR SHARE` conflicts with the `FOR NO KEY UPDATE`
+-- that the revoking UPDATE takes (and not with the `FOR KEY SHARE` of the FK
+-- check), so the two serialise: the INSERT either waits for the revoke and then
+-- refuses, or commits first and the revoke follows it. The other order (a
+-- revoke after the step-up committed) is the one section 7 of the ADR accepts.
+-- `awcms_app`, the only role that inserts these rows, holds column UPDATE on the
+-- credential table, which is the privilege `FOR SHARE` needs.
+--
 -- One consequence is deliberate and recorded rather than hidden: a handoff
 -- consume mints a new session from the code's snapshot of the step-up
 -- (`session-handoff-directory.ts`). If the passkey was revoked between issue and
@@ -84,6 +109,12 @@
 -- No DML, no table rewrite: one policy, two functions, one trigger.
 
 BEGIN;
+
+-- Fail fast, then run it again (the runner rolls the whole file back). The
+-- tables touched here are cold today, but the same rule as `sql/551` costs
+-- nothing: never queue behind a long transaction while holding a lock request
+-- that everything behind it would then queue on too.
+SET LOCAL lock_timeout = '5s';
 
 -- 1. The worker's purge floor.
 DROP POLICY IF EXISTS awcms_passkey_challenges_worker_purge_floor
@@ -131,6 +162,8 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+  v_unusable boolean;
 BEGIN
   IF NOT EXISTS (
     SELECT 1
@@ -141,12 +174,12 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'a session can only be stepped up by a passkey of its own principal' USING ERRCODE = '23514';
   END IF;
-  IF EXISTS (
-    SELECT 1
-    FROM awcms_principal_passkeys p
-    WHERE p.id = NEW.stepped_up_passkey_id
-      AND (p.revoked_at IS NOT NULL OR p.clone_suspected_at IS NOT NULL)
-  ) THEN
+  SELECT (p.revoked_at IS NOT NULL OR p.clone_suspected_at IS NOT NULL)
+  INTO v_unusable
+  FROM awcms_principal_passkeys p
+  WHERE p.id = NEW.stepped_up_passkey_id
+  FOR SHARE;
+  IF v_unusable IS TRUE THEN
     RAISE EXCEPTION 'a revoked or clone-suspected passkey cannot step up a session' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;

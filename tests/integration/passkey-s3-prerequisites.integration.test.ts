@@ -623,6 +623,23 @@ describeIt("Issue #1608 — passkey S3 prerequisites (sql/550, sql/551)", () => 
     expect(await findPrincipalHandleDrift(admin)).toEqual([]);
   });
 
+  test("handle: the migration gives up after its lock timeout instead of queueing every login behind it", async () => {
+    const admin = getAdminSql();
+    const started = Date.now();
+    const outcome: { error: string | null } = { error: null };
+
+    // A session idling in a transaction that has touched the login table.
+    await admin.begin(async (holder) => {
+      await holder`LOCK TABLE awcms_principals IN ACCESS SHARE MODE`;
+      outcome.error = await failure(() => applyHandleMigration());
+    });
+
+    expect(outcome.error).toContain("lock timeout");
+    expect(Date.now() - started).toBeLessThan(15_000);
+    // Nothing was half-applied: the column and its guard are still intact.
+    expect(await findPrincipalHandleDrift(admin)).toEqual([]);
+  });
+
   test("handle: no role but the runtime holds any privilege on it", async () => {
     expect(workerRoleActivated).toBe(true);
     expect(
@@ -732,6 +749,95 @@ describeIt("Issue #1608 — passkey S3 prerequisites (sql/550, sql/551)", () => 
       (tx) =>
         tx`UPDATE awcms_sessions SET revoked_at = now() WHERE id = ${sessionId}`
     );
+  });
+
+  test("owner guard: a step-up INSERT racing a revoke waits for it and is then refused (FOR SHARE)", async () => {
+    const person = await seedPerson(TENANT, "owner-guard-race@example.test");
+    const passkey = await insertPasskey(person);
+    const pool = createRuntimePool(3);
+
+    try {
+      let releaseRevoke: () => void = () => undefined;
+      const hold = new Promise<void>((resolve) => {
+        releaseRevoke = resolve;
+      });
+      let revokeStarted: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        revokeStarted = resolve;
+      });
+      // T1: the revoke is written but NOT committed.
+      const revoker = pool.begin(async (tx) => {
+        await tx`UPDATE awcms_principal_passkeys SET revoked_at = now(), revoked_reason = 'self_service' WHERE id = ${passkey}`;
+        revokeStarted();
+        await hold;
+      });
+
+      await Promise.race([started, revoker]);
+
+      let settled = false;
+      // T2: a session stepped up by that credential. A bare read would see the
+      // credential as live (the revoke is uncommitted) and commit; FOR SHARE
+      // waits on the revoke's row lock instead.
+      const stepUp = pool
+        .begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+          await tx`
+            INSERT INTO awcms_sessions
+              (tenant_id, identity_id, token_hash, expires_at, assurance_level,
+               stepped_up_at, stepped_up_method, stepped_up_passkey_id, origin_auth)
+            VALUES (${TENANT}, ${person.identityId},
+                    ${hashSessionToken(generateSessionToken())},
+                    now() + interval '1 hour', 'aal2', now(), 'passkey',
+                    ${passkey}, 'password')
+          `;
+        })
+        .then(
+          () => {
+            settled = true;
+            return null;
+          },
+          (error) => {
+            settled = true;
+            return String(error);
+          }
+        );
+
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (settled) {
+        releaseRevoke();
+        throw new Error(`step-up settled early: ${await stepUp}`);
+      }
+
+      releaseRevoke();
+      await revoker;
+      expect(await stepUp).toContain(
+        "a revoked or clone-suspected passkey cannot step up a session"
+      );
+    } finally {
+      await pool.close();
+    }
+  });
+
+  // ---- The handle generator needs no extension schema ---------------------------
+
+  test("handle: principal INSERT works when pgcrypto lives in another schema (no search_path dependency)", async () => {
+    const admin = getAdminSql();
+
+    await admin`CREATE SCHEMA IF NOT EXISTS ext_elsewhere`;
+    await admin`ALTER EXTENSION pgcrypto SET SCHEMA ext_elsewhere`;
+    try {
+      const person = await seedPerson(TENANT, "elsewhere@example.test");
+      const rows = (await admin`
+        SELECT octet_length(webauthn_user_handle) AS n FROM awcms_principals
+        WHERE id = ${person.principalId}
+      `) as { n: number }[];
+
+      expect(rows[0]!.n).toBe(32);
+      expect(await findPrincipalHandleDrift(admin)).toEqual([]);
+    } finally {
+      await admin`ALTER EXTENSION pgcrypto SET SCHEMA public`;
+      await admin`DROP SCHEMA ext_elsewhere`;
+    }
   });
 
   // ---- 5. security:readiness pins ----------------------------------------------
@@ -863,6 +969,12 @@ describeIt("Issue #1608 — passkey S3 prerequisites (sql/550, sql/551)", () => 
         /\(p\.revoked_at IS NOT NULL OR p\.clone_suspected_at IS NOT NULL\)/,
         "false",
         "awcms_session_passkey_owner_guard no longer runs its reviewed body"
+      ],
+      [
+        "awcms_session_passkey_owner_guard",
+        /\n  FOR SHARE;/,
+        ";",
+        "awcms_session_passkey_owner_guard no longer runs its reviewed body"
       ]
     ] as const) {
       const definition = (await admin`
@@ -880,5 +992,40 @@ describeIt("Issue #1608 — passkey S3 prerequisites (sql/550, sql/551)", () => 
       }
       expect(await findPasskeyStoreGuardDrift(admin)).toEqual([]);
     }
+  });
+
+  test("readiness: ANY role other than the runtime that can read or write the handle turns the pin RED, including one that does not exist yet", async () => {
+    const admin = getAdminSql();
+
+    expect(await findPrincipalHandleDrift(admin)).toEqual([]);
+
+    await admin`CREATE ROLE zz_handle_probe_role NOLOGIN`;
+    try {
+      for (const [grant, verb] of [
+        ["SELECT", "SELECT"],
+        ["UPDATE", "UPDATE"],
+        ["INSERT", "INSERT"]
+      ] as const) {
+        await admin.unsafe(
+          `GRANT ${grant} (webauthn_user_handle) ON awcms_principals TO zz_handle_probe_role`
+        );
+        expect((await findPrincipalHandleDrift(admin)).join(" | ")).toContain(
+          `zz_handle_probe_role holds ${verb} on the principal WebAuthn user handle`
+        );
+        await admin.unsafe(
+          `REVOKE ${grant} (webauthn_user_handle) ON awcms_principals FROM zz_handle_probe_role`
+        );
+        expect(await findPrincipalHandleDrift(admin)).toEqual([]);
+      }
+
+      // Through membership of a role that holds it.
+      await admin`GRANT awcms_app TO zz_handle_probe_role`;
+      expect((await findPrincipalHandleDrift(admin)).join(" | ")).toContain(
+        "zz_handle_probe_role holds SELECT"
+      );
+    } finally {
+      await admin`DROP ROLE zz_handle_probe_role`;
+    }
+    expect(await findPrincipalHandleDrift(admin)).toEqual([]);
   });
 });

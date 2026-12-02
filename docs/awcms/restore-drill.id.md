@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:84e7e3b5eb59f4d3c1ca46f7d58d9a5cf60f917203e059820f86fc781ff1f49e -->
+<!-- i18n-source-hash: sha256:aa0c2d4d6de90cfcd84bd16640e382a6389364dfda839570522ad45a6b48e36e -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -182,7 +182,15 @@ backup, enkripsi atau penyiapan role). Gladi tidak pernah menargetkan produksi.
 3. **Restore:** `deploy/backup/restore-postgres.sh <artefak>` (mode gladi, bawaan;
    memverifikasi manifes dan mendekripsi dulu) ke database scratch. Mulai
    pewaktu pada langkah 2 dan hentikan saat langkah 6 lulus: itulah RTO aktual
-   deployment ini.
+   deployment ini. **User handle passkey:** `awcms_principals.webauthn_user_handle`
+   (`sql/551`) setiap principal adalah `user.id` WebAuthn yang sudah tersimpan di
+   dalam authenticator tiap orang, dan sebuah trigger membangkitkannya ulang pada
+   INSERT apa pun yang menyalakan trigger. `pg_restore` penuh (skema dan data)
+   tidak menyalakannya. `pg_restore --data-only` ke skema yang sudah ada tanpa
+   `--disable-triggers`, atau impor principal lewat `INSERT ... SELECT` ke
+   instance lain, merotasi semua handle dan diam-diam mematikan semua passkey
+   terdaftar (kredensialnya tetap ada, tetapi tak ada assertion yang terpetakan
+   kembali ke principal-nya). Setelahnya periksa bahwa handle sama dengan sumber.
 4. **Migrasi maju:** `bun run db:migrate` pada database hasil restore untuk
    membuktikan rilis saat ini berlaku di atas data hasil restore
    ([`production-preflight-runbook.md`](production-preflight-runbook.md)).

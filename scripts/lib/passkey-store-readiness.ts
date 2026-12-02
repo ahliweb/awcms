@@ -57,9 +57,9 @@ const PRINCIPAL_TABLE = "awcms_principals";
 export const PASSKEY_GUARD_FUNCTIONS: Readonly<Record<string, string>> = {
   awcms_principal_passkeys_guard: `BEGIN IF TG_OP = 'INSERT' THEN IF NEW.gate_eligible_at IS NULL THEN RAISE EXCEPTION 'a passkey is registered with an explicit cool-down instant' USING ERRCODE = '23502'; END IF; IF NOT EXISTS ( SELECT 1 FROM awcms_passkey_challenges c JOIN awcms_identities i ON i.id = c.identity_id AND i.tenant_id = c.tenant_id WHERE c.id = NEW.registration_challenge_id AND c.tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid AND c.purpose = 'register' AND c.consumed_at IS NOT NULL AND c.consumed_at >= now() - interval '15 minutes' AND i.principal_id = NEW.principal_id ) THEN RAISE EXCEPTION 'a passkey is registered only for the principal whose register ceremony this tenant just completed' USING ERRCODE = '23514'; END IF; NEW.created_at := now(); NEW.updated_at := now(); NEW.gate_eligible_at := GREATEST(NEW.gate_eligible_at, now()); IF NEW.revoked_at IS NOT NULL THEN NEW.revoked_at := now(); END IF; IF NEW.clone_suspected_at IS NOT NULL THEN NEW.clone_suspected_at := now(); END IF; RETURN NEW; END IF; IF OLD.revoked_at IS NOT NULL THEN RAISE EXCEPTION 'a revoked passkey is frozen' USING ERRCODE = '23514'; END IF; IF NEW.sign_count < OLD.sign_count THEN RAISE EXCEPTION 'a passkey sign counter never goes down' USING ERRCODE = '23514'; END IF; IF NEW.gate_eligible_at < OLD.gate_eligible_at THEN RAISE EXCEPTION 'a passkey cool-down is only ever extended' USING ERRCODE = '23514'; END IF; IF OLD.clone_suspected_at IS NOT NULL AND NEW.clone_suspected_at IS DISTINCT FROM OLD.clone_suspected_at THEN RAISE EXCEPTION 'a suspected clone is never cleared; revoke it and register again' USING ERRCODE = '23514'; END IF; IF NEW.revoked_at IS NOT NULL THEN NEW.revoked_at := now(); END IF; IF OLD.clone_suspected_at IS NULL AND NEW.clone_suspected_at IS NOT NULL THEN NEW.clone_suspected_at := now(); END IF; NEW.updated_at := now(); RETURN NEW; END;`,
   awcms_passkey_challenges_guard: `DECLARE v_principal uuid; BEGIN IF TG_OP = 'INSERT' THEN NEW.created_at := now(); IF NEW.consumed_at IS NOT NULL THEN NEW.consumed_at := now(); END IF; IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '15 minutes' THEN RAISE EXCEPTION 'a passkey challenge lives between now and fifteen minutes from now' USING ERRCODE = '23514'; END IF; SELECT i.principal_id INTO v_principal FROM awcms_identities i WHERE i.id = NEW.identity_id AND i.tenant_id = NEW.tenant_id; IF NOT FOUND THEN RAISE EXCEPTION 'a passkey challenge names an identity of its own tenant' USING ERRCODE = '23514'; END IF; IF NEW.session_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM awcms_sessions s WHERE s.id = NEW.session_id AND s.tenant_id = NEW.tenant_id AND s.identity_id = NEW.identity_id AND s.revoked_at IS NULL AND s.expires_at > now() ) THEN RAISE EXCEPTION 'a passkey challenge is bound to a live session of the same identity' USING ERRCODE = '23514'; END IF; IF NEW.purpose = 'register' AND NEW.session_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM awcms_sessions s WHERE s.id = NEW.session_id AND s.assurance_level = 'aal2' ) AND ( EXISTS ( SELECT 1 FROM ${MFA_FACTOR_TABLE} f WHERE f.principal_id = v_principal AND f.status = 'active' ) OR EXISTS ( SELECT 1 FROM ${PASSKEY_TABLE} p WHERE p.principal_id = v_principal AND p.revoked_at IS NULL ) ) THEN RAISE EXCEPTION 'adding a further factor needs a stepped-up session' USING ERRCODE = '23514'; END IF; -- A \`step_up\` naming an MFA challenge is left to the binding CHECK, which -- names the fault exactly. IF NEW.mfa_challenge_id IS NOT NULL AND NEW.purpose IN ('register', 'authenticate') AND NOT EXISTS ( SELECT 1 FROM awcms_mfa_challenges m WHERE m.id = NEW.mfa_challenge_id AND m.tenant_id = NEW.tenant_id AND m.identity_id = NEW.identity_id AND m.consumed_at IS NULL AND m.expires_at > now() AND m.purpose = CASE NEW.purpose WHEN 'register' THEN 'enrollment' WHEN 'authenticate' THEN 'login' END ) THEN RAISE EXCEPTION 'a passkey challenge is bound to a live MFA challenge of the same identity and matching purpose' USING ERRCODE = '23514'; END IF; RETURN NEW; END IF; IF (NEW.id, NEW.tenant_id, NEW.identity_id, NEW.session_id, NEW.mfa_challenge_id, NEW.purpose, NEW.challenge_hash, NEW.created_at, NEW.expires_at) IS DISTINCT FROM (OLD.id, OLD.tenant_id, OLD.identity_id, OLD.session_id, OLD.mfa_challenge_id, OLD.purpose, OLD.challenge_hash, OLD.created_at, OLD.expires_at) THEN RAISE EXCEPTION 'a passkey challenge is immutable except for its single consumption' USING ERRCODE = '23514'; END IF; IF OLD.consumed_at IS NOT NULL THEN RAISE EXCEPTION 'a passkey challenge is consumed once' USING ERRCODE = '23514'; END IF; IF NEW.consumed_at IS NULL THEN RAISE EXCEPTION 'the only change to a passkey challenge is its consumption' USING ERRCODE = '23514'; END IF; IF OLD.expires_at <= clock_timestamp() THEN RAISE EXCEPTION 'an expired passkey challenge cannot be consumed' USING ERRCODE = '23514'; END IF; NEW.consumed_at := now(); RETURN NEW; END;`,
-  awcms_session_passkey_owner_guard: `BEGIN IF NOT EXISTS ( SELECT 1 FROM ${PASSKEY_TABLE} p JOIN awcms_identities i ON i.principal_id = p.principal_id WHERE p.id = NEW.stepped_up_passkey_id AND i.id = NEW.identity_id ) THEN RAISE EXCEPTION 'a session can only be stepped up by a passkey of its own principal' USING ERRCODE = '23514'; END IF; IF EXISTS ( SELECT 1 FROM ${PASSKEY_TABLE} p WHERE p.id = NEW.stepped_up_passkey_id AND (p.revoked_at IS NOT NULL OR p.clone_suspected_at IS NOT NULL) ) THEN RAISE EXCEPTION 'a revoked or clone-suspected passkey cannot step up a session' USING ERRCODE = '23514'; END IF; RETURN NEW; END;`,
+  awcms_session_passkey_owner_guard: `DECLARE v_unusable boolean; BEGIN IF NOT EXISTS ( SELECT 1 FROM ${PASSKEY_TABLE} p JOIN awcms_identities i ON i.principal_id = p.principal_id WHERE p.id = NEW.stepped_up_passkey_id AND i.id = NEW.identity_id ) THEN RAISE EXCEPTION 'a session can only be stepped up by a passkey of its own principal' USING ERRCODE = '23514'; END IF; SELECT (p.revoked_at IS NOT NULL OR p.clone_suspected_at IS NOT NULL) INTO v_unusable FROM ${PASSKEY_TABLE} p WHERE p.id = NEW.stepped_up_passkey_id FOR SHARE; IF v_unusable IS TRUE THEN RAISE EXCEPTION 'a revoked or clone-suspected passkey cannot step up a session' USING ERRCODE = '23514'; END IF; RETURN NEW; END;`,
   awcms_principal_passkeys_limit_guard: `DECLARE v_active integer; BEGIN IF NEW.revoked_at IS NOT NULL THEN RETURN NEW; END IF; PERFORM 1 FROM ${PRINCIPAL_TABLE} WHERE id = NEW.principal_id FOR NO KEY UPDATE; SELECT count(*) INTO v_active FROM ${PASSKEY_TABLE} p WHERE p.principal_id = NEW.principal_id AND p.revoked_at IS NULL; IF v_active >= 10 THEN RAISE EXCEPTION 'a principal holds at most 10 active passkeys' USING ERRCODE = '23514'; END IF; RETURN NEW; END;`,
-  awcms_principals_webauthn_user_handle_guard: `BEGIN IF TG_OP = 'INSERT' THEN NEW.webauthn_user_handle := gen_random_bytes(32); RETURN NEW; END IF; RAISE EXCEPTION 'a principal WebAuthn user handle never changes' USING ERRCODE = '23514'; END;`
+  awcms_principals_webauthn_user_handle_guard: `BEGIN IF TG_OP = 'INSERT' THEN NEW.webauthn_user_handle := sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())); RETURN NEW; END IF; RAISE EXCEPTION 'a principal WebAuthn user handle never changes' USING ERRCODE = '23514'; END;`
 };
 
 const OWNER_WHEN_INSERT =
@@ -293,17 +293,23 @@ export const PASSKEY_CHALLENGE_PURGE_FLOOR_POLICY =
 const PASSKEY_WORKER_ROLE = "awcms_worker";
 
 /**
- * Roles that must hold NO privilege on `webauthn_user_handle`: the worker and
- * the setup login hold nothing on the principal table at all, and the
- * find-or-create definer owner holds column grants that name neither this
- * column nor SELECT of it. Only the runtime reads the handle, through its
- * table-wide SELECT; nobody else has a reason to.
+ * The canonical (`pg_get_expr`) text of the handle's default AND the expression
+ * the trigger writes: core `pg_catalog` functions only, so it resolves under any
+ * `search_path` and needs no extension (see `sql/551`).
  */
-export const PASSKEY_HANDLE_FORBIDDEN_ROLES: readonly string[] = [
-  "awcms_worker",
-  "awcms_setup",
-  "awcms_principal_ensure"
-];
+export const PASSKEY_HANDLE_GENERATOR =
+  "sha256(((uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())) || uuid_send(gen_random_uuid())))";
+
+/**
+ * An ALLOW-list, not a deny-list (audit of PR #1707, LOW-4): the only role that
+ * may touch `webauthn_user_handle` is `awcms_app` (through its table-wide
+ * grants), besides the table owner and superusers, who cannot be refused
+ * anything. EVERY other role found in `pg_roles` (predefined `pg_*` roles
+ * excluded: `pg_read_all_data` reads everything by design) must hold no SELECT,
+ * INSERT or UPDATE on it, directly or through membership. A role added by a
+ * later migration is therefore caught without anyone remembering to list it.
+ */
+export const PASSKEY_HANDLE_ALLOWED_ROLE = PASSKEY_APP_ROLE;
 
 /**
  * `sql/551` (Issue #1608): the principal's WebAuthn user handle. Pins the
@@ -330,9 +336,32 @@ export async function findPrincipalHandleDrift(db: Bun.SQL): Promise<string[]> {
   }
   if (
     normalizePasskeyCatalogText(column[0].default_expr ?? "") !==
-    "gen_random_bytes(32)"
+    PASSKEY_HANDLE_GENERATOR
   ) {
     findings.push("webauthn_user_handle lost its database-generated default");
+  } else {
+    // The generator must RESOLVE under the search_path the trigger function
+    // runs with (audit of PR #1707, LOW-2): a pgcrypto function living in
+    // another schema would fail every principal INSERT. Nothing is written.
+    try {
+      const resolved = (await db.begin(async (tx) => {
+        await tx`SET LOCAL search_path = public, pg_temp`;
+
+        return tx.unsafe(
+          `SELECT octet_length(${PASSKEY_HANDLE_GENERATOR}) AS n`
+        );
+      })) as { n: number }[];
+
+      if (resolved[0]?.n !== 32) {
+        findings.push(
+          "the principal WebAuthn user handle generator does not yield 32 bytes"
+        );
+      }
+    } catch (error) {
+      findings.push(
+        `the principal WebAuthn user handle generator does not resolve under search_path = public, pg_temp: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
   }
 
   const check = (await db`
@@ -369,13 +398,18 @@ export async function findPrincipalHandleDrift(db: Bun.SQL): Promise<string[]> {
     );
   }
 
-  for (const role of PASSKEY_HANDLE_FORBIDDEN_ROLES) {
-    const exists = (await db`
-      SELECT to_regrole(${role}) IS NOT NULL AS present
-    `) as { present: boolean }[];
+  const others = (await db`
+    SELECT r.rolname AS role
+    FROM pg_roles r
+    WHERE NOT r.rolsuper
+      AND r.rolname <> ${PASSKEY_HANDLE_ALLOWED_ROLE}
+      AND r.rolname NOT LIKE 'pg\_%'
+      AND r.oid <> (SELECT c.relowner FROM pg_class c
+                    WHERE c.oid = to_regclass(${PRINCIPAL_TABLE}))
+    ORDER BY r.rolname
+  `) as { role: string }[];
 
-    if (!exists[0]?.present) continue;
-
+  for (const { role } of others) {
     for (const verb of ["SELECT", "INSERT", "UPDATE"]) {
       const held = (await db`
         SELECT has_column_privilege(
