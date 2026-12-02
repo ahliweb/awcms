@@ -234,20 +234,25 @@ describe("the write happens only after the credential is proven", () => {
       )
     ).toEqual({ outcome: "invalid_credentials", identityId: "identity-7" });
 
-    // The only write is the lockout counter: nothing replaces a credential.
+    // The only write is the session's own failure budget (#1641): nothing
+    // replaces a credential, and the login counter is not touched.
     expect(
       calls.filter(
         (call) =>
           call.sql.includes("UPDATE") &&
-          !call.sql.includes("failed_login_count + 1")
+          !call.sql.includes("reauth_failed_count + 1")
       )
     ).toEqual([]);
+    expect(
+      calls.some((call) => call.sql.includes("failed_login_count + 1"))
+    ).toBe(false);
   });
 
   test("success replaces the hash, clears the lockout, and revokes the OTHER sessions", async () => {
     const hash = await hashPassword(CURRENT);
     const { tx, calls } = recordingTx(
-      stageThrough(hash, stageRevocation(["s2", "s3"]))
+      // `[]`: the verifier's per-session budget reset (#1641).
+      stageThrough(hash, [[], ...stageRevocation(["s2", "s3"])])
     );
 
     expect(
@@ -278,8 +283,10 @@ describe("the write happens only after the credential is proven", () => {
     expect(update.values).not.toContain(NEXT);
     expect(update.values).not.toContain(CURRENT);
 
-    const revoke = calls.find((call) =>
-      call.sql.includes("UPDATE awcms_sessions")
+    const revoke = calls.find(
+      (call) =>
+        call.sql.includes("UPDATE awcms_sessions") &&
+        call.sql.includes("revoked_at")
     )!;
 
     expect(revoke.sql).toContain("token_hash <>");

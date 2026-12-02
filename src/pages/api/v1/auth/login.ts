@@ -59,9 +59,11 @@ import {
   findPrincipalByEmail,
   issuePrincipalSelectionToken,
   loadPrincipalSecret,
-  promotePrincipalCredential,
-  recordPrincipalLoginFailure
+  promotePrincipalCredential
 } from "../../../../modules/identity-access/application/principal-store";
+import { countLoginFailure } from "../../../../modules/identity-access/application/lockout-containment";
+import { createEmailAuthNotificationAdapter } from "../../../../modules/email/application/auth-notification-port-adapter";
+import { resolveRequestOrigin } from "../../../../lib/http/site-origin";
 import {
   generatePrincipalSelectionToken,
   hashPrincipalSelectionToken
@@ -378,12 +380,16 @@ async function handleTenantlessLogin(
 
     if (!principal || lockedOut || !passwordMatches) {
       if (principal && !lockedOut && !passwordMatches) {
-        await recordPrincipalLoginFailure(
-          tx,
-          principal.id,
-          policy.maxFailedAttempts,
-          new Date(now.getTime() + policy.lockoutMinutes * 60_000)
-        );
+        // Tenantless (ADR-0088): no tenant to notify in; the lock still
+        // counts (#1641 option A: a login lockout ends no session).
+        await countLoginFailure(tx, {
+          principalId: principal.id,
+          maxFailedAttempts: policy.maxFailedAttempts,
+          lockoutCandidateAt: new Date(
+            now.getTime() + policy.lockoutMinutes * 60_000
+          ),
+          tenant: null
+        });
       }
 
       log("info", "auth.login.tenantless_failed", {
@@ -630,13 +636,26 @@ export const POST: APIRoute = async ({
         // the per-tenant counter, which is the behaviour #430 exists to remove.
         // `sql/112` links every identity it can see and refuses to run if it
         // cannot, so an unlinked row is a repair job, not a login policy.
+        //
+        // #1641 (owner decision, option A) — a login lockout ends NO session:
+        // anyone who knows the address can trigger it. The person is told
+        // instead (`lockout-containment.ts`), with a way to end every session.
         if (principal) {
-          await recordPrincipalLoginFailure(
-            tx,
-            principal.id,
-            policy.maxFailedAttempts,
-            result.lockoutCandidateAt ?? null
-          );
+          await countLoginFailure(tx, {
+            principalId: principal.id,
+            maxFailedAttempts: policy.maxFailedAttempts,
+            lockoutCandidateAt:
+              result.lockoutCandidateAt ??
+              new Date(now.getTime() + policy.lockoutMinutes * 60_000),
+            tenant: {
+              tenantId,
+              identityId: identityRow.id,
+              now,
+              correlationId: locals.correlationId,
+              notifications: createEmailAuthNotificationAdapter(),
+              accountUrl: `${resolveRequestOrigin(new URL(request.url), request)}/admin/account`
+            }
+          });
         }
       }
 

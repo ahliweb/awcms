@@ -12,6 +12,8 @@ export type Rule = {
   type: "string" | "int" | "bool" | "url-postgres" | "url-http" | "enum";
   values?: readonly string[];
   min?: number;
+  /** Batas atas inklusif (mis. anggaran re-autentikasi #1641, batas idle sesi #1642). */
+  max?: number;
   /** Rahasia yang tak boleh bernilai placeholder di produksi. */
   secret?: boolean;
 };
@@ -63,6 +65,17 @@ export const RULES: readonly Rule[] = [
   { name: "AUTH_SESSION_TTL_MIN", required: false, type: "int", min: 1 },
   { name: "AUTH_COOKIE_SECURE", required: false, type: "bool" },
   { name: "AUTH_LOGIN_MAX_ATTEMPTS", required: false, type: "int", min: 1 },
+  // #1641 — anggaran kegagalan kata sandi saat ini per SESI. Batasnya SAMA
+  // dengan `REAUTH_FAILURE_BUDGET_BOUNDS` di `current-password.ts` (dipin tes).
+  // Tinggal di sini (bukan di deskriptor identity_access) karena `max` bukan
+  // bagian dari `ModuleEnvironmentRule`.
+  {
+    name: "AUTH_REAUTH_MAX_FAILURES_PER_SESSION",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 10
+  },
   { name: "AUTH_LOGIN_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   {
     name: "AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC",

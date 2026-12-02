@@ -103,7 +103,10 @@ export function evaluateLoginAttempt(
     return { outcome: "allow" };
   }
 
-  if (!input.identity) {
+  // A CORRECT password for an identity or membership that is not active is a
+  // refusal, not a guess: counting it would let an inactive membership in one
+  // tenant lock the person out of every other (security audit of #1641).
+  if (!input.identity || input.passwordMatches) {
     return { outcome: "deny", reason: "invalid_credentials" };
   }
 

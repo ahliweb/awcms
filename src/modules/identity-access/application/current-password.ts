@@ -15,31 +15,68 @@
  * they now use - the exact "writer moved, readers did not" defect this
  * repository has paid for before. So the rule lives here once.
  *
- * ## Lockout
+ * ## A per-SESSION failure budget, not the login lockout (#1641, option A)
  *
- * A wrong password is a failed credential guess exactly like a failed login, so
- * it counts toward the same GLOBAL lockout (`recordPrincipalLoginFailure`), and
- * a locked principal is refused before any hash is verified. A caller that must
- * not count (a pure check) passes `countFailure: false`.
+ * A wrong password here used to count toward the GLOBAL login lockout. That
+ * let anyone who knows the address fill the person's login counter so their
+ * own next typo, from their own session, locked them out everywhere. Now the
+ * check has its own budget per session (`awcms_sessions.reauth_failed_count`,
+ * sql/486; AUTH_REAUTH_MAX_FAILURES_PER_SESSION, default 3, 1-10): when it is
+ * spent the session is revoked, the person's credential epoch advances (every
+ * other session, every tenant) and the event is audited; the caller answers
+ * `session_ended`. A correct password resets the budget. The login counter is
+ * read (a locked principal is still refused) but never written here.
  *
- * Success deliberately does NOT clear the counter: proving a password through a
- * session says nothing about the guesses that came before it from elsewhere;
- * only a real sign-in or a reset does (`clearPrincipalLockout`).
+ * The enrolment-GRANT path has no session (`budget: null`): its failures are
+ * bounded by the grant's lifetime and the route's per-source rate limit only.
+ * Recorded as an open decision.
  */
 import { verifyPassword } from "../../../lib/auth/password";
-import { resolveLoginPolicyConfig } from "./login-policy";
+import { log } from "../../../lib/logging/logger";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
+  advancePrincipalCredentialEpoch,
   findPrincipalByEmail,
   findPrincipalById,
-  loadPrincipalSecret,
-  recordPrincipalLoginFailure
+  loadPrincipalSecret
 } from "./principal-store";
+
+export const REAUTH_FAILURE_BUDGET_ENV = "AUTH_REAUTH_MAX_FAILURES_PER_SESSION";
+export const DEFAULT_REAUTH_FAILURE_BUDGET = 3;
+export const REAUTH_FAILURE_BUDGET_BOUNDS = { min: 1, max: 10 } as const;
+export const REAUTH_BUDGET_EXHAUSTED_AUDIT_ACTION =
+  "session.reauth_budget_exhausted";
+
+/** Out-of-range or malformed values fall back to the default, never to "unbounded". */
+export function resolveReauthFailureBudget(): number {
+  const raw = process.env[REAUTH_FAILURE_BUDGET_ENV];
+
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_REAUTH_FAILURE_BUDGET;
+  }
+
+  const value = Number(raw);
+  const { min, max } = REAUTH_FAILURE_BUDGET_BOUNDS;
+
+  if (Number.isInteger(value) && value >= min && value <= max) return value;
+
+  log("warning", "identity_access.reauth_budget.invalid_env_value", {
+    moduleKey: "identity_access",
+    envVar: REAUTH_FAILURE_BUDGET_ENV,
+    value: raw,
+    fallback: DEFAULT_REAUTH_FAILURE_BUDGET
+  });
+
+  return DEFAULT_REAUTH_FAILURE_BUDGET;
+}
 
 export type CurrentPasswordResult =
   /** The password matches the credential the person signs in with. */
   | { outcome: "ok"; principalId: string | null }
-  /** It does not (and, if requested, the failure was counted). */
+  /** It does not; the session's failure budget was charged and is not yet spent. */
   | { outcome: "invalid"; principalId: string | null }
+  /** It does not, and that spent the session's budget: the session is revoked. */
+  | { outcome: "session_ended"; principalId: string | null }
   /** The principal is locked out; nothing was verified. */
   | { outcome: "locked"; principalId: string }
   /** No credential exists to verify against, or the identity is gone/inactive. */
@@ -52,8 +89,11 @@ export async function verifyCurrentPassword(
     identityId: string;
     password: string;
     now: Date;
-    /** Count a wrong password toward the principal lockout. Default true. */
-    countFailure?: boolean;
+    /**
+     * The session presenting the password, whose failure budget a wrong one
+     * charges; `null` only for the enrolment-grant path, which has no session.
+     */
+    budget: { tokenHash: string } | null;
   }
 ): Promise<CurrentPasswordResult> {
   const rows = (await tx`
@@ -93,19 +133,63 @@ export async function verifyCurrentPassword(
   if (!credentialHash) return { outcome: "no_credential" };
 
   if (await verifyPassword(input.password, credentialHash)) {
+    if (input.budget) {
+      await tx`
+        UPDATE awcms_sessions SET reauth_failed_count = 0
+        WHERE tenant_id = ${input.tenantId}
+          AND token_hash = ${input.budget.tokenHash}
+          AND reauth_failed_count > 0
+      `;
+    }
+
     return { outcome: "ok", principalId: principal?.id ?? null };
   }
 
-  if (principal && input.countFailure !== false) {
-    const policy = resolveLoginPolicyConfig();
+  const principalId = principal?.id ?? null;
 
-    await recordPrincipalLoginFailure(
-      tx,
-      principal.id,
-      policy.maxFailedAttempts,
-      new Date(input.now.getTime() + policy.lockoutMinutes * 60_000)
-    );
+  if (!input.budget) return { outcome: "invalid", principalId };
+
+  // Charged in-DB (never read-modify-write) and only on a live row of the
+  // calling identity, so K parallel wrong guesses cost K.
+  const charged = (await tx`
+    UPDATE awcms_sessions
+    SET reauth_failed_count = LEAST(reauth_failed_count + 1, 100)
+    WHERE tenant_id = ${input.tenantId}
+      AND token_hash = ${input.budget.tokenHash}
+      AND identity_id = ${input.identityId}
+      AND revoked_at IS NULL
+    RETURNING id, reauth_failed_count
+  `) as { id: string; reauth_failed_count: number }[];
+
+  const row = charged[0];
+
+  if (!row || row.reauth_failed_count < resolveReauthFailureBudget()) {
+    return { outcome: "invalid", principalId };
   }
 
-  return { outcome: "invalid", principalId: principal?.id ?? null };
+  await tx`
+    UPDATE awcms_sessions SET revoked_at = ${input.now}
+    WHERE tenant_id = ${input.tenantId} AND id = ${row.id}
+      AND revoked_at IS NULL
+  `;
+
+  if (principalId) await advancePrincipalCredentialEpoch(tx, principalId);
+
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    moduleKey: "identity_access",
+    action: REAUTH_BUDGET_EXHAUSTED_AUDIT_ACTION,
+    resourceType: "identity",
+    resourceId: input.identityId,
+    severity: "warning",
+    message:
+      "A session spent its current-password failure budget: it was ended, and the person's sessions in every tenant were invalidated.",
+    attributes: {
+      sessionId: row.id,
+      failedAttempts: row.reauth_failed_count,
+      allTenantsInvalidated: principalId !== null
+    }
+  });
+
+  return { outcome: "session_ended", principalId };
 }

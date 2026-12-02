@@ -137,13 +137,18 @@ export async function changeOwnPassword(
     tenantId,
     identityId,
     password: input.currentPassword,
-    now
+    now,
+    budget: { tokenHash }
   });
 
   // A live session whose identity is gone or deactivated, or that has nothing to
   // verify against: reported as unauthenticated, not as a bad password. The
   // session is what stopped being valid.
   if (verified.outcome === "no_credential")
+    return { outcome: "unauthenticated" };
+  // #1641 — the session spent its current-password failure budget; it has
+  // been revoked, so this caller is no longer signed in.
+  if (verified.outcome === "session_ended")
     return { outcome: "unauthenticated" };
   if (verified.outcome === "locked") return { outcome: "locked", identityId };
   if (verified.outcome === "invalid") {

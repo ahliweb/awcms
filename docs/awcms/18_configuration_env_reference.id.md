@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:04eba5145e9d3525023837c74a791fc3a7a0c261c5840c5a1c45864af9810f11 -->
+<!-- i18n-source-hash: sha256:370bd69c74bd3669089f523844348dfb93ed9eb6a295e22ac1a24eb3e3e560a9 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -228,6 +228,7 @@ horizontal.
 | `AUTH_SESSION_TTL_MIN`                      | –              | `120`                                    | –        | Umur sesi (token opaque, disimpan sebagai `token_hash` — bukan JWT)                                                                                                                                                                                                                                                                                                                        |
 | `AUTH_COOKIE_SECURE`                        | Ya (produksi)  | –                                        | –        | Runtime memasang atribut `Secure` cookie sesi **hanya** bila nilainya persis `"true"` — variabel yang **tidak diset berarti cookie TANPA `Secure`**, itulah alasan aturannya dibalik: `config:validate` di produksi menolak nilai apa pun selain `"true"`, termasuk keadaan tidak diset (gagal-tertutup, `scripts/validate-env.ts`; keadaan-absen digerbangi `tests/validate-env.test.ts`) |
 | `AUTH_LOGIN_MAX_ATTEMPTS`                   | –              | `5`                                      | –        | Lockout login — **per principal**, satu penghitung per manusia lintas seluruh tenant (ADR-0086)                                                                                                                                                                                                                                                                                            |
+| `AUTH_REAUTH_MAX_FAILURES_PER_SESSION`      | –              | `3`                                      | –        | Kata sandi saat ini yang salah yang boleh diajukan satu SESI ke pemeriksaan re-autentikasi (ganti kata sandi, enrolmen MFA) sebelum sesi itu dicabut dan credential epoch orangnya dinaikkan (#1641). Rentang 1–10; di luar rentang menggagalkan `config:validate` dan jatuh ke default saat runtime. Terpisah dari lockout login.                                                         |
 | `AUTH_LOGIN_RATE_LIMIT_MAX`                 | –              | `20`                                     | –        | Rate limit login per sumber+tenant                                                                                                                                                                                                                                                                                                                                                         |
 | `AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC`          | –              | `60`                                     | –        | Jendela waktu rate limit login (detik)                                                                                                                                                                                                                                                                                                                                                     |
 | `TRUSTED_PROXY_ENABLED`                     | Ya (produksi)  | `false`                                  | –        | Wajib eksplisit di produksi. `true` bila di belakang proxy tepercaya (profil nginx); `false` bila terekspos langsung. Salah pilih merusak rate limit login ke dua arah — lihat catatan di bawah                                                                                                                                                                                            |
@@ -526,6 +527,7 @@ DATABASE_PGBOUNCER=false
 AUTH_SESSION_TTL_MIN=120
 AUTH_COOKIE_SECURE=true
 AUTH_LOGIN_MAX_ATTEMPTS=5
+AUTH_REAUTH_MAX_FAILURES_PER_SESSION=3
 AUTH_LOGIN_RATE_LIMIT_MAX=20
 AUTH_LOGIN_RATE_LIMIT_WINDOW_SEC=60
 AUTH_PASSWORD_RESET_TOKEN_TTL_MIN=30
