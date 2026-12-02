@@ -173,7 +173,11 @@ describe("OMES worker envelope: the canonical form in force today", () => {
     );
   });
 
-  test("every worker route reads the signature from X-Omes-Worker-Signature", () => {
+  test("every worker route hands its headers to the envelope guard, which reads the legacy signature from X-Omes-Worker-Signature", () => {
+    // Since #1630/#1662 (ADR-0177 option C) the scheme is pinned per
+    // enrollment: a route no longer reads a signature header itself, it passes
+    // the request headers to the ADR-0063 chokepoint, which reads the legacy
+    // header for a legacy enrollment and the V1 header for a V1 one.
     const dir = join(import.meta.dir, "../src/pages/api/v1/omes/worker");
     for (const route of [
       "poll",
@@ -184,10 +188,28 @@ describe("OMES worker envelope: the canonical form in force today", () => {
       "hermes-orchestration-event"
     ]) {
       const source = readFileSync(join(dir, `${route}.ts`), "utf8");
-      expect(source).toContain(
-        'request.headers.get("x-omes-worker-signature")'
+      expect(source).toContain("verifyWorkerEnvelope(");
+      expect(source).toContain("headers: request.headers");
+      expect(source).not.toMatch(
+        /request\.headers\.get\("x-omes-(worker-)?signature"\)/
       );
-      expect(source).not.toContain('"x-omes-signature"');
     }
+
+    const guard = readFileSync(
+      join(
+        import.meta.dir,
+        "../src/modules/omes-control/application/worker-envelope-guard.ts"
+      ),
+      "utf8"
+    );
+    const identity = readFileSync(
+      join(
+        import.meta.dir,
+        "../src/modules/omes-control/domain/worker-identity.ts"
+      ),
+      "utf8"
+    );
+    expect(guard).toContain("input.headers.get(WORKER_HEADER.legacySignature)");
+    expect(identity).toContain('legacySignature: "x-omes-worker-signature"');
   });
 });
