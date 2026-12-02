@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 318   |
+| Migrations                          | 319   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1012  |
-| Route files                         | 716   |
+| Test files                          | 1015  |
+| Route files                         | 718   |
 | ADR                                 | 358   |
 
 ### Modules
@@ -382,7 +382,8 @@
 | 315 | `sql/484_awcms_session_last_seen_at.sql`                               |
 | 316 | `sql/485_awcms_end_own_sessions_everywhere.sql`                        |
 | 317 | `sql/486_awcms_session_reauth_failure_budget.sql`                      |
-| 318 | `sql/495_awcms_push_delivery_progress_stream.sql`                      |
+| 318 | `sql/490_awcms_email_test_recipients_manage.sql`                       |
+| 319 | `sql/495_awcms_push_delivery_progress_stream.sql`                      |
 
 ### Tables & Row-Level Security
 
@@ -679,16 +680,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 739        |
+| `(root)`      | 741        |
 | `e2e`         | 34         |
-| `integration` | 237        |
+| `integration` | 238        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 581   |
+| `/api/v1/**`    | 583   |
 | `/admin/**`     | 104   |
 | publik / anonim | 31    |
 

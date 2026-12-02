@@ -867,6 +867,33 @@ suite("email senders screen decisions (Issue #1162)", () => {
     expect(wide && scoped && pending && unverified).toBeTruthy();
   });
 
+  test("the test-recipient list reaches only a holder of email.test_recipients.manage (Issue #1627)", async () => {
+    if (!handlerReady) return;
+
+    await admin()`
+      INSERT INTO awcms_email_test_recipients
+        (tenant_id, recipient_hash, recipient_masked)
+      VALUES (${env.tenantId}, 'screen-hash', 's***@listed.example')
+    `;
+
+    const reader = await seedUser(env.tenantId, "recipients-reader", [READ]);
+    const manager = await seedUser(env.tenantId, "recipients-manager", [
+      READ,
+      "email.test_recipients.manage"
+    ]);
+    const asReader = ready(await screenFor(reader.sessionHash, env.tenantId));
+    const asManager = ready(await screenFor(manager.sessionHash, env.tenantId));
+
+    // A reader of the senders screen is not shown, and is not even sent, the list.
+    expect(asReader.canManageTestRecipients).toBe(false);
+    expect(asReader.testRecipients).toEqual([]);
+    expect(JSON.stringify(asReader)).not.toContain("listed.example");
+    expect(asManager.canManageTestRecipients).toBe(true);
+    expect(asManager.testRecipients.map((e) => e.recipientMasked)).toEqual([
+      "s***@listed.example"
+    ]);
+  });
+
   test("with routing switched off the default cannot be changed, and the page can say so", async () => {
     if (!handlerReady) return;
 
