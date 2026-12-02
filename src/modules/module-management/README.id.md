@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:862c5f9e6c67c2415861ee0b18a0ed798be2d681e809cfbd3b7842b0a0146fac -->
+<!-- i18n-source-hash: sha256:dec38d092f947457df3afa477f8b3c8be9358e86faeacefb4892bf3df1db6bf8 -->
 
 # Module Management
 
