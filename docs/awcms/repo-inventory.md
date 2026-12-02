@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 314   |
+| Migrations                          | 315   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 998   |
+| Test files                          | 1000  |
 | Route files                         | 713   |
-| ADR                                 | 354   |
+| ADR                                 | 356   |
 
 ### Modules
 
@@ -379,6 +379,7 @@
 | 312 | `sql/478_awcms_channel_connection_external_subject.sql`                |
 | 313 | `sql/479_awcms_social_token_role.sql`                                  |
 | 314 | `sql/482_awcms_social_token_exchange_writes.sql`                       |
+| 315 | `sql/570_awcms_social_dispatch_telegram_channel.sql`                   |
 
 ### Tables & Row-Level Security
 
@@ -675,9 +676,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 731        |
+| `(root)`      | 732        |
 | `e2e`         | 34         |
-| `integration` | 231        |
+| `integration` | 232        |
 | `unit`        | 2          |
 
 ### Routes
