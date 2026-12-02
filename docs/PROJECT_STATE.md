@@ -3380,9 +3380,9 @@ to the database.`
 
      One departure from "resolve the status once inside both factories": omitting the
      declaration REFUSES, and a route that must stay reachable states
-     `allowedWhileTenantSuspended: "<reason>"`. Four do, under one rule — a suspended
+     `allowedWhileTenantSuspended: "<reason>"`. Five do, under one rule — a suspended
      tenant may still SEE its own security state and may still do things that only ever
-     REMOVE its own access (list sessions, end one, end all, unregister a push device). A
+     REMOVE its own access (list sessions, end one, end all, end all in every tenant, unregister a push device). A
      suspension that stops a customer ending a stolen session is protecting the attacker.
      `_shared/tenant-route.ts:247-301` and `:342-379`;
      `auth/profile.ts:125`; `session-handoff/{issue,redeem}.ts`; `auth/password/change.ts:118`.

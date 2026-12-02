@@ -3554,10 +3554,10 @@ initialization` sebelum merender apa pun. Ia lolos review, `bun run check`,
 
      Satu penyimpangan dari "resolve statusnya sekali di dalam kedua factory": MENGHILANGKAN
      deklarasinya berarti MENOLAK, dan rute yang harus tetap terjangkau menyatakan
-     `allowedWhileTenantSuspended: "<alasan>"`. Empat rute melakukannya, dengan satu aturan
+     `allowedWhileTenantSuspended: "<alasan>"`. Lima rute melakukannya, dengan satu aturan
      — tenant yang ditangguhkan masih boleh MELIHAT keadaan keamanannya sendiri dan masih
      boleh melakukan hal yang hanya MENGHAPUS aksesnya sendiri (melihat daftar sesi,
-     mengakhiri satu, mengakhiri semua, mencabut pendaftaran perangkat push). Penangguhan
+     mengakhiri satu, mengakhiri semua, mengakhiri semua di setiap tenant, mencabut pendaftaran perangkat push). Penangguhan
      yang menghalangi pelanggan mengakhiri sesi curian justru melindungi penyerangnya.
      `_shared/tenant-route.ts:247-301` dan `:342-379`;
      `auth/profile.ts:125`; `session-handoff/{issue,redeem}.ts`; `auth/password/change.ts:118`.
