@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:678fa347ea8afcef4cc13e35266074ad4f9cc1ec289dc4038c01e192f38144a2 -->
+<!-- i18n-source-hash: sha256:ddccb1081c6d2ae120718d68f5827a05c3e7f640d2a330ca40d0e98f3dd88116 -->
 
 # Module Management
 
@@ -137,6 +137,20 @@ reason }]`, tanpa menambah baris `await` di `invoke` pada
   header, `locals`, handler, maupun database). Belum ada modul yang
   mendeklarasikannya; hook challenge yang ada pindah ke runner yang sama tanpa
   perubahan. Tanpa deklarasi, hanya hook pusat yang berjalan.
+
+  **Setelan migrasi di deskriptor (Issue #1470, kontrak 4.18.0).** Modul yang
+  migrasinya sendiri membaca setelan sesi non-tenant dengan `current_setting(...)`
+  mendeklarasikan `migrationSettings: [{ name, reason }]`, tanpa mengedit
+  allow-list di `tests/migration-tenant-guc-consistency.test.ts`. Gerbang (tes itu)
+  mengizinkan daftar pusat ditambah setiap deklarasi valid. Plafon pusat,
+  `scripts/lib/module-migration-settings.ts`: nama harus
+  `awcms.<kunci_modul_ini>.<setelan>` (satu segmen huruf kecil, jadi modul hanya
+  bisa menambah setelan yang terikat padanya), tidak pernah GUC tenant, `app.*`,
+  atau tiruan `tenant`; satu migrasi di `sql/` harus benar-benar membacanya
+  (deklarasi basi gagal); tidak mengulang entri pusat; alasan nyata. GUC tenant dan
+  entri pusat (`transaction_isolation`, `awcms.realtime_wake` yang tidak terikat
+  modul) tetap pusat. Belum ada modul yang mendeklarasikannya. Tanpa deklarasi,
+  hanya daftar pusat yang berlaku.
 
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan

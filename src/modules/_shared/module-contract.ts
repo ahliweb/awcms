@@ -245,6 +245,18 @@ export type ModuleHarnessHook = {
   reason: string;
 };
 
+/**
+ * A non-tenant session setting (GUC) a migration of THIS module reads with
+ * `current_setting(...)` (`4.18.0`, Issue #1470): the descriptor-side twin of the
+ * allow-list in `tests/migration-tenant-guc-consistency.test.ts`.
+ */
+export type ModuleMigrationSetting = {
+  /** `awcms.<module_key>.<name>`: the prefix binds the setting to this module. */
+  name: string;
+  /** What the setting switches and why it carries no authorization decision. */
+  reason: string;
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
   /**
@@ -561,6 +573,17 @@ export type ModuleDescriptor = {
    * hook and its opt-out stay central. Omitting it changes nothing.
    */
   harnessHooks?: ModuleHarnessHook[];
+  /**
+   * Non-tenant session settings a migration of this module may read
+   * (`4.18.0`, Issue #1470). Read by `tests/migration-tenant-guc-consistency.test.ts`
+   * with its central allow-list, under a central ceiling
+   * (`scripts/lib/module-migration-settings.ts`): the name must be
+   * `awcms.<this_module_key>.<name>` (so a module can only add settings it owns),
+   * a migration must really read it, it can never be the tenant GUC or a
+   * tenant-scope look-alike, and it cannot repeat a central entry. The central
+   * allow-list and the tenant GUC stay central. Omitting it changes nothing.
+   */
+  migrationSettings?: ModuleMigrationSetting[];
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -1708,6 +1731,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.18.0` (Issue #1470) — added the optional `ModuleDescriptor.migrationSettings`
+ * (`{ name, reason }[]`), the descriptor-side half of the migration non-tenant
+ * GUC allow-list. MINOR: purely additive; omitting it means "the central
+ * allow-list decides", which every existing module meant.
+ *
  * `4.17.0` (Issue #1469) — added the optional `ModuleDescriptor.harnessHooks`
  * (`{ key, file, paths, reason }[]`), the module-side registration of
  * integration-harness request hooks. MINOR: purely additive; omitting it means
@@ -1790,7 +1818,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.17.0";
+export const MODULE_CONTRACT_VERSION = "4.18.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
