@@ -179,7 +179,15 @@ backup, encryption or role set-up). The drill never targets production itself.
 3. **Restore:** `deploy/backup/restore-postgres.sh <artifact>` (drill mode, the
    default; it verifies the manifest and decrypts first) into the scratch
    database. Start a timer at step 2 and stop it when step 6 passes: that is the
-   actual RTO of this deployment.
+   actual RTO of this deployment. **Passkey user handles:** every principal's
+   `awcms_principals.webauthn_user_handle` (`sql/551`) is the WebAuthn `user.id`
+   already stored inside each person's authenticators, and a trigger regenerates
+   it on any INSERT that fires triggers. A full `pg_restore` (schema and data)
+   does not fire it. A `pg_restore --data-only` into an existing schema without
+   `--disable-triggers`, or an `INSERT ... SELECT` import of principals into
+   another instance, rotates every handle and silently disables every
+   registered passkey (the credentials stay, but no assertion maps back to its
+   principal). Check afterwards that the handles equal the source's.
 4. **Migrate forward:** `bun run db:migrate` against the restored database to
    prove the current release applies on the restored data
    ([`production-preflight-runbook.md`](production-preflight-runbook.md)).

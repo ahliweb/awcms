@@ -160,7 +160,9 @@ describe("findSharedTableWrites", () => {
       "awcms_abac_policies",
       "awcms_abac_policy_versions",
       // Issue #1479: the sender-verify role probe (scripts/lib/email-senders-verify-readiness.ts).
-      "awcms_email_sender_dns_evidence"
+      "awcms_email_sender_dns_evidence",
+      // Issue #1608: the passkey challenge purge-floor probe (scripts/lib/passkey-store-readiness.ts).
+      "awcms_passkey_challenges"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
