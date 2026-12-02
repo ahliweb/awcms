@@ -103,6 +103,93 @@ function inTenantWork<T>(
   });
 }
 
+/**
+ * One channel: decrypt (short transaction), ask Telegram (no transaction),
+ * record the verdict (short transaction). Kept apart from the loop so that the
+ * loop's `try/catch` wraps NO transaction handle: a failed statement inside
+ * one of these transactions aborts that transaction only and the error reaches
+ * the caller as a thrown value, which it counts and never swallows into a
+ * transaction (`db:transaction-swallow:check`).
+ */
+async function verifyOneChannel(
+  sql: Bun.SQL,
+  tenantId: string,
+  channel: { accountId: string; externalId: string },
+  options: VerifyTelegramChannelsOptions,
+  result: VerifyTelegramChannelsResult
+): Promise<void> {
+  const credential = await inTenantWork(sql, tenantId, (tx) =>
+    options.credentials.resolvePublishVerificationCredential(tx, {
+      tenantId,
+      accountId: channel.accountId
+    })
+  );
+
+  if (!credential.ok) {
+    // A bot with no readable token, an account no longer a candidate: the
+    // channel stays as it is. Only the closed reason is logged.
+    log("warning", "social_publishing.telegram_verification.skipped", {
+      tenantId,
+      moduleKey: SOCIAL_PUBLISHING_MODULE_KEY,
+      reason: credential.reason
+    });
+    result.skipped += 1;
+    return;
+  }
+
+  const checked = await verifyChannelRights(
+    options.http,
+    credential.credential,
+    channel.externalId
+  );
+
+  if (checked.kind === "unavailable") {
+    result.unavailable += 1;
+    return;
+  }
+
+  const { verdict } = checked;
+
+  await inTenantWork(sql, tenantId, async (tx) => {
+    const report = await options.verification.reportChannelRights(tx, {
+      tenantId,
+      accountId: channel.accountId,
+      verdict
+    });
+
+    result.checked += 1;
+
+    // One audit row per TRANSITION, never one per check: a channel that
+    // keeps failing is asked every minute and must not fill the log.
+    if (report !== "CONNECTED" && report !== "DEGRADED") return;
+
+    await recordAuditEvent(tx, {
+      tenantId,
+      moduleKey: SOCIAL_PUBLISHING_MODULE_KEY,
+      action:
+        report === "CONNECTED"
+          ? "social_publishing.telegram_channel.verified"
+          : "social_publishing.telegram_channel.verification_failed",
+      resourceType: "channel_account",
+      resourceId: channel.accountId,
+      severity: report === "CONNECTED" ? "info" : "warning",
+      message:
+        report === "CONNECTED"
+          ? SOCIAL_DISPATCH_AUDIT_MESSAGES.CHANNEL_VERIFIED
+          : SOCIAL_DISPATCH_AUDIT_MESSAGES.CHANNEL_VERIFICATION_FAILED,
+      attributes: {
+        accountId: channel.accountId,
+        provider: "telegram",
+        code: rightsReasonCode(verdict)
+      },
+      correlationId: options.correlationId
+    });
+
+    if (report === "CONNECTED") result.connected += 1;
+    else result.degraded += 1;
+  });
+}
+
 export async function verifyTelegramChannels(
   sql: Bun.SQL,
   tenantId: string,
@@ -132,6 +219,10 @@ export async function verifyTelegramChannels(
   const clock = options.clock ?? Date.now;
   const deadline = clock() + (options.budgetMs ?? telegramVerifyBudgetMs(env));
 
+  // Bound outside the loop so the loop's try/catch names no connection handle.
+  const verifyChannel = (channel: { accountId: string; externalId: string }) =>
+    verifyOneChannel(sql, tenantId, channel, options, result);
+
   for (const [index, channel] of due.entries()) {
     // The budget is checked before each channel (the caller also bounds the
     // in-flight request): a Telegram outage must not hold this tenant's, or the
@@ -144,76 +235,7 @@ export async function verifyTelegramChannels(
     }
 
     try {
-      const credential = await inTenantWork(sql, tenantId, (tx) =>
-        options.credentials.resolvePublishVerificationCredential(tx, {
-          tenantId,
-          accountId: channel.accountId
-        })
-      );
-
-      if (!credential.ok) {
-        // A bot with no readable token, an account no longer a candidate: the
-        // channel stays as it is. Only the closed reason is logged.
-        log("warning", "social_publishing.telegram_verification.skipped", {
-          tenantId,
-          moduleKey: SOCIAL_PUBLISHING_MODULE_KEY,
-          reason: credential.reason
-        });
-        result.skipped += 1;
-        continue;
-      }
-
-      const checked = await verifyChannelRights(
-        options.http,
-        credential.credential,
-        channel.externalId
-      );
-
-      if (checked.kind === "unavailable") {
-        result.unavailable += 1;
-        continue;
-      }
-
-      const { verdict } = checked;
-
-      await inTenantWork(sql, tenantId, async (tx) => {
-        const report = await options.verification.reportChannelRights(tx, {
-          tenantId,
-          accountId: channel.accountId,
-          verdict
-        });
-
-        result.checked += 1;
-
-        // One audit row per TRANSITION, never one per check: a channel that
-        // keeps failing is asked every minute and must not fill the log.
-        if (report !== "CONNECTED" && report !== "DEGRADED") return;
-
-        await recordAuditEvent(tx, {
-          tenantId,
-          moduleKey: SOCIAL_PUBLISHING_MODULE_KEY,
-          action:
-            report === "CONNECTED"
-              ? "social_publishing.telegram_channel.verified"
-              : "social_publishing.telegram_channel.verification_failed",
-          resourceType: "channel_account",
-          resourceId: channel.accountId,
-          severity: report === "CONNECTED" ? "info" : "warning",
-          message:
-            report === "CONNECTED"
-              ? SOCIAL_DISPATCH_AUDIT_MESSAGES.CHANNEL_VERIFIED
-              : SOCIAL_DISPATCH_AUDIT_MESSAGES.CHANNEL_VERIFICATION_FAILED,
-          attributes: {
-            accountId: channel.accountId,
-            provider: "telegram",
-            code: rightsReasonCode(verdict)
-          },
-          correlationId: options.correlationId
-        });
-
-        if (report === "CONNECTED") result.connected += 1;
-        else result.degraded += 1;
-      });
+      await verifyChannel(channel);
     } catch {
       // The thrown message is never kept: a database error may quote a value.
       // One channel's failure does not stop the others.
