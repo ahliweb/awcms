@@ -12447,3 +12447,209 @@ msgstr ""
 
 msgid "You may read this lead's conversions but not record or reverse one."
 msgstr ""
+
+msgid "Account type"
+msgstr ""
+
+msgid "Add a person"
+msgstr ""
+
+msgid "Add person"
+msgstr ""
+
+msgid "A granted capability needs an evidence kind and a reference."
+msgstr ""
+
+msgid "An owner answers for the account and can change who has access. An operator uses it. A viewer only sees it."
+msgstr ""
+
+msgid "A reference only: a review id, a contract number or the hash of the granted scope list. Never paste a token or a password here; it is shown in the table above."
+msgstr ""
+
+msgid "Assigned people"
+msgstr ""
+
+msgid "Assigned people only"
+msgstr ""
+
+msgid "Assigned people only: only the people listed below, and administrators who may assign people, can see this account."
+msgstr ""
+
+msgid "Back to edit"
+msgstr ""
+
+msgid "Check what will be recorded, then confirm."
+msgstr ""
+
+msgid "Choose a capability"
+msgstr ""
+
+msgid "Choose a capability first."
+msgstr ""
+
+msgid "Choose an account type"
+msgstr ""
+
+msgid "Choose an account type first."
+msgstr ""
+
+msgid "Choose a person"
+msgstr ""
+
+msgid "Choose a person first."
+msgstr ""
+
+msgid "Confirm and record"
+msgstr ""
+
+msgid "Could not change who can see the account. Please try again."
+msgstr ""
+
+msgid "Could not change who has access. Please try again."
+msgstr ""
+
+msgid "Could not record the capability. Please try again."
+msgstr ""
+
+msgid "Could not register the account. Please try again."
+msgstr ""
+
+msgid "Could not remove the person. Please try again."
+msgstr ""
+
+msgid "{count} person"
+msgid_plural "{count} people"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Enter the identity and a display name."
+msgstr ""
+
+msgid "Evidence kind"
+msgstr ""
+
+msgid "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
+msgstr ""
+
+msgid "Make a person an owner of the account before restricting it to its assigned people."
+msgstr ""
+
+msgid "More people are eligible than this list shows. Showing the first {count} by name."
+msgstr ""
+
+msgid "Nobody else is eligible: a person must be active, hold the permission to view channel accounts, and cover this account's business scope."
+msgstr ""
+
+msgid "Nobody is assigned. Only administrators who may assign people can see this account."
+msgstr ""
+
+msgid "None needed for this decision"
+msgstr ""
+
+msgid "not available"
+msgstr ""
+
+msgid "Not available"
+msgstr ""
+
+msgid "Opening this account to the whole tenant widens who can send as it. Type {name} to confirm."
+msgstr ""
+
+msgid "Open to the whole tenant: anyone who holds the permission can see and use this account."
+msgstr ""
+
+msgid "Operator"
+msgstr ""
+
+msgid "People with access"
+msgstr ""
+
+msgid "Record capability evidence"
+msgstr ""
+
+msgid "Record evidence"
+msgstr ""
+
+msgid "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail."
+msgstr ""
+
+msgid "Register account"
+msgstr ""
+
+msgid "Register a token or device account"
+msgstr ""
+
+msgid "Role of {name}"
+msgstr ""
+
+msgid "Save role"
+msgstr ""
+
+msgid "Save visibility"
+msgstr ""
+
+msgid "Since"
+msgstr ""
+
+msgid "That identity is not in the form this account type uses."
+msgstr ""
+
+msgid "That is already the current setting."
+msgstr ""
+
+msgid "That person is not in this tenant."
+msgstr ""
+
+msgid "The account was registered. It stays pending until a connector verifies it. Store its credential below if it needs one."
+msgstr ""
+
+msgid "The capability was recorded. Recording it does not make it usable by itself; the row below shows whether it is usable now."
+msgstr ""
+
+msgid "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
+msgstr ""
+
+msgid "The person no longer has access to this account."
+msgstr ""
+
+msgid "The person's role on this account was changed."
+msgstr ""
+
+msgid "The person was added to this account."
+msgstr ""
+
+msgid "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+msgstr ""
+
+msgid "This account has more assigned people than this screen loads. The API lists the rest."
+msgstr ""
+
+msgid "This account type cannot be registered like that."
+msgstr ""
+
+msgid "This capability cannot be recorded for this account: the provider does not offer it, or a restricted one needs a contract reference or written authorisation."
+msgstr ""
+
+msgid "This capability is restricted by the provider: only a contract reference or a written authorisation can unlock it."
+msgstr ""
+
+msgid "This external account is already registered."
+msgstr ""
+
+msgid "Type the account name to confirm"
+msgstr ""
+
+msgid "Unavailable person"
+msgstr ""
+
+msgid "Viewer"
+msgstr ""
+
+msgid "Who can see it"
+msgstr ""
+
+msgid "Who can see this account was changed."
+msgstr ""
+
+msgid "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
+msgstr ""

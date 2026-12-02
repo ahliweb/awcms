@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5de2239293d0a40858a89286e3976a01691bf13aa72b32b56670a5cdadf80156 -->
+<!-- i18n-source-hash: sha256:23b0a48c54d8d7c855d9ec67ae9272188d31b247f2da2b8787690ae436499750 -->
 
 # `channel_accounts`
 
@@ -16,7 +16,9 @@ Status: `active` dan **mati secara bawaan** (`CHANNEL_ACCOUNTS_ENABLED`; layar l
 
 `/admin/channel-accounts` (daftar: filter, pencarian, urutan, pager keyset atas paling banyak 200 akun termuat; 100 koneksi penyedia pertama, dengan pemberitahuan bila ada lebih banyak (API memuat sisanya per halaman); matriks penyedia beserta alasan sebuah penyedia tidak punya aksi Hubungkan) dan `/admin/channel-accounts/{id}` (status, kesehatan dan "terakhir disinkronkan", otorisasi penyedia, sembilan baris kapabilitas dengan status buktinya, yang tidak didukung ditampilkan nonaktif). Aksi pada detail: ganti kredensial (kolom password hanya-tulis, MFA dan step-up, tanpa "tampilkan"), putuskan akun dan cabut otorisasi (konfirmasi dengan mengetik, dampak antrean untuk pengirim), serta jadikan pengirim WhatsApp default. Setiap mutasi memakai API yang sudah ada dengan `Idempotency-Key`. Pembacaan memakai aturan visibilitas rute itu sendiri (gerbang penugasan, business scope). Mengklaim `accounts.read`, `accounts.revoke`, `credentials.manage`, dan dua kunci pengirim `whatsapp_delivery`.
 
-**Belum ada di layar (sisa #1154):** wizard hubungkan (belum ada konektor penyedia, sehingga `POST connections/oauth/start` menjawab `PROVIDER_ADAPTER_UNAVAILABLE` dan tombol Hubungkan menyesatkan), mendaftarkan atau mengaktifkan akun (`accounts.create`), mencatat pemberian kapabilitas (`capabilities.configure`), menugaskan operator (`assignments.assign`), dan ringkasan kesehatan/kapabilitas per akun di daftar (akan menjadi N+1; ada di detail). Pemegang `credentials.manage` yang belum mendaftarkan MFA tidak melihat formulir kredensial maupun penjelasannya.
+**Formulir tulis tanpa konektor (#1154, langkah kedua):** daftar mendaftarkan akun token atau perangkat (`accounts.create`: hanya metode yang membawa kredensialnya sendiri, misalnya perangkat StarSender; tanpa metode OAuth dan tanpa jenis anak; mencatat akun sebagai `pending`, tidak menerima kredensial, dan mendarat di halaman akun tempat formulir kredensial hanya-tulis). Detail punya "Orang yang punya akses" (`assignments.assign`: mode akses dengan konfirmasi ketik untuk membuka akun bagi seluruh tenant, orang yang ditugaskan dengan ubah peran dan hapus, serta pemilih atas query staf-yang-memenuhi-syarat bersama, 50 pertama menurut nama) dan "Catat bukti kemampuan" (`capabilities.configure`, hanya pemilik akun: langkah tinjau sebelum apa pun dikirim, sel terbatas hanya menerima bukti kontrak, dan kemampuan yang tidak ditawarkan penyedia tetap tercantum tetapi nonaktif). Daftar orang hanya dimuat untuk pemanggil yang boleh menugaskan. Tidak ada endpoint ditambahkan: formulir memakai yang sudah ada, masing-masing dengan `Idempotency-Key`.
+
+**Belum ada di layar (sisa #1154):** wizard hubungkan OAuth (belum ada konektor penyedia, sehingga `POST connections/oauth/start` menjawab `PROVIDER_ADAPTER_UNAVAILABLE` dan tombol Hubungkan menyesatkan; menunggu #1473), mendaftarkan akun di bawah induk atau terikat pada business scope atau koneksi, dan ringkasan kesehatan/kapabilitas per akun di daftar (akan menjadi N+1; ada di detail). Pemegang `credentials.manage` yang belum mendaftarkan MFA tidak melihat formulir kredensial maupun penjelasannya.
 
 ## Invarian (ADR-0148 bagian 2) dan di mana masing-masing ditegakkan
 
