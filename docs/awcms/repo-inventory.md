@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 317   |
+| Migrations                          | 318   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1006  |
+| Test files                          | 1007  |
 | Route files                         | 714   |
 | ADR                                 | 354   |
 
@@ -382,6 +382,7 @@
 | 315 | `sql/484_awcms_session_last_seen_at.sql`                               |
 | 316 | `sql/485_awcms_end_own_sessions_everywhere.sql`                        |
 | 317 | `sql/486_awcms_session_reauth_failure_budget.sql`                      |
+| 318 | `sql/580_awcms_end_everywhere_idle_check.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -678,7 +679,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 735        |
+| `(root)`      | 736        |
 | `e2e`         | 34         |
 | `integration` | 235        |
 | `unit`        | 2          |

@@ -31,7 +31,10 @@ import {
   endOwnSessionsEverywhere,
   resolveEverywhereCaller
 } from "../../src/modules/identity-access/application/end-sessions-everywhere";
-import { pinSessionContainment } from "../../scripts/lib/session-containment-readiness";
+import {
+  pinSessionContainment,
+  SESSION_CONTAINMENT_FUNCTION
+} from "../../scripts/lib/session-containment-readiness";
 
 const TENANT_A = "c6666666-6666-4666-8666-666666666666";
 const TENANT_B = "c7777777-7777-4777-8777-777777777777";
@@ -96,6 +99,7 @@ async function seed(): Promise<void> {
     VALUES (${person}, 'person@example.test'), (${stranger}, 'stranger@example.test')
   `;
 
+  ids.principalPerson = person;
   ids.personA = await seedMember(TENANT_A, person, "person@example.test");
   ids.personB = await seedMember(TENANT_B, person, "person@example.test");
   ids.strangerB = await seedMember(TENANT_B, stranger, "stranger@example.test");
@@ -128,6 +132,54 @@ function endFromA(token = CURRENT) {
       now
     });
   });
+}
+
+type Counts = { tenant_count: number; revoked_count: number };
+
+/**
+ * The definer called directly as the runtime role, the way the application
+ * calls it, with explicit idle bounds in seconds (the application passes the
+ * operator's AUTH_SESSION_IDLE_TIMEOUT_* values; defaults shown here).
+ */
+function callDefiner(
+  token: string,
+  aal1Sec: number | null = 720 * 60,
+  aal2Sec: number | null = 60 * 60
+): Promise<Counts> {
+  return withTenantOrThrow(getRuntimeSql(), TENANT_A, async (tx) => {
+    const rows = (await tx`
+      SELECT tenant_count, revoked_count
+      FROM awcms_end_own_sessions_everywhere(
+        ${hashSessionToken(token)}, NULL, ${aal1Sec}::int, ${aal2Sec}::int
+      )
+    `) as Counts[];
+
+    return rows[0]!;
+  });
+}
+
+/** Admin-side: set a session's assurance level and how long ago it was last active. */
+async function setActivity(
+  token: string,
+  assurance: "aal1" | "aal2",
+  idleMinutes: number
+): Promise<void> {
+  await getAdminSql()`
+    UPDATE awcms_sessions
+    SET assurance_level = ${assurance},
+        stepped_up_at = CASE WHEN ${assurance} = 'aal2' THEN now() END,
+        stepped_up_method = CASE WHEN ${assurance} = 'aal2' THEN 'totp' END,
+        last_seen_at = now() - ${idleMinutes} * interval '1 minute'
+    WHERE token_hash = ${hashSessionToken(token)}
+  `;
+}
+
+async function liveCount(): Promise<number> {
+  const rows = (await getAdminSql()`
+    SELECT count(*)::int AS n FROM awcms_sessions WHERE revoked_at IS NULL
+  `) as { n: number }[];
+
+  return rows[0]!.n;
 }
 
 async function audits(tenantId: string) {
@@ -258,7 +310,7 @@ suite("end all my sessions in every tenant", () => {
       async (tx) => {
         const rows = (await tx`
         SELECT tenant_count, revoked_count
-        FROM awcms_end_own_sessions_everywhere(${hashSessionToken(CURRENT)}, NULL)
+        FROM awcms_end_own_sessions_everywhere(${hashSessionToken(CURRENT)}, NULL, 43200, 3600)
       `) as { tenant_count: number; revoked_count: number }[];
         return rows[0]!;
       }
@@ -280,7 +332,7 @@ suite("end all my sessions in every tenant", () => {
       async (tx) => {
         const rows = (await tx`
         SELECT tenant_count, revoked_count
-        FROM awcms_end_own_sessions_everywhere(${hashSessionToken(STRANGER_B)}, NULL)
+        FROM awcms_end_own_sessions_everywhere(${hashSessionToken(STRANGER_B)}, NULL, 43200, 3600)
       `) as { tenant_count: number; revoked_count: number }[];
         const setting = (await tx`
         SELECT current_setting('app.current_tenant_id') AS t
@@ -298,13 +350,126 @@ suite("end all my sessions in every tenant", () => {
     expect(await live(TENANT_B, STRANGER_B)).not.toBeNull();
   });
 
+  test("the function refuses an IDLE caller session and ends nothing (#1650)", async () => {
+    await setActivity(CURRENT, "aal2", 90); // aal2 bound is 60 min
+    const before = await liveCount();
+
+    expect(await callDefiner(CURRENT)).toEqual({
+      tenant_count: 0,
+      revoked_count: 0
+    });
+    expect(await liveCount()).toBe(before);
+    expect(await audits(TENANT_A)).toHaveLength(0);
+    expect(await audits(TENANT_B)).toHaveLength(0);
+  });
+
+  test("an idle caller gets the same answer as a caller that is not live at all", async () => {
+    await setActivity(CURRENT, "aal2", 90);
+    await getAdminSql()`
+      UPDATE awcms_sessions SET revoked_at = now()
+      WHERE token_hash = ${hashSessionToken(OTHER_A)}
+    `;
+
+    const idle = await callDefiner(CURRENT);
+    const revoked = await callDefiner(OTHER_A);
+    const unknown = await callDefiner("everywhere-no-such-token");
+
+    expect(idle).toEqual(revoked);
+    expect(idle).toEqual(unknown);
+  });
+
+  test("a session inside its idle bound still ends the others", async () => {
+    await setActivity(CURRENT, "aal2", 30);
+
+    expect(await callDefiner(CURRENT)).toEqual({
+      tenant_count: 2,
+      revoked_count: 2
+    });
+  });
+
+  test("the aal2 bound is stricter than the aal1 bound", async () => {
+    // Same idleness, different assurance: 90 minutes is inside aal1's 12 h
+    // and outside aal2's 1 h.
+    await setActivity(CURRENT, "aal1", 90);
+    expect((await callDefiner(CURRENT)).revoked_count).toBe(2);
+
+    await resetDatabase();
+    await seed();
+    await setActivity(CURRENT, "aal2", 90);
+    expect((await callDefiner(CURRENT)).revoked_count).toBe(0);
+
+    // And aal1 has a bound of its own: 13 hours is past 12.
+    await setActivity(CURRENT, "aal1", 13 * 60);
+    expect((await callDefiner(CURRENT)).revoked_count).toBe(0);
+  });
+
+  test("an operator's stricter bound is honoured, a looser caller-supplied one is not", async () => {
+    await setActivity(CURRENT, "aal2", 10);
+
+    // Stricter than the default (5 min): the 10-minute-idle caller is refused.
+    expect((await callDefiner(CURRENT, 720 * 60, 5 * 60)).revoked_count).toBe(
+      0
+    );
+    expect(await liveCount()).toBe(4);
+
+    // Outside the accepted range (aal2 ceiling is 3600 s) or NULL: the DEFAULT
+    // applies — never "no limit", never the out-of-range number.
+    await setActivity(CURRENT, "aal2", 90);
+    for (const aal2 of [86400, 2_000_000_000, 1, 0, -1, null]) {
+      expect((await callDefiner(CURRENT, 720 * 60, aal2)).revoked_count).toBe(
+        0
+      );
+    }
+
+    await setActivity(CURRENT, "aal1", 13 * 60);
+    for (const aal1 of [2_000_000_000, 100_000, 1, 0, null]) {
+      expect((await callDefiner(CURRENT, aal1, 3600)).revoked_count).toBe(0);
+    }
+    expect(await liveCount()).toBe(4);
+  });
+
+  test("the TypeScript caller passes the operator's configured bound", async () => {
+    const saved = process.env.AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN;
+
+    try {
+      process.env.AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN = "5";
+      // 10 min idle: inside the 60 min default, outside the configured 5.
+      await setActivity(CURRENT, "aal2", 10);
+
+      const tenantUser = (await getAdminSql()`
+        SELECT id FROM awcms_tenant_users WHERE identity_id = ${ids.personA}
+      `) as { id: string }[];
+      const result = await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        endOwnSessionsEverywhere(tx, {
+          tenantId: TENANT_A,
+          tokenHash: hashSessionToken(CURRENT),
+          caller: {
+            identityId: ids.personA!,
+            principalId: ids.principalPerson!,
+            tenantUserId: tenantUser[0]!.id
+          },
+          now: new Date()
+        })
+      );
+
+      expect(result).toEqual({ revokedCount: 0 });
+      expect(await audits(TENANT_B)).toHaveLength(0);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN;
+      } else {
+        process.env.AUTH_SESSION_IDLE_TIMEOUT_AAL2_MIN = saved;
+      }
+    }
+  });
+
   test("the caller's tenant context is restored after the function crossed tenants", async () => {
     const setting = await withTenantOrThrow(
       getRuntimeSql(),
       TENANT_A,
       async (tx) => {
         await tx`
-        SELECT * FROM awcms_end_own_sessions_everywhere(${hashSessionToken(CURRENT)}, NULL)
+        SELECT * FROM awcms_end_own_sessions_everywhere(${hashSessionToken(CURRENT)}, NULL, 43200, 3600)
       `;
         const rows = (await tx`
         SELECT current_setting('app.current_tenant_id') AS t
@@ -317,77 +482,161 @@ suite("end all my sessions in every tenant", () => {
   });
 });
 
-suite("readiness pins on sql/485", () => {
-  beforeAll(async () => {
-    await setupIntegrationDatabase();
-  });
+suite(
+  "readiness pins on the end-everywhere function (sql/485, re-created by sql/580)",
+  () => {
+    beforeAll(async () => {
+      await setupIntegrationDatabase();
+    });
 
-  afterAll(async () => {
-    await teardownIntegrationDatabase();
-  });
+    afterAll(async () => {
+      await teardownIntegrationDatabase();
+    });
 
-  async function findingsAfter(mutation: string): Promise<string[]> {
-    let findings: string[] = [];
+    async function findingsAfter(mutation: string): Promise<string[]> {
+      let findings: string[] = [];
 
-    await getAdminSql()
-      .begin(async (tx) => {
-        await tx.unsafe(mutation);
-        findings = await pinSessionContainment(tx as unknown as Bun.SQL);
-        throw new Error("rollback");
-      })
-      .catch((error: Error) => {
-        if (error.message !== "rollback") throw error;
-      });
+      await getAdminSql()
+        .begin(async (tx) => {
+          await tx.unsafe(mutation);
+          findings = await pinSessionContainment(tx as unknown as Bun.SQL);
+          throw new Error("rollback");
+        })
+        .catch((error: Error) => {
+          if (error.message !== "rollback") throw error;
+        });
 
-    return findings;
-  }
+      return findings;
+    }
 
-  test("the migrated database passes", async () => {
-    expect(await pinSessionContainment(getAdminSql())).toEqual([]);
-  });
+    test("the migrated database passes", async () => {
+      expect(await pinSessionContainment(getAdminSql())).toEqual([]);
+    });
 
-  test.each([
-    [
-      "a widened body",
-      `CREATE OR REPLACE FUNCTION awcms_end_own_sessions_everywhere(p_token_hash text, p_correlation_id text)
+    /** The reviewed body with ONE guard edited, as a `CREATE OR REPLACE`. */
+    async function mutantOf(edit: (body: string) => string): Promise<string> {
+      const rows = (await getAdminSql()`
+      SELECT prosrc FROM pg_proc
+      WHERE oid = to_regprocedure(${SESSION_CONTAINMENT_FUNCTION})
+    `) as { prosrc: string }[];
+      const body = rows[0]!.prosrc;
+      const edited = edit(body);
+
+      // The mutation must actually change something, or the test proves nothing.
+      expect(edited).not.toBe(body);
+
+      return `CREATE OR REPLACE FUNCTION awcms_end_own_sessions_everywhere(
+        p_token_hash text, p_correlation_id text,
+        p_idle_aal1_sec integer, p_idle_aal2_sec integer)
+      RETURNS TABLE (tenant_count integer, revoked_count integer)
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+      AS $mutant$${edited}$mutant$`;
+    }
+
+    test.each([
+      [
+        "the idle predicate removed from the caller lookup",
+        (b: string) =>
+          b.replace(
+            /\s+AND s\.last_seen_at > now\(\) - interval[\s\S]*?\);/,
+            ";"
+          )
+      ],
+      [
+        "the aal2 bound replaced by the aal1 bound",
+        (b: string) =>
+          b.replace(
+            "THEN v_idle_aal1 ELSE v_idle_aal2 END",
+            "THEN v_idle_aal1 ELSE v_idle_aal1 END"
+          )
+      ],
+      [
+        "the range validation of the parameters removed (caller may loosen)",
+        (b: string) =>
+          b.replace(
+            "WHEN p_idle_aal2_sec BETWEEN 300 AND 3600",
+            "WHEN p_idle_aal2_sec IS NOT NULL"
+          )
+      ],
+      [
+        "the idle comparison inverted",
+        (b: string) =>
+          b.replace(
+            "s.last_seen_at > now() - interval",
+            "s.last_seen_at < now() - interval"
+          )
+      ]
+    ])("%s is caught by the body pin", async (_label, edit) => {
+      const findings = await findingsAfter(await mutantOf(edit));
+
+      expect(findings.join("; ")).toContain("body differs");
+    });
+
+    test("the sql/485 (text, text) overload coming back is caught", async () => {
+      const findings = await findingsAfter(`
+      CREATE FUNCTION awcms_end_own_sessions_everywhere(p_token_hash text, p_correlation_id text)
+      RETURNS TABLE (tenant_count integer, revoked_count integer)
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+      AS $f$ BEGIN RETURN QUERY SELECT 0, 0; END; $f$`);
+
+      expect(findings.join("; ")).toContain("unreviewed overload");
+    });
+
+    test("the sql/580 column grants of the owner role are pinned both ways", async () => {
+      const over = await findingsAfter(
+        "GRANT SELECT (stepped_up_at) ON awcms_sessions TO awcms_session_containment"
+      );
+      const under = await findingsAfter(
+        "REVOKE SELECT (last_seen_at) ON awcms_sessions FROM awcms_session_containment"
+      );
+
+      expect(over.join("; ")).toContain("over-granted");
+      expect(under.join("; ")).toContain("under-granted");
+    });
+
+    test.each([
+      [
+        "a widened body",
+        `CREATE OR REPLACE FUNCTION awcms_end_own_sessions_everywhere(p_token_hash text, p_correlation_id text, p_idle_aal1_sec integer, p_idle_aal2_sec integer)
        RETURNS TABLE (tenant_count integer, revoked_count integer)
        LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
        AS $f$ BEGIN RETURN QUERY SELECT 0, 0; END; $f$`,
-      "body differs"
-    ],
-    [
-      "EXECUTE for PUBLIC",
-      "GRANT EXECUTE ON FUNCTION awcms_end_own_sessions_everywhere(text, text) TO PUBLIC",
-      "PUBLIC"
-    ],
-    [
-      "a second executor",
-      "GRANT EXECUTE ON FUNCTION awcms_end_own_sessions_everywhere(text, text) TO awcms_worker",
-      "executable by"
-    ],
-    [
-      "an extra column grant",
-      "GRANT SELECT (login_identifier) ON awcms_identities TO awcms_session_containment",
-      "over-granted"
-    ],
-    [
-      "a table-level grant",
-      "GRANT UPDATE ON awcms_sessions TO awcms_session_containment",
-      "TABLE-level"
-    ],
-    [
-      "a lost search_path",
-      "ALTER FUNCTION awcms_end_own_sessions_everywhere(text, text) RESET search_path",
-      "search_path"
-    ],
-    [
-      "LOGIN on the owner",
-      "ALTER ROLE awcms_session_containment LOGIN",
-      "NOLOGIN"
-    ]
-  ])("%s is caught", async (_label, mutation, expected) => {
-    const findings = await findingsAfter(mutation);
+        "body differs"
+      ],
+      [
+        "EXECUTE for PUBLIC",
+        "GRANT EXECUTE ON FUNCTION awcms_end_own_sessions_everywhere(text, text, integer, integer) TO PUBLIC",
+        "PUBLIC"
+      ],
+      [
+        "a second executor",
+        "GRANT EXECUTE ON FUNCTION awcms_end_own_sessions_everywhere(text, text, integer, integer) TO awcms_worker",
+        "executable by"
+      ],
+      [
+        "an extra column grant",
+        "GRANT SELECT (login_identifier) ON awcms_identities TO awcms_session_containment",
+        "over-granted"
+      ],
+      [
+        "a table-level grant",
+        "GRANT UPDATE ON awcms_sessions TO awcms_session_containment",
+        "TABLE-level"
+      ],
+      [
+        "a lost search_path",
+        "ALTER FUNCTION awcms_end_own_sessions_everywhere(text, text, integer, integer) RESET search_path",
+        "search_path"
+      ],
+      [
+        "LOGIN on the owner",
+        "ALTER ROLE awcms_session_containment LOGIN",
+        "NOLOGIN"
+      ]
+    ])("%s is caught", async (_label, mutation, expected) => {
+      const findings = await findingsAfter(mutation);
 
-    expect(findings.join("; ")).toContain(expected);
-  });
-});
+      expect(findings.join("; ")).toContain(expected);
+    });
+  }
+);
