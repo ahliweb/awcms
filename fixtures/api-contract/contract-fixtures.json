@@ -1,14 +1,14 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "11c4b704831270200d9ab294a5458e5df6d6eb2d28d5f9f238fb50b6b6aaa0a4",
-  "contentSha256": "77ac8a6ad9a7d8bf05056cea16cd1e3fe741b01203057ac333b1c3f2a895bfb8",
+  "contractSha256": "b5f4771dec3806013d6e6f3e03e19107aff5731807c3c188833a5ca8a6d64426",
+  "contentSha256": "a0764d2ce59171d869b3964a27c75c132d9396e51b37e8909d04b472f9e29f2a",
   "summary": {
-    "operations": 752,
-    "fixtures": 1814,
+    "operations": 754,
+    "fixtures": 1817,
     "declared": 21,
-    "generated": 1793,
-    "skipped": 4
+    "generated": 1796,
+    "skipped": 5
   },
   "sharedResponses": {
     "BadRequest": {
@@ -33042,6 +33042,93 @@
       },
       "operationId": "cancelPushMessage"
     },
+    "GET /api/v1/push/progress": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "v": 1,
+              "topic": "push.delivery.progress",
+              "resourceId": "push",
+              "cursor": "example",
+              "at": "2026-01-01T00:00:00Z",
+              "counts": {
+                "queued": 1,
+                "retry_wait": 1,
+                "sending": 1,
+                "sent": 1,
+                "failed": 1,
+                "cancelled": 1
+              },
+              "countWindowDays": 7,
+              "countCap": 1,
+              "recent": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "status": "queued",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "getPushDeliveryProgress"
+    },
+    "GET /api/v1/push/progress/stream": {
+      "responses": {
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "streamPushDeliveryProgress"
+    },
     "GET /api/v1/push/stream": {
       "responses": {
         "400": {
@@ -43904,6 +43991,11 @@
   "skipped": [
     {
       "operation": "GET /api/v1/omnichannel-inbox/progress/stream",
+      "slot": "200",
+      "reason": "media type text/event-stream is not JSON"
+    },
+    {
+      "operation": "GET /api/v1/push/progress/stream",
       "slot": "200",
       "reason": "media type text/event-stream is not JSON"
     },
