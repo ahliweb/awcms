@@ -576,8 +576,8 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
 
       try {
         // #1642 — a tick re-checks liveness but is not the person's activity.
-        const outcome = await withoutSessionActivity(() =>
-          withTenant<ProgressTickOutcome>(
+        const outcome = await withoutSessionActivity(() => {
+          return withTenant<ProgressTickOutcome>(
             sql,
             tenantId,
             async (tx) => {
@@ -647,8 +647,8 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
               workClass: "realtime_stream",
               queueTimeoutMs: config.queueTimeoutMs
             }
-          )
-        );
+          );
+        });
 
         // `withTenant` RETURNS the 503 `Response` when the pool or breaker
         // refuses: load shedding ends the stream, no per-connection retry.

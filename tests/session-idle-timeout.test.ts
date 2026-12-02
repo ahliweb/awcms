@@ -245,7 +245,7 @@ describe("automatic requests are checked but do not count as activity", () => {
       "withoutSessionActivity(authorizeAndReadTick)"
     );
     expect(read("src/modules/_shared/progress-sse-route.ts")).toMatch(
-      /withoutSessionActivity\(\(\) =>\s*withTenant<ProgressTickOutcome>/
+      /withoutSessionActivity\(\(\) => \{\s*return withTenant<ProgressTickOutcome>/
     );
     for (const client of [
       "src/lib/ui/delivery-progress-client.ts",
