@@ -20,6 +20,9 @@ All five live inside the existing `/admin/*` shell, under `/admin/hr/`.
 | `/admin/hr/team`          | the supervisor | `hr_workforce.self_service.read`            | direct reports' facts, their recent attendance and their pending correction requests                                          |
 | `/admin/hr/workforce`     | HR             | `hr_workforce.employments.read`             | employments (number, title, type, status), pending corrections (`corrections.read`) and recent attendance (`attendance.read`) |
 
+My Commission formats accrual amounts from their stored decimal strings so
+currency rounding preserves the correct displayed amount.
+
 ## 2. What decides who sees what
 
 - **The data is bound by the link, not by the key.** Every employee and

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-self-service.md)
 
-<!-- i18n-source-hash: sha256:7d7d8828193be32e1295f5be020c49510e62cad18c4ff95ca9d0e582bb8f0984 -->
+<!-- i18n-source-hash: sha256:8161ff6865309a2f999b91d3cac1c6cb0f0c694198cc7cc3b653a9311f6c11fa -->
 
 # Swalayan tenaga kerja — layar karyawan, supervisor, dan HR
 
@@ -22,6 +22,9 @@ Kelimanya berada di dalam shell `/admin/*` yang sudah ada, di bawah `/admin/hr/`
 | `/admin/hr/my-commission` | karyawan   | `hr_commission.my_accruals.read`              | akrual komisi milik sendiri, hanya baca                                                                                                        |
 | `/admin/hr/team`          | supervisor | `hr_workforce.self_service.read`              | fakta bawahan langsung, kehadiran terbaru mereka, dan permintaan koreksi mereka yang tertunda                                                  |
 | `/admin/hr/workforce`     | HR         | `hr_workforce.employments.read`               | data kepegawaian (nomor, jabatan, tipe, status), koreksi tertunda (`corrections.read`), dan kehadiran terbaru (`attendance.read`)              |
+
+Layar Komisi Saya memakai teks desimal yang tersimpan untuk membulatkan nominal
+sesuai mata uang saat ditampilkan.
 
 ## 2. Apa yang menentukan siapa melihat apa
 
