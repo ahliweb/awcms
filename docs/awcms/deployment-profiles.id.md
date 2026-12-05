@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:f95e9624e2c7c8117b224ebd9e2f852daabf8725c03493c83f4c033b8b6ce9e0 -->
+<!-- i18n-source-hash: sha256:834c85c214d5500be9739389fa358307151a958a28bebe5dab13759ac57e212a -->
 
 # Deployment Profiles
 
@@ -67,7 +67,7 @@ Sama seperti di atas, minus langkah nginx — klien LAN mengakses aplikasi langs
 
 ### production / offline-LAN — container (docker-compose.yml)
 
-`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.3.14` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.7`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
+`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.4.5` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.7`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
 
 ```bash
 cp .env.example .env
@@ -103,7 +103,7 @@ Perbedaan kunci vs `docker-compose.yml`'s `app` service:
 | ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Sumber kode | Bind-mount repo langsung (`volumes: - .:/app`)              | `COPY` ke dalam image saat build — immutable setelah dibuat                                       |
 | Build       | Saat container start (`bun install && bun run build`)       | Saat `docker build` (multi-stage) — start container jadi instan                                   |
-| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | User bawaan image `oven/bun:1.3.14`, `bun` (non-root, uid 1000)                                   |
+| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | User bawaan image `oven/bun:1.4.5`, `bun` (non-root, uid 1000)                                    |
 | Filesystem  | Writable (bind mount + install/build di dalamnya)           | `read_only: true` + `tmpfs: [/tmp]`                                                               |
 | Migration   | Service `migrate` terpisah dalam compose yang sama          | Tidak disertakan — jalankan `bun run db:migrate` terpisah                                         |
 | Cocok untuk | LAN-first satu server, operator `git pull` in-place         | Artefak rilis berbasis registry + deployment sisi-server, orkestrator container (Coolify/k8s/ECS) |
