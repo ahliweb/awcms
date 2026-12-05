@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:b362eec7eb50632f5d3cb654cb83b4a20a1952fe340785e51a68f24aa7b084af -->
+<!-- i18n-source-hash: sha256:834c85c214d5500be9739389fa358307151a958a28bebe5dab13759ac57e212a -->
 
 # Deployment Profiles
 
@@ -67,7 +67,7 @@ Sama seperti di atas, minus langkah nginx — klien LAN mengakses aplikasi langs
 
 ### production / offline-LAN — container (docker-compose.yml)
 
-`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.4.5` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.6`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
+`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.4.5` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.7`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
 
 ```bash
 cp .env.example .env

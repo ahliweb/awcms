@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:a3b665f3d264cc56b39fbb40b751ce186c755f0108f71c4738aa72233f1e24b7 -->
+<!-- i18n-source-hash: sha256:b92f96e3ac350adc2da85dab578fcc604d1319e0f5d3182f5638a33805b6d3a6 -->
 
 # Deploy Coolify
 
@@ -277,7 +277,7 @@ docker run --rm --network container:<container-db> \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
   -e BACKUP_DIR=/backup \
-  postgres:18.6 bash /scripts/backup-postgres.sh
+  postgres:18.7 bash /scripts/backup-postgres.sh
 
 # 2. buktikan dump itu benar-benar bisa di-restore — drill verify-only:
 #    restore ke database sekali pakai, diperiksa, lalu di-DROP.
@@ -286,7 +286,7 @@ docker run --rm --network container:<container-db> \
   -v /var/backups/awcms:/backup \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  postgres:18.6 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
+  postgres:18.7 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
 ```
 
 Langkah 2 tidak opsional: `backup-postgres.sh` hanya membuktikan **berkasnya** terbaca, `restore-postgres.sh` yang membuktikan **isinya** kembali menjadi database — termasuk bahwa tabel ber-`FORCE ROW LEVEL SECURITY` selamat melewati round-trip. Isolasi tenant yang hilang saat restore adalah kegagalan senyap: semuanya tampak sehat, tak ada satu pun tenant yang terpisah. Role di `DATABASE_URL` adalah role **owner/privileged** yang sama dengan yang menjalankan migrasi (drill membuat dan men-drop database scratch-nya sendiri), bukan `awcms_app`. Catat nama berkas dump, `sha256`-nya, dan waktu drill di catatan deploy. Prosedur lengkap beserta konteks migrasinya: [`database-migrations.md`](database-migrations.md) §Langkah 0.
