@@ -65,7 +65,7 @@ The same as above, minus the nginx step — LAN clients reach the application di
 
 ### production / offline-LAN — container (docker-compose.yml)
 
-The `docker-compose.yml` at the repo root (planned) will run the default LAN-first stack: `app` (image `oven/bun:1.3.14` pinned, not `node`, per the Bun-only standard) and `db` (`postgres:18.6`). PgBouncer is available as an optional `pgbouncer` service, gated by Compose `profiles` so it is never automatically active:
+The `docker-compose.yml` at the repo root (planned) will run the default LAN-first stack: `app` (image `oven/bun:1.4.5` pinned, not `node`, per the Bun-only standard) and `db` (`postgres:18.6`). PgBouncer is available as an optional `pgbouncer` service, gated by Compose `profiles` so it is never automatically active:
 
 ```bash
 cp .env.example .env
@@ -101,7 +101,7 @@ Key differences vs `docker-compose.yml`'s `app` service:
 | ----------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Code source | Bind-mounts the repo directly (`volumes: - .:/app`)           | `COPY` into the image at build — immutable once created                                             |
 | Build       | At container start (`bun install && bun run build`)           | At `docker build` (multi-stage) — container start is instant                                        |
-| User        | Host user (`APP_UID`/`APP_GID`) — needs a writable bind-mount | The `oven/bun:1.3.14` image default user, `bun` (non-root, uid 1000)                                |
+| User        | Host user (`APP_UID`/`APP_GID`) — needs a writable bind-mount | The `oven/bun:1.4.5` image default user, `bun` (non-root, uid 1000)                                 |
 | Filesystem  | Writable (bind mount + install/build inside it)               | `read_only: true` + `tmpfs: [/tmp]`                                                                 |
 | Migration   | A separate `migrate` service in the same compose              | Not included — run `bun run db:migrate` separately                                                  |
 | Suited for  | LAN-first single server, operator `git pull` in place         | Registry-based release artifact + server-side deployment, container orchestrators (Coolify/k8s/ECS) |

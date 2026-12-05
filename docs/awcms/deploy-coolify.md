@@ -309,7 +309,7 @@ cd /opt/awcms-jobs && bun install --frozen-lockfile --production
 docker run --rm --network container:<container-db> \
   -v /opt/awcms-jobs:/app -w /app \
   --env-file /opt/awcms-jobs/.env.jobs \
-  oven/bun:1.3.14-alpine \
+  oven/bun:1.4.5-alpine \
   bun run email:dispatch
 ```
 

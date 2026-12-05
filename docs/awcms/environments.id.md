@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](environments.md)
 
-<!-- i18n-source-hash: sha256:811c148e80bb1bcb87517ad4727e5cbfb72183f64ea564125989cc9a4fa4d9af -->
+<!-- i18n-source-hash: sha256:5de60b9506663e161c5975f4343878d571c39cd10da2e7f1f4934291ddc636ad -->
 
 # Environment awcms — satu deployment, dan kontrak isolasi bila ada environment kedua
 
@@ -585,7 +585,7 @@ git clone --depth 1 --branch v7.0.1 https://github.com/ahliweb/awcms.git /tmp/aw
 docker run --rm --network container:<container-db> \
   -v /tmp/awcms-migrate:/app -w /app \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  oven/bun:1.3.14-alpine \
+  oven/bun:1.4.5-alpine \
   sh -c "bun install --frozen-lockfile --production && bun run db:migrate"
 ```
 
