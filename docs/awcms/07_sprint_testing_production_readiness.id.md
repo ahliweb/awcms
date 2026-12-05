@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:9c7571af11e158605ce779995f688ff6d518da6e2b806d2a59be51ad745fe0fd -->
+<!-- i18n-source-hash: sha256:00b42da860559291f237aab0ac58e10920c069eee08c30e17aff20e11eaefc88 -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -229,7 +229,7 @@ playwright test`, Bun-only), terpisah dari `bun test`
 > ter-autentikasi penuh (login → cookie sesi → guard `/admin` → render tabel
 > tiap layar, termasuk login identifier ter-mask di layar users). Dijalankan di
 > CI oleh job `e2e-smoke` (`.github/workflows/ci.yml`), yang menyalakan
-> `postgres:18.6`, `db:migrate`, lalu men-seed satu tenant+owner lewat
+> `postgres:18.7`, `db:migrate`, lalu men-seed satu tenant+owner lewat
 > `POST /api/v1/setup/initialize` (bootstrap sungguhan) dan mengoperkan
 > kredensialnya ke spec via env.
 

@@ -338,7 +338,7 @@ stack:
     declared: "^7.0.2"
     source: package.json devDependencies.typescript
   postgres:
-    declared: "18.6"
+    declared: "18.7"
     source: .github/workflows/ci.yml services.postgres image
 
 # Intentional divergences from a contract this repo must bind against — today
