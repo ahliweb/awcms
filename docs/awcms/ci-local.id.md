@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:87076ba6b71a286472cf92690a0c581c0e453904a48475af2e45048b57424ea7 -->
+<!-- i18n-source-hash: sha256:176d803eae80eb8d97cb7bc1c262d2b5da55c946601993ceefe4c53a0e55c74c -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -95,7 +95,7 @@ Jadi `bun run ci:local && git push` menolak push setelah sebuah skip, dengan sen
   berikutnya). Password tidak pernah dicetak. Role itu harus superuser (milik CI
   begitu): migrasi menjalankan `ALTER ROLE ... SET` pada setting kustom dan
   harness integrasi membuat role.
-- **Versi PostgreSQL.** CI memakai `postgres:18.6`. **16 ke atas diterima** (versi
+- **Versi PostgreSQL.** CI memakai `postgres:18.7`. **16 ke atas diterima** (versi
   tempat migrasi dan perilaku RLS diverifikasi, dan yang dipakai container lokal);
   ringkasan mencatat bila bukan 18. **Lebih lama dari 16 ditolak** (job di-skip
   beserta alasannya). Apa pun versinya, job GitHub yang menjadi otoritas untuk
