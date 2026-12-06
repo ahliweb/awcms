@@ -563,6 +563,116 @@ suite(
       expect(await auditRows(bot)).toHaveLength(0);
     });
 
+    test("an ASSIGNED bot needs an OWNER assignment: a viewer and an operator of it get the uniform 404 and nothing is written (the `owner` floor of the route)", async () => {
+      if (!handlerReady) return;
+
+      const bot = await seedBot(env.tenantId);
+      const keys = [PERMISSION, "channel_accounts.accounts.read"];
+      const unknown = await authorize(crypto.randomUUID(), true, {
+        token: (await seedUser(env.tenantId, "probe", keys)).token
+      });
+
+      for (const kind of ["viewer", "operator"] as const) {
+        const person = await seedUser(env.tenantId, kind, keys);
+
+        await admin()`
+          INSERT INTO awcms_channel_account_assignments
+            (tenant_id, account_id, tenant_user_id, kind)
+          VALUES (${env.tenantId}, ${bot}, ${person.tenantUserId}, ${kind})
+        `;
+
+        const response = await authorize(bot, true, { token: person.token });
+
+        expect(response.status, kind).toBe(404);
+        expect(response.body, kind).toEqual(unknown.body);
+      }
+
+      expect(await auditRows(bot)).toHaveLength(0);
+      expect(
+        (
+          (await admin()`
+            SELECT publish_authorized AS on FROM awcms_channel_accounts
+            WHERE id = ${bot}
+          `) as { on: boolean }[]
+        )[0]!.on
+      ).toBe(false);
+
+      // The control: the same person as an OWNER of the bot is let through.
+      const owner = await seedUser(env.tenantId, "owner-of-bot", keys);
+
+      await admin()`
+        INSERT INTO awcms_channel_account_assignments
+          (tenant_id, account_id, tenant_user_id, kind)
+        VALUES (${env.tenantId}, ${bot}, ${owner.tenantUserId}, 'owner')
+      `;
+      expect((await authorize(bot, true, { token: owner.token })).status).toBe(
+        200
+      );
+    });
+
+    test("a TENANT-WIDE bot is visible to every holder of the permission whatever their assignment: the owner floor applies to assigned bots only (documented, not widened)", async () => {
+      if (!handlerReady) return;
+
+      const bot = await seedBot(env.tenantId);
+      const colleague = await seedUser(env.tenantId, "wide", [
+        PERMISSION,
+        "channel_accounts.accounts.read"
+      ]);
+
+      await admin()`
+        UPDATE awcms_channel_accounts SET access_mode = 'tenant_wide'
+        WHERE id = ${bot}
+      `;
+      // No assignment at all, and the permission alone is enough: the account
+      // is, by an administrator's choice, everyone's within the tenant. The
+      // permission itself, the step-up and the audit row still apply.
+      expect(
+        (await authorize(bot, true, { token: colleague.token })).status
+      ).toBe(200);
+      expect(await auditRows(bot)).toHaveLength(1);
+    });
+
+    test("a scope-CONFINED caller cannot move the marker of a TENANT-WIDE bot (business_scope null), even as its owner: the uniform 404; the same person unconfined can", async () => {
+      if (!handlerReady) return;
+
+      const bot = await seedBot(env.tenantId);
+      const keys = [PERMISSION, "channel_accounts.accounts.read"];
+      const confined = await seedUser(env.tenantId, "confined", keys);
+      const free = await seedUser(env.tenantId, "free", keys);
+      const office = (await admin()`
+        SELECT id FROM awcms_offices WHERE tenant_id = ${env.tenantId} LIMIT 1
+      `) as { id: string }[];
+
+      for (const person of [confined, free]) {
+        await admin()`
+          INSERT INTO awcms_channel_account_assignments
+            (tenant_id, account_id, tenant_user_id, kind)
+          VALUES (${env.tenantId}, ${bot}, ${person.tenantUserId}, 'owner')
+        `;
+      }
+
+      // Not tenant-wide-scoped: an office assignment confines the person.
+      await admin()`
+        INSERT INTO awcms_business_scope_assignments
+          (tenant_id, tenant_user_id, scope_type, scope_id,
+           granted_by_tenant_user_id)
+        VALUES (${env.tenantId}, ${confined.tenantUserId}, 'office',
+                ${office[0]!.id}, ${env.ownerTenantUserId})
+      `;
+
+      const unknown = await authorize(crypto.randomUUID(), true, {
+        token: confined.token
+      });
+      const refused = await authorize(bot, true, { token: confined.token });
+
+      expect(refused.status).toBe(404);
+      expect(refused.body).toEqual(unknown.body);
+      expect(await auditRows(bot)).toHaveLength(0);
+      expect((await authorize(bot, true, { token: free.token })).status).toBe(
+        200
+      );
+    });
+
     test("a channel cannot be registered under a bot nobody authorised (422 PARENT_NOT_PUBLISH_AUTHORIZED); after the authorisation it can", async () => {
       if (!handlerReady) return;
 

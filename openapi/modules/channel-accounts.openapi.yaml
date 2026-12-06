@@ -1605,13 +1605,18 @@ paths:
 
         HIGH-RISK: `channel_accounts.publish_authorizations.configure`, an
         `Idempotency-Key`, a conditional step-up (a person with an MFA factor
-        must present a fresh one), the `owner` assignment on the bot, a caller
-        not confined to business scopes when the bot is tenant-wide, and a
+        must present a fresh one), the `owner` assignment on the bot (an
+        `assigned` bot, the default access mode: a viewer or an operator of it
+        gets the `404`; on a `tenant_wide` bot, which an administrator opened to
+        the whole tenant, any holder of the permission passes this step, and the
+        permission, the step-up and the audit row still apply), a caller not
+        confined to business scopes when the bot is tenant-wide
+        (`business_scope` null; a confined caller gets the `404`), and a
         `warning` audit row (`channel_accounts.account.publish_authorization_set`,
         attribute `authorized`) when the state changes. The state the bot
         already has changes nothing and is audited as nothing. An unknown id,
-        another tenant's id and an account the caller does not own answer the
-        same `404`.
+        another tenant's id and an assigned account the caller does not own
+        answer the same `404`.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
