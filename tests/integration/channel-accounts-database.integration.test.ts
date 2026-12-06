@@ -607,7 +607,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         outcome: "written",
         replaced: false,
         version: 1,
-        demoted: false
+        demoted: false,
+        publishAuthorizationCleared: false
       });
 
       const rows = (await getAdminSql()`
@@ -772,7 +773,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         outcome: "written",
         replaced: true,
         version: 2,
-        demoted: false
+        demoted: false,
+        publishAuthorizationCleared: false
       });
       expect(await secretCount(T1)).toBe(1);
 
@@ -2362,6 +2364,19 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             reasonCode: null
           })
         );
+      // Issue #1712: a channel is registered only under a bot a person
+      // authorised to publish (a connected bot; its connector connects it).
+      const authorizeBot = async (accountId: string) => {
+        await getAdminSql()`
+          UPDATE awcms_channel_accounts SET status = 'connected'
+          WHERE id = ${accountId}
+        `;
+        await getAdminSql()`
+          UPDATE awcms_channel_accounts
+          SET publish_authorized = true, publish_authorized_at = now()
+          WHERE id = ${accountId}
+        `;
+      };
 
       test("P1: a channel cannot be named with a bot's id, and even a registration-basis channel row of the same id does not block the bot (the kind is part of the key)", async () => {
         // The shape refuses a bare integer for a channel, for a held id and a
@@ -2497,6 +2512,9 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           throw new Error("fixture: the parent bots were not created");
         }
 
+        await authorizeBot(botT1.account.id);
+        await authorizeBot(botT2.account.id);
+
         const first = await create(
           T1,
           U1,
@@ -2575,6 +2593,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         if (parent.outcome !== "created") {
           throw new Error("fixture: the parent bot was not created");
         }
+
+        await authorizeBot(parent.account.id);
 
         for (const [provider, kind, authMode, id, ok] of cases) {
           const result = await create(

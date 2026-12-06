@@ -75,6 +75,11 @@ const TENANT_B = "a1157000-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_dispatch";
 const ROLE_PASSWORD = "t1157-fixture-password";
 const SQL_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+// Issue #1712: sql/661 re-created the secret policy and the verification
+// function (now requiring the bot's "may publish" marker); the CURRENT
+// definition of each is what a mutation is restored to.
+const AUTHORIZATION_SQL_FILE =
+  "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(
@@ -268,7 +273,10 @@ type Channel = { id: string; chatId: string; bot: Bot };
 
 async function seedBot(
   tenantId: string,
-  seed: { status?: string } = {}
+  // Issue #1712: a bot lends its token to a channel only after a person
+  // authorised it to publish (default: authorised, so each test isolates its
+  // own condition; the marker's own tests pass `authorized: false`).
+  seed: { status?: string; authorized?: boolean } = {}
 ): Promise<Bot> {
   const botId = String((botSeq += 1));
   const token = `${botId}:AAH${tenantId.slice(-1)}${botId}-fixture-secret-0123456789`;
@@ -283,9 +291,11 @@ async function seedBot(
   const rows = (await getAdminSql()`
     INSERT INTO awcms_channel_accounts
       (tenant_id, provider, account_kind, external_id, display_name,
-       auth_mode, status, secret_id)
+       auth_mode, status, secret_id, publish_authorized, publish_authorized_at)
     VALUES (${tenantId}, 'telegram', 'bot', ${botId}, ${`bot ${botId}`},
-            'bot_token', ${seed.status ?? "connected"}, ${secret.secretId})
+            'bot_token', ${seed.status ?? "connected"}, ${secret.secretId},
+            ${seed.authorized ?? true},
+            ${(seed.authorized ?? true) ? new Date() : null})
     RETURNING id
   `) as { id: string }[];
 
@@ -516,12 +526,16 @@ async function readinessAround(
   }
 }
 
-async function statement(start: string, end: string): Promise<string> {
-  const text = await Bun.file(SQL_FILE).text();
+async function statement(
+  start: string,
+  end: string,
+  file: string = SQL_FILE
+): Promise<string> {
+  const text = await Bun.file(file).text();
   const from = text.indexOf(start);
   const to = text.indexOf(end, from);
 
-  if (from < 0 || to < 0) throw new Error(`no ${start} in ${SQL_FILE}`);
+  if (from < 0 || to < 0) throw new Error(`no ${start} in ${file}`);
 
   return text.slice(from, to + end.length);
 }
@@ -956,9 +970,20 @@ suite("the Telegram channel connector against PostgreSQL", () => {
     ).toMatchObject({
       status: "failed"
     });
+    // Issue #1712: disabling the bot also withdrew its "may publish" marker
+    // (the guard trigger of sql/660), so the dispatcher no longer sees the bot
+    // at all (sql/661) and the binding is reported invalid, terminal, before
+    // any credential is read. Before the marker it read `ACCOUNT_DISABLED`.
     expect(
       byAccount(await jobsOf(pub.publicationId!), channel.id).failure_code
-    ).toContain("ACCOUNT_DISABLED");
+    ).toContain("ACCOUNT_CONTAINER_BINDING_INVALID");
+    expect(
+      (
+        (await getAdminSql()`
+          SELECT publish_authorized FROM awcms_channel_accounts WHERE id = ${bot.id}
+        `) as { publish_authorized: boolean }[]
+      )[0]!.publish_authorized
+    ).toBe(false);
   });
 
   test("the bot is not a publishing target, and the channel never uses a token stored on itself", async () => {
@@ -1357,7 +1382,11 @@ suite("the Telegram channel connector against PostgreSQL", () => {
     for (const [label, widen] of secretWidenings) {
       test(`the secret policy with ${label} FAILS readiness, by the pin AND the probe`, async () => {
         const name = "awcms_channel_secrets_social_dispatch_publish";
-        const original = await statement(`CREATE POLICY ${name}\n`, "\n  );");
+        const original = await statement(
+          `CREATE POLICY ${name}\n`,
+          "\n  );",
+          AUTHORIZATION_SQL_FILE
+        );
         const mutated = widen(original);
 
         expect(mutated).not.toBe(original);
@@ -1451,7 +1480,8 @@ suite("the Telegram channel connector against PostgreSQL", () => {
       const fn = "awcms_social_report_telegram_channel_check";
       const original = await statement(
         `CREATE OR REPLACE FUNCTION ${fn}(`,
-        "$function$;"
+        "$function$;",
+        AUTHORIZATION_SQL_FILE
       );
       const mutated = original.replace(
         "IF NOT FOUND OR v_parent_status IS DISTINCT FROM 'connected' THEN",
@@ -1489,7 +1519,8 @@ suite("the Telegram channel connector against PostgreSQL", () => {
       test(`the verdict function with ${label} FAILS the behavioural probe (not only the pin)`, async () => {
         const original = await statement(
           "CREATE OR REPLACE FUNCTION awcms_social_report_telegram_channel_check(",
-          "$function$;"
+          "$function$;",
+          AUTHORIZATION_SQL_FILE
         );
         const mutated = original.replace(from, to);
 

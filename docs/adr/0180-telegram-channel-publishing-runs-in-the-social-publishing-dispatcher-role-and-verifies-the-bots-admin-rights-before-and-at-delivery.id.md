@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0180-telegram-channel-publishing-runs-in-the-social-publishing-dispatcher-role-and-verifies-the-bots-admin-rights-before-and-at-delivery.md)
 
-<!-- i18n-source-hash: sha256:e82c648919f0d65b9e84abba7e692fe1b5639981b23816ddc1456428cffa3690 -->
+<!-- i18n-source-hash: sha256:3239fe757123dd4ea39f30938cc9390528518b5329211e6307856cd342b43816 -->
 
 # ADR-0180 — Penerbitan kanal Telegram berjalan di peran dispatcher `social_publishing` dan memverifikasi hak admin bot sebelum kanal bisa dijadwalkan dan lagi saat pengiriman
 
@@ -44,7 +44,7 @@ Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegra
 **Diputuskan:**
 
 - **(a) DITERIMA untuk rilis pertama.** Flag `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` mati secara default; tenant sebaiknya memakai bot tersendiri untuk kiriman kanal. Tidak ada kode yang mengubah desain sekarang.
-- **(b) WAJIB sebelum `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` dinyalakan di produksi.** Bot membawa penanda eksplisit "boleh menerbitkan", ditetapkan orang yang memegang izin berisiko tinggi, dan policy baris secret serta verifikasi kanal sama-sama mensyaratkannya. Dilacak di isu **#1712**. Sampai itu selesai, flag ini tidak boleh dinyalakan di deployment produksi.
+- **(b) WAJIB sebelum `SOCIAL_PUBLISHING_TELEGRAM_ENABLED` dinyalakan di produksi.** Bot membawa penanda eksplisit "boleh menerbitkan", ditetapkan orang yang memegang izin berisiko tinggi, dan policy baris secret serta verifikasi kanal sama-sama mensyaratkannya. Dilacak di isu **#1712**. **Dilaksanakan oleh #1712 (`sql/660`, `sql/661`):** penandanya adalah kolom `awcms_channel_accounts.publish_authorized` (bawaan `false`, dengan waktunya `publish_authorized_at`), hanya ditetapkan lewat `PUT /api/v1/channel-accounts/accounts/{id}/publish-authorization` (izin `channel_accounts.publish_authorizations.configure`, `Idempotency-Key`, step-up bersyarat, penugasan `owner`, audit `warning`). Policy secret dan policy akun dispatcher sama-sama mensyaratkannya (baris bot Telegram dan tokennya tak terlihat oleh peran selama tak bertanda), fungsi verifikasi menjawab `NOT_A_CHANNEL` untuk kanal dari bot tak bertanda, mendaftarkan kanal di bawahnya ditolak (`PARENT_NOT_PUBLISH_AUTHORIZED`), trigger penjaga menghapusnya ketika bot dicabut, dinonaktifkan atau dihapus, penulisan kredensial menghapusnya ketika token diganti, dan tak ada peran selain peran aplikasi yang dapat menulisnya (readiness mem-pin grant dan mencoba menulis sebagai tiap peran). Prasyarat teknis keputusan ini dengan demikian terpenuhi; flag tetap tidak boleh dinyalakan di produksi sebelum runbook `docs/awcms/social-publishing.md` dijalankan (migrasi, backfill izin, tiap bot diotorisasi manusia, readiness hijau, bukti dari bot hidup).
 - (c) tidak dipilih: ia mengikat status dua modul dan melarang setup sah "satu bot merek untuk keduanya".
 
 ## Catatan operasional
@@ -58,4 +58,4 @@ Pada desain terpilih, dispatcher sosial bisa membaca token SEMBARANG bot Telegra
 - **Positif:** kanal baru bisa dipakai setelah Telegram mengonfirmasi hak; hak dibaca lagi di setiap kiriman; peran tidak mendapat tulis langsung; token punya satu pembangun URL dan satu jalur redaksi.
 - **Negatif / trade-off:** token bot dari bot yang juga dipakai untuk percakapan bisa dibaca dispatcher sosial selama bot itu mengotorisasi kanal penerbit. Mitigasi yang dikendalikan tenant: bot tersendiri untuk kiriman kanal.
 - **Terbuka (tidak diputuskan di sini):** klaim `(provider, external id)` kanal tetap berbasis `registration` (ADR-0170); memindahkannya ke `verification` membutuhkan id kanonik dari `getChat` disimpan lebih dulu. Grup dan setiap perubahan atau penghapusan kiriman adalah lingkup terpisah.
-- **Sign-off manusia masih dibutuhkan:** audit keamanan `sql/570` sebelum merge, penanda "boleh menerbitkan" dari #1712 dan bukti dari bot hidup sebelum flag dinyalakan di produksi. (Penerimaan ADR ini oleh maintainer diberikan pada 2 Desember 2026.)
+- **Sign-off manusia masih dibutuhkan:** audit keamanan `sql/570` sebelum merge, tinjauan keamanan `sql/660` dan `sql/661` (#1712) dan bukti dari bot hidup sebelum flag dinyalakan di produksi. (Penerimaan ADR ini oleh maintainer diberikan pada 2 Desember 2026.)

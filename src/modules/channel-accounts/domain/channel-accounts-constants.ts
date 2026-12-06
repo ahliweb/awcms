@@ -13,6 +13,8 @@ export const CREDENTIALS_ACTIVITY_CODE = "credentials";
 export const ASSIGNMENTS_ACTIVITY_CODE = "assignments";
 export const RISK_ACKNOWLEDGEMENTS_ACTIVITY_CODE = "risk_acknowledgements";
 export const WEBHOOKS_ACTIVITY_CODE = "webhooks";
+/** Issue #1712 (ADR-0180 option b): the explicit "may publish" marker of a Telegram bot. */
+export const PUBLISH_AUTHORIZATIONS_ACTIVITY_CODE = "publish_authorizations";
 /** PLATFORM-scoped (ADR-0053, ADR-0170): releasing a contested external-account claim held by ANOTHER tenant. */
 export const ACCOUNT_CLAIMS_ACTIVITY_CODE = "account_claims";
 
@@ -80,6 +82,13 @@ export const CHANNEL_ACCOUNTS_GUARDS = {
   manageWebhooks: {
     moduleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
     activityCode: WEBHOOKS_ACTIVITY_CODE,
+    action: "configure" as const
+  },
+  // Issue #1712: authorise (or withdraw) a connected Telegram bot to lend its
+  // token to publishing channels (high-risk).
+  managePublishAuthorization: {
+    moduleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
+    activityCode: PUBLISH_AUTHORIZATIONS_ACTIVITY_CODE,
     action: "configure" as const
   },
   // ADR-0170 option C: PLATFORM-scoped (the permission is declared

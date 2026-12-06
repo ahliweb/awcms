@@ -74,6 +74,10 @@ const TELEGRAM_ROLE = "awcms_telegram_engagement_dispatch";
 const TELEGRAM_PASSWORD = "t1145c-telegram-fixture-password";
 const REPORT_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
 const BOUNDS_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+// Issue #1712: sql/661 re-created the secret policy (now requiring the bot's
+// "may publish" marker); the CURRENT definition is what a mutation is restored to.
+const SECRETS_POLICY_FILE =
+  "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(
@@ -546,7 +550,7 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
     for (const [label, widen] of widenings) {
       test(`the secret policy with ${label} FAILS readiness, by the pin AND the probe`, async () => {
         const name = "awcms_channel_secrets_social_dispatch_publish";
-        const original = await policyStatement(BOUNDS_FILE, name);
+        const original = await policyStatement(SECRETS_POLICY_FILE, name);
         const mutated = widen(original);
 
         expect(mutated).not.toBe(original);

@@ -33,6 +33,10 @@ describe("channel account access guard pins match the migrations", () => {
       readFileSync(
         "sql/416_awcms_channel_accounts_claim_on_verify.sql",
         "utf8"
+      ) +
+      readFileSync(
+        "sql/660_awcms_channel_accounts_publish_authorization.sql",
+        "utf8"
       );
     const squash = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 

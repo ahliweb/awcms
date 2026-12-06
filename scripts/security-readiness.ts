@@ -2803,7 +2803,10 @@ export const SOCIAL_DISPATCH_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "status",
       "deleted_at",
       // sql/570 (Issue #1157): the verification queue's order.
-      "updated_at"
+      "updated_at",
+      // sql/660 (Issue #1712): READ ONLY. The row policies of sql/661 test the
+      // "may publish" marker of a Telegram bot; the role can never write it.
+      "publish_authorized"
       // sql/426 (the #1145 credential-path review, HIGH): no `version` read
       // and NO UPDATE any more. The degrade report is the fixed-body SECURITY
       // DEFINER `awcms_social_report_credential_rejected`; with the old
@@ -2996,15 +2999,17 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = 'facebook'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = 'facebook'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
     policy: "awcms_channel_accounts_social_dispatch_providers",
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
-    // sql/570 (Issue #1157): the six and `telegram`.
-    expression: `(provider = ANY (${SOCIAL_PROVIDERS_ARRAY}))`
+    // sql/570 (Issue #1157) added `telegram`; sql/661 (Issue #1712) narrows it:
+    // the two Telegram kinds that exist, a BOT only while a person authorised
+    // it to publish.
+    expression: `((provider = ANY (${SIX_SOCIAL_PROVIDERS})) OR ((provider = 'telegram'::text) AND (account_kind = 'channel'::text)) OR ((provider = 'telegram'::text) AND (account_kind = 'bot'::text) AND publish_authorized))`
   },
   {
     table: "awcms_channel_provider_connections",
@@ -3633,19 +3638,33 @@ export async function probeSocialDispatchSecretVisibility(
         botAuthMode?: string;
         /** The PARENT's provider and kind (default: a Telegram bot). */
         parent?: { provider: string; kind: string };
-        /** The CHILD's provider and kind (default: a Telegram channel). */
+        /**
+         * The CHILD's provider and kind (default: a Telegram channel). A child
+         * row carries the marker too (`true`), so that a child of kind `bot` is
+         * VISIBLE to the role (sql/661 shows a Telegram bot only when marked)
+         * and the child-kind test is judged by the secret policy alone.
+         */
         child?: { provider: string; kind: string };
+        /**
+         * Issue #1712: whether a person authorised the parent to publish (the
+         * "may publish" marker, default true so each OTHER condition is tested
+         * alone; the one negative that clears it is the marker's own).
+         */
+        authorized?: boolean;
       }): Promise<string> => {
         const secretId = await secret(input.purpose);
+        const authorized = input.authorized ?? true;
         const botRow = (await tx`
           INSERT INTO awcms_channel_accounts
             (tenant_id, provider, account_kind, external_id, display_name,
-             auth_mode, status, secret_id, deleted_at)
+             auth_mode, status, secret_id, deleted_at, publish_authorized,
+             publish_authorized_at)
           VALUES (${tenant}, ${input.parent?.provider ?? "telegram"},
                   ${input.parent?.kind ?? "bot"}, ${`probe-${(seq += 1)}`},
                   'probe', ${input.botAuthMode ?? "bot_token"},
                   ${input.botDeleted ? "deleted" : input.botStatus}, ${secretId},
-                  ${input.botDeleted ? new Date() : null})
+                  ${input.botDeleted ? new Date() : null}, ${authorized},
+                  ${authorized ? new Date() : null})
           RETURNING id
         `) as { id: string }[];
 
@@ -3653,13 +3672,14 @@ export async function probeSocialDispatchSecretVisibility(
           await tx`
             INSERT INTO awcms_channel_accounts
               (tenant_id, provider, account_kind, external_id, display_name,
-               auth_mode, status, parent_account_id, deleted_at)
+               auth_mode, status, parent_account_id, deleted_at,
+               publish_authorized, publish_authorized_at)
             VALUES (${tenant}, ${input.child?.provider ?? "telegram"},
                     ${input.child?.kind ?? "channel"}, ${`probe-${(seq += 1)}`},
                     'probe', 'bot_token',
                     ${input.channelDeleted ? "deleted" : input.channelStatus},
                     ${botRow[0]!.id},
-                    ${input.channelDeleted ? new Date() : null})
+                    ${input.channelDeleted ? new Date() : null}, true, now())
           `;
         }
 
@@ -3679,6 +3699,17 @@ export async function probeSocialDispatchSecretVisibility(
         botStatus: "connected",
         channelStatus: null
       });
+      // Issue #1712: the marker ALONE. A connected bot with a live pending
+      // channel, in every way the legitimate one, that no person authorised to
+      // publish: its token (possibly a conversation bot's) stays invisible.
+      for (const channelStatus of ["pending", "connected", "degraded"]) {
+        await bot({
+          purpose: "bot_token",
+          botStatus: "connected",
+          channelStatus,
+          authorized: false
+        });
+      }
       for (const botStatus of ["pending", "degraded", "revoked", "disabled"]) {
         await bot({
           purpose: "bot_token",
@@ -3787,7 +3818,7 @@ export async function probeSocialDispatchSecretVisibility(
   ) {
     return {
       ran: true,
-      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly two were expected: the one live, publish-granted Facebook access token and the bot token of a connected Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant or unadmitted-provider secrets, or hide the legitimate one)`
+      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly two were expected: the one live, publish-granted Facebook access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
     };
   }
 
@@ -3834,14 +3865,15 @@ export async function probeSocialTelegramChannelCheck(
       await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
 
       let seq = 0;
-      const bot = async (status: string): Promise<string> =>
+      const bot = async (status: string, authorized = true): Promise<string> =>
         (
           (await tx`
             INSERT INTO awcms_channel_accounts
               (tenant_id, provider, account_kind, external_id, display_name,
-               auth_mode, status)
+               auth_mode, status, publish_authorized, publish_authorized_at)
             VALUES (${tenant}, 'telegram', 'bot', ${`probe-${(seq += 1)}`},
-                    'probe', 'bot_token', ${status})
+                    'probe', 'bot_token', ${status}, ${authorized},
+                    ${authorized ? new Date() : null})
             RETURNING id
           `) as { id: string }[]
         )[0]!.id;
@@ -3858,6 +3890,10 @@ export async function probeSocialTelegramChannelCheck(
         )[0]!.id;
       const liveBot = await bot("connected");
       const idleBot = await bot("pending");
+      // Issue #1712: connected, with a live pending channel, but never
+      // authorised to publish by a person.
+      const unmarkedBot = await bot("connected", false);
+      const unmarkedChannel = await channel(unmarkedBot);
       const okChannel = await channel(liveBot);
       const deniedChannel = await channel(liveBot);
       const orphan = await channel(idleBot);
@@ -3934,6 +3970,32 @@ export async function probeSocialTelegramChannelCheck(
         await verdict(tenant, orphan, "OK"),
         "NOT_A_CHANNEL"
       );
+      expect(
+        "a channel of a connected bot that no person authorised to publish is not NOT_A_CHANNEL",
+        await verdict(tenant, unmarkedChannel, "OK"),
+        "NOT_A_CHANNEL"
+      );
+
+      // Issue #1712: the role sees the authorised bot and NOT the other, and
+      // cannot write the marker (it holds no UPDATE on the account table).
+      const visibleBots = (await tx`
+        SELECT id FROM awcms_channel_accounts
+        WHERE id IN (${liveBot}, ${unmarkedBot})
+      `) as { id: string }[];
+
+      expect(
+        "the dispatcher does not see exactly the authorised bot",
+        visibleBots.length === 1 && visibleBots[0]!.id === liveBot,
+        true
+      );
+      expect(
+        "the dispatcher could write the publish authorisation marker",
+        await refusal(
+          () =>
+            tx`UPDATE awcms_channel_accounts SET publish_authorized = true, publish_authorized_at = now() WHERE id = ${unmarkedBot}`
+        ),
+        "42501"
+      );
 
       // The role holds no write around the function.
       for (const [what, run] of [
@@ -4000,6 +4062,11 @@ export async function probeSocialTelegramChannelCheck(
       );
       expect("OK did not connect the channel", connected.status, "connected");
       expect(
+        "a verdict moved a channel of an unauthorised bot",
+        (await read(unmarkedChannel)).status,
+        "pending"
+      );
+      expect(
         "OK did not record the publish capability",
         connected.capability,
         "granted"
@@ -4026,6 +4093,26 @@ export async function probeSocialTelegramChannelCheck(
       const degraded = await read(okChannel);
 
       expect("the channel was not degraded", degraded.status, "degraded");
+
+      // Issue #1712: nor can the owner of the definer functions write the
+      // marker (its UPDATE list is status, status_reason, updated_at, version,
+      // connected_at). Skipped on a connection that cannot assume that role.
+      const canReport = (await tx`
+        SELECT pg_has_role(current_user, ${SOCIAL_CREDENTIAL_REPORT_ROLE}, 'SET') AS can
+      `) as { can: boolean }[];
+
+      if (canReport[0]?.can) {
+        await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_CREDENTIAL_REPORT_ROLE}`);
+        expect(
+          "the verification function's owner could write the publish authorisation marker",
+          await refusal(
+            () =>
+              tx`UPDATE awcms_channel_accounts SET publish_authorized = true, publish_authorized_at = now() WHERE id = ${unmarkedBot}`
+          ),
+          "42501"
+        );
+        await tx.unsafe("RESET ROLE");
+      }
       expect(
         "the version did not move by exactly one",
         degraded.version,
@@ -5468,7 +5555,10 @@ export const SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS
         // sql/570 (Issue #1157): the channel's authorising bot and the
         // connection instant the verification function keeps.
         "parent_account_id",
-        "connected_at"
+        "connected_at",
+        // sql/660 (Issue #1712): the verification function's join reads the
+        // marker of the authorising bot; it holds no write on it.
+        "publish_authorized"
       ],
       UPDATE: [
         "status",
@@ -5541,7 +5631,7 @@ export const SOCIAL_DISPATCH_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[]
       owner: SOCIAL_CREDENTIAL_REPORT_ROLE,
       executors: [SOCIAL_DISPATCH_ROLE],
       volatility: "v",
-      body: "DECLARE v_status text; v_parent_status text; v_result text; v_reason text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_verdict IS NULL OR p_verdict NOT IN ( 'OK', 'NOT_ADMIN', 'RIGHT_MISSING', 'CHAT_UNREACHABLE', 'NOT_A_CHANNEL', 'TOKEN_REJECTED', 'ID_MISMATCH' ) THEN RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: unknown verdict' USING ERRCODE = '22023'; END IF; SELECT a.status, b.status INTO v_status, v_parent_status FROM awcms_channel_accounts AS a LEFT JOIN awcms_channel_accounts AS b ON b.tenant_id = a.tenant_id AND b.id = a.parent_account_id AND b.provider = 'telegram' AND b.account_kind = 'bot' AND b.deleted_at IS NULL WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND a.provider = 'telegram' AND a.account_kind = 'channel' AND a.deleted_at IS NULL FOR UPDATE OF a; -- Unknown, another tenant's, another kind, or a channel whose authorising bot -- is not live and `connected`: one answer, nothing written. IF NOT FOUND OR v_parent_status IS DISTINCT FROM 'connected' THEN RETURN 'NOT_A_CHANNEL'; END IF; v_reason := CASE WHEN p_verdict = 'OK' THEN NULL ELSE 'TG_RIGHTS_' || p_verdict END; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, CASE WHEN p_verdict = 'OK' THEN 'ok' ELSE 'failing' END, v_reason, now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF p_verdict = 'OK' THEN IF v_status IN ('pending', 'degraded') THEN UPDATE awcms_channel_accounts SET status = 'connected', status_reason = NULL, connected_at = COALESCE(connected_at, now()), updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status IN ('pending', 'degraded') AND deleted_at IS NULL; -- The verified rights ARE the publish evidence (ADR-0152: stored as the -- capability grant with its evidence time). A row an administrator set to -- `denied` (or left pending approval) is the tenant's decision and is -- never overwritten; an absent or already granted row is (re)written. -- `matrix_version` is PROVIDER_MATRIX_VERSION (a test holds them equal). INSERT INTO awcms_channel_account_capabilities (tenant_id, account_id, capability, state, evidence_kind, evidence_ref, matrix_version, verified_at) VALUES (p_tenant_id, p_account_id, 'publish', 'granted', 'scope_list_hash', 'sha256:' || encode( sha256(convert_to('telegram_channel_rights:administrator:can_post_messages', 'UTF8')), 'hex'), 1, now()) ON CONFLICT (tenant_id, account_id, capability) DO UPDATE SET evidence_kind = EXCLUDED.evidence_kind, evidence_ref = EXCLUDED.evidence_ref, matrix_version = EXCLUDED.matrix_version, verified_at = EXCLUDED.verified_at, updated_at = now() WHERE awcms_channel_account_capabilities.state = 'granted'; v_result := 'CONNECTED'; ELSIF v_status = 'connected' THEN v_result := 'UNCHANGED'; ELSE v_result := 'INACTIVE'; END IF; ELSIF v_status = 'connected' THEN UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = v_reason, updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; v_result := 'DEGRADED'; ELSE IF v_status IN ('pending', 'degraded') THEN -- No transition, but the channel moves to the back of the verification -- queue (`updated_at` is its order), so a failing channel does not starve -- the others. `version` is untouched: the role cannot walk it up. UPDATE awcms_channel_accounts SET updated_at = now() WHERE tenant_id = p_tenant_id AND id = p_account_id AND status IN ('pending', 'degraded') AND deleted_at IS NULL; END IF; v_result := 'UNCHANGED'; END IF; RETURN v_result; END;"
+      body: "DECLARE v_status text; v_parent_status text; v_result text; v_reason text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_verdict IS NULL OR p_verdict NOT IN ( 'OK', 'NOT_ADMIN', 'RIGHT_MISSING', 'CHAT_UNREACHABLE', 'NOT_A_CHANNEL', 'TOKEN_REJECTED', 'ID_MISMATCH' ) THEN RAISE EXCEPTION 'awcms_social_report_telegram_channel_check: unknown verdict' USING ERRCODE = '22023'; END IF; SELECT a.status, b.status INTO v_status, v_parent_status FROM awcms_channel_accounts AS a LEFT JOIN awcms_channel_accounts AS b ON b.tenant_id = a.tenant_id AND b.id = a.parent_account_id AND b.provider = 'telegram' AND b.account_kind = 'bot' AND b.deleted_at IS NULL AND b.publish_authorized WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND a.provider = 'telegram' AND a.account_kind = 'channel' AND a.deleted_at IS NULL FOR UPDATE OF a; -- Unknown, another tenant's, another kind, or a channel whose authorising bot -- is not live, `connected` and authorised to publish (Issue #1712): one -- answer, nothing written. IF NOT FOUND OR v_parent_status IS DISTINCT FROM 'connected' THEN RETURN 'NOT_A_CHANNEL'; END IF; v_reason := CASE WHEN p_verdict = 'OK' THEN NULL ELSE 'TG_RIGHTS_' || p_verdict END; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, CASE WHEN p_verdict = 'OK' THEN 'ok' ELSE 'failing' END, v_reason, now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF p_verdict = 'OK' THEN IF v_status IN ('pending', 'degraded') THEN UPDATE awcms_channel_accounts SET status = 'connected', status_reason = NULL, connected_at = COALESCE(connected_at, now()), updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status IN ('pending', 'degraded') AND deleted_at IS NULL; -- The verified rights ARE the publish evidence (ADR-0152: stored as the -- capability grant with its evidence time). A row an administrator set to -- `denied` (or left pending approval) is the tenant's decision and is -- never overwritten; an absent or already granted row is (re)written. -- `matrix_version` is PROVIDER_MATRIX_VERSION (a test holds them equal). INSERT INTO awcms_channel_account_capabilities (tenant_id, account_id, capability, state, evidence_kind, evidence_ref, matrix_version, verified_at) VALUES (p_tenant_id, p_account_id, 'publish', 'granted', 'scope_list_hash', 'sha256:' || encode( sha256(convert_to('telegram_channel_rights:administrator:can_post_messages', 'UTF8')), 'hex'), 1, now()) ON CONFLICT (tenant_id, account_id, capability) DO UPDATE SET evidence_kind = EXCLUDED.evidence_kind, evidence_ref = EXCLUDED.evidence_ref, matrix_version = EXCLUDED.matrix_version, verified_at = EXCLUDED.verified_at, updated_at = now() WHERE awcms_channel_account_capabilities.state = 'granted'; v_result := 'CONNECTED'; ELSIF v_status = 'connected' THEN v_result := 'UNCHANGED'; ELSE v_result := 'INACTIVE'; END IF; ELSIF v_status = 'connected' THEN UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = v_reason, updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; v_result := 'DEGRADED'; ELSE IF v_status IN ('pending', 'degraded') THEN -- No transition, but the channel moves to the back of the verification -- queue (`updated_at` is its order), so a failing channel does not starve -- the others. `version` is untouched: the role cannot walk it up. UPDATE awcms_channel_accounts SET updated_at = now() WHERE tenant_id = p_tenant_id AND id = p_account_id AND status IN ('pending', 'degraded') AND deleted_at IS NULL; END IF; v_result := 'UNCHANGED'; END IF; RETURN v_result; END;"
     }
   ];
 
