@@ -362,7 +362,9 @@ const editingBodyText = editingPage
         ))}
       </select>
 
-      <button type="submit">{t("Apply filters")}</button>
+      <button class="btn-secondary" type="submit">
+        {t("Apply filters")}
+      </button>
 
       {/* Carried across submit, so applying a filter does not silently
             bounce the operator out of the bin. */}

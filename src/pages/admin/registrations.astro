@@ -181,7 +181,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
                       {canApprove && (
                         <button
                           type="button"
-                          class="js-approve-registration"
+                          class="js-approve-registration btn-inline"
                           data-request-id={entry.id}
                           data-select-id={`role-${entry.id}`}
                         >
@@ -191,7 +191,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
                       {canReject && (
                         <button
                           type="button"
-                          class="js-reject-registration"
+                          class="js-reject-registration btn-inline btn-inline--danger"
                           data-request-id={entry.id}
                         >
                           {t("Reject")}

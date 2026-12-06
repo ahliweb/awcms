@@ -736,7 +736,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <input type="hidden" name="unresolvedOnly" value="true" />
         )}
 
-        <button type="submit">{t("Apply filters")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply filters")}
+        </button>
       </form>
     )}
 
@@ -1162,7 +1164,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <input type="hidden" name="targetType" value={targetTypeFilter} />
         )}
 
-        <button type="submit">{t("Apply")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply")}
+        </button>
       </form>
     )}
 
