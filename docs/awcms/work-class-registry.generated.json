@@ -1712,6 +1712,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/omnichannel-inbox/conversations/[id]/notes.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/omnichannel-inbox/conversations/[id]/responses.ts",
       "workClass": "interactive",
       "source": "factory"

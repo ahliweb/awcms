@@ -9813,6 +9813,48 @@ msgstr "Bangun ulang sekarang"
 msgid "Rebuild the conversation list"
 msgstr "Bangun ulang daftar percakapan"
 
+msgid "A callback was requested"
+msgstr "Pelanggan meminta dihubungi kembali"
+
+msgid "Add note"
+msgstr "Tambah catatan"
+
+msgid "Duplicate of another conversation"
+msgstr "Duplikat percakapan lain"
+
+msgid "Escalated to a supervisor"
+msgstr "Dieskalasi ke supervisor"
+
+msgid "Handed to another team"
+msgstr "Diserahkan ke tim lain"
+
+msgid "Identity check needed"
+msgstr "Perlu verifikasi identitas"
+
+msgid "Internal notes"
+msgstr "Catatan internal"
+
+msgid "Needs a follow-up"
+msgstr "Perlu ditindaklanjuti"
+
+msgid "No notes yet."
+msgstr "Belum ada catatan."
+
+msgid "Notes are marks chosen from a fixed list. They hold no text, are never sent to the customer and cannot be edited or removed."
+msgstr "Catatan adalah penanda yang dipilih dari daftar tetap. Tidak berisi teks, tidak pernah dikirim ke pelanggan, dan tidak dapat diubah atau dihapus."
+
+msgid "Resolved outside the inbox"
+msgstr "Diselesaikan di luar inbox"
+
+msgid "Suspected spam"
+msgstr "Diduga spam"
+
+msgid "Waiting on an internal team"
+msgstr "Menunggu tim internal"
+
+msgid "Waiting on the customer"
+msgstr "Menunggu pelanggan"
+
 msgid "Record that I answered"
 msgstr "Catat bahwa saya sudah menjawab"
 

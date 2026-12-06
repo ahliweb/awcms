@@ -91,8 +91,8 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   queues nothing (the tenant's opt-in); the day is still recorded. Audited as
   `sla_summary.produced` (counts and a `truncated` flag). Bounded: 500 scope
   groups and 200 recipients per day. Rows older than 90 days are pruned by the
-  job itself. Still open on #1164: the operator screen, and the internal note
-  of K19.13 (deferred by decision).
+  job itself. The internal note of K19.13 is built as closed codes (see
+  "Internal notes" below).
 
 ## Access
 
@@ -128,12 +128,60 @@ override** today, and the rebuild window is capped at the same number
 `tests/omnichannel-inbox-domain.test.ts`), so a rebuild cannot bring back a
 conversation the purge removed.
 
+## Internal notes (Issue #1668, K19.13)
+
+An internal note is a **mark with a closed code**: the code, who added it and
+when. There is no text column, no label, no JSON and no attachment anywhere in
+the table or the API, so no free-text retention decision is needed (owner
+decision of 2026-12-06: the code list is a **fixed platform list in code**,
+never tenant-authored).
+
+- **Codes** (`NOTE_CODES`): `needs_follow_up`, `waiting_on_customer`,
+  `waiting_on_internal_team`, `escalated_to_supervisor`, `callback_requested`,
+  `identity_check_needed`, `duplicate_conversation`, `suspected_spam`,
+  `handed_to_other_team`, `resolved_outside_inbox`. Each has an English and an
+  Indonesian label (`noteCodeLabel`).
+- **Enforced in the database.** `sql/600` holds the list in a CHECK
+  (`awcms_inbox_notes_code_check`) and the shape `^[a-z][a-z0-9_]{2,63}$` in a
+  second, independent one, so a bug or another writer cannot store anything
+  else. A test reads the CHECK back and holds it equal to `NOTE_CODES`. Adding
+  a code is **one PR**: one entry in `NOTE_CODES`, one label, and one small
+  migration that swaps the list CHECK with `NOT VALID` then `VALIDATE` (the
+  recipe is in the header of `sql/600`). The alternative, a shape CHECK with the
+  list only in code, would make a new code free but let the database accept an
+  unknown one; a lookup table would add a global table and its readiness
+  entries for ten rows.
+- **Endpoints.** `GET /conversations/{id}/notes` (`notes.read`, newest first, at
+  most 100) and `POST /conversations/{id}/notes` (`notes.create`, a signed-in
+  person, body exactly `{ code }`). Both apply the conversation's visibility
+  (business scope): unknown, foreign and invisible are one `404`, and a
+  confinement that has not started yet still confines. `sql/601` seeds the two
+  permissions; they are separate from `conversations.*`.
+- **Append-only, bounded.** The runtime role has no UPDATE or DELETE on the
+  table; a note goes with its conversation (`ON DELETE CASCADE`, the retention
+  purge) and has a delegated `data_lifecycle` descriptor and a `subjectData`
+  stamp (the author column). At most 100 notes per conversation, counted under
+  the conversation's row lock (`409 NOTE_LIMIT_REACHED`). A withdrawn customer's
+  conversation takes none (`409 CUSTOMER_UNREACHABLE`, fail closed).
+- **No effect elsewhere.** Adding a note does not move the conversation's
+  `version`, writes no history row, sends nothing and emits no domain event.
+  The audit event `omnichannel_inbox.conversation.note_added` names the
+  conversation and the note id only (the code stays in the table).
+- **No `Idempotency-Key`.** Like a tag change it is a bounded, append-only,
+  closed-code mark, not a high-risk action; a retry costs one extra mark, never
+  more than the bound. Recorded here so it is a decision, not an omission.
+- **Screen.** `/admin/omnichannel-inbox/{id}` gains an "Internal notes" section:
+  a `<select>` of the platform codes (no text input), the list with "you" or
+  "another staff member" and the time. The list needs `notes.read`, the form
+  `notes.create`.
+
 ## Open decisions (recorded, fail-closed in the meantime)
 
 - Q2: should visibility also need the channel-account assignment? Today it
   does not.
 - Q3: unassigned breaches notify nobody.
-- Q4: internal notes are not built.
+- Q4: decided 2026-12-06: internal notes exist as closed codes from a fixed
+  platform list, never free text (see "Internal notes").
 - The assignee's own ABAC deny policies cannot be evaluated for them; the
   chokepoint applies them on each of their requests.
 - What a leaked `awcms_worker` credential can still do in the inbox: start a
@@ -176,11 +224,12 @@ a staff member is "you" or "another staff member".
 
 ## Open decisions
 
-- ADR-0160 Q2/Q3/Q4 stay open and fail closed; the screens add no decision.
+- ADR-0160 Q2/Q3 stay open and fail closed; the screens add no decision. Q4 is
+  decided (closed-code notes, see "Internal notes").
 - The downstream commerce inbox (an embedder's own threads) is **not** projected
   into this inbox. Whether it ever should be is a human decision; nothing here
   reads it.
-- Not built, on purpose: a split-pane thread view, internal notes and quick
+- Not built, on purpose: a split-pane thread view, free-text notes and quick
   replies (the inbox stores no text, ADR-0160 section 1), and a bulk-action
   toolbar (no bulk API exists).
 

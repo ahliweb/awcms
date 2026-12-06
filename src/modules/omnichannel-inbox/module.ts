@@ -5,6 +5,7 @@ import type {
 } from "../_shared/module-contract";
 import {
   CONVERSATIONS_ACTIVITY_CODE,
+  NOTES_ACTIVITY_CODE,
   OMNICHANNEL_INBOX_MODULE_KEY,
   CONSUMED_EVENT_TYPES,
   PROJECTED_EVENT_VERSIONS,
@@ -116,7 +117,7 @@ export const omnichannelInboxModule = defineModule({
   },
   registerAfter: "crm_follow_up",
   description:
-    "A tenant-scoped staff work queue over verified inbound envelopes (Issue #1164, ADR-0160, Accepted). A descriptor-declared consumer, run by the domain-event dispatcher as awcms_worker on column-level grants (never the assignee or the response stamps), projects awcms.telegram_engagement.interaction.received and awcms.website_engagement.submission.received / withdrawn into one conversation row per (source kind, opaque envelope reference): the account-scoped contact id or the submission id, the channel account and its business scope (brand), first/last inbound time and a customer state. Never a message body, a content reference, a sender address, a Telegram id, a name or media. awcms.telegram_engagement.consent.changed is projected but NOT subscribed (its dispatcher role may not write delivery rows): it is read back when a conversation is created and swept by the SLA job, which also re-applies website withdrawals a delivery missed. The projection is idempotent by value (a duplicate or replayed event has one effect; a customer-state change applies only if its event sequence is newer; a withdrawal is terminal) and can be rebuilt from the event log inside the retention window (365 days, the purge's only setting: there is no per-tenant override) without touching staff work state. Staff work state is authored: status (open, pending, resolved, closed; an unanswered inbound reopens a settled conversation), assignment with an append-only history, tags from a per-tenant catalogue, and first/next-response SLA in business minutes on a working calendar (IANA zone, weekday hours, holidays). Every write is optimistic-concurrency guarded; assignment and rebuild are idempotent and audited. Visibility follows channel_accounts' confinement rule: only a caller who is not scope-confined AND holds the route's permission on a tenant-wide grant sees everything (and may configure tags, the tenant default SLA policy and the rebuild); anyone else, including one whose confinement has not started yet, sees only conversations of the scopes they cover and never a tenant-wide one. An assignee must be an active user holding conversations.update tenant-wide and, if confined, an active assignment on the conversation's scope or an ancestor; the SLA job re-checks that (bounded, least recently checked first) and unassigns anyone who lost it, stamps breaches once and notifies only the assignee through the existing workflow_notification e-mail port. The inbox sends nothing to a customer and has no send facade; a reply goes through the arrival channel's own route.",
+    "A tenant-scoped staff work queue over verified inbound envelopes (Issue #1164, ADR-0160, Accepted). A descriptor-declared consumer, run by the domain-event dispatcher as awcms_worker on column-level grants (never the assignee or the response stamps), projects awcms.telegram_engagement.interaction.received and awcms.website_engagement.submission.received / withdrawn into one conversation row per (source kind, opaque envelope reference): the account-scoped contact id or the submission id, the channel account and its business scope (brand), first/last inbound time and a customer state. Never a message body, a content reference, a sender address, a Telegram id, a name or media. awcms.telegram_engagement.consent.changed is projected but NOT subscribed (its dispatcher role may not write delivery rows): it is read back when a conversation is created and swept by the SLA job, which also re-applies website withdrawals a delivery missed. The projection is idempotent by value (a duplicate or replayed event has one effect; a customer-state change applies only if its event sequence is newer; a withdrawal is terminal) and can be rebuilt from the event log inside the retention window (365 days, the purge's only setting: there is no per-tenant override) without touching staff work state. Staff work state is authored: status (open, pending, resolved, closed; an unanswered inbound reopens a settled conversation), assignment with an append-only history, tags from a per-tenant catalogue, and first/next-response SLA in business minutes on a working calendar (IANA zone, weekday hours, holidays). Every write is optimistic-concurrency guarded; assignment and rebuild are idempotent and audited. Visibility follows channel_accounts' confinement rule: only a caller who is not scope-confined AND holds the route's permission on a tenant-wide grant sees everything (and may configure tags, the tenant default SLA policy and the rebuild); anyone else, including one whose confinement has not started yet, sees only conversations of the scopes they cover and never a tenant-wide one. An assignee must be an active user holding conversations.update tenant-wide and, if confined, an active assignment on the conversation's scope or an ancestor; the SLA job re-checks that (bounded, least recently checked first) and unassigns anyone who lost it, stamps breaches once and notifies only the assignee through the existing workflow_notification e-mail port. The inbox sends nothing to a customer and has no send facade; a reply goes through the arrival channel's own route. Internal staff notes (Issue #1668, ADR-0160 K19.13) are append-only marks with a code from a fixed platform list (a database CHECK holds the same list), the author and the time: never free text, never a customer reference; separately granted (notes.read, notes.create), scope-confined like the conversation, and removed with it.",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -224,6 +225,18 @@ export const omnichannelInboxModule = defineModule({
         "Create and retire inbox SLA policies per tenant or business scope (audited at warning, Idempotency-Key)"
     },
     {
+      activityCode: NOTES_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read the internal notes (closed code, author, time; never free text) of the inbox conversations the caller may see"
+    },
+    {
+      activityCode: NOTES_ACTIVITY_CODE,
+      action: "create",
+      description:
+        "Add an internal note, chosen from the fixed platform list of note codes, to an inbox conversation the caller may see (audited)"
+    },
+    {
       activityCode: PROJECTION_ACTIVITY_CODE,
       action: "configure",
       description:
@@ -319,6 +332,17 @@ export const omnichannelInboxModule = defineModule({
         "cascade from the omnichannel_inbox.conversations generic purge (ON DELETE CASCADE, sql/382)"
     }),
     delegated({
+      key: "omnichannel_inbox.notes",
+      tableName: "awcms_inbox_notes",
+      cursorColumn: "created_at",
+      indexColumns: ["tenant_id", "created_at"],
+      indexPurpose:
+        "awcms_inbox_notes_created_at_idx (sql/600) -- the (tenant, cursor) composite a delegated sweep would walk.",
+      why: "A closed code, its author and a time, at most 100 per conversation; no free text and no customer reference. Removed with the conversation.",
+      adopter:
+        "cascade from the omnichannel_inbox.conversations generic purge (ON DELETE CASCADE, sql/600)"
+    }),
+    delegated({
       key: "omnichannel_inbox.sla_summaries",
       tableName: "awcms_inbox_sla_summaries",
       cursorColumn: "created_at",
@@ -373,6 +397,13 @@ export const omnichannelInboxModule = defineModule({
       columns: ["actor_tenant_user_id", "subject_tenant_user_id"],
       rationale:
         "Who assigned, answered, tagged or changed the status of a conversation, and to whom it was assigned. Ids and closed codes only; no customer data."
+    }),
+    stamps({
+      key: "notes",
+      tableName: "awcms_inbox_notes",
+      columns: ["author_tenant_user_id"],
+      rationale:
+        "Which staff member added an internal note. The note is a closed code from a fixed platform list: no text and nothing about the customer. It goes with its conversation (ON DELETE CASCADE) when retention purges it."
     }),
     stamps({
       key: "conversation_tags",

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c5b04d8b3cba791c1c5e14f58d5b82c3793bab8e7196829a22453e4eda45e4fd -->
+<!-- i18n-source-hash: sha256:f4d10a71c506809cb9490d9b7ffb2e5e7bc0bd050932b2ae2f974beac1660a46 -->
 
 # `omnichannel_inbox`
 
@@ -99,8 +99,8 @@ domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   pun. Template yang tidak ada tidak mengantre apa pun (opt-in tenant); harinya
   tetap dicatat. Diaudit sebagai `sla_summary.produced` (hitungan dan bendera
   `truncated`). Dibatasi: 500 grup scope dan 200 penerima per hari. Baris lebih
-  tua dari 90 hari dipangkas job itu sendiri. Masih terbuka di #1164: layar
-  operator, dan catatan internal K19.13 (ditunda oleh keputusan).
+  tua dari 90 hari dipangkas job itu sendiri. Catatan internal K19.13 dibangun
+  sebagai kode tertutup (lihat "Catatan internal" di bawah).
 
 ## Akses
 
@@ -137,11 +137,59 @@ tenant** hari ini, dan jendela rebuild dibatasi pada angka yang sama
 `tests/omnichannel-inbox-domain.test.ts`), sehingga rebuild tidak dapat
 menghidupkan kembali percakapan yang sudah di-purge.
 
+## Catatan internal (Issue #1668, K19.13)
+
+Catatan internal adalah **penanda berkode tertutup**: kodenya, siapa yang
+menambahkan, dan kapan. Tidak ada kolom teks, label, JSON, atau lampiran di
+tabel maupun API, sehingga tidak perlu keputusan retensi teks bebas (keputusan
+pemilik 2026-12-06: daftar kode adalah **daftar tetap platform di kode**, tidak
+pernah dibuat tenant).
+
+- **Kode** (`NOTE_CODES`): `needs_follow_up`, `waiting_on_customer`,
+  `waiting_on_internal_team`, `escalated_to_supervisor`, `callback_requested`,
+  `identity_check_needed`, `duplicate_conversation`, `suspected_spam`,
+  `handed_to_other_team`, `resolved_outside_inbox`. Tiap kode punya label
+  Inggris dan Indonesia (`noteCodeLabel`).
+- **Ditegakkan di database.** `sql/600` menyimpan daftar itu dalam CHECK
+  (`awcms_inbox_notes_code_check`) dan bentuk `^[a-z][a-z0-9_]{2,63}$` dalam
+  CHECK kedua yang independen, sehingga bug atau penulis lain tidak bisa
+  menyimpan hal lain. Tes membaca balik CHECK itu dan menyamakannya dengan
+  `NOTE_CODES`. Menambah kode adalah **satu PR**: satu entri di `NOTE_CODES`,
+  satu label, dan satu migrasi kecil yang mengganti CHECK daftar dengan
+  `NOT VALID` lalu `VALIDATE` (resepnya di header `sql/600`). Alternatifnya,
+  CHECK bentuk saja dengan daftar hanya di kode, membuat kode baru gratis tetapi
+  membiarkan database menerima kode tak dikenal; tabel rujukan menambah tabel
+  global dan entri kesiapannya untuk sepuluh baris.
+- **Endpoint.** `GET /conversations/{id}/notes` (`notes.read`, terbaru dulu,
+  paling banyak 100) dan `POST /conversations/{id}/notes` (`notes.create`,
+  orang yang masuk, isi persis `{ code }`). Keduanya menerapkan visibilitas
+  percakapan (business scope): tak dikenal, milik tenant lain, dan tak terlihat
+  adalah satu `404`, dan pengurungan yang belum mulai tetap mengurung. `sql/601`
+  menyemai dua izin itu; terpisah dari `conversations.*`.
+- **Hanya-tambah, berbatas.** Role runtime tidak punya UPDATE atau DELETE pada
+  tabel; catatan ikut percakapannya (`ON DELETE CASCADE`, purge retensi) dan
+  punya deskriptor `data_lifecycle` terdelegasi serta cap `subjectData` (kolom
+  penulis). Paling banyak 100 catatan per percakapan, dihitung di bawah kunci
+  baris percakapan (`409 NOTE_LIMIT_REACHED`). Percakapan pelanggan yang menarik
+  diri tidak menerima catatan (`409 CUSTOMER_UNREACHABLE`, gagal-tertutup).
+- **Tanpa efek di tempat lain.** Menambah catatan tidak menggeser `version`
+  percakapan, tidak menulis baris riwayat, tidak mengirim apa pun, dan tidak
+  menerbitkan event domain. Event audit `omnichannel_inbox.conversation.note_added`
+  hanya menyebut percakapan dan id catatan (kodenya tetap di tabel).
+- **Tanpa `Idempotency-Key`.** Seperti perubahan tag, ini penanda berkode
+  tertutup yang berbatas dan hanya-tambah, bukan aksi berisiko tinggi; ulangan
+  paling banyak menambah satu penanda, tidak pernah melewati batas. Dicatat di
+  sini agar menjadi keputusan, bukan kelalaian.
+- **Layar.** `/admin/omnichannel-inbox/{id}` mendapat bagian "Catatan internal":
+  `<select>` kode platform (tanpa input teks), daftar dengan "Anda" atau
+  "staf lain" dan waktunya. Daftar butuh `notes.read`, formulir `notes.create`.
+
 ## Keputusan terbuka (dicatat, gagal-tertutup sementara)
 
 - Q2: apakah visibilitas juga butuh penugasan akun kanal? Hari ini tidak.
 - Q3: pelanggaran yang belum ditugaskan tidak memberi tahu siapa pun.
-- Q4: catatan internal belum dibangun.
+- Q4: diputuskan 2026-12-06: catatan internal ada sebagai kode tertutup dari
+  daftar tetap platform, tidak pernah teks bebas (lihat "Catatan internal").
 - Kebijakan ABAC deny milik penanggung jawab tidak dapat dievaluasi untuknya;
   chokepoint menerapkannya pada setiap permintaannya.
 - Yang masih dapat dilakukan kredensial `awcms_worker` yang bocor di inbox:
@@ -188,11 +236,12 @@ Telegram: staf disebut "Anda" atau "staf lain".
 
 ## Keputusan terbuka
 
-- Q2/Q3/Q4 ADR-0160 tetap terbuka dan gagal-tertutup; layar tidak menambah
-  keputusan.
+- Q2/Q3 ADR-0160 tetap terbuka dan gagal-tertutup; layar tidak menambah
+  keputusan. Q4 sudah diputuskan (catatan kode tertutup, lihat "Catatan
+  internal").
 - Inbox commerce di hilir (utas milik embedder) **tidak** diproyeksikan ke inbox
   ini. Perlu-tidaknya adalah keputusan manusia; tidak ada yang membacanya di sini.
-- Sengaja belum dibangun: tampilan utas split-pane, catatan internal dan balasan
+- Sengaja belum dibangun: tampilan utas split-pane, catatan internal teks bebas dan balasan
   cepat (inbox tidak menyimpan teks, ADR-0160 bagian 1), dan toolbar aksi massal
   (tidak ada API massal).
 

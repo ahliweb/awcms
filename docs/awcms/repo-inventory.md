@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 326   |
-| `awcms_*` tables                    | 286   |
-| Tables with `FORCE` RLS             | 265   |
+| Migrations                          | 328   |
+| `awcms_*` tables                    | 287   |
+| Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1024  |
-| Route files                         | 720   |
+| Test files                          | 1026  |
+| Route files                         | 721   |
 | ADR                                 | 360   |
 
 ### Modules
@@ -391,6 +391,8 @@
 | 324 | `sql/542_awcms_tenant_scoped_fk_composite_validate.sql`                |
 | 325 | `sql/550_awcms_passkey_s3_prerequisites.sql`                           |
 | 326 | `sql/551_awcms_principal_webauthn_user_handle.sql`                     |
+| 327 | `sql/600_awcms_inbox_notes.sql`                                        |
+| 328 | `sql/601_awcms_inbox_notes_permissions.sql`                            |
 
 ### Tables & Row-Level Security
 
@@ -527,6 +529,7 @@
 | `awcms_inbox_activity`                         | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
 | `awcms_inbox_conversation_tags`                | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
 | `awcms_inbox_conversations`                    | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
+| `awcms_inbox_notes`                            | `sql/600_awcms_inbox_notes.sql`                            | yes | yes   |
 | `awcms_inbox_sla_policies`                     | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
 | `awcms_inbox_sla_summaries`                    | `sql/474_awcms_inbox_sla_daily_summaries.sql`              | yes | yes   |
 | `awcms_inbox_tags`                             | `sql/382_awcms_omnichannel_inbox_schema.sql`               | yes | yes   |
@@ -687,16 +690,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 744        |
+| `(root)`      | 745        |
 | `e2e`         | 34         |
-| `integration` | 244        |
+| `integration` | 245        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 585   |
+| `/api/v1/**`    | 586   |
 | `/admin/**`     | 104   |
 | publik / anonim | 31    |
 
