@@ -1053,6 +1053,9 @@ msgstr ""
 msgid "Choose an account…"
 msgstr ""
 
+msgid "Choose at least one permission."
+msgstr ""
+
 msgid "Choose one of the reviewed, built-in themes and configure it by data — design tokens, layout slots, media asset ids, section order and nav placement. There is no uploaded code and no raw CSS: every value is validated against the theme's own declared grammar before it can reach the published stylesheet. The lifecycle is draft → validate → preview → publish, with rollback and retire moving the live pointer only; published versions are immutable."
 msgstr ""
 
@@ -6094,6 +6097,9 @@ msgstr ""
 msgid "Filter by status"
 msgstr ""
 
+msgid "Filter the list"
+msgstr ""
+
 msgid "{count} selected"
 msgstr ""
 
@@ -9341,6 +9347,9 @@ msgid "{remaining} remaining"
 msgstr ""
 
 msgid "{remaining} of {limit} remaining"
+msgstr ""
+
+msgid "{shown} of {total} shown"
 msgstr ""
 
 msgid "Channel account"
