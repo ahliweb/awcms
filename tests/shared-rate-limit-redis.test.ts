@@ -1,9 +1,10 @@
 /**
  * Issue #1540 — counter lifecycle and refund safety against a REAL Redis.
  *
- * Skipped unless `REDIS_TEST_URL` is set (CI has no Redis service, so this is
- * a local/maintainer check: run a throwaway Redis, `export
- * REDIS_TEST_URL=redis://user:pass@127.0.0.1:PORT`). It is meant to be run
+ * Skipped locally unless `REDIS_TEST_URL` is set (run a throwaway Redis,
+ * `export REDIS_TEST_URL=redis://user:pass@127.0.0.1:PORT`). CI shard 1 runs
+ * it against an ACL-restricted Redis and sets `REQUIRE_REDIS_TEST=1`, which
+ * makes a missing `REDIS_TEST_URL` a FAILURE instead of a silent skip. It is meant to be run
  * against the ACL the deployment ships (`deploy/redis/docker-compose.yml`:
  * `+@read +@write -@dangerous`), which does NOT grant EVAL or MULTI — that is
  * why the limiter is built from plain read/write commands only.
@@ -18,6 +19,17 @@ import {
 
 const URL = process.env.REDIS_TEST_URL;
 const suite = URL ? describe : describe.skip;
+
+// A skip that CI cannot tell from a pass is how this suite went unrun before
+// Issue #1540: the pipeline step that owns it sets REQUIRE_REDIS_TEST=1, and
+// then a missing URL must fail rather than skip.
+describe("Redis suite is not silently skipped where it is required", () => {
+  test("REDIS_TEST_URL is set whenever REQUIRE_REDIS_TEST=1", () => {
+    if (process.env.REQUIRE_REDIS_TEST === "1") {
+      expect(URL).toBeTruthy();
+    }
+  });
+});
 
 const CONFIG = { maxAttempts: 3, windowMs: 60_000 };
 const NOW = 1_800_000_040_000; // mid-window: 40 s in, 20 s left
