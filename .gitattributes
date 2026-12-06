@@ -12,3 +12,7 @@
 # A future vendored file under this path inherits the rule automatically; it
 # never needs its own line here.
 data/idn-admin-regions/upstream/** binary
+
+# Vendored upstream SAST rules (ADR-0173) — byte-exact, hashed in
+# tools/ci/sast/rules.manifest.json; no EOL normalisation on checkout/commit.
+tools/ci/sast/rules/** -text
