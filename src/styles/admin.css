@@ -1876,6 +1876,44 @@
   cursor: not-allowed;
 }
 
+/*
+ * `.admin-form` is a flex column, so a direct-child button stretches to the
+ * full form width. Issue #1723: a button sits at the end of the form instead,
+ * and a submit that forgot its button class still reads as a primary button
+ * rather than a full-width grey browser control. The explicit class is the
+ * contract (tests/admin-button-classes-contract.test.ts); this is the net.
+ */
+.admin-form > .btn,
+.admin-form > .btn-primary,
+.admin-form > .btn-secondary,
+.admin-form > .btn-danger,
+.admin-form > button[type="submit"] {
+  align-self: flex-end;
+}
+
+.admin-form
+  > button[type="submit"]:not([class*="btn"]):not([class*="module-toggle"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-strong);
+  color: var(--color-primary-contrast);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.admin-form
+  > button[type="submit"]:not([class*="btn"]):not(
+    [class*="module-toggle"]
+  ):hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
 .btn-small {
   min-height: 30px;
   padding: 0 11px;
