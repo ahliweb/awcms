@@ -168,7 +168,11 @@ const reasons = [...SUPPRESSION_REASONS];
               ))}
             </select>
 
-            <button id="add-suppression-submit" type="submit">
+            <button
+              class="btn-primary"
+              id="add-suppression-submit"
+              type="submit"
+            >
               {t("Suppress address")}
             </button>
           </form>
@@ -221,7 +225,7 @@ const reasons = [...SUPPRESSION_REASONS];
                       <td data-label={t("Actions")}>
                         <button
                           type="button"
-                          class="js-remove-suppression"
+                          class="js-remove-suppression btn-inline"
                           data-suppression-id={entry.id}
                         >
                           {t("Allow again")}

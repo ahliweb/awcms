@@ -269,7 +269,9 @@ const sessionCells = sessions.map((s) =>
               </option>
             ))}
           </select>
-          <button type="submit">{t("Apply")}</button>
+          <button class="btn-secondary" type="submit">
+            {t("Apply")}
+          </button>
         </form>
         {summary && (
           <div class="admin-stat-card-grid">

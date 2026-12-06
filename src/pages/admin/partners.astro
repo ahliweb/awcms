@@ -187,7 +187,11 @@ const maxExpiry = new Date(
               autocomplete="off"
               placeholder="00000000-0000-0000-0000-000000000000"
             />
-            <button type="submit" id="engage-partner-submit">
+            <button
+              class="btn-primary"
+              type="submit"
+              id="engage-partner-submit"
+            >
               {t("Engage partner")}
             </button>
           </form>
@@ -232,7 +236,7 @@ const maxExpiry = new Date(
                       <td data-label={t("Actions")}>
                         <button
                           type="button"
-                          class="js-sever-engagement"
+                          class="js-sever-engagement btn-inline btn-inline--danger"
                           data-engagement-id={entry.id}
                         >
                           {t("Sever")}
@@ -301,7 +305,7 @@ const maxExpiry = new Date(
               max={maxExpiry}
             />
 
-            <button type="submit" id="approve-grant-submit">
+            <button class="btn-primary" type="submit" id="approve-grant-submit">
               {t("Approve access")}
             </button>
           </form>
@@ -362,7 +366,7 @@ const maxExpiry = new Date(
                         {isLive(grant) ? (
                           <button
                             type="button"
-                            class="js-revoke-grant"
+                            class="js-revoke-grant btn-inline btn-inline--danger"
                             data-grant-id={grant.id}
                           >
                             {t("Revoke")}

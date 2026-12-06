@@ -236,17 +236,29 @@ function formatTimestamp(value: string): string {
           />
           <span class="admin-bulk-bar-actions">
             {canApprove && (
-              <button type="button" data-bulk-action="approve">
+              <button
+                class="btn-secondary"
+                type="button"
+                data-bulk-action="approve"
+              >
                 {t("Approve")}
               </button>
             )}
             {canReject && (
-              <button type="button" data-bulk-action="reject">
+              <button
+                class="btn-secondary"
+                type="button"
+                data-bulk-action="reject"
+              >
                 {t("Reject")}
               </button>
             )}
             {canReject && (
-              <button type="button" data-bulk-action="spam">
+              <button
+                class="btn-secondary"
+                type="button"
+                data-bulk-action="spam"
+              >
                 {t("Spam")}
               </button>
             )}
@@ -330,27 +342,47 @@ function formatTimestamp(value: string): string {
                   </td>
                   <td class="cell-actions">
                     {canApprove && item.status !== "approved" && (
-                      <button type="button" data-action="approve">
+                      <button
+                        class="btn-inline"
+                        type="button"
+                        data-action="approve"
+                      >
                         {t("Approve")}
                       </button>
                     )}
                     {canReject && item.status !== "rejected" && (
-                      <button type="button" data-action="reject">
+                      <button
+                        class="btn-inline btn-inline--danger"
+                        type="button"
+                        data-action="reject"
+                      >
                         {t("Reject")}
                       </button>
                     )}
                     {canReject && item.status !== "spam" && (
-                      <button type="button" data-action="spam">
+                      <button
+                        class="btn-inline btn-inline--danger"
+                        type="button"
+                        data-action="spam"
+                      >
                         {t("Spam")}
                       </button>
                     )}
                     {canArchive && item.status === "approved" && (
-                      <button type="button" data-action="archive">
+                      <button
+                        class="btn-inline"
+                        type="button"
+                        data-action="archive"
+                      >
                         {t("Archive")}
                       </button>
                     )}
                     {canRestore && item.status !== "pending" && (
-                      <button type="button" data-action="restore">
+                      <button
+                        class="btn-inline"
+                        type="button"
+                        data-action="restore"
+                      >
                         {t("Restore")}
                       </button>
                     )}

@@ -216,7 +216,11 @@ const pending = requests.filter(
               placeholder="Subject access request received 2026-08-13"
             />
 
-            <button id="subject-export-submit" type="submit">
+            <button
+              class="btn-primary"
+              id="subject-export-submit"
+              type="submit"
+            >
               {t("Export subject data")}
             </button>
           </form>
@@ -271,7 +275,7 @@ const pending = requests.filter(
               placeholder="Erasure request received 2026-08-13, no retention obligation"
             />
 
-            <button id="subject-erase-submit" type="submit">
+            <button class="btn-primary" id="subject-erase-submit" type="submit">
               {t("Request erasure")}
             </button>
           </form>
@@ -311,7 +315,7 @@ const pending = requests.filter(
                     <td>
                       <button
                         type="button"
-                        class="js-decide-request"
+                        class="js-decide-request btn-inline btn-inline--danger"
                         data-request-id={request.id}
                         data-decision="approve"
                       >
@@ -319,7 +323,7 @@ const pending = requests.filter(
                       </button>
                       <button
                         type="button"
-                        class="js-decide-request"
+                        class="js-decide-request btn-inline btn-inline--danger"
                         data-request-id={request.id}
                         data-decision="reject"
                       >
