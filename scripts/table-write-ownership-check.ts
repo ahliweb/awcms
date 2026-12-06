@@ -224,6 +224,20 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "succeed, and roll back with the rest."
   })),
   {
+    table: "awcms_passkey_challenges",
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/lib/passkey-store-readiness.ts` `findChallengePurgeFloorDrift` " +
+      "(used by `security:readiness`, Issue #1608) seeds three back-dated " +
+      "challenges inside ONE transaction that it ALWAYS rolls back (it throws " +
+      "a sentinel), with triggers and foreign keys suspended through " +
+      "`session_replication_role` (superuser only), assumes `awcms_worker`, and " +
+      "proves the purge floor removes exactly the challenge that expired two " +
+      "days ago. Nothing it writes is ever committed: a behavioural probe of a " +
+      "row policy, not a second writer of the table. Confined to that one " +
+      "function."
+  },
+  {
     table: "awcms_email_sender_dns_evidence",
     excusedOwner: TOOLING,
     reason:
