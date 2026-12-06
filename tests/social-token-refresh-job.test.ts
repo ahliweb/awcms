@@ -28,6 +28,10 @@ import {
 import {
   DEFAULT_REFRESH_RETRY_SECONDS,
   DEFAULT_REFRESH_WINDOW_SECONDS,
+  MAX_REFRESH_RETRY_SECONDS,
+  MAX_REFRESH_WINDOW_SECONDS,
+  MIN_REFRESH_RETRY_SECONDS,
+  MIN_REFRESH_WINDOW_SECONDS,
   checkRefreshScopes,
   maxRefreshFailures,
   parseBoundedSeconds
@@ -206,6 +210,54 @@ describe("the composition", () => {
     expect(composed.refreshers).toEqual([]);
     expect(composed.refused).toHaveLength(1);
     expect(composed.refused[0]).toContain("scope allow-list");
+  });
+
+  test("a refresher whose window or retry lies outside the bounds is refused at composition (audit L4 of PR #1777)", () => {
+    const withTiming = (timing: {
+      windowSeconds?: number;
+      retrySeconds?: number;
+    }) =>
+      composeTokenRefreshers(() => http, {}, [
+        {
+          provider: "youtube",
+          compose: () => ({ refresher: { ...refresher(["a"]), ...timing } })
+        }
+      ]);
+
+    // Inside the bounds, at both edges: composed.
+    for (const timing of [
+      {},
+      { windowSeconds: MIN_REFRESH_WINDOW_SECONDS },
+      { windowSeconds: MAX_REFRESH_WINDOW_SECONDS },
+      { retrySeconds: MIN_REFRESH_RETRY_SECONDS },
+      { retrySeconds: MAX_REFRESH_RETRY_SECONDS }
+    ]) {
+      expect(withTiming(timing).refreshers).toHaveLength(1);
+      expect(withTiming(timing).refused).toEqual([]);
+    }
+
+    // Outside, not an integer, or not a finite number: refused, never composed.
+    // A retry past two hours would make the lease the guard caps at two hours
+    // unwritable, so a failed refresh would never back off or be counted.
+    for (const timing of [
+      { retrySeconds: MAX_REFRESH_RETRY_SECONDS + 1 },
+      { retrySeconds: MIN_REFRESH_RETRY_SECONDS - 1 },
+      { retrySeconds: 0 },
+      { retrySeconds: -5 },
+      { retrySeconds: 90.5 },
+      { retrySeconds: Number.NaN },
+      { retrySeconds: Number.POSITIVE_INFINITY },
+      { windowSeconds: MAX_REFRESH_WINDOW_SECONDS + 1 },
+      { windowSeconds: MIN_REFRESH_WINDOW_SECONDS - 1 },
+      { windowSeconds: 0 },
+      { windowSeconds: Number.NaN }
+    ]) {
+      const composed = withTiming(timing);
+
+      expect(composed.refreshers).toEqual([]);
+      expect(composed.refused).toHaveLength(1);
+      expect(composed.refused[0]).toMatch(/youtube: .*(window|retry)/);
+    }
   });
 
   test("a factory's refusal is carried with its provider, and a switched-off one is silent", () => {

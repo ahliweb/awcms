@@ -31,6 +31,10 @@
 import {
   DEFAULT_REFRESH_RETRY_SECONDS,
   DEFAULT_REFRESH_WINDOW_SECONDS,
+  MAX_REFRESH_RETRY_SECONDS,
+  MAX_REFRESH_WINDOW_SECONDS,
+  MIN_REFRESH_RETRY_SECONDS,
+  MIN_REFRESH_WINDOW_SECONDS,
   parseBoundedSeconds,
   type ChannelTokenRefresher
 } from "../../channel-accounts/domain/channel-token-refresh";
@@ -53,6 +57,47 @@ export type ComposedRefreshers = {
   /** Closed reasons a switched-on connector was NOT composed (logged by the job, which then exits non-zero). */
   refused: string[];
 };
+
+/**
+ * Audit L4 of PR #1777: a refresher MAY override the window and the retry
+ * interval, and nothing bounded them. A retry past two hours makes the lease
+ * the transition guard caps at two hours (sql/479) unwritable, so a failed
+ * refresh could never back off or be counted and the provider would be called
+ * on every run; a zero or huge window refreshes nothing or everything. The same
+ * bounds as the operator's own settings (`resolveRefreshPolicy`) hold here,
+ * enforced where the refresher is composed, not trusted.
+ */
+function timingProblem(refresher: ChannelTokenRefresher): string | null {
+  const outside = (
+    value: number | undefined,
+    min: number,
+    max: number
+  ): boolean =>
+    value !== undefined &&
+    !(Number.isInteger(value) && value >= min && value <= max);
+
+  if (
+    outside(
+      refresher.windowSeconds,
+      MIN_REFRESH_WINDOW_SECONDS,
+      MAX_REFRESH_WINDOW_SECONDS
+    )
+  ) {
+    return `the refresher's window must be a whole number of seconds from ${MIN_REFRESH_WINDOW_SECONDS} to ${MAX_REFRESH_WINDOW_SECONDS}`;
+  }
+
+  if (
+    outside(
+      refresher.retrySeconds,
+      MIN_REFRESH_RETRY_SECONDS,
+      MAX_REFRESH_RETRY_SECONDS
+    )
+  ) {
+    return `the refresher's retry interval must be a whole number of seconds from ${MIN_REFRESH_RETRY_SECONDS} to ${MAX_REFRESH_RETRY_SECONDS}`;
+  }
+
+  return null;
+}
 
 export function composeTokenRefreshers(
   makeHttp: (providerKey: string) => SocialPublishHttp,
@@ -78,7 +123,13 @@ export function composeTokenRefreshers(
         `${factory.provider}: the refresher declares no scope allow-list (audit L4)`
       );
     } else {
-      composed.refreshers.push(outcome.refresher);
+      const problem = timingProblem(outcome.refresher);
+
+      if (problem) {
+        composed.refused.push(`${factory.provider}: ${problem}`);
+      } else {
+        composed.refreshers.push(outcome.refresher);
+      }
     }
   }
 
