@@ -28817,6 +28817,7 @@ paths:
                     - other
                 value:
                   type: string
+                  description: The identifier value. After trimming it must be 1 to 512 bytes in UTF-8 (the limit is in bytes, not characters); a longer value is a 400 VALIDATION_ERROR.
                 isPrimary:
                   type: boolean
       responses:

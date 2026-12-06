@@ -57,6 +57,14 @@
 -- BOTH columns to be the sentinel, so a real envelope or a real keyed hash on an
 -- unprotected type is still refused.
 --
+-- Length: the envelope is `v2:<keyId>:<iv>:<tag>:<ciphertext>` with a key id of
+-- at most 8 characters, a 12-byte IV (16 characters), a 16-byte tag (22
+-- characters) and the base64url of the UTF-8 value (4/3 of its bytes), so about
+-- 52 characters plus 4/3 of the value's bytes. The limit is 4096 (audit MEDIUM-1
+-- of PR #1787, from 1024): the writer caps the value at 512 UTF-8 bytes
+-- (identifier-validation.ts), so the largest envelope it can produce stays far
+-- below it and a long value is a 400 from validation, never a database error.
+--
 -- ## Uniqueness moves, it is not lost
 --
 -- The new partial unique index carries the predicate of
@@ -90,7 +98,7 @@ ALTER TABLE awcms_profile_identifiers
   CHECK (
     value_encrypted IS NULL
     OR (
-      char_length(value_encrypted) <= 1024
+      char_length(value_encrypted) <= 4096
       AND (
         value_encrypted ~ '^v2:[a-z0-9]{1,8}:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$'
         OR value_encrypted = '[erased]'

@@ -1338,6 +1338,50 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
     });
   });
 
+  // --- audit MEDIUM-1 / LOW-1 of PR #1787 -----------------------------------------
+
+  describe("the largest value a writer accepts still fits the database (audit MEDIUM-1)", () => {
+    test("a profile national_id of exactly 512 bytes is stored, a multibyte one included", async () => {
+      // 512 bytes of 3-byte characters: 170 of them is 510 bytes.
+      for (const value of ["7".repeat(512), "\u20ac".repeat(170)]) {
+        const dto = await addProfileIdentifier(TENANT_A, "national_id", value);
+
+        expect(JSON.stringify(dto)).not.toContain(value);
+      }
+
+      const rows = await profileRows(TENANT_A);
+
+      expect(rows).toHaveLength(2);
+      expect(rows.every((row) => row.value_encrypted!.length <= 4096)).toBe(
+        true
+      );
+      // 512 bytes -> 683 base64url characters, plus at most 52 of envelope.
+      expect(rows.every((row) => row.value_encrypted!.length < 760)).toBe(true);
+    });
+
+    test("a supplier value of the maximum 200 characters of 3-byte characters (600 bytes) is stored for every type", async () => {
+      const value = "\u20ac".repeat(200);
+
+      for (const type of [
+        "tax_id",
+        "business_id",
+        "payment_ref",
+        "contact_ref",
+        "other"
+      ] as const) {
+        const outcome = await addSupplierIdentifier(TENANT_A, type, value);
+
+        expect(outcome.outcome).toBe("ok");
+      }
+
+      const rows = await supplierRows(TENANT_A);
+
+      expect(rows).toHaveLength(5);
+      // 600 bytes -> 800 base64url characters, plus the envelope.
+      expect(rows.every((row) => row.value_encrypted!.length < 900)).toBe(true);
+    });
+  });
+
   // --- redaction ------------------------------------------------------------------
 
   describe("masking: no audit row carries the value, the ciphertext or a hash", () => {

@@ -31,6 +31,11 @@ import {
   resolveProfileIdentifierRings
 } from "../src/modules/profile-identity/domain/identifier-protection";
 import { IDENTIFIER_TYPES } from "../src/modules/profile-identity/domain/identifier";
+import {
+  MAX_IDENTIFIER_VALUE_BYTES,
+  validateAddIdentifierInput
+} from "../src/modules/profile-identity/domain/identifier-validation";
+import { validateAddIdentifier as validateAddSupplierIdentifier } from "../src/modules/procurement/domain/procurement-validation";
 import { IDENTIFIER_TYPES as SUPPLIER_TYPES } from "../src/modules/procurement/domain/procurement-types";
 import {
   resolveProcurementIdentifierRings,
@@ -461,5 +466,96 @@ describe("module descriptors", () => {
       expect(profileEntry.anonymizedColumns).toContain(column);
       expect(supplierEntry.redactedColumns).toContain(column);
     }
+  });
+});
+
+describe("the value length is a 400 from validation, not a database error (audit MEDIUM-1)", () => {
+  const profileBody = (value: string, identifierType = "national_id") => ({
+    identifierType,
+    value
+  });
+
+  test("a profile value over 512 UTF-8 bytes is invalid on the value field, for every type", () => {
+    for (const type of IDENTIFIER_TYPES) {
+      const result = validateAddIdentifierInput(
+        profileBody("1".repeat(800), type)
+      );
+
+      expect(result.valid, type).toBe(false);
+      expect(
+        !result.valid && result.errors.map((error) => error.field)
+      ).toEqual(["value"]);
+    }
+  });
+
+  test("the limit is in BYTES: 171 three-byte characters (513 bytes) is refused, 170 (510) is accepted", () => {
+    expect(
+      validateAddIdentifierInput(profileBody("\u20ac".repeat(171))).valid
+    ).toBe(false);
+    expect(
+      validateAddIdentifierInput(profileBody("\u20ac".repeat(170))).valid
+    ).toBe(true);
+    expect(
+      validateAddIdentifierInput(
+        profileBody("1".repeat(MAX_IDENTIFIER_VALUE_BYTES))
+      ).valid
+    ).toBe(true);
+    expect(
+      validateAddIdentifierInput(
+        profileBody("1".repeat(MAX_IDENTIFIER_VALUE_BYTES + 1))
+      ).valid
+    ).toBe(false);
+  });
+
+  test("the limit counts the TRIMMED value (what is stored), not the padding around it", () => {
+    expect(
+      validateAddIdentifierInput(
+        profileBody(`   ${"1".repeat(MAX_IDENTIFIER_VALUE_BYTES)}   `)
+      ).valid
+    ).toBe(true);
+  });
+
+  test("the largest envelope a profile value can produce fits the 4096 CHECK with the worst case-mapping growth to spare", () => {
+    const rings = profileRings();
+    // 3x growth is the worst a Unicode case mapping adds (U+0390 upper-cases to
+    // three code points); only email lower-cases, at most 1.5x. Bound it at 3x.
+    const worst = "a".repeat(MAX_IDENTIFIER_VALUE_BYTES * 3);
+    const { valueEncrypted } = protectIdentifierValue(
+      worst,
+      {
+        purpose: profileIdentifierPurpose("national_id"),
+        tenantId: TENANT,
+        rowId: ROW
+      },
+      rings
+    );
+
+    expect(valueEncrypted.length).toBeLessThan(4096);
+  });
+
+  test("a supplier value is capped at 200 characters, which is at most 600 bytes and fits too", () => {
+    expect(
+      validateAddSupplierIdentifier({ type: "tax_id", value: "1".repeat(201) })
+        .valid
+    ).toBe(false);
+
+    const result = validateAddSupplierIdentifier({
+      type: "tax_id",
+      value: "\u20ac".repeat(200)
+    });
+
+    expect(result.valid).toBe(true);
+
+    const { valueEncrypted } = protectIdentifierValue(
+      "\u20ac".repeat(200),
+      {
+        purpose: supplierIdentifierPurpose("tax_id"),
+        tenantId: TENANT,
+        rowId: ROW
+      },
+      profileRings()
+    );
+
+    expect(valueEncrypted.length).toBeLessThan(1024);
   });
 });
