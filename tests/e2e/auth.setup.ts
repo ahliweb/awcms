@@ -80,7 +80,32 @@ setup("authenticate as the seeded owner", async ({ page }) => {
   if (process.env.E2E_CRM === "1" && process.env.DATABASE_URL) {
     await seedConsumerOwnedRows(tenantId!);
   }
+
+  // Issue #1634. `/admin/social-publishing/[id]` needs a publication to derive
+  // its id from. Creating one through the API needs a publisher account, so the
+  // row is written directly, like the consumer-owned rows above.
+  if (process.env.E2E_SOCIAL_PUBLISHING === "1" && process.env.DATABASE_URL) {
+    await seedSocialPublication(tenantId!);
+  }
 });
+
+/** One inert manual draft waiting for approval: no job, no media, no link. */
+async function seedSocialPublication(tenant: string): Promise<void> {
+  const sql = new SQL(process.env.DATABASE_URL!);
+
+  try {
+    await sql`
+      INSERT INTO awcms_social_publications
+        (tenant_id, source_kind, trigger_event, state, title, caption,
+         content_hash, approval_required)
+      VALUES (${tenant}, 'manual', 'manual_editor_action', 'pending_approval',
+              'CI seed publication', 'Inert seed caption for the render sweep.',
+              repeat('0', 64), true)
+    `;
+  } finally {
+    await sql.close();
+  }
+}
 
 /**
  * One follow-up task, one inbox conversation, one website submission. Inert

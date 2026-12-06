@@ -1,0 +1,403 @@
+---
+/**
+ * Social publishing — the publication list (Issue #1634, ADR-0157, ADR-0149
+ * data page, omnichannel screen contract UP-08..16).
+ *
+ * ## What this screen is, and is not
+ *
+ * The READ side of the publication queue: every publication (an article event or
+ * a hand-written post) with its approval state, its AGGREGATE status derived from
+ * its per-account jobs, and how many of its accounts went out. One publication's
+ * content snapshot, its per-account job table and its actions (approve, schedule,
+ * cancel, retry) are on `/admin/social-publishing/{id}`; a new hand-written
+ * publication is `/admin/social-publishing/new`; the publish rules and the two
+ * tenant switches are on `/admin/social-publishing/rules`.
+ *
+ * It shows NO credential, token reference, page id or provider body: a
+ * publication names its accounts by id and a viewer sees an account's name only
+ * where `channel_accounts` lets them see the account (see `screen-loaders.ts`).
+ *
+ * ## It shows exactly what the API shows
+ *
+ * The list runs, through `loadPublications`, the SAME `listPublications` the API
+ * route uses: the lifecycle `state` filter is pushed to SQL, newest first. The
+ * loader reads at most 200 publications (two keyset pages of the API's own
+ * query) and the screen sorts and slices them in memory through the ADR-0149
+ * contract; when more exist the page says so instead of showing a total it
+ * cannot stand behind. The module is `experimental` and off by default
+ * (`SOCIAL_PUBLISHING_ENABLED`); with the deployment switch off the screen says
+ * so and lists nothing.
+ */
+import AdminLayout from "../../layouts/AdminLayout.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
+import SortableHeader from "../../components/admin/SortableHeader.astro";
+import "../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../lib/logging/error-log";
+import { getTranslatorFor } from "../../lib/i18n";
+import {
+  aggregateStatusLabel,
+  aggregateStatusTone,
+  publicationStateLabel
+} from "../../lib/i18n/labels/social-publishing";
+import { formatUtcMinute } from "../../lib/ui/channel-accounts-screen";
+import {
+  DATA_PAGE_SIZES,
+  DEFAULT_DATA_PAGE_SIZE,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  buildSortHeaderState,
+  hasActiveFilters,
+  parseDataPageQuery,
+  sliceKeyset,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import { loadPublications } from "../../modules/social-publishing/application/screen-loaders";
+import type { PublicationView } from "../../modules/social-publishing/application/publication-directory";
+import {
+  PUBLICATION_STATES,
+  type PublicationState
+} from "../../modules/social-publishing/domain/social-publishing-constants";
+
+const ssr = Astro.locals.ssrContext!;
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
+
+/**
+ * The entry guard, spelled out as a literal so `admin:screen-coverage:check`
+ * (which reads source text) sees the permission this screen claims, and held
+ * equal to the module's own guard by the page-contract test.
+ */
+const READ_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "read"
+} as const;
+/** Only to decide whether to LINK to the compose screen; that screen gates itself. */
+const PUBLISH_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "publish"
+} as const;
+/** Only to decide whether to LINK to the rules screen; that screen gates itself. */
+const RULES_READ_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "rules",
+  action: "read"
+} as const;
+
+// ---- Data-page state (ADR-0149) ------------------------------------------
+const PATH = "/admin/social-publishing";
+const SPEC: DataPageSpec = {
+  filterKeys: ["state"],
+  sortKeys: ["created", "status"],
+  defaultSort: "created",
+  defaultDir: "desc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
+// Only a state the module knows is pushed to SQL; anything else is "no filter".
+const sqlState: PublicationState | null =
+  query.filters.state !== undefined &&
+  (PUBLICATION_STATES as readonly string[]).includes(query.filters.state)
+    ? (query.filters.state as PublicationState)
+    : null;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  load: ({ tx, auth, can }) =>
+    // The listing chain is the module's loader, not inline here: it is what the
+    // behavioural integration test runs as a limited viewer.
+    loadPublications({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
+      state: sqlState,
+      publishGuard: PUBLISH_GUARD,
+      rulesReadGuard: RULES_READ_GUARD,
+      can
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/social-publishing.astro: failed to load the publications",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const canRead = screen.state !== "denied";
+// A pool or circuit-breaker refusal is not "an empty list" and not a denial.
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const deploymentEnabled = data === null ? true : data.enabled;
+const publications: PublicationView[] =
+  data !== null && data.enabled ? data.publications : [];
+const statusLabel = (status: string) => aggregateStatusLabel(t, status);
+
+// The search matches what the page SHOWS: the title and the status label.
+const needle = query.q.toLowerCase();
+const matching = publications.filter(
+  (publication) =>
+    needle === "" ||
+    publication.title.toLowerCase().includes(needle) ||
+    statusLabel(publication.status).toLowerCase().includes(needle)
+);
+const page = sliceKeyset(matching, {
+  sortValue: (publication) =>
+    query.sort === "status"
+      ? publication.status
+      : publication.createdAt.toISOString(),
+  id: (publication) => publication.id,
+  dir: query.dir,
+  limit: query.limit,
+  cursor: query.cursor
+});
+
+const total = (publication: PublicationView) =>
+  Object.values(publication.jobCounts).reduce((sum, n) => sum + n, 0);
+
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const sortState = (key: string) => buildSortHeaderState(PATH, SPEC, query, key);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
+  key === "q"
+    ? t("Search: {value}", { value })
+    : t("Approval: {value}", { value: publicationStateLabel(t, value) })
+);
+const summary = filtered
+  ? tn(
+      "{count} publication matches your search and filters",
+      "{count} publications match your search and filters",
+      page.total,
+      { count: page.total }
+    )
+  : undefined;
+---
+
+<AdminLayout
+  title={t("Social publishing")}
+  description={t(
+    "What was shared to connected social accounts, how each account went, and what is waiting for approval."
+  )}
+>
+  {!canRead && (
+    <p class="state-notice fade-in-up" id="social-publishing-denied">
+      {t("You do not have permission to view social publications.")}
+    </p>
+  )}
+
+  {canRead && loadError && (
+    <p class="state-notice fade-in-up" id="social-publishing-error">
+      {t(
+        "The publications could not be loaded right now. Please try again later."
+      )}
+    </p>
+  )}
+
+  {canRead && !loadError && !deploymentEnabled && (
+    <p class="state-notice fade-in-up" id="social-publishing-disabled">
+      {t(
+        "Social publishing is switched off on this deployment, so nothing is queued or published."
+      )}
+    </p>
+  )}
+
+  {canRead && !loadError && data && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="social-publishing-title"
+    >
+      <h2 class="admin-section-title" id="social-publishing-title">
+        {t("Publications")}
+      </h2>
+      <p class="page-description">
+        {t(
+          "Newest first. Open a publication to review its content, approve it, change when it goes out, or retry an account that failed."
+        )}
+        {data.canPublish && (
+          <>
+            {" "}
+            <a href={`${PATH}/new`} id="social-publishing-new-link">
+              {t("New publication")}
+            </a>
+          </>
+        )}
+        {data.canSeeRules && (
+          <>
+            {" "}
+            <a href={`${PATH}/rules`} id="social-publishing-rules-link">
+              {t("Rules and settings")}
+            </a>
+          </>
+        )}
+      </p>
+    </section>
+  )}
+
+  {canRead && !loadError && deploymentEnabled && data && data.enabled && (
+    <section
+      class="admin-section fade-in-up"
+      aria-label={t("Publications")}
+      id="social-publishing-list"
+    >
+      {data.more && (
+        <p class="state-notice" id="social-publishing-truncated">
+          {t(
+            "There are more publications than this screen loads. Showing the {count} newest. The approval filter covers every publication; search covers only these. The API lists the rest.",
+            { count: publications.length }
+          )}
+        </p>
+      )}
+
+      <DataListToolbar
+        action={PATH}
+        idPrefix="social-publishing"
+        landmarkLabel={t("Search publications")}
+        searchLabel={t("Search")}
+        q={query.q}
+        filters={[
+          {
+            name: "state",
+            label: t("Approval"),
+            value: query.filters.state ?? "",
+            allLabel: t("Any approval state"),
+            options: PUBLICATION_STATES.map((state) => ({
+              value: state,
+              label: publicationStateLabel(t, state)
+            }))
+          }
+        ]}
+        sort={{
+          label: t("Sort by"),
+          value: query.sort,
+          options: [
+            { value: "created", label: t("Created") },
+            { value: "status", label: t("Status") }
+          ],
+          dirLabel: t("Sort order"),
+          dir: query.dir,
+          ascLabel: t("Ascending"),
+          descLabel: t("Descending")
+        }}
+        preserve={
+          query.limit === DEFAULT_DATA_PAGE_SIZE
+            ? {}
+            : { limit: String(query.limit) }
+        }
+        chips={chips}
+        clearHref={clearHref}
+        summary={summary}
+        submitLabel={t("Search")}
+        clearLabel={t("Clear filters")}
+        chipsLabel={t("Active filters")}
+        removeLabel={(label) => t("Remove filter: {label}", { label })}
+      />
+
+      <div
+        class="data-table-scroll"
+        role="region"
+        tabindex="0"
+        aria-labelledby="social-publishing-table-caption"
+      >
+        <table
+          class="data-table data-table--stack"
+          id="social-publishing-table"
+        >
+          <caption id="social-publishing-table-caption">
+            {tn("{count} publication", "{count} publications", page.total, {
+              count: page.total
+            })}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("Publication")}</th>
+              <SortableHeader label={t("Status")} {...sortState("status")} />
+              <th scope="col">{t("Approval")}</th>
+              <th scope="col">{t("Accounts")}</th>
+              <th scope="col">{t("Scheduled for")}</th>
+              <SortableHeader label={t("Created")} {...sortState("created")} />
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.length === 0 ? (
+              <DataEmptyState
+                colspan={6}
+                filtered={filtered}
+                query={query.q}
+                clearHref={clearHref}
+                title={t("No publications")}
+                text={t(
+                  "A publication appears here when an article is published to a connected account, or when someone writes one by hand."
+                )}
+              />
+            ) : (
+              page.items.map((publication) => (
+                <tr data-publication-id={publication.id}>
+                  <td data-label={t("Publication")}>
+                    <a href={`${PATH}/${publication.id}`}>
+                      {publication.title}
+                    </a>
+                  </td>
+                  <td data-label={t("Status")} data-status={publication.status}>
+                    <span
+                      class="admin-status-pill"
+                      data-tone={aggregateStatusTone(publication.status)}
+                    >
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {statusLabel(publication.status)}
+                    </span>
+                  </td>
+                  <td data-label={t("Approval")}>
+                    {publicationStateLabel(t, publication.state)}
+                  </td>
+                  <td data-label={t("Accounts")}>
+                    {t("{published} of {total} published", {
+                      published: publication.jobCounts.published,
+                      total: total(publication)
+                    })}
+                  </td>
+                  <td data-label={t("Scheduled for")}>
+                    {publication.notBefore
+                      ? formatUtcMinute(publication.notBefore.toISOString())
+                      : "—"}
+                  </td>
+                  <td data-label={t("Created")}>
+                    {formatUtcMinute(publication.createdAt.toISOString())}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <KeysetPager
+        prevHref={
+          page.prevCursor === null ? null : href({ cursor: page.prevCursor })
+        }
+        nextHref={
+          page.nextCursor === null ? null : href({ cursor: page.nextCursor })
+        }
+        from={page.from}
+        to={page.to}
+        total={data.more ? undefined : page.total}
+        limit={query.limit}
+        sizes={DATA_PAGE_SIZES.map((value) => ({
+          value,
+          href: href({ limit: value })
+        }))}
+      />
+    </section>
+  )}
+</AdminLayout>

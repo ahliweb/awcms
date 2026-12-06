@@ -1,0 +1,432 @@
+---
+/**
+ * Social publishing — write a new publication (Issue #1634, ADR-0157). Claims
+ * `publications.publish`.
+ *
+ * A hand-written publication: a title, a caption, an optional plain `https`
+ * link, an optional image from the media library, the connected accounts to
+ * publish to, and an optional time. It sends `POST /publications` and nothing
+ * else: the endpoint snapshots the content (so it can never change afterwards),
+ * verifies the image, and answers per account. There is no field for a token,
+ * a provider or a page id; the accounts are named by id and the provider is read
+ * from each account's record.
+ *
+ * ## What an account row shows
+ *
+ * Only accounts the viewer may SEE (`channel_accounts`' visibility rule). A row
+ * is DISABLED, with its reason, when the account is not connected or its
+ * provider has no publish connector on this deployment: the endpoint would
+ * refuse it per account (nothing is downgraded and nothing is sent to another
+ * account), so the screen says so before the person ticks it. The endpoint
+ * stays the authority: it also decides publish capability and the viewer's
+ * operator access, and answers one `ACCOUNT_NOT_USABLE` for the whole request.
+ *
+ * When the tenant requires approval (the default) a publication starts
+ * `pending_approval`, and its creator cannot approve it: the screen says that
+ * before saving.
+ */
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import "../../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../lib/i18n";
+import {
+  channelAccountKindLabel,
+  channelAccountStatusLabel,
+  channelProviderLabel
+} from "../../../lib/i18n/labels/channel-accounts";
+import { loadCompose } from "../../../modules/social-publishing/application/screen-loaders";
+import {
+  MAX_CAPTION_LENGTH,
+  MAX_LINK_LENGTH,
+  MAX_TARGET_ACCOUNTS,
+  MAX_TITLE_LENGTH
+} from "../../../modules/social-publishing/domain/social-publishing-constants";
+
+const ssr = Astro.locals.ssrContext!;
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const LIST_PATH = "/admin/social-publishing";
+
+/** Spelled out as a literal for `admin:screen-coverage:check`; the contract test pins it to the module's guard and to the endpoint. */
+const PUBLISH_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "publications",
+  action: "publish"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: PUBLISH_GUARD,
+  load: ({ tx, auth }) =>
+    loadCompose({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
+      publishGuard: PUBLISH_GUARD
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/social-publishing/new.astro: failed to load the compose form",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const canPublish = screen.state !== "denied";
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const deploymentEnabled = data === null ? true : data.enabled;
+const form = data !== null && data.enabled ? data : null;
+
+/** Translated here, read by the page script: a client script cannot translate. */
+const messages = {
+  ACCOUNT_NOT_USABLE: t(
+    "One or more chosen accounts cannot be used by you for publishing."
+  ),
+  NO_ELIGIBLE_ACCOUNT: t(
+    "None of the chosen accounts can publish this right now. Check each account's status, its publish capability and the provider's limits."
+  ),
+  MEDIA_NOT_ELIGIBLE: t(
+    "That image cannot be used. It must be a verified JPEG, PNG or WebP of this organisation, at most 10 MB, with a known rights status."
+  ),
+  LINK_INVALID: t("The link must be a plain https address on a named host."),
+  VALIDATION_ERROR: t(
+    "Please check the form: a title, a caption and at least one account are required, and a time must be in the future."
+  ),
+  SOCIAL_PUBLISHING_DISABLED: t(
+    "Social publishing is switched off on this deployment."
+  ),
+  ACCESS_DENIED: t("You may not publish."),
+  INTERACTIVE_SESSION_REQUIRED: t("This needs a signed-in person."),
+  noAccount: t("Choose at least one account."),
+  busy: t("Please wait…"),
+  fallback: t("Could not save the publication. Please try again.")
+};
+---
+
+<AdminLayout
+  title={t("New publication")}
+  description={t(
+    "Write one piece of content and choose the connected accounts it is published to."
+  )}
+>
+  <p class="page-description">
+    <a href={LIST_PATH}>{t("Back to the publications")}</a>
+  </p>
+
+  {!canPublish && (
+    <p class="state-notice fade-in-up" id="social-publishing-new-denied">
+      {t("You do not have permission to publish to social accounts.")}
+    </p>
+  )}
+
+  {canPublish && loadError && (
+    <p class="state-notice fade-in-up" id="social-publishing-new-error">
+      {t("The form could not be loaded right now. Please try again later.")}
+    </p>
+  )}
+
+  {canPublish && !loadError && !deploymentEnabled && (
+    <p class="state-notice fade-in-up" id="social-publishing-new-disabled">
+      {t(
+        "Social publishing is switched off on this deployment, so nothing can be published."
+      )}
+    </p>
+  )}
+
+  {form && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="social-publishing-new-title"
+      id="social-publishing-compose"
+      data-messages={JSON.stringify(messages)}
+    >
+      <h2 class="admin-section-title" id="social-publishing-new-title">
+        {t("Content and accounts")}
+      </h2>
+
+      <p class="state-notice" id="social-publishing-new-approval">
+        {form.settings.approvalRequired
+          ? t(
+              "This organisation requires approval. The publication waits until someone other than you approves it."
+            )
+          : t(
+              "This organisation does not require approval. The publication is released as soon as it is saved, at the time you choose."
+            )}
+      </p>
+
+      <p
+        id="social-publishing-new-error-box"
+        class="admin-create-error"
+        role="alert"
+        tabindex="-1"
+        hidden
+      ></p>
+
+      <form
+        id="social-publishing-new-form"
+        class="admin-form"
+        data-max-accounts={MAX_TARGET_ACCOUNTS}
+      >
+        <label class="field-label" for="social-publishing-title-input">
+          {t("Title")}
+        </label>
+        <input
+          class="field-input"
+          id="social-publishing-title-input"
+          name="title"
+          type="text"
+          required
+          maxlength={MAX_TITLE_LENGTH}
+          autocomplete="off"
+        />
+
+        <label class="field-label" for="social-publishing-caption-input">
+          {t("Caption")}
+        </label>
+        <textarea
+          class="field-input"
+          id="social-publishing-caption-input"
+          name="caption"
+          required
+          rows="5"
+          maxlength={MAX_CAPTION_LENGTH}
+        ></textarea>
+        <p class="cell-muted">
+          {t(
+            "At most {max} characters. It is never shortened to fit a provider; an account whose provider cannot carry it is refused.",
+            { max: MAX_CAPTION_LENGTH }
+          )}
+        </p>
+
+        <label class="field-label" for="social-publishing-link-input">
+          {t("Link (optional)")}
+        </label>
+        <input
+          class="field-input"
+          id="social-publishing-link-input"
+          name="linkUrl"
+          type="url"
+          maxlength={MAX_LINK_LENGTH}
+          autocomplete="off"
+          inputmode="url"
+        />
+
+        <label class="field-label" for="social-publishing-media-input">
+          {t("Image id from the media library (optional)")}
+        </label>
+        <input
+          class="field-input"
+          id="social-publishing-media-input"
+          name="mediaObjectId"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+          aria-describedby="social-publishing-media-help"
+        />
+        <p class="cell-muted" id="social-publishing-media-help">
+          {t(
+            "The id of a verified image of this organisation (JPEG, PNG or WebP, at most 10 MB, rights status known). Its alt text and credit are copied with it."
+          )}
+        </p>
+
+        <fieldset id="social-publishing-accounts">
+          <legend>{t("Publish to")}</legend>
+          {form.accounts.length === 0 ? (
+            <p class="cell-muted" id="social-publishing-no-accounts">
+              {t(
+                "There is no connected account you may use. Connect one under Channel accounts first."
+              )}
+            </p>
+          ) : (
+            form.accounts.map((account) => {
+              const hasConnector = form.providers.has(account.provider);
+              const connected = account.status === "connected";
+              const usable = hasConnector && connected;
+
+              return (
+                <div>
+                  <label
+                    class="checkbox-label"
+                    for={`social-publishing-account-${account.id}`}
+                  >
+                    <input
+                      id={`social-publishing-account-${account.id}`}
+                      type="checkbox"
+                      name="accountIds"
+                      value={account.id}
+                      disabled={!usable}
+                      aria-describedby={
+                        usable
+                          ? undefined
+                          : `social-publishing-account-why-${account.id}`
+                      }
+                    />
+                    {account.displayName}
+                    <span class="cell-muted">
+                      {" "}
+                      {channelProviderLabel(t, account.provider)} ·{" "}
+                      {channelAccountKindLabel(t, account.accountKind)}
+                    </span>
+                  </label>
+                  {!usable && (
+                    <span
+                      class="cell-muted"
+                      id={`social-publishing-account-why-${account.id}`}
+                    >
+                      {!connected
+                        ? t("Not available: the account is {status}.", {
+                            status: channelAccountStatusLabel(
+                              t,
+                              account.status
+                            ).toLowerCase()
+                          })
+                        : t(
+                            "Not available: there is no publishing connector for this provider on this deployment."
+                          )}
+                    </span>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </fieldset>
+        {form.moreAccounts && (
+          <p class="cell-muted" id="social-publishing-more-accounts">
+            {t(
+              "More accounts exist than this form lists. Channel accounts shows all of them."
+            )}
+          </p>
+        )}
+        <p class="cell-muted">
+          {tn(
+            "Up to {count} account per publication.",
+            "Up to {count} accounts per publication.",
+            MAX_TARGET_ACCOUNTS,
+            { count: MAX_TARGET_ACCOUNTS }
+          )}
+        </p>
+
+        <label class="field-label" for="social-publishing-notbefore-input">
+          {t("Not before (optional)")}
+        </label>
+        <input
+          class="field-input"
+          id="social-publishing-notbefore-input"
+          name="notBefore"
+          type="datetime-local"
+          aria-describedby="social-publishing-notbefore-help"
+        />
+        <p class="cell-muted" id="social-publishing-notbefore-help">
+          {t(
+            "Your local time. It must be in the future and within a year. Nothing goes out before it, and nothing before the publication is approved."
+          )}
+        </p>
+
+        <button class="btn btn-primary" type="submit">
+          {t("Save publication")}
+        </button>
+      </form>
+    </section>
+  )}
+</AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>` at build time). The
+  // import forces Astro to emit this EXTERNAL, where the app's
+  // `default-src 'self'` CSP allows it.
+  import {
+    holdForNavigation,
+    localDateTimeToInstant,
+    lockElement,
+    messageBox,
+    onSubmit,
+    sendJsonRequest
+  } from "../../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
+  import {
+    failureText,
+    readMessages
+  } from "../../../lib/ui/crm-leads-write-client";
+  import {
+    createBody,
+    refusedCount
+  } from "../../../lib/ui/social-publishing-screen";
+
+  const formError = messageBox("social-publishing-new-error-box");
+  const BASE = "/api/v1/social-publishing";
+  // The create endpoint requires the header. One key per distinct (url, body): a
+  // retry replays, an edited form gets a new key.
+  const keyFor = createIdempotencyKeySource();
+
+  // The sentences were translated on the server and ride on the element: a
+  // client script cannot translate.
+  const messages = readMessages("social-publishing-compose");
+
+  function text(name: string): string {
+    return messages[name] ?? messages.fallback ?? "";
+  }
+
+  onSubmit("social-publishing-new-form", async ({ form, data, submit }) => {
+    const accountIds = [
+      ...form.querySelectorAll<HTMLInputElement>(
+        'input[name="accountIds"]:checked'
+      )
+    ].map((box) => box.value);
+
+    formError.clear();
+
+    if (accountIds.length === 0) {
+      formError.show(text("noAccount"));
+      document.getElementById("social-publishing-new-error-box")?.focus();
+      return;
+    }
+
+    const url = `${BASE}/publications`;
+    const body = createBody({
+      title: String(data.get("title") ?? ""),
+      caption: String(data.get("caption") ?? ""),
+      linkUrl: String(data.get("linkUrl") ?? ""),
+      mediaObjectId: String(data.get("mediaObjectId") ?? ""),
+      accountIds,
+      notBefore: localDateTimeToInstant("social-publishing-notbefore-input")
+    });
+    const unlock = submit
+      ? lockElement(submit, text("busy") || "Please wait…")
+      : () => {};
+    const result = await sendJsonRequest("POST", url, body, {
+      "Idempotency-Key": keyFor({ url, body })
+    });
+
+    if (result.ok) {
+      holdForNavigation();
+      const payload = result.payload?.data as
+        { publication?: { id?: string }; accounts?: unknown } | undefined;
+      const id = payload?.publication?.id;
+      const refused = refusedCount(payload?.accounts);
+
+      window.location.assign(
+        typeof id === "string"
+          ? `/admin/social-publishing/${encodeURIComponent(id)}${
+              refused > 0 ? `?refused=${refused}` : ""
+            }`
+          : "/admin/social-publishing"
+      );
+
+      return;
+    }
+
+    formError.show(failureText(messages, result.errorCode));
+    document.getElementById("social-publishing-new-error-box")?.focus();
+    unlock();
+  });
+</script>

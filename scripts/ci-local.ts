@@ -130,7 +130,11 @@ export const E2E_STATIC_ENV: Readonly<Record<string, string>> = {
   CRM_LEADS_ENABLED: "true",
   CRM_FOLLOW_UP_ENABLED: "true",
   OMNICHANNEL_INBOX_ENABLED: "true",
-  E2E_CRM: "1"
+  E2E_CRM: "1",
+  // Issue #1634: the social_publishing screens are off by default;
+  // `auth.setup.ts` seeds one inert publication when `E2E_SOCIAL_PUBLISHING=1`.
+  SOCIAL_PUBLISHING_ENABLED: "true",
+  E2E_SOCIAL_PUBLISHING: "1"
 };
 
 /** The one neutral channel account the workflow seeds by `psql` (Issue #1154). */

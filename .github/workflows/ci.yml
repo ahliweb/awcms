@@ -199,6 +199,14 @@ jobs:
           # its deployment switch is on; one conversation row is seeded with the
           # CRM fixtures (see `seedConsumerOwnedRows`).
           OMNICHANNEL_INBOX_ENABLED: "true"
+          # Issue #1634. The social_publishing listing answers "off" (and so
+          # links no publication) unless its deployment switch is on; with
+          # `E2E_SOCIAL_PUBLISHING=1` `tests/e2e/auth.setup.ts` seeds one inert
+          # publication so `/admin/social-publishing/[id]` gets a real id from
+          # the listing. Only the SCREENS need the switch: no dispatcher runs in
+          # this job, and the Facebook connector stays off.
+          SOCIAL_PUBLISHING_ENABLED: "true"
+          E2E_SOCIAL_PUBLISHING: "1"
           E2E_CRM: "1"
         run: |
           CHANNEL_SECRETS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
