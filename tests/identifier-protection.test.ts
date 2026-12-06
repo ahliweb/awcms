@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
+import { checkIdentifierProtectionRingsConfigured } from "../scripts/security-readiness";
 import {
   collectEnvWarnings,
   identifierProtectionKeyProblems,
@@ -622,5 +623,142 @@ describe("rings of two datasets never share a key at runtime (audit LOW-2)", () 
 
     expect(resolveProfileIdentifierRings(only).ok).toBe(true);
     expect(resolveProcurementIdentifierRings(only).ok).toBe(false);
+  });
+});
+
+describe("security:readiness: the identifier rings are present for every active module (audit MEDIUM-2)", () => {
+  const ACTIVE = [
+    { key: "profile_identity", status: "active" },
+    { key: "procurement", status: "active" }
+  ];
+  const production = (over: Record<string, string | undefined> = {}) =>
+    ({ APP_ENV: "production", ...RINGS_ENV, ...over }) as NodeJS.ProcessEnv;
+
+  test("production with all four distinct rings passes", () => {
+    const result = checkIdentifierProtectionRingsConfigured(
+      production(),
+      ACTIVE
+    );
+
+    expect(result.status).toBe("pass");
+    expect(result.severity).toBe("critical");
+  });
+
+  test("production with NO ring fails critical and names both datasets, never a value", () => {
+    const result = checkIdentifierProtectionRingsConfigured(
+      {
+        APP_ENV: "production"
+      } as NodeJS.ProcessEnv,
+      ACTIVE
+    );
+
+    expect(result.status).toBe("fail");
+    expect(result.severity).toBe("critical");
+    expect(result.evidence).toContain("profile_identity");
+    expect(result.evidence).toContain("procurement");
+    expect(result.evidence).toContain("IDENTIFIER_PROTECTION_UNCONFIGURED");
+  });
+
+  test("each dataset is checked on its own: one pair missing fails, naming only that module", () => {
+    for (const [moduleKey, names] of [
+      [
+        "profile_identity",
+        ["PROFILE_IDENTIFIER_ENCRYPTION_KEYS", "PROFILE_IDENTIFIER_HASH_KEYS"]
+      ],
+      [
+        "procurement",
+        [
+          "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+          "PROCUREMENT_IDENTIFIER_HASH_KEYS"
+        ]
+      ]
+    ] as const) {
+      const result = checkIdentifierProtectionRingsConfigured(
+        production({ [names[0]]: undefined, [names[1]]: undefined }),
+        ACTIVE
+      );
+
+      expect(result.status, moduleKey).toBe("fail");
+      expect(result.evidence).toContain(`${moduleKey}:`);
+      expect(
+        ["profile_identity", "procurement"]
+          .filter((other) => other !== moduleKey)
+          .some((other) => result.evidence.includes(`${other}:`))
+      ).toBe(false);
+    }
+  });
+
+  test("a ring that is set but half a pair, malformed, or shared across datasets fails too", () => {
+    const shared = key();
+    const cases: Record<string, NodeJS.ProcessEnv> = {
+      "half a pair": production({ PROFILE_IDENTIFIER_HASH_KEYS: undefined }),
+      malformed: production({
+        PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS: "k1:not-base64"
+      }),
+      "shared across datasets": production({
+        PROFILE_IDENTIFIER_ENCRYPTION_KEYS: `p1:${shared}`,
+        PROCUREMENT_IDENTIFIER_HASH_KEYS: `q1:${shared}`
+      })
+    };
+
+    for (const [label, env] of Object.entries(cases)) {
+      const result = checkIdentifierProtectionRingsConfigured(env, ACTIVE);
+
+      expect(result.status, label).toBe("fail");
+      expect(result.evidence, label).not.toContain(shared);
+    }
+  });
+
+  test("a module that is not active is not required to carry rings", () => {
+    const result = checkIdentifierProtectionRingsConfigured(
+      { APP_ENV: "production" } as NodeJS.ProcessEnv,
+      [
+        { key: "profile_identity", status: "active" },
+        { key: "procurement", status: "experimental" }
+      ]
+    );
+
+    expect(result.status).toBe("fail");
+    expect(result.evidence).toContain("profile_identity:");
+    expect(result.evidence).not.toContain("procurement:");
+    expect(
+      checkIdentifierProtectionRingsConfigured(
+        { APP_ENV: "production" } as NodeJS.ProcessEnv,
+        []
+      ).status
+    ).toBe("pass");
+  });
+
+  test("outside production nothing is required (an info pass)", () => {
+    for (const appEnv of ["development", undefined]) {
+      const result = checkIdentifierProtectionRingsConfigured(
+        { APP_ENV: appEnv } as NodeJS.ProcessEnv,
+        ACTIVE
+      );
+
+      expect(result.status).toBe("pass");
+      expect(result.severity).toBe("info");
+    }
+  });
+
+  test("against the REAL module registry both datasets are active and required", () => {
+    const result = checkIdentifierProtectionRingsConfigured({
+      APP_ENV: "production"
+    } as NodeJS.ProcessEnv);
+
+    expect(result.status).toBe("fail");
+    expect(result.evidence).toContain("profile_identity:");
+    expect(result.evidence).toContain("procurement:");
+  });
+
+  test("the check is registered in the run, before the check that closes the shared pool", async () => {
+    const source = await Bun.file("scripts/security-readiness.ts").text();
+    const body = source.slice(
+      source.indexOf("export async function runSecurityReadinessChecks")
+    );
+    const at = body.indexOf("checkIdentifierProtectionRingsConfigured()");
+
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(body.indexOf("checkEntitlementBlastRadius"));
   });
 });
