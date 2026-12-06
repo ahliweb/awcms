@@ -9854,6 +9854,48 @@ msgstr ""
 msgid "Rebuild the conversation list"
 msgstr ""
 
+msgid "A callback was requested"
+msgstr ""
+
+msgid "Add note"
+msgstr ""
+
+msgid "Duplicate of another conversation"
+msgstr ""
+
+msgid "Escalated to a supervisor"
+msgstr ""
+
+msgid "Handed to another team"
+msgstr ""
+
+msgid "Identity check needed"
+msgstr ""
+
+msgid "Internal notes"
+msgstr ""
+
+msgid "Needs a follow-up"
+msgstr ""
+
+msgid "No notes yet."
+msgstr ""
+
+msgid "Notes are marks chosen from a fixed list. They hold no text, are never sent to the customer and cannot be edited or removed."
+msgstr ""
+
+msgid "Resolved outside the inbox"
+msgstr ""
+
+msgid "Suspected spam"
+msgstr ""
+
+msgid "Waiting on an internal team"
+msgstr ""
+
+msgid "Waiting on the customer"
+msgstr ""
+
 msgid "Record that I answered"
 msgstr ""
 

@@ -65,6 +65,8 @@ describe("the screens gate on keys that really exist", () => {
     expect(literalGuard(detail, "READ_GUARD")).toEqual(G.readConversations);
     expect(literalGuard(detail, "UPDATE_GUARD")).toEqual(G.updateConversations);
     expect(literalGuard(detail, "ASSIGN_GUARD")).toEqual(G.assignConversations);
+    expect(literalGuard(detail, "READ_NOTES_GUARD")).toEqual(G.readNotes);
+    expect(literalGuard(detail, "CREATE_NOTE_GUARD")).toEqual(G.createNotes);
     expect(literalGuard(settings, "SLA_READ_GUARD")).toEqual(G.readSlaPolicies);
     expect(literalGuard(settings, "SLA_CONFIGURE_GUARD")).toEqual(
       G.configureSlaPolicies
@@ -88,10 +90,12 @@ describe("the screens gate on keys that really exist", () => {
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    // `sql/413` seeds the realtime `status.read` key (Issue #1171).
+    // `sql/413` seeds the realtime `status.read` key (Issue #1171); `sql/601`
+    // the internal-note keys (Issue #1668).
     const seed =
       read("sql/383_awcms_omnichannel_inbox_permissions.sql") +
-      read("sql/413_awcms_inbox_status_progress_stream.sql");
+      read("sql/413_awcms_inbox_status_progress_stream.sql") +
+      read("sql/601_awcms_inbox_notes_permissions.sql");
 
     for (const guard of Object.values(G)) {
       expect(
@@ -129,6 +133,14 @@ describe("the screens gate on keys that really exist", () => {
       [
         `${base}/conversations/[id]/assignment.ts`,
         "OMNICHANNEL_INBOX_GUARDS.assignConversations"
+      ],
+      [
+        `${base}/conversations/[id]/notes.ts`,
+        "OMNICHANNEL_INBOX_GUARDS.readNotes"
+      ],
+      [
+        `${base}/conversations/[id]/notes.ts`,
+        "OMNICHANNEL_INBOX_GUARDS.createNotes"
       ],
       [`${base}/tags/index.ts`, "OMNICHANNEL_INBOX_GUARDS.configureTags"],
       [`${base}/tags/[id].ts`, "OMNICHANNEL_INBOX_GUARDS.configureTags"],
@@ -179,6 +191,8 @@ describe("the screens gate on keys that really exist", () => {
     // gate sees them); the loaders ask the chokepoint with exactly those.
     expect(detail).toContain("updateGuard: UPDATE_GUARD");
     expect(detail).toContain("assignGuard: ASSIGN_GUARD");
+    expect(detail).toContain("readNotesGuard: READ_NOTES_GUARD");
+    expect(detail).toContain("createNoteGuard: CREATE_NOTE_GUARD");
     expect(settings).toContain("slaConfigureGuard: SLA_CONFIGURE_GUARD");
     expect(settings).toContain("tagsConfigureGuard: TAGS_CONFIGURE_GUARD");
     expect(settings).toContain(
@@ -291,11 +305,24 @@ describe("no message body or customer identifier is rendered or selected", () =>
     }
   });
 
-  test("there is no reply box, note box or send control", () => {
+  test("there is no reply box, free-text box or send control; a note is a <select> of codes (#1668)", () => {
+    // The conversation screen holds no free-text control at all (the settings
+    // screen's holiday list is configuration, not text about a customer).
+    expect(detail).not.toContain("<textarea");
+    expect(detail).not.toContain('type="text"');
+
     for (const source of [list, detail, settings]) {
       expect(source).not.toContain('<textarea name="reply"');
       expect(source).not.toMatch(/send(Message|Reply)|\/send\b/);
     }
+  });
+});
+
+describe("the internal-note form (#1668)", () => {
+  test("the note is chosen from the platform code list and sent as { code } only", () => {
+    expect(detail).toContain("NOTE_CODES.map");
+    expect(detail).toContain('name="code"');
+    expect(detail).toMatch(/sendJson\("POST", `\$\{base\}\/notes`, \{\s*code:/);
   });
 });
 

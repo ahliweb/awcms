@@ -17,7 +17,7 @@ export type InboxAccessContext = Pick<
 export type InboxGuard = {
   moduleKey: string;
   activityCode: string;
-  action: "read" | "update" | "assign" | "configure";
+  action: "read" | "update" | "assign" | "configure" | "create";
 };
 
 export type ScopeRef = { type: string; id: string };

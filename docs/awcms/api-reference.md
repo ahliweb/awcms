@@ -16490,6 +16490,57 @@ Requires `omnichannel_inbox.conversations.assign`, a signed-in person and visibi
 | 403    | Access denied by RBAC/ABAC.     | [`ApiError`](#standard-error-envelope)                                                 |
 | 404    | Resource not found.             | [`ApiError`](#standard-error-envelope)                                                 |
 
+### `GET /api/v1/omnichannel-inbox/conversations/{id}/notes` — List the internal notes of a conversation
+
+- **operationId**: `listOmnichannelInboxNotes`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `omnichannel_inbox.notes.read` and visibility of the conversation (business scope); unknown, foreign and invisible are one `404`. Newest first, at most 100 (the per-conversation bound, so no cursor). A note is a closed code, its author and a time: never text.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                                         |
+| ------ | --------------------------- | -------------------------------------------------------------- |
+| 200    | The notes.                  | [`OmnichannelInboxNoteList`](#schema-omnichannelinboxnotelist) |
+| 400    | Validation error.           | [`ApiError`](#standard-error-envelope)                         |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope)                         |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope)                         |
+| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope)                         |
+
+### `POST /api/v1/omnichannel-inbox/conversations/{id}/notes` — Add an internal note (a closed code) to a conversation
+
+- **operationId**: `addOmnichannelInboxNote`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `omnichannel_inbox.notes.create`, a signed-in person and visibility; audited with the note id only. The body is exactly `{ code }` with a code from the fixed platform list (the schema enum, also a database CHECK): there is NO field that could carry text, and an unknown code or an extra field is `400`. Append-only; it does not change the conversation's version or work state and sends nothing. At most 100 notes per conversation (`409 NOTE_LIMIT_REACHED`); a withdrawn customer's conversation takes none (`409 CUSTOMER_UNREACHABLE`). Not idempotency-keyed (a bounded, append-only mark, like a tag change).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                     | Schema                                                                 |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------- |
+| 201    | Added.                                          | [`OmnichannelInboxNoteEnvelope`](#schema-omnichannelinboxnoteenvelope) |
+| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope)                                 |
+| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope)                                 |
+| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope)                                 |
+| 404    | Resource not found.                             | [`ApiError`](#standard-error-envelope)                                 |
+| 409    | `NOTE_LIMIT_REACHED` or `CUSTOMER_UNREACHABLE`. | [`ApiError`](#standard-error-envelope)                                 |
+
 ### `POST /api/v1/omnichannel-inbox/conversations/{id}/responses` — Record that the customer was answered through the arrival channel
 
 - **operationId**: `recordOmnichannelInboxResponse`
@@ -22106,6 +22157,90 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
       }
     ],
     "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: OmnichannelInboxNote
+
+| Field                | Type                                                           | Required | Nullable | Description |
+| -------------------- | -------------------------------------------------------------- | -------- | -------- | ----------- |
+| `id`                 | string (uuid)                                                  | yes      | no       |             |
+| `code`               | [`OmnichannelInboxNoteCode`](#schema-omnichannelinboxnotecode) | yes      | no       |             |
+| `authorTenantUserId` | string (uuid)                                                  | yes      | yes      |             |
+| `createdAt`          | string (date-time)                                             | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000000000",
+  "code": "needs_follow_up",
+  "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+  "createdAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: OmnichannelInboxNoteCode
+
+The fixed PLATFORM list of internal-note codes (never free text, never tenant-authored). Held equal to the database CHECK `awcms_inbox_notes_code_check` and to `NOTE_CODES` by tests.
+
+Enum values: `needs_follow_up`, `waiting_on_customer`, `waiting_on_internal_team`, `escalated_to_supervisor`, `callback_requested`, `identity_check_needed`, `duplicate_conversation`, `suspected_spam`, `handed_to_other_team`, `resolved_outside_inbox`.
+
+**Example**
+
+```json
+"needs_follow_up"
+```
+
+### Schema: OmnichannelInboxNoteEnvelope
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "note": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "code": "needs_follow_up",
+      "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: OmnichannelInboxNoteList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "code": "needs_follow_up",
+        "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+        "createdAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
   },
   "meta": "(operation-specific payload)"
 }
