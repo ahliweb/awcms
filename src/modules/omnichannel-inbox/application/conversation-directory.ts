@@ -32,7 +32,7 @@ export function scopeKey(scope: ScopeRef): string {
   return `${scope.type}:${scope.id}`;
 }
 
-type ConversationRow = {
+export type ConversationRow = {
   id: string;
   source_kind: SourceKind;
   source_ref: string;
@@ -249,7 +249,7 @@ export async function listConversations(
 }
 
 /** The row, if it exists in this tenant AND is visible to the caller; otherwise `null` (one answer, no IDOR oracle). */
-async function fetchVisibleRow(
+export async function fetchVisibleRow(
   tx: Bun.SQL,
   tenantId: string,
   id: string,

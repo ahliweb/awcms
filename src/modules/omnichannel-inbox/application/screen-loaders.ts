@@ -25,6 +25,7 @@ import {
   resolveInboxStatusVisibility,
   type InboxStatusSnapshot
 } from "./inbox-status-progress";
+import { listNotes, type NoteView } from "./note-directory";
 import { visibilityFor } from "./route-support";
 import { listSlaPolicies, type SlaPolicyView } from "./sla-policy-directory";
 import { listTags, type TagView } from "./tag-directory";
@@ -205,6 +206,9 @@ export type InboxDetailData =
       me: string;
       canUpdate: boolean;
       canAssign: boolean;
+      /** `null` = the caller lacks `notes.read`: no notes section, not an empty one. */
+      notes: NoteView[] | null;
+      canAddNote: boolean;
     };
 
 export async function loadInboxDetail(input: {
@@ -213,6 +217,8 @@ export async function loadInboxDetail(input: {
   readGuard: InboxGuard;
   updateGuard: InboxGuard;
   assignGuard: InboxGuard;
+  readNotesGuard: InboxGuard;
+  createNoteGuard: InboxGuard;
   can: InboxCan;
 }): Promise<InboxDetailData> {
   const { context, conversationId, readGuard, can } = input;
@@ -240,7 +246,17 @@ export async function loadInboxDetail(input: {
     tags: await listTags(context.tx, context.tenantId),
     me: context.auth.context.tenantUserId,
     canUpdate: await can(input.updateGuard),
-    canAssign: await can(input.assignGuard)
+    canAssign: await can(input.assignGuard),
+    // Notes follow the NOTES guards' own visibility, decided like any read.
+    notes: (await can(input.readNotesGuard))
+      ? await listNotes(
+          context.tx,
+          context.tenantId,
+          conversationId,
+          await visibilityFor(context, input.readNotesGuard)
+        )
+      : null,
+    canAddNote: await can(input.createNoteGuard)
   };
 }
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.md)
 
-<!-- i18n-source-hash: sha256:72f48a51c18968d8b5608cb2b0cbcb26336912f1c110b68c30392d336ccee7cd -->
+<!-- i18n-source-hash: sha256:8447b718f670e7881c7e1ecfb88ed048f927f5a7d2fd24ef3f8f20ee6ba54f99 -->
 
 # ADR-0160 — Inbox omnichannel adalah proyeksi kerja staf yang dapat dibangun ulang, tanpa isi pesan, di atas envelope terverifikasi
 
@@ -95,3 +95,9 @@ Pemilik menyetujui rekomendasi orchestrator pada 24 November 2026 (persetujuan m
 - **Q2: visibilitas = izin ditambah scope (K19.11).** Tanpa syarat penugasan akun kanal.
 - **Q3: breach SLA yang belum ditugaskan dilaporkan sebagai ringkasan harian (K19.12),** bukan satu surel per kejadian.
 - **Q4: catatan internal ditunda (K19.13).** Bila dibangun, hanya kode tertutup tanpa teks bebas sampai pengendali memutuskan retensi.
+
+## Catatan keputusan (6 Desember 2026, K19.13 ditutup (#1668))
+
+Hanya catatan bertanggal: Keputusan di atas tidak berubah, dan jawaban di bawah adalah milik pemilik, bukan agen.
+
+- **Q4: catatan internal dibangun sebagai kode tertutup dari daftar tetap platform.** Daftar kode ada di kode (`NOTE_CODES`) dan di CHECK database, tidak pernah teks bebas dan tidak pernah dibuat tenant, sehingga tidak perlu keputusan retensi teks bebas. Menambah kode adalah satu PR. Diimplementasikan Issue #1668 (`sql/600`, `sql/601`); lihat README modul, "Catatan internal".

@@ -159,6 +159,39 @@ export function activityDetailLabel(
   return "";
 }
 
+/**
+ * The label of an internal-note code (Issue #1668): a CLOSED platform list, so
+ * every code has a translated name here and an unknown value falls back to the
+ * raw token. `tests/omnichannel-inbox-notes.test.ts` holds this switch complete
+ * against `NOTE_CODES`.
+ */
+export function noteCodeLabel(t: T, code: string): string {
+  switch (code) {
+    case "needs_follow_up":
+      return t("Needs a follow-up");
+    case "waiting_on_customer":
+      return t("Waiting on the customer");
+    case "waiting_on_internal_team":
+      return t("Waiting on an internal team");
+    case "escalated_to_supervisor":
+      return t("Escalated to a supervisor");
+    case "callback_requested":
+      return t("A callback was requested");
+    case "identity_check_needed":
+      return t("Identity check needed");
+    case "duplicate_conversation":
+      return t("Duplicate of another conversation");
+    case "suspected_spam":
+      return t("Suspected spam");
+    case "handed_to_other_team":
+      return t("Handed to another team");
+    case "resolved_outside_inbox":
+      return t("Resolved outside the inbox");
+    default:
+      return code;
+  }
+}
+
 /** ISO weekday 1 (Monday) .. 7 (Sunday). */
 export function weekdayLabel(t: T, isoWeekday: number): string {
   switch (isoWeekday) {
