@@ -71,9 +71,8 @@ export function formatNumber(
  * missing translation, that is a wrong statement about money.
  *
  * Amounts arrive from Postgres `numeric` columns as STRINGS (this repo stores
- * money as `numeric`, never float), so a string is accepted and parsed here
- * rather than forcing every call site to coerce and risk losing precision on the
- * way in.
+ * money as `numeric`, never float). Pass those strings directly to Intl so
+ * currency rounding uses the original decimal digits.
  */
 export function formatCurrency(
   locale: Locale,
@@ -81,17 +80,13 @@ export function formatCurrency(
   currency: string,
   options: Intl.NumberFormatOptions = {}
 ): string {
-  const numeric = typeof value === "string" ? Number(value) : value;
-
-  // A non-numeric string would render as `NaN` on the screen. Showing the raw
-  // value is worse than useless for money, so this states the problem instead.
-  if (!Number.isFinite(numeric)) return "—";
+  if (!Number.isFinite(Number(value))) return "—";
 
   return numberFormatter(locale, {
     style: "currency",
     currency,
     ...options
-  }).format(numeric);
+  }).format(value as number | `${number}`);
 }
 
 /**
