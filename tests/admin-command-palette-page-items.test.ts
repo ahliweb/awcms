@@ -18,6 +18,8 @@ import { initAdminCommandPalette } from "../src/lib/ui/admin-command-palette";
 type Listener = (event: FakeEvent) => void;
 type FakeEvent = {
   key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   target?: unknown;
   defaultPrevented: boolean;
   preventDefault(): void;
@@ -383,5 +385,38 @@ describe("a page that marks elements", () => {
       ?.children[0] as FakeNode;
     expect(label.textContent).toBe("<img src=x onerror=alert(1)>");
     expect(label.children).toHaveLength(0);
+  });
+});
+
+describe("the Ctrl/Cmd+K shortcut (#1732)", () => {
+  const press = (init: Partial<FakeEvent>): void => {
+    (globalThis as unknown as { document: FakeNode }).document.dispatch(
+      "keydown",
+      init
+    );
+  };
+
+  test("a keydown with no `key` (Chrome autofill) is ignored without throwing", () => {
+    const world = build();
+    initAdminCommandPalette();
+    expect(() => press({ ctrlKey: true })).not.toThrow();
+    expect(() => press({ key: undefined, metaKey: true })).not.toThrow();
+    expect(world.dialog.open).toBe(false);
+  });
+
+  test("Ctrl+K and Ctrl+Shift+K (upper or lower case) still open the palette", () => {
+    for (const key of ["k", "K"]) {
+      const world = build();
+      initAdminCommandPalette();
+      press({ key, ctrlKey: true });
+      expect(world.dialog.open).toBe(true);
+    }
+  });
+
+  test("K without Ctrl/Cmd does not open it", () => {
+    const world = build();
+    initAdminCommandPalette();
+    press({ key: "k" });
+    expect(world.dialog.open).toBe(false);
   });
 });
