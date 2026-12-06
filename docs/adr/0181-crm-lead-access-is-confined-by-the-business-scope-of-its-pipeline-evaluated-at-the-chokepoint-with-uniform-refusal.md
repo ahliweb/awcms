@@ -4,7 +4,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
-- **Decision maker:** ahliweb (owner). Not yet decided. The owner split this out of #1685 on 2026-12-06 (recorded on Issue #1685); this ADR is the "ADR first" step of Issue #1739. No code and no migration in this change.
+- **Decision maker:** ahliweb (owner). Accepted by the owner on 2026-12-07 (owner decisions below; recorded on Issue #1739). The owner split this out of #1685 on 2026-12-06 (recorded on Issue #1685); this ADR is the "ADR first" step of Issue #1739. No code and no migration in this change.
 - **Related:** Issue [#1739](https://github.com/ahliweb/awcms/issues/1739) (this decision), Issue #1685 (machine-credential intake, stays there), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (a pipeline belongs to a business scope; a lead belongs to exactly one pipeline), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) I1 (a business scope is the unit of access), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.md) (scope facts at the chokepoint, the `office` hierarchy), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (one chokepoint per handler), [ADR-0078](0078-a-grant-carries-its-own-scope.md) and [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.md) (scoped grants), the port notes of Issue #180 (`businessScopeFacts`).
 
 ## Context
@@ -79,11 +79,11 @@ If the covered set is empty the query is not run and the page is empty (a confin
 - **No data migration.** Existing roles, grants and assignments are untouched; every `crm_leads` permission is tenant-wide today, so a tenant-wide caller who is not confined sees exactly what they see now.
 - **The behaviour change is for confined callers**, who currently see everything and will see only their scopes. To make it a planned change and not a surprise: (a) the slice ships a read-only **impact report** (`bun run crm-leads:scope-impact:report`, dry-run only) listing, per tenant, the confined callers holding `crm_leads.*` keys and how many leads of tenant-wide or uncovered pipelines they would stop seeing; (b) the PR and the release notes name the change; (c) a **rollback switch** `CRM_LEADS_SCOPE_ENFORCED` (default `true`, read before any query so OFF costs nothing, the ADR-0080 `SCOPE_NARROWING_ENABLED` precedent) exists for one release and is then deleted. Because OFF is fail-open, the switch is reported by `security:readiness` while it is OFF and the process logs a warning at start.
 - A tenant that wants a regional lead pool keeps a **tenant-wide pipeline** and grants the pool's operators a tenant-wide `crm_leads` key while leaving them unconfined; this is expressible today and is the documented answer to "shared leads".
-- Tenants created before the slice need no permission backfill (no new permission). If the owner picks the optional split of Open question 3, that adds one permission and the usual `identity-access:permissions:backfill`.
+- Tenants created before the slice need no permission backfill (no new permission). The owner kept the existing keys (Owner decision 3), so no permission is added and no backfill is needed.
 
 ### 8. What this ADR does not touch
 
-Machine-credential intake (#1685), owner-only access, `crm_follow_up` (its consumer reads leads through `CrmLeadPort` as a system actor; whether a follow-up task inherits a lead's scope is a separate decision recorded as Open question 2), reporting buckets, and any change to the event payloads.
+Machine-credential intake (#1685), owner-only access, `crm_follow_up` (its consumer reads leads through `CrmLeadPort` as a system actor; whether a follow-up task inherits a lead's scope is a separate decision: it inherits, in its own ADR (Owner decision 2)), reporting buckets, and any change to the event payloads.
 
 ### 9. Test plan (what the slice must prove, by mutation)
 

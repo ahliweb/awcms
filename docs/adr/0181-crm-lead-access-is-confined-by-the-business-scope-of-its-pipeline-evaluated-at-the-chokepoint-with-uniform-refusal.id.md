@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md)
 
-<!-- i18n-source-hash: sha256:b54bacc14a4b20510914063f43bf37b0cf7f49472daf895a2716809cd48e38db -->
+<!-- i18n-source-hash: sha256:bc03442e6e41c1aca69a90a13a9f40130411a980eccd18ec7282500e25d07b2c -->
 
 # ADR-0181 — Akses lead CRM dibatasi oleh business scope pipeline-nya, dievaluasi di chokepoint, dengan penolakan seragam
 
 - **Status:** Diterima
 - **Tanggal:** 2026-12-06
-- **Pengambil keputusan:** ahliweb (pemilik). Belum diputuskan. Pemilik memecah ini dari #1685 pada 2026-12-06 (dicatat di Issue #1685); ADR ini adalah langkah "ADR dulu" dari Issue #1739. Tanpa kode dan tanpa migrasi dalam perubahan ini.
+- **Pengambil keputusan:** ahliweb (pemilik). Diterima pemilik pada 2026-12-07 (keputusan pemilik di bawah; dicatat di Issue #1739). Pemilik memecah ini dari #1685 pada 2026-12-06 (dicatat di Issue #1685); ADR ini adalah langkah "ADR dulu" dari Issue #1739. Tanpa kode dan tanpa migrasi dalam perubahan ini.
 - **Terkait:** Issue [#1739](https://github.com/ahliweb/awcms/issues/1739) (keputusan ini), Issue #1685 (intake kredensial mesin, tetap di sana), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) (pipeline milik sebuah business scope; lead milik tepat satu pipeline), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) I1 (business scope adalah satuan akses), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.id.md) (fakta scope di chokepoint, hierarki `office`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md) (satu chokepoint per handler), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.id.md) (grant ber-scope), catatan port Issue #180 (`businessScopeFacts`).
 
 ## Konteks
@@ -81,11 +81,11 @@ Bila himpunan tercakup kosong, query tidak dijalankan dan halamannya kosong (pem
 - **Tanpa migrasi data.** Role, grant, dan assignment yang ada tidak disentuh; setiap permission `crm_leads` hari ini tenant-wide, sehingga pemanggil tenant-wide yang tidak terkurung melihat persis apa yang kini mereka lihat.
 - **Perubahan perilaku ada pada pemanggil terkurung**, yang kini melihat semuanya dan akan melihat scope mereka saja. Agar ini perubahan terencana dan bukan kejutan: (a) slice mengirim **laporan dampak** baca-saja (`bun run crm-leads:scope-impact:report`, hanya dry-run) yang mendaftar, per tenant, pemanggil terkurung pemegang key `crm_leads.*` dan berapa lead pipeline tenant-wide atau tak tercakup yang akan berhenti mereka lihat; (b) PR dan catatan rilis menyebut perubahannya; (c) **saklar rollback** `CRM_LEADS_SCOPE_ENFORCED` (default `true`, dibaca sebelum query apa pun sehingga OFF tidak berbiaya, preseden `SCOPE_NARROWING_ENABLED` ADR-0080) ada untuk satu rilis lalu dihapus. Karena OFF bersifat fail-open, saklar itu dilaporkan `security:readiness` selama OFF dan proses mencatat peringatan saat start.
 - Tenant yang ingin kolam lead regional mempertahankan **pipeline tenant-wide** dan memberi operator kolam itu key `crm_leads` tenant-wide sambil membiarkan mereka tidak terkurung; ini dapat diekspresikan hari ini dan jawaban terdokumentasi untuk "lead bersama".
-- Tenant yang dibuat sebelum slice tidak butuh backfill permission (tidak ada permission baru). Bila pemilik memilih pemisahan opsional di Pertanyaan terbuka 3, itu menambah satu permission dan `identity-access:permissions:backfill` yang biasa.
+- Tenant yang dibuat sebelum slice tidak butuh backfill permission (tidak ada permission baru). Pemilik mempertahankan key yang ada (Keputusan pemilik 3), jadi tidak ada permission baru dan tidak perlu backfill.
 
 ### 8. Yang tidak disentuh ADR ini
 
-Intake kredensial mesin (#1685), akses khusus pemilik, `crm_follow_up` (konsumennya membaca lead lewat `CrmLeadPort` sebagai aktor sistem; apakah tugas follow-up mewarisi scope lead adalah keputusan terpisah, dicatat sebagai Pertanyaan terbuka 2), bucket pelaporan, dan perubahan apa pun pada payload event.
+Intake kredensial mesin (#1685), akses khusus pemilik, `crm_follow_up` (konsumennya membaca lead lewat `CrmLeadPort` sebagai aktor sistem; apakah tugas follow-up mewarisi scope lead adalah keputusan terpisah: mewarisi, lewat ADR tersendiri (Keputusan pemilik 2)), bucket pelaporan, dan perubahan apa pun pada payload event.
 
 ### 9. Rencana tes (yang harus dibuktikan slice, lewat mutasi)
 
