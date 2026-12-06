@@ -13658,7 +13658,7 @@ paths:
       tags:
         - CRM Leads
       summary: Set or clear a lead's owner
-      description: The owner must be an active user of this tenant. Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+      description: The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-owners` lists; the caller's own id is exempt). Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13699,7 +13699,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`OWNER_NOT_FOUND`."
+          description: "`OWNER_NOT_FOUND`: the named owner is unknown, inactive or not eligible to own a lead (one answer for all three)."
           content:
             application/json:
               schema:
@@ -13848,6 +13848,54 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmConversionRequest"
+  /api/v1/crm-leads/leads/{id}/eligible-owners:
+    get:
+      operationId: listCrmLeadEligibleOwners
+      tags:
+        - CRM Leads
+      summary: List the staff who could be made the owner of a lead
+      description: "Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). An unknown, foreign, deleted, merged or anonymised lead is one `404`. Returns ONLY people who may be handed a lead: an active person holding `crm_leads.leads.update` on a tenant-wide grant and not confined to a business scope (a lead carries no business scope). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND` for an unknown, inactive or ineligible owner; the caller's own id is exempt)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 400
+      responses:
+        "200":
+          description: One page of eligible owners.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrmLeadEligibleOwnerList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/manual-conversions:
     post:
       operationId: recordCrmLeadManualConversion
@@ -43850,6 +43898,37 @@ components:
                   type: array
                   items:
                     type: object
+    CrmLeadEligibleOwnerList:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  tenantUserId:
+                    type: string
+                    format: uuid
+                  displayName:
+                    type: string
+                required:
+                  - tenantUserId
+                  - displayName
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - items
+            - nextCursor
+        meta:
+          type: object
     CrmLeadsSettings:
       type: object
       properties:

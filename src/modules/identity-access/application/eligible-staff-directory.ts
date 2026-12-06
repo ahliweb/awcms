@@ -137,19 +137,26 @@ export function validateEligibleStaffQuery(
     : { valid: true, value: { limit, cursor } };
 }
 
-export async function listEligibleStaff(
+export type EligibleStaffInput = {
+  /** `module.activity.action` the picked person must hold tenant-wide. */
+  permissionKey: string;
+  /** The business scope the work belongs to, or `null` for tenant-wide work. */
+  scope: EligibleStaffScope | null;
+};
+
+/**
+ * ONE statement behind both the list and the single-person form, so the two can
+ * never drift apart: `onlyUserId` narrows the very same predicate to one person.
+ */
+async function selectEligibleStaff(
   tx: Bun.SQL,
   tenantId: string,
-  input: {
-    /** `module.activity.action` the picked person must hold tenant-wide. */
-    permissionKey: string;
-    /** The business scope the work belongs to, or `null` for tenant-wide work. */
-    scope: EligibleStaffScope | null;
-  },
+  input: EligibleStaffInput,
   query: EligibleStaffQuery,
   now: Date,
-  hierarchy: BusinessScopeHierarchyPort
-): Promise<{ items: EligibleStaffMember[]; nextCursor: string | null }> {
+  hierarchy: BusinessScopeHierarchyPort,
+  onlyUserId: string | null
+): Promise<{ id: string; display_name: string }[]> {
   let candidates: string[] = [];
 
   if (input.scope) {
@@ -174,7 +181,10 @@ export async function listEligibleStaff(
   const noCursor = query.cursor === null;
   const cursorName = query.cursor?.displayName ?? "";
   const cursorId = query.cursor?.id ?? "00000000-0000-0000-0000-000000000000";
-  const rows = (await tx`
+  const anyUser = onlyUserId === null;
+  const userId = onlyUserId ?? "00000000-0000-0000-0000-000000000000";
+
+  return (await tx`
     SELECT u.id, p.display_name
     FROM awcms_tenant_users u
     JOIN awcms_identities i ON i.id = u.identity_id AND i.tenant_id = u.tenant_id
@@ -183,6 +193,7 @@ export async function listEligibleStaff(
       AND u.status = 'active'
       AND u.principal_kind = 'user'
       AND p.deleted_at IS NULL
+      AND (${anyUser}::boolean OR u.id = ${userId}::uuid)
       AND u.id IN (${tenantWidePermissionHolders(tx, tenantId, input.permissionKey)})
       AND (
         NOT EXISTS (
@@ -208,6 +219,54 @@ export async function listEligibleStaff(
     ORDER BY p.display_name, u.id
     LIMIT ${query.limit + 1}
   `) as { id: string; display_name: string }[];
+}
+
+/**
+ * The single-person form: is `tenantUserId` someone the list would offer for
+ * `input`? Same statement as the list (see `selectEligibleStaff`), so a write
+ * endpoint that re-checks with this can never accept more than the picker
+ * offered. Unknown, inactive, ineligible and foreign are one `false`.
+ */
+export async function isEligibleStaffMember(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string,
+  input: EligibleStaffInput,
+  now: Date,
+  hierarchy: BusinessScopeHierarchyPort
+): Promise<boolean> {
+  if (!UUID_PATTERN.test(tenantUserId)) return false;
+
+  const rows = await selectEligibleStaff(
+    tx,
+    tenantId,
+    input,
+    { limit: 1, cursor: null },
+    now,
+    hierarchy,
+    tenantUserId.toLowerCase()
+  );
+
+  return rows.length > 0;
+}
+
+export async function listEligibleStaff(
+  tx: Bun.SQL,
+  tenantId: string,
+  input: EligibleStaffInput,
+  query: EligibleStaffQuery,
+  now: Date,
+  hierarchy: BusinessScopeHierarchyPort
+): Promise<{ items: EligibleStaffMember[]; nextCursor: string | null }> {
+  const rows = await selectEligibleStaff(
+    tx,
+    tenantId,
+    input,
+    query,
+    now,
+    hierarchy,
+    null
+  );
 
   const page = rows.slice(0, query.limit);
   const last = page[page.length - 1];

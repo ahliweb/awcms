@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "da765247b7614dda16092881fb98f51b63d8a5e0cbbe7c21d818f53a6c594052",
-  "contentSha256": "633ad2cc4a27234db5bb41c807f1180e642da8247cde6bf82f2899d33a4dc90d",
+  "contractSha256": "e39597e078f7aae3335ff28d0f2106f5cffa5c4702520c625dbbfcdd775d6900",
+  "contentSha256": "017b3830bb9265c444920c4b7e7ef36f68a2b77d28952131146f1a9d7c71fa82",
   "summary": {
-    "operations": 759,
-    "fixtures": 1829,
+    "operations": 760,
+    "fixtures": 1831,
     "declared": 21,
-    "generated": 1808,
+    "generated": 1810,
     "skipped": 6
   },
   "sharedResponses": {
@@ -16632,6 +16632,55 @@
           "occurredAt": "2026-01-01T00:00:00Z"
         }
       }
+    },
+    "GET /api/v1/crm-leads/leads/{id}/eligible-owners": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "tenantUserId": "00000000-0000-4000-8000-000000000000",
+                  "displayName": "example"
+                }
+              ],
+              "nextCursor": "example"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "listCrmLeadEligibleOwners"
     },
     "POST /api/v1/crm-leads/leads/{id}/manual-conversions": {
       "responses": {

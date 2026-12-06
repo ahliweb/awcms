@@ -11092,7 +11092,10 @@ msgstr ""
 msgid "Move lead"
 msgstr ""
 
-msgid "Not available yet: there is no list of the people eligible to own a lead. They can assign the lead to themselves."
+msgid "Loading the people who can own this lead…"
+msgstr ""
+
+msgid "Nobody else is eligible to own this lead."
 msgstr ""
 
 msgid "Stage history"
