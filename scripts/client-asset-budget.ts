@@ -1598,8 +1598,25 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 424,639 B, so this branch's own raise
  * (+-7,356 B, written against 406,995 B) is stacked on it, giving
  * 417,283 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1154** (the three non-OAuth channel-account write
+ * screens): +7,400 B (414,660 -> 422,060), measured 421,976 B locally. One new
+ * browser module, `channel-accounts-write-client` (7,647 B minified), carrying
+ * three forms: register a token or device account, who may operate an account
+ * (access mode, role change, add/remove with its error mapping) and the
+ * capability evidence form with its review step. It is imported by the list and
+ * the detail script of the same module; the request, the key source, the
+ * single-flight and the typed confirmation are the shared client modules, so
+ * nothing is duplicated. Raised centrally because the per-module allowance of
+ * #1461 (PR #1603) is not on `main` yet: once it lands, this growth belongs in
+ * the `channel_accounts` descriptor allowance and this raise should be taken
+ * back. 84 B of margin for the local/CI build difference.
+ *
+ * Rebase note: `main` had moved to 417,283 B, so this branch's own raise
+ * (+7,400 B, written against 414,660 B) is stacked on it, giving
+ * 424,683 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 417_283;
+export const APP_BUDGET_BYTES = 424_683;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

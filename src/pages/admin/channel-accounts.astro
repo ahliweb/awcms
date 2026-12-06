@@ -18,7 +18,15 @@
  * for every provider, and nothing verifies a token, device or bot account. A
  * button that leads to a permanently `pending` row would mislead. The provider
  * table says "unsupported on this deployment, requires approval" instead. The
- * connect wizard is the recorded follow-up of #1154.
+ * connect wizard is the recorded follow-up of #1154 (it waits for #1473).
+ *
+ * What it DOES offer, to a caller whose permission allows it, is registering a
+ * token or device account (`accounts.create`, for example a StarSender device):
+ * a method that carries its own credential, so it needs no provider sign-in.
+ * Registering only records the account as `pending` and enters no credential;
+ * the redirect lands on the account's own page, where the credential form is
+ * write-only. OAuth methods and child kinds (a WABA phone number) are not
+ * offered: they need an authorisation or a parent that cannot be picked here.
  *
  * ## It shows exactly what the API shows
  *
@@ -61,6 +69,7 @@ import {
   maskExternalId,
   providerAvailability
 } from "../../lib/ui/channel-accounts-screen";
+import { registrationChoices } from "../../lib/ui/channel-accounts-write";
 import {
   DATA_PAGE_SIZES,
   DEFAULT_DATA_PAGE_SIZE,
@@ -111,6 +120,17 @@ const READ_GUARD = {
   action: "read"
 } as const;
 
+/**
+ * Issue #1154 — registering a token or device account. A literal for the
+ * coverage gate; the page-contract test holds it equal to
+ * `CHANNEL_ACCOUNTS_GUARDS.connect` and to the endpoint that enforces it.
+ */
+const CONNECT_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "accounts",
+  action: "create"
+} as const;
+
 // ---- Data-page state (ADR-0149) ------------------------------------------
 const PATH = "/admin/channel-accounts";
 const SPEC: DataPageSpec = {
@@ -143,12 +163,13 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: READ_GUARD,
-  load: async ({ tx, auth }) => {
+  load: async ({ tx, auth, can }) => {
     // The deployment switch is checked AFTER authorization, as the API does,
     // so an unauthorised caller learns nothing about it.
     if (!isChannelAccountsEnabled()) {
       return {
         enabled: false as const,
+        canRegister: false,
         accounts: [] as AccountView[],
         moreAccounts: false,
         connections: [] as ConnectionView[],
@@ -243,8 +264,13 @@ const screen = await loadAdminScreen({
         (accountsPerConnection[binding.connectionId] ?? 0) + 1;
     }
 
+    // The registration form is offered when the chokepoint allows the key (a
+    // deny policy hides the form instead of failing on submit).
+    const canRegister = await can({ ...CONNECT_GUARD });
+
     return {
       enabled: true as const,
+      canRegister,
       accounts,
       moreAccounts,
       connections,
@@ -323,6 +349,11 @@ const summary = filtered
     )
   : undefined;
 
+const canRegister = data?.canRegister ?? false;
+const choices = registrationChoices().map((choice) => ({
+  ...choice,
+  label: `${channelProviderLabel(t, choice.provider)} — ${channelAccountKindLabel(t, choice.accountKind)} (${channelAuthModeLabel(t, choice.authMode)})`
+}));
 const registrableProviders = Object.entries(PROVIDER_MATRIX).filter(
   ([, row]) => row.registrable
 );
@@ -552,6 +583,104 @@ function scopeText(scope: { type: string; id: string } | null): string {
         />
       </section>
 
+      {canRegister && choices.length > 0 && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="channel-register-title"
+          id="channel-register"
+        >
+          <h2 class="admin-section-title" id="channel-register-title">
+            {t("Register a token or device account")}
+          </h2>
+          <p class="page-description">
+            {t(
+              "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
+            )}
+          </p>
+          <p
+            id="channel-register-error"
+            class="admin-create-error"
+            role="alert"
+            tabindex="-1"
+            hidden
+          ></p>
+          <form
+            id="channel-register-form"
+            class="admin-form"
+            autocomplete="off"
+            novalidate
+          >
+            <div class="admin-field">
+              <label for="channel-register-combo">{t("Account type")}</label>
+              <select id="channel-register-combo" required>
+                <option value="">{t("Choose an account type")}</option>
+                {choices.map((choice) => (
+                  <option value={choice.value}>{choice.label}</option>
+                ))}
+              </select>
+            </div>
+            <div class="admin-field">
+              <label for="channel-register-external">{t("Identity")}</label>
+              <input
+                id="channel-register-external"
+                type="text"
+                maxlength="256"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                required
+                aria-describedby="channel-register-external-hint"
+              />
+              <p class="admin-field-hint" id="channel-register-external-hint">
+                {t(
+                  "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+                )}
+              </p>
+            </div>
+            <div class="admin-field">
+              <label for="channel-register-name">{t("Display name")}</label>
+              <input
+                id="channel-register-name"
+                type="text"
+                maxlength="200"
+                autocomplete="off"
+                required
+              />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">
+                {t("Register account")}
+              </button>
+            </div>
+          </form>
+          <div
+            id="channel-register-i18n"
+            hidden
+            data-busy={t("Please wait…")}
+            data-not-found={t(
+              "That account or authorisation no longer exists, or you cannot act on it."
+            )}
+            data-forbidden={t("You do not have permission to do that.")}
+            data-conflict={t(
+              "That was already done, or the request conflicts with an earlier one. Reload the page."
+            )}
+            data-invalid={t("Check the values you entered and try again.")}
+            data-choose-type={t("Choose an account type first.")}
+            data-fields-required={t("Enter the identity and a display name.")}
+            data-already-registered={t(
+              "This external account is already registered."
+            )}
+            data-external-id-invalid={t(
+              "That identity is not in the form this account type uses."
+            )}
+            data-shape-refused={t(
+              "This account type cannot be registered like that."
+            )}
+            data-failed={t("Could not register the account. Please try again.")}
+          ></div>
+        </section>
+      )}
+
       <section
         class="admin-section fade-in-up"
         aria-labelledby="channel-connections-title"
@@ -730,3 +859,14 @@ function scopeText(scope: { type: string; id: string } | null): string {
     </>
   )}
 </AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>` at build time). The
+  // import forces Astro to emit this EXTERNAL, where the app's
+  // `default-src 'self'` CSP allows it: an import-free script would inline and
+  // be blocked.
+  import { mountRegistration } from "../../lib/ui/channel-accounts-write-client";
+
+  // Issue #1154 — the registration form (rendered only for a caller who may).
+  mountRegistration();
+</script>
