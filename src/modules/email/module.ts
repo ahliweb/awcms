@@ -247,6 +247,23 @@ export const emailModule = defineModule({
       action: "approve",
       description:
         "Confirm a quarantined bounce or unsubscribe into the suppression list, or dismiss it (high-risk, audited at warning)"
+    },
+    {
+      // Issue #1597, ADR-0178: the realtime topic `email.delivery.progress`
+      // (REST snapshot + SSE stream), seeded by `sql/590`. Separate from
+      // `message.read` so live progress can be granted without the message
+      // list: it carries counts and message ids with their status, nothing else.
+      activityCode: "progress",
+      action: "read",
+      description:
+        "Watch the tenant's email delivery progress live (counts per status and message ids with their status; never a recipient address, a subject, a template variable, a sender, a business scope, a provider message id or an error text)"
+    }
+  ],
+  screensPending: [
+    {
+      permission: "email.progress.read",
+      reason:
+        "the live email.delivery.progress topic is enforced by GET /api/v1/email/progress and its stream; no screen consumes it yet (Issue #1597, ADR-0178)"
     }
   ],
   events: {

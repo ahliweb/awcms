@@ -33,6 +33,8 @@
  *   (Issue #1164, ADR-0160) gave it a durable row to project.
  * - **Telegram delivery** (`telegram_delivery.progress.read`): admitted by
  *   ADR-0178 (one topic per channel), Issue #1597, over `awcms_telegram_messages`.
+ * - **Email delivery** (`email.progress.read`): admitted by ADR-0178 (one topic
+ *   per channel), Issue #1597, over `awcms_email_messages`.
  */
 export type RealtimeTopicEntry = {
   /** Code-defined name carried in the envelope and as the `topic` metric label. */
@@ -49,6 +51,7 @@ export const WHATSAPP_SENDER_PROGRESS_TOPIC = "whatsapp.sender.progress";
 export const INBOX_STATUS_PROGRESS_TOPIC = "inbox.status.progress";
 export const PUSH_DELIVERY_PROGRESS_TOPIC = "push.delivery.progress";
 export const TELEGRAM_DELIVERY_PROGRESS_TOPIC = "telegram.delivery.progress";
+export const EMAIL_DELIVERY_PROGRESS_TOPIC = "email.delivery.progress";
 
 export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
   {
@@ -78,5 +81,12 @@ export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
     permission: { activityCode: "progress", action: "read" },
     streamPath: "/api/v1/telegram/progress/stream",
     snapshotPath: "/api/v1/telegram/progress"
+  },
+  {
+    topic: EMAIL_DELIVERY_PROGRESS_TOPIC,
+    moduleKey: "email",
+    permission: { activityCode: "progress", action: "read" },
+    streamPath: "/api/v1/email/progress/stream",
+    snapshotPath: "/api/v1/email/progress"
   }
 ];

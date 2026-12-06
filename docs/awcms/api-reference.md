@@ -4335,6 +4335,56 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 | 404    | Resource not found.                      | [`ApiError`](#standard-error-envelope) |
 | 409    | The message is past a cancellable state. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/email/progress` — Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
+
+- **operationId**: `getEmailDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. Counts of email messages per status (`queued`, `sending`, `sent`, `failed`, `retry_wait`, `cancelled`, `suppressed`) over the messages CREATED in the last `countWindowDays` (7) days; the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a recipient address (raw, masked or hashed), a subject, a template key or variable, a sender, a business scope, a provider name or message id or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `email.progress.read`, separate from `email.message.read`. The queue belongs to the tenant and there is no row filter (a message may carry a business scope, which `email.message.read` does not confine either): a holder sees the whole tenant's queue as counts, ids and statuses, and nothing of another tenant's.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The progress snapshot.      | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/email/progress/stream` — Server-Sent Events stream of the tenant's email delivery progress, re-authorized every tick
+
+- **operationId**: `streamEmailDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. `text/event-stream` from the existing Bun process; there is no WebSocket. A projection of committed `awcms_email_messages` rows: a frame never causes a send, an enqueue or a status change. There is no other email stream; this one names WHICH messages changed, under its own permission.
+
+**Opening.** A present `Origin` that is not the site's own origin, or `Sec-Fetch-Site: cross-site`, or `Sec-Fetch-Mode: navigate`, is refused with `403 ORIGIN_REFUSED` before any work. The caller needs `email.progress.read`; otherwise `401`/`403`. Over the per-actor, per-tenant or per-instance cap the answer is `429 STREAM_CAPACITY_REACHED` with `Retry-After`, never a queued stream. A client resumes by sending the last event id back as `Last-Event-ID` (`EventSource` does this by itself).
+
+**Events.** Every data event carries `id: <cursor>` (a database keyset position). `progress` carries a `EmailDeliveryProgressFrame`: the current counts (coalesced, latest value per tick) and the messages that changed since the previous cursor, at most 50; a tick with nothing new writes a heartbeat comment instead. `snapshot-required` means re-fetch `GET /api/v1/email/progress`: the `Last-Event-ID` was malformed, foreign or purged, or more than 50 messages changed at once. Terminal: `authorization-revoked` (do NOT reconnect; the `email.progress.read` permission or the session ended; audited). Other terminal events: `stream-error` (the database refused; back off with jitter), `slow-consumer` (the client fell behind and was evicted) and `stream-expired` (the 10-minute lifetime ended; reconnect with the cursor). Re-authorized every 5 s, which is also the revocation latency.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                    |
+| ------------------ | ------ | -------- | ------ | -------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                |
+| `Last-Event-ID`    | header | no       | string | The cursor of the last event received, sent back on reconnect. |
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The event stream.                                                                   | string                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | A connection cap is reached; retry after `Retry-After` seconds or use the snapshot. | [`ApiError`](#standard-error-envelope) |
+| 503    | The database refused the opening transaction; retry later.                          | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/email/provider-events` — The quarantine of provider-reported, unauthenticated Mailketing events.
 
 - **operationId**: `emailListProviderEvents`
