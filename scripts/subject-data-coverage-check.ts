@@ -56,7 +56,7 @@
 
 import { listModules } from "../src/modules";
 import { loadMigrations } from "./lib/migrations";
-import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { fileExists, moduleOwnsTable } from "./lib/module-exemption-facts";
 import { validateModuleExemptions } from "./lib/module-exemptions";
 import { deriveTableRlsStates } from "./lib/table-rls-states";
 
@@ -401,7 +401,7 @@ export function collectNoSubjectData(tables: readonly string[]): {
       tables: new Set(tables),
       centralNoSubject: new Set(NO_SUBJECT_DATA.map((entry) => entry.table)),
       centralSubjectLedger: new Set(TABLES_PREDATING_THE_SUBJECT_RULE),
-      moduleMentionsTable,
+      moduleOwnsTable,
       fileExists
     },
     "noSubjectData"

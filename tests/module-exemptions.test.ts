@@ -21,7 +21,7 @@ import {
 } from "../scripts/data-lifecycle-table-coverage-check";
 import {
   fileExists,
-  moduleMentionsTable
+  moduleOwnsTable
 } from "../scripts/lib/module-exemption-facts";
 import {
   validateModuleExemptions,
@@ -47,7 +47,7 @@ const ceiling = (over: Partial<ExemptionCeiling> = {}): ExemptionCeiling => ({
   centralNoSubject: new Set(["awcms_central_n"]),
   centralSubjectLedger: new Set(["awcms_old_n"]),
   centralGrantReaderFiles: new Set([`${DIR}central.ts`]),
-  moduleMentionsTable: (key, table) =>
+  moduleOwnsTable: (key, table) =>
     key === "demo_mod" && table.startsWith("awcms_demo_"),
   fileExists: (file) => file.startsWith(DIR),
   ...over
@@ -370,9 +370,9 @@ describe("the real registry", () => {
   });
 
   test("the real facts: ownership is a whole identifier, files must exist", () => {
-    expect(moduleMentionsTable("crm_leads", "awcms_crm_pipelines")).toBe(true);
-    expect(moduleMentionsTable("crm_leads", "awcms_crm_lead")).toBe(false);
-    expect(moduleMentionsTable("crm_leads", "awcms_media_assets")).toBe(false);
+    expect(moduleOwnsTable("crm_leads", "awcms_crm_pipelines")).toBe(true);
+    expect(moduleOwnsTable("crm_leads", "awcms_crm_lead")).toBe(false);
+    expect(moduleOwnsTable("crm_leads", "awcms_media_assets")).toBe(false);
     expect(fileExists("src/modules/crm-leads/module.ts")).toBe(true);
     expect(fileExists("src/modules/crm-leads/nope.ts")).toBe(false);
     expect(fileExists("src/modules/crm-leads")).toBe(false);
