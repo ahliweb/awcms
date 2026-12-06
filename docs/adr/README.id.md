@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6ba0c700cc4cb38cdb8367adbf78f4bbb2fe06ead47ba55a30b63d4b5e058091 -->
+<!-- i18n-source-hash: sha256:bf738cf4b56f5bfb76f1bf29765c53678e2bc86819e65029b86646bb5f8911bb -->
 
 # Architecture Decision Records (ADR)
 
