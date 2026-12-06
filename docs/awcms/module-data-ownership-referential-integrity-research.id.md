@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](module-data-ownership-referential-integrity-research.md)
 
-<!-- i18n-source-hash: sha256:1c3fe273f9e2ad9b819becf08b71ff1ace9c6d9aad414342d864e48c10dd3527 -->
+<!-- i18n-source-hash: sha256:7999d1da32f07f5c74613d83b5b6228f4dfedc265f94ebb5258c77b48b01c6cf -->
 
 # Kepemilikan data modul dan integritas referensial aman-tenant — matriks bukti dan usulan gap
 
-- Version: 0.1.0
-- Date: 2026-12-01
+- Version: 0.2.0
+- Date: 2026-12-06
 - Status: riset USULAN, sebelum Gerbang 9 (langkah siklus hidup 1-9 sebagaimana berlaku). Tidak menggantikan ADR mana pun, tidak mengubah kode, migrasi, grant, atau policy, dan tidak mengizinkan implementasi. ADR-0013 bagian 6 tetap berlaku. Gerbang 9 dan Gerbang 15 tetap berlaku.
 - Issue: #1544 (hanya riset). Tetangga yang tetap terpisah: #1534, #1535, #1536. Rujukan terkait: [riset kesesuaian arsitektur modular](modular-architecture-fitness-research.id.md) bagian 3 (lingkup audit yang dijalankan dokumen ini).
 - Evidence snapshot: `main` pada commit `f5ccee96585a` (2026-12-01). Fakta tentang objek SQL diukur pada **PostgreSQL 18.7 lokal sekali-pakai** yang dimigrasi dari snapshot itu dengan `bun run db:migrate` (299 migrasi diterapkan), hanya query katalog baca-saja. Fakta tentang kode adalah pembacaan statis. Database sekali-pakai dihapus sesudahnya; tanpa data nyata, tanpa sistem terdeploy.
@@ -162,10 +162,16 @@ Tidak satu pun dijalankan di repositori ini. Semua tes terencana berjalan sebaga
 
 ## 8. Butir terbuka untuk pemilik
 
-1. Tentukan urutan G1.
-2. Apakah gerbang berbasis katalog (G4) dapat diterima dari sisi waktu CI, atau sebaiknya mem-parse teks migrasi?
-3. Siapa pemilik masing-masing dari 17 tabel di bagian 3.2?
-4. Apakah cascade-ke-tenant OMES disengaja (G7)?
+Diputuskan pemilik pada 2026-12-06 (dialog tercatat di #1747 dan #1544); diimplementasikan oleh #1747:
+
+1. Urutan G1: gerbang katalog didahulukan (lihat di bawah).
+2. Gerbang berbasis katalog diterima: ia membaca `pg_class` dan `pg_constraint` pada database termigrasi, bukan teks migrasi. Biayanya sekitar 6 detik sebagai satu berkas integrasi (`tests/integration/tenant-fk-catalogue.integration.test.ts`, ikut di-shard bersama `tests/integration/`) ditambah satu berkas unit tanpa database.
+3. Kepemilikan 17 tabel di bagian 3.2 dideklarasikan per modul di `scripts/lib/table-ownership-registry.ts` (kini seluruh 286 tabel terdaftar, tiap pemilik adalah kunci modul; komentar mencatat alasannya bila tak ada penulis literal yang membuktikannya).
+4. Cascade OMES ke tenant disengaja: 16 key `omes_control` ke `awcms_tenants` menjadi entri beralasan di `CASCADE_EXCEPTIONS` (`scripts/lib/tenant-fk-catalogue.ts`). Cascade tenant ke-17, `awcms_abac_policy_versions.tenant_id`, juga tercatat di sana tetapi tidak tercakup keputusan itu; ia tetap butir terbuka di #1747. Urutan offboarding tenant (G7) tetap ditunda.
+
+### Gerbang G1 sebagaimana dibangun (#1747)
+
+`findCatalogueProblems` (di `scripts/lib/tenant-fk-catalogue.ts`) gagal bila: ada tabel tanpa pemilik atau entri registry untuk tabel yang sudah tiada; pemilik bukan kunci modul; pemilik di registry bertentangan dengan modul yang menulis tabel itu secara literal; ada foreign key antara dua tabel ber-tenant yang tidak memasangkan `tenant_id` di kedua sisi dan tidak ada di ledger #1640; ada foreign key yang pasangan pemilik-child ke pemilik-parent-nya tidak ada di `CROSS_OWNER_FK_PAIRS` (37 pasangan saat ini); ada `ON DELETE CASCADE` lintas pemilik tanpa entri `CASCADE_EXCEPTIONS` beralasan; dan entri basi mana pun di daftar-daftar itu. Dua mutasi tes integrasi yang penting (tabel baru tak terdaftar dengan key kolom-tunggal; key komposit atau cascade baru ke pemilik lain) menjalankan DDL nyata di dalam transaksi yang selalu di-rollback.
 
 ## 9. Register sumber dan lisensi
 
@@ -189,3 +195,7 @@ Tidak ada perangkat lunak, model, atau dataset yang diadmisi; tidak ada yang per
 ### 2026-12-01 - v0.1.0
 
 - Matriks bukti awal (279 tabel, 677 foreign key pada `f5ccee96585a`), klasifikasi foreign key, usulan gap G1-G8, dan rencana tes T01-T14 untuk #1544.
+
+### 2026-12-06 - v0.2.0
+
+- Bagian 8 dijawab pemilik (#1747, #1544) dan diimplementasikan: gerbang katalog G1, registry kepemilikan untuk semua tabel termasuk 17 tabel tanpa penulis literal, dan pengecualian cascade OMES. Matriks di atas tetap bukti pada `f5ccee96585a`.

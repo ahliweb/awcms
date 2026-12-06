@@ -66,7 +66,8 @@ const SOURCE_GLOBS = ["src/**/*.ts", "src/**/*.astro", "scripts/**/*.ts"];
  */
 export const INFRASTRUCTURE_OWNER = "(src/lib infrastructure)";
 const INFRASTRUCTURE = INFRASTRUCTURE_OWNER;
-const TOOLING = "(scripts tooling)";
+export const TOOLING_OWNER = "(scripts tooling)";
+const TOOLING = TOOLING_OWNER;
 const UNCLAIMED_ROUTE = "(unclaimed route)";
 
 export type TableWriter = {
