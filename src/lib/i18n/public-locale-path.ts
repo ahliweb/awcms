@@ -42,7 +42,12 @@
  * the point — the failure mode this ADR exists to prevent is silent, and a
  * silent failure needs a loud gate.
  */
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from "./locales";
+import {
+  DEFAULT_LOCALE,
+  SUPPORTED_LOCALES,
+  isSupportedLocale,
+  type Locale
+} from "./locales";
 
 /**
  * The path patterns that must carry a locale prefix, matched against the
@@ -151,6 +156,31 @@ export function requiresPublicLocalePrefix(pathname: string): boolean {
   }
 
   return LOCALE_PREFIXED_PATH_PATTERNS.some((pattern) => pattern.test(bare));
+}
+
+/**
+ * Points a stored/derived public link straight at its locale-prefixed URL
+ * (issue #1713), saving the reader the ADR-0098 `307` hop.
+ *
+ * This is a LINK builder only. It does not touch canonical, `hreflang`, the
+ * sitemap, feeds or cache headers — those already name the prefixed URL through
+ * `withPublicLocalePrefix`, and the bare path keeps answering `307`, so a link
+ * that was stored before this existed still works.
+ *
+ * It reuses `carryLocaleThroughRedirect` (same-origin path, prefixed surfaces
+ * only, query/fragment kept) rather than a second builder. Fail-safe in both
+ * directions: a path that is not a locale-prefixed surface
+ * (`/blog/{tenant}/search`, `feed.xml`, an uploaded file) is returned untouched,
+ * and so is any link whose locale is absent or unsupported — the redirect then
+ * decides, exactly as before. A query string or fragment is preserved.
+ */
+export function localizePublicLink(
+  link: string,
+  locale: string | null | undefined
+): string {
+  return isSupportedLocale(locale)
+    ? carryLocaleThroughRedirect(link, locale)
+    : link;
 }
 
 export type PublicLocaleRoute =
