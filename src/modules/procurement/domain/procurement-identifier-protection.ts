@@ -28,6 +28,7 @@ import {
 } from "../../../lib/security/field-encryption";
 import {
   combineIdentifierRings,
+  foreignIdentifierRings,
   type IdentifierRingsResult
 } from "../../../lib/security/identifier-protection";
 import type { SupplierIdentifierType } from "./procurement-types";
@@ -70,7 +71,7 @@ export function resolveProcurementIdentifierHashRingUnchecked(
   );
 }
 
-/** Both rings, checked: each must parse and they must share no key. */
+/** Both rings, checked: each must parse and they must share no key, with each other or with the other dataset's pair. */
 export function resolveProcurementIdentifierRings(
   env: NodeJS.ProcessEnv = process.env
 ): IdentifierRingsResult {
@@ -78,6 +79,7 @@ export function resolveProcurementIdentifierRings(
     resolveProcurementIdentifierEncryptionRingUnchecked(env),
     resolveProcurementIdentifierHashRingUnchecked(env),
     "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
-    "PROCUREMENT_IDENTIFIER_HASH_KEYS"
+    "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+    foreignIdentifierRings("procurement", env)
   );
 }

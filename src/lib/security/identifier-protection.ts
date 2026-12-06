@@ -24,14 +24,18 @@
  *   without it, and the keyed hash and the legacy hash of one value collide on
  *   neither unique index, see ADR-0182 Risks).
  *
- * Nothing here reads the environment: each dataset's config file spells its own
- * variable names (the env-coverage scanner finds a variable by that spelling).
- * No function here returns, logs or throws a value, a key or a ciphertext.
+ * Each dataset's config file spells its own variable names (the env-coverage
+ * scanner finds a variable by that spelling). The one thing read here is the
+ * OTHER dataset's two rings, and only to refuse a key shared with them
+ * ({@link foreignIdentifierRings}). No function here returns, logs or throws a
+ * value, a key or a ciphertext.
  */
 import {
   encryptField,
   keyedHashCandidates,
   keyedHashPrimary,
+  resolveKeyRing,
+  STRICT_KEY_RING_OPTIONS,
   type KeyRing,
   type KeyRingResult
 } from "./field-encryption";
@@ -56,17 +60,81 @@ export function identifierRingsShareAKey(
   );
 }
 
+/** A ring of ANOTHER dataset or module that this dataset's rings must not share a key with. */
+export type ForeignRing = { name: string; ring: KeyRingResult };
+
 /**
- * Both rings of a dataset, checked: each must parse and they must share no
- * key. Every code path that encrypts or hashes an identifier goes through this,
- * so a deployment started without `config:validate` still refuses overlapping
- * rings at runtime.
+ * The OTHER identifier dataset's two rings, as the environment spells them, for
+ * {@link combineIdentifierRings}'s cross-dataset check (ADR-0182: a key shared
+ * between profile_identity and procurement would let one leaked key open both
+ * datasets). An unset or unparseable foreign ring is simply not a key to
+ * compare against, so a deployment that configured only one dataset still runs.
+ */
+export function foreignIdentifierRings(
+  own: "profile_identity" | "procurement",
+  env: NodeJS.ProcessEnv = process.env
+): ForeignRing[] {
+  return own === "profile_identity"
+    ? [
+        {
+          name: "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+          ring: resolveKeyRing(
+            "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+            {
+              PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS:
+                env.PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS
+            },
+            STRICT_KEY_RING_OPTIONS
+          )
+        },
+        {
+          name: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+          ring: resolveKeyRing(
+            "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+            {
+              PROCUREMENT_IDENTIFIER_HASH_KEYS:
+                env.PROCUREMENT_IDENTIFIER_HASH_KEYS
+            },
+            STRICT_KEY_RING_OPTIONS
+          )
+        }
+      ]
+    : [
+        {
+          name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+          ring: resolveKeyRing(
+            "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+            {
+              PROFILE_IDENTIFIER_ENCRYPTION_KEYS:
+                env.PROFILE_IDENTIFIER_ENCRYPTION_KEYS
+            },
+            STRICT_KEY_RING_OPTIONS
+          )
+        },
+        {
+          name: "PROFILE_IDENTIFIER_HASH_KEYS",
+          ring: resolveKeyRing(
+            "PROFILE_IDENTIFIER_HASH_KEYS",
+            { PROFILE_IDENTIFIER_HASH_KEYS: env.PROFILE_IDENTIFIER_HASH_KEYS },
+            STRICT_KEY_RING_OPTIONS
+          )
+        }
+      ];
+}
+
+/**
+ * Both rings of a dataset, checked: each must parse, they must share no key
+ * with each other, and neither may share a key with a `foreign` ring (the other
+ * dataset's pair). Every code path that encrypts or hashes an identifier goes
+ * through this, so a deployment started without `config:validate` still refuses
+ * overlapping rings at runtime, within a pair and across datasets.
  */
 export function combineIdentifierRings(
   encryption: KeyRingResult,
   hash: KeyRingResult,
   encryptionName: string,
-  hashName: string
+  hashName: string,
+  foreign: readonly ForeignRing[] = []
 ): IdentifierRingsResult {
   if (!encryption.ok) return { ok: false, reason: encryption.reason };
   if (!hash.ok) return { ok: false, reason: hash.reason };
@@ -76,6 +144,20 @@ export function combineIdentifierRings(
       ok: false,
       reason: `${encryptionName} and ${hashName} must not share a key.`
     };
+  }
+
+  for (const [ownName, own] of [
+    [encryptionName, encryption],
+    [hashName, hash]
+  ] as const) {
+    for (const other of foreign) {
+      if (identifierRingsShareAKey(own, other.ring)) {
+        return {
+          ok: false,
+          reason: `${ownName} and ${other.name} must not share a key.`
+        };
+      }
+    }
   }
 
   return { ok: true, rings: { encryption, hash } };

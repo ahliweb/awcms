@@ -31,6 +31,7 @@ import {
 } from "../../../lib/security/field-encryption";
 import {
   combineIdentifierRings,
+  foreignIdentifierRings,
   type IdentifierRingsResult
 } from "../../../lib/security/identifier-protection";
 import type { IdentifierType } from "./identifier";
@@ -80,7 +81,7 @@ export function resolveProfileIdentifierHashRingUnchecked(
   );
 }
 
-/** Both rings, checked: each must parse and they must share no key. */
+/** Both rings, checked: each must parse and they must share no key, with each other or with the other dataset's pair. */
 export function resolveProfileIdentifierRings(
   env: NodeJS.ProcessEnv = process.env
 ): IdentifierRingsResult {
@@ -88,6 +89,7 @@ export function resolveProfileIdentifierRings(
     resolveProfileIdentifierEncryptionRingUnchecked(env),
     resolveProfileIdentifierHashRingUnchecked(env),
     "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
-    "PROFILE_IDENTIFIER_HASH_KEYS"
+    "PROFILE_IDENTIFIER_HASH_KEYS",
+    foreignIdentifierRings("profile_identity", env)
   );
 }

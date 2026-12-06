@@ -559,3 +559,68 @@ describe("the value length is a 400 from validation, not a database error (audit
     expect(valueEncrypted.length).toBeLessThan(1024);
   });
 });
+
+describe("rings of two datasets never share a key at runtime (audit LOW-2)", () => {
+  const sharedKey = key();
+  const env = (over: Record<string, string>) =>
+    ({ ...RINGS_ENV, ...over }) as NodeJS.ProcessEnv;
+
+  test("the two datasets' rings are accepted when all four are distinct", () => {
+    expect(resolveProfileIdentifierRings(env({})).ok).toBe(true);
+    expect(resolveProcurementIdentifierRings(env({})).ok).toBe(true);
+  });
+
+  test("every cross-dataset pairing of one shared key is refused, from BOTH sides", () => {
+    const pairs: [string, string][] = [
+      [
+        "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+        "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS"
+      ],
+      [
+        "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+        "PROCUREMENT_IDENTIFIER_HASH_KEYS"
+      ],
+      [
+        "PROFILE_IDENTIFIER_HASH_KEYS",
+        "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS"
+      ],
+      ["PROFILE_IDENTIFIER_HASH_KEYS", "PROCUREMENT_IDENTIFIER_HASH_KEYS"]
+    ];
+
+    for (const [profileName, procurementName] of pairs) {
+      const shared = env({
+        [profileName]: `p1:${sharedKey}`,
+        [procurementName]: `q1:${sharedKey}`
+      });
+
+      for (const result of [
+        resolveProfileIdentifierRings(shared),
+        resolveProcurementIdentifierRings(shared)
+      ]) {
+        expect(result.ok, `${profileName} / ${procurementName}`).toBe(false);
+        expect(JSON.stringify(result)).not.toContain(sharedKey);
+      }
+    }
+  });
+
+  test("sharing a key in a NON-active position of a ring (a rotation leftover) is refused too", () => {
+    const shared = env({
+      PROCUREMENT_IDENTIFIER_HASH_KEYS: `h2:${key()},h1:${sharedKey}`,
+      PROFILE_IDENTIFIER_ENCRYPTION_KEYS: `k2:${key()},k1:${sharedKey}`
+    });
+
+    expect(resolveProfileIdentifierRings(shared).ok).toBe(false);
+    expect(resolveProcurementIdentifierRings(shared).ok).toBe(false);
+  });
+
+  test("a deployment that configured only ONE dataset still resolves it", () => {
+    const only = {
+      PROFILE_IDENTIFIER_ENCRYPTION_KEYS:
+        RINGS_ENV.PROFILE_IDENTIFIER_ENCRYPTION_KEYS,
+      PROFILE_IDENTIFIER_HASH_KEYS: RINGS_ENV.PROFILE_IDENTIFIER_HASH_KEYS
+    } as NodeJS.ProcessEnv;
+
+    expect(resolveProfileIdentifierRings(only).ok).toBe(true);
+    expect(resolveProcurementIdentifierRings(only).ok).toBe(false);
+  });
+});
