@@ -52,6 +52,7 @@ import {
 } from "./lib/schema-create-and-tenant-policy-readiness";
 import { findViewRlsBypass } from "./lib/view-rls-bypass-readiness";
 import {
+  CHANNEL_ACCOUNTS_ACCESS_GUARDS,
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
@@ -11085,7 +11086,7 @@ export async function checkChannelAccountsAccessGuards(): Promise<SecurityCheckR
           name,
           severity,
           status: "pass",
-          evidence: `access_mode defaults to the closed mode behind its CHECK and the four guard triggers (identity and scope, owned switch, last-owner demotion, orphan audit) equal their reviewed bodies${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot seed a throwaway tenant), so only the exact pins stood" : ", and a rolled-back probe confirmed what they refuse and what they allow"}.`
+          evidence: `access_mode defaults to the closed mode behind its CHECK and the ${CHANNEL_ACCOUNTS_ACCESS_GUARDS.length} guard triggers (identity and scope, owned switch, claim basis, publish authorisation, last-owner demotion, orphan audit) equal their reviewed bodies${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot seed a throwaway tenant), so only the exact pins stood" : ", and a rolled-back probe confirmed what they refuse and what they allow"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
