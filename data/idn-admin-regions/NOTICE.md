@@ -5,13 +5,14 @@ They are not AWCMS code and are not covered by the AWCMS licence.
 
 ## Upstream
 
-| Field      | Value                                                                 |
-| ---------- | --------------------------------------------------------------------- |
-| Project    | `cahyadsn/wilayah` — <https://github.com/cahyadsn/wilayah>            |
-| Source dir | <https://github.com/cahyadsn/wilayah/tree/master/db>                  |
-| Licence    | MIT — full text in `upstream/cahyadsn-wilayah/LICENSE`                |
-| Commit     | `cae306278e5be616c83ba2d8096b00767f45b5fe` (branch `master`)          |
-| Copyright  | © 2025 cahya dsn (see the upstream LICENSE file for the exact notice) |
+| Field       | Value                                                                  |
+| ----------- | ---------------------------------------------------------------------- |
+| Project     | `cahyadsn/wilayah` — <https://github.com/cahyadsn/wilayah>             |
+| Source dir  | <https://github.com/cahyadsn/wilayah/tree/master/db>                   |
+| Licence     | MIT — full text in `upstream/cahyadsn-wilayah/LICENSE`                 |
+| Commit      | `cae306278e5be616c83ba2d8096b00767f45b5fe` (branch `master`)           |
+| Island file | `db/wilayah_pulau.sql` from `a84e332c9c55843a61752f4effa5fa84ce73a9ce` |
+| Copyright   | © 2025 cahya dsn (see the upstream LICENSE file for the exact notice)  |
 
 The upstream project describes its own data as:
 

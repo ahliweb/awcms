@@ -31,12 +31,13 @@
     },
     {
       "path": "upstream/cahyadsn-wilayah/db/wilayah_pulau.sql",
-      "sha256": "6bebd693d96f7b55cf887392921d8a663b8f74fd5450883d64003a2f04c0c6a2",
-      "bytes": 1251530,
+      "sha256": "27c55e91c6f78a051874dcbdf0b04d211957df7dc1a9f0ea2ceb97ce4b0ef8ba",
+      "bytes": 1260854,
       "role": "raw-upstream-sql",
       "importedBy": null,
       "decreeReference": "Kepmendagri No 300.2.2-2430 Tahun 2025",
-      "upstreamLastEdit": "2026-06-05 11:13:45"
+      "upstreamCommit": "a84e332c9c55843a61752f4effa5fa84ce73a9ce",
+      "upstreamLastEdit": "2026-10-08 07:33:25"
     },
     {
       "path": "upstream/cahyadsn-wilayah/db/wilayah_penduduk.sql",
@@ -62,6 +63,7 @@
     "decreeReference is recorded PER FILE, read from each file's own header, because upstream does not ship one decree for the whole dataset: db/wilayah.sql (the only file this module imports) cites Kepmendagri 300.2.2-2138/2025 while db/wilayah_pulau.sql cites 300.2.2-2430/2025. db/wilayah_penduduk.sql's header names no decree number at all, so it is null rather than guessed.",
     "importedBy names the module whose code actually reads the file. Only db/wilayah.sql is read today; the other three are vendored from the SAME upstream commit so a future island/population/area feature does not have to guess which version matches the imported hierarchy.",
     "Upstream db/ also contains wilayah_level_1_2.sql (a larger province/regency dataset with coordinates/elevation/timezone/boundaries) and an archive/ folder of superseded prior-year datasets. Neither is vendored; adding one is a deliberate new entry here, never an assumption that it is already present.",
+    "db/wilayah_pulau.sql was refreshed (Issue #1718) from upstream commit a84e332c9c55843a61752f4effa5fa84ce73a9ce (2026-10-08), recorded on that entry as upstreamCommit; the top-level upstream.commit still names the commit the imported db/wilayah.sql was vendored from. At a84e332 upstream's db/wilayah.sql, wilayah_penduduk.sql and wilayah_luas.sql are byte-identical to the vendored copies (sha256 verified), so nothing else changed and the dataset identity of the imported hierarchy is untouched. Kepmendagri 300.2.2-2430/2025 amends 300.2.2-2138/2025 for the island annex of Aceh and Sumatera Utara only (island codes, e.g. 11.10.40081-11.10.40084 under Kabupaten Aceh Singkil); no province, kabupaten, kecamatan or desa code or name changes, which is why the two decree references differ between files without being a mismatch.",
     "This is GLOBAL reference data, not tenant-scoped — see ADR-0046 and src/modules/idn-admin-regions/README.md."
   ]
 }
