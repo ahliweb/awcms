@@ -89,11 +89,13 @@ describe("the public page query cannot serve an unpublished page", () => {
 describe("the route is gated like every other public blog route", () => {
   test("`isLegacyTenantRouteEnabled` is the first statement in the transaction", async () => {
     const route = await source(ROUTE);
-    const transactionStart = route.indexOf("async (tx) => {");
+    const transactionStart = route.indexOf("async (tx, tenant) => {");
 
     expect(transactionStart).toBeGreaterThan(-1);
 
-    const afterOpen = route.slice(transactionStart + "async (tx) => {".length);
+    const afterOpen = route.slice(
+      transactionStart + "async (tx, tenant) => {".length
+    );
     const firstStatement = afterOpen.trim().split("\n")[0] ?? "";
 
     expect(firstStatement).toContain("isLegacyTenantRouteEnabled");

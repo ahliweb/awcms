@@ -403,8 +403,23 @@ so read the shape, not the absolute numbers.
   from 2.1% 5xx (p50 27.8 ms) to 0% (p50 3.3 ms); 450 views/s from 36% to 11% 5xx.
 - **A refused public view is now `503` + `Retry-After`**, not `500`, on the blog
   routes and `/search`.
-- **Still open**: per-view CPU (route matching, the 307 hop, two transactions
-  per view) and running more than one process per node. ADR-0161's 2,000 rps per
+- **Two transactions per view: merged (Issue #1632).** The five HTML view routes
+  (`/blog/{tenant}`, post, category, tag, static page) used to do an autocommit
+  `awcms_tenants` lookup on its own pool checkout, outside the work-class gate and
+  the circuit breaker, and then a second `withTenantOrThrow` transaction.
+  `withTenantByCodeOrThrow` now makes the lookup the first statement of the one
+  transaction and binds `app.current_tenant_id` in that same statement, so the
+  context `fn` runs under is identical. Unknown and inactive tenants stay one
+  generic 404. The effect is measured with the harness, not here: see
+  `docs/awcms/load-testing.md` "Comparing two runs".
+- **The locale 307 is by design, not removed.** It happens only for a BARE
+  locale-prefixed-surface URL (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...);
+  our own in-page links, canonical, hreflang, sitemap and feeds already name the
+  prefixed URL, so normal navigation does not pay it. Removing the hop for bare
+  URLs means serving them directly, which is a decision about ADR-0098 (cache key
+  carries the locale in the path), not a performance tweak; it is left to the owner.
+- **Still open**: per-view CPU (route matching, the 307 hop for bare URLs) and
+  running more than one process per node. ADR-0161's 2,000 rps per
   2-vCPU node is not reachable uncached with one thread; it needs the edge cache
   or a second process, which is an architecture decision and is not made here.
 

@@ -1,8 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { getDatabaseClient } from "../../../lib/database/client";
-import { withTenantOrThrow } from "../../../lib/database/tenant-context";
-import { resolvePublicTenantByCode } from "../../../lib/tenant/public-tenant-resolver";
+import { withTenantByCodeOrThrow } from "../../../lib/database/tenant-context";
 import { escapeHtml } from "../../../lib/html/escape";
 import { resolveRequestOrigin } from "../../../lib/http/site-origin";
 import { DEFAULT_LOCALE } from "../../../lib/i18n/locales";
@@ -56,119 +55,120 @@ export const GET: APIRoute = async ({ locals, params, request, url }) => {
 
   try {
     const sql = getDatabaseClient();
-    const tenant = await resolvePublicTenantByCode(sql, tenantCode);
+    // Issue #1632 — tenant lookup and tenant transaction are ONE transaction
+    // (was: an autocommit lookup, then a second `withTenantOrThrow`). An
+    // unknown or inactive tenant is the same generic 404 as before.
+    const outcome = await withTenantByCodeOrThrow(
+      sql,
+      tenantCode,
+      async (tx, tenant) => {
+        if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
+          return notFoundHtmlResponse();
+        }
 
-    if (!tenant) {
-      return notFoundHtmlResponse();
-    }
+        const post = await fetchPublicBlogPostBySlug(tx, tenant.tenantId, slug);
 
-    return await withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
-      if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
-        return notFoundHtmlResponse();
-      }
+        if (!post) {
+          return notFoundHtmlResponse();
+        }
 
-      const post = await fetchPublicBlogPostBySlug(tx, tenant.tenantId, slug);
+        // ADR-0098 — `selfUrl` is the PREFIXED spelling, because it becomes the
+        // canonical URL when the post declares no external one. Leaving it bare
+        // would point every crawler at the alias that answers `307`, and the two
+        // real documents would be indexed as duplicates of a redirect.
+        const urls = buildLocalisedPublicUrls(
+          resolveRequestOrigin(url, request),
+          `/blog/${tenantCode}/${post.slug}`,
+          locals.locale,
+          coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
+        );
+        const blogRootPath = buildLocalisedPublicUrls(
+          resolveRequestOrigin(url, request),
+          `/blog/${tenantCode}`,
+          locals.locale,
+          coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
+        ).basePath;
+        const selfUrl = urls.canonicalUrl;
+        const seoTitle = resolveSeoTitle(post);
+        const metaDescription = resolveMetaDescription(post);
+        const canonicalUrl = resolveCanonicalUrl(post, selfUrl);
 
-      if (!post) {
-        return notFoundHtmlResponse();
-      }
+        // Issue #649 — see `/news/[slug].ts`'s identical comment: one shared
+        // orchestration builds every SEO/social preview metadata value from a
+        // single bulk media resolution, reusing Issue #636's exact
+        // R2-verification primitive rather than re-deriving it.
+        const blogSettings = await fetchBlogSettings(tx, tenant.tenantId);
+        // ADR-0109 — the author's OPT-IN byline. Read through `identity_access`'s
+        // own service (its table), one query, and `null` for the overwhelming
+        // majority of articles, whose author has not set one: those keep the
+        // organisation-level attribution ADR-0102 ships, unchanged.
+        const bylineByAuthor = await fetchPublicBylinesForAuthors(
+          tx,
+          tenant.tenantId,
+          [post.authorTenantUserId]
+        );
+        const authorByline =
+          bylineByAuthor.get(post.authorTenantUserId) ?? null;
+        const seoMetadata = await buildNewsArticleSeoMetadata(
+          tx,
+          tenant.tenantId,
+          mediaLibraryPortAdapter,
+          blogSettings,
+          {
+            post,
+            tenantName: tenant.tenantName,
+            canonicalUrl,
+            seoTitle,
+            metaDescription,
+            authorByline
+          }
+        );
 
-      // ADR-0098 — `selfUrl` is the PREFIXED spelling, because it becomes the
-      // canonical URL when the post declares no external one. Leaving it bare
-      // would point every crawler at the alias that answers `307`, and the two
-      // real documents would be indexed as duplicates of a redirect.
-      const urls = buildLocalisedPublicUrls(
-        resolveRequestOrigin(url, request),
-        `/blog/${tenantCode}/${post.slug}`,
-        locals.locale,
-        coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
-      );
-      const blogRootPath = buildLocalisedPublicUrls(
-        resolveRequestOrigin(url, request),
-        `/blog/${tenantCode}`,
-        locals.locale,
-        coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
-      ).basePath;
-      const selfUrl = urls.canonicalUrl;
-      const seoTitle = resolveSeoTitle(post);
-      const metaDescription = resolveMetaDescription(post);
-      const canonicalUrl = resolveCanonicalUrl(post, selfUrl);
-
-      // Issue #649 — see `/news/[slug].ts`'s identical comment: one shared
-      // orchestration builds every SEO/social preview metadata value from a
-      // single bulk media resolution, reusing Issue #636's exact
-      // R2-verification primitive rather than re-deriving it.
-      const blogSettings = await fetchBlogSettings(tx, tenant.tenantId);
-      // ADR-0109 — the author's OPT-IN byline. Read through `identity_access`'s
-      // own service (its table), one query, and `null` for the overwhelming
-      // majority of articles, whose author has not set one: those keep the
-      // organisation-level attribution ADR-0102 ships, unchanged.
-      const bylineByAuthor = await fetchPublicBylinesForAuthors(
-        tx,
-        tenant.tenantId,
-        [post.authorTenantUserId]
-      );
-      const authorByline = bylineByAuthor.get(post.authorTenantUserId) ?? null;
-      const seoMetadata = await buildNewsArticleSeoMetadata(
-        tx,
-        tenant.tenantId,
-        mediaLibraryPortAdapter,
-        blogSettings,
-        {
+        // Issue #624 — the CANONICAL body (ADR-0100) when it holds something,
+        // the lossy `content_json` projection when it does not. Before this, a
+        // phrase an editor bolded reached the reader plain, because nothing in
+        // production called the Portable Text renderer at all.
+        const renderedContentHtml = renderBlogBodyHtml(
           post,
-          tenantName: tenant.tenantName,
-          canonicalUrl,
-          seoTitle,
-          metaDescription,
-          authorByline
-        }
-      );
+          seoMetadata.resolvedGalleryUrls
+        );
 
-      // Issue #624 — the CANONICAL body (ADR-0100) when it holds something,
-      // the lossy `content_json` projection when it does not. Before this, a
-      // phrase an editor bolded reached the reader plain, because nothing in
-      // production called the Portable Text renderer at all.
-      const renderedContentHtml = renderBlogBodyHtml(
-        post,
-        seoMetadata.resolvedGalleryUrls
-      );
+        // Issue #641 — see `/news/[slug].ts`'s identical comment: pure
+        // render-time internal tag linking, never touching stored content.
+        const contentHtml = await renderContentHtmlWithInternalTagLinks(
+          tx,
+          tenant.tenantId,
+          renderedContentHtml,
+          post.autoInternalTagLinksDisabled,
+          `/blog/${tenantCode}`
+        );
 
-      // Issue #641 — see `/news/[slug].ts`'s identical comment: pure
-      // render-time internal tag linking, never touching stored content.
-      const contentHtml = await renderContentHtmlWithInternalTagLinks(
-        tx,
-        tenant.tenantId,
-        renderedContentHtml,
-        post.autoInternalTagLinksDisabled,
-        `/blog/${tenantCode}`
-      );
+        // Issue #642 — see `/news/[slug].ts`'s identical comment: share
+        // buttons only for this already-gated public/published post, built
+        // from the resolved canonical URL only.
+        const shareButtonsHtml = canonicalUrl
+          ? renderSocialShareButtonsHtml(
+              { canonicalUrl, title: seoTitle, excerpt: metaDescription },
+              resolveBlogShareConfig(),
+              NEWS_SHARE_CLIENT_SCRIPT_SRC
+            )
+          : "";
 
-      // Issue #642 — see `/news/[slug].ts`'s identical comment: share
-      // buttons only for this already-gated public/published post, built
-      // from the resolved canonical URL only.
-      const shareButtonsHtml = canonicalUrl
-        ? renderSocialShareButtonsHtml(
-            { canonicalUrl, title: seoTitle, excerpt: metaDescription },
-            resolveBlogShareConfig(),
-            NEWS_SHARE_CLIENT_SCRIPT_SRC
-          )
-        : "";
+        // Issue #594 — four slots on an article, and the target is THIS article:
+        // `listActiveAdPlacementsForRendering` unions the placements scoped to it
+        // with every global placement for the same slot, so a site-wide banner
+        // still appears here without the editor booking it twice.
+        const ads = await composeAdSlots(
+          tx,
+          tenant.tenantId,
+          ["header_banner", "article_top", "article_middle", "article_bottom"],
+          {
+            target: { targetType: "post", targetId: post.id },
+            placeholderLabel: AD_SLOT_AVAILABLE_LABEL
+          }
+        );
 
-      // Issue #594 — four slots on an article, and the target is THIS article:
-      // `listActiveAdPlacementsForRendering` unions the placements scoped to it
-      // with every global placement for the same slot, so a site-wide banner
-      // still appears here without the editor booking it twice.
-      const ads = await composeAdSlots(
-        tx,
-        tenant.tenantId,
-        ["header_banner", "article_top", "article_middle", "article_bottom"],
-        {
-          target: { targetType: "post", targetId: post.id },
-          placeholderLabel: AD_SLOT_AVAILABLE_LABEL
-        }
-      );
-
-      const bodyHtml = `${ads.get("header_banner") ?? ""}
+        const bodyHtml = `${ads.get("header_banner") ?? ""}
 <article>
   <h1>${escapeHtml(post.title)}</h1>
   ${authorByline ? `<p class="byline">${escapeHtml(authorByline)}</p>` : ""}
@@ -180,46 +180,49 @@ ${shareButtonsHtml}
 ${ads.get("article_bottom") ?? ""}
 <p><a href="${escapeHtml(blogRootPath)}">Back to blog</a></p>`;
 
-      const html = renderPublicPageShell({
-        title: seoTitle,
-        description: metaDescription,
-        canonicalUrl,
-        hreflangAlternates: urls.hreflangAlternates,
-        bodyHtml,
-        locale: post.locale,
-        ogImageUrl: seoMetadata.ogImageUrl,
-        ogImageAlt: seoMetadata.ogImageAlt,
-        ogImageMimeType: seoMetadata.ogImageMimeType,
-        ogImageWidth: seoMetadata.ogImageWidth,
-        ogImageHeight: seoMetadata.ogImageHeight,
-        siteName: tenant.tenantName,
-        ogType: "article",
-        articlePublishedTime: post.publishedAt.toISOString(),
-        articleModifiedTime: post.updatedAt.toISOString(),
-        articleSection: seoMetadata.articleSection,
-        articleTags: seoMetadata.articleTags,
-        robotsContent: seoMetadata.robotsContent,
-        structuredDataJsonLd: seoMetadata.structuredDataJsonLd,
-        variant: "article"
-      });
+        const html = renderPublicPageShell({
+          title: seoTitle,
+          description: metaDescription,
+          canonicalUrl,
+          hreflangAlternates: urls.hreflangAlternates,
+          bodyHtml,
+          locale: post.locale,
+          ogImageUrl: seoMetadata.ogImageUrl,
+          ogImageAlt: seoMetadata.ogImageAlt,
+          ogImageMimeType: seoMetadata.ogImageMimeType,
+          ogImageWidth: seoMetadata.ogImageWidth,
+          ogImageHeight: seoMetadata.ogImageHeight,
+          siteName: tenant.tenantName,
+          ogType: "article",
+          articlePublishedTime: post.publishedAt.toISOString(),
+          articleModifiedTime: post.updatedAt.toISOString(),
+          articleSection: seoMetadata.articleSection,
+          articleTags: seoMetadata.articleTags,
+          robotsContent: seoMetadata.robotsContent,
+          structuredDataJsonLd: seoMetadata.structuredDataJsonLd,
+          variant: "article"
+        });
 
-      // Finding B3 — publish the tenant this response belongs to, so middleware
-      // does not repeat the `awcms_tenants` lookup this route already made on
-      // every cache MISS. `discovery-route.ts:145` is the working precedent.
-      //
-      // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
-      // 404 is a cacheable status, so publishing before the missing-resource
-      // branch would annotate that 404 differently from the unknown-tenant one
-      // and answer "is this tenant code live?" from a single request. Every
-      // `return notFound…` above is therefore left unpublished, and this sits
-      // immediately before the only response that serves the resource.
-      publishEdgeCacheTenant(locals, tenant.tenantId);
+        // Finding B3 — publish the tenant this response belongs to, so middleware
+        // does not repeat the `awcms_tenants` lookup this route already made on
+        // every cache MISS. `discovery-route.ts:145` is the working precedent.
+        //
+        // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
+        // 404 is a cacheable status, so publishing before the missing-resource
+        // branch would annotate that 404 differently from the unknown-tenant one
+        // and answer "is this tenant code live?" from a single request. Every
+        // `return notFound…` above is therefore left unpublished, and this sits
+        // immediately before the only response that serves the resource.
+        publishEdgeCacheTenant(locals, tenant.tenantId);
 
-      return new Response(html, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8" }
-      });
-    });
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" }
+        });
+      }
+    );
+
+    return outcome.status === "ok" ? outcome.value : notFoundHtmlResponse();
   } catch (error) {
     log(
       readDatabaseBusyRetryAfter(error) === null ? "error" : "warning",
