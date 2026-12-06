@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+security(identity_access): the end-everywhere definer's caller lookup now also refuses an idle session (#1650, follow-up of #1648/#1649). `sql/580` re-creates `awcms_end_own_sessions_everywhere` with the inactivity rule `sessionCredentialCurrent` applies everywhere else (`last_seen_at > now() - bound`, aal1 bound for `aal1`, the stricter aal2 bound otherwise). The operator's bounds reach the function as two integer parameters (seconds) that the function validates against the range the application enforces and replaces with the default when NULL or out of range, so a caller can never loosen the bound beyond the ceiling or disable the check. The signature changed, so `sql/580` drops the `sql/485` `(text, text)` overload; owner, `search_path` and EXECUTE (`awcms_app` only) are unchanged, and the owner role gains column SELECT on `assurance_level` and `last_seen_at` only. `security:readiness` pins the new body hash and the grants, and now fails on any other overload of the function. An idle caller token ends nothing and answers like a revoked one.

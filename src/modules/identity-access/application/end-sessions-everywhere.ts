@@ -15,10 +15,12 @@
  *    signed in, exactly as after a self-service password change. Without it the
  *    caller would hold a dead cookie and an Idempotency-Key replay could never
  *    reach its stored response.
- * 3. `awcms_end_own_sessions_everywhere` (sql/485) — stamps `revoked_at` and
- *    writes one audit row IN EACH TENANT the person belongs to. A request
- *    transaction cannot write another tenant's rows, so this one step is a
- *    narrow SECURITY DEFINER function bound to the caller's own token hash.
+ * 3. `awcms_end_own_sessions_everywhere` (sql/485, idle check sql/580) —
+ *    stamps `revoked_at` and writes one audit row IN EACH TENANT the person
+ *    belongs to. A request transaction cannot write another tenant's rows, so
+ *    this one step is a narrow SECURITY DEFINER function bound to the caller's
+ *    own token hash. It refuses an idle caller session by itself, with the
+ *    same bound `sessionCredentialCurrent` applies.
  *
  * The caller learns one number: how many sessions ended. Never a tenant id or
  * name, not even of their own memberships.
@@ -29,6 +31,7 @@
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { advancePrincipalCredentialEpoch } from "./principal-store";
 import { sessionCredentialCurrent } from "./session-credential-epoch";
+import { resolveSessionIdlePolicy } from "./session-idle-policy";
 import { restampOwnSessionAfterCredentialChange } from "./session-directory";
 
 export const ENDED_EVERYWHERE_AUDIT_ACTION = "own_sessions.ended_everywhere";
@@ -123,9 +126,17 @@ export async function endOwnSessionsEverywhere(
     tokenHash
   );
 
+  // The definer re-checks the caller's inactivity itself (sql/580, #1650). It
+  // cannot read the environment, so the operator's bounds travel as arguments;
+  // the function accepts them only inside the range this module enforces and
+  // falls back to the default otherwise — a caller cannot loosen the bound.
+  const idle = resolveSessionIdlePolicy();
   const rows = (await tx`
     SELECT tenant_count, revoked_count
-    FROM awcms_end_own_sessions_everywhere(${tokenHash}, ${correlationId ?? null})
+    FROM awcms_end_own_sessions_everywhere(
+      ${tokenHash}, ${correlationId ?? null},
+      ${idle.aal1Sec}::int, ${idle.aal2Sec}::int
+    )
   `) as { tenant_count: number; revoked_count: number }[];
 
   return { revokedCount: rows[0]?.revoked_count ?? 0 };
