@@ -1403,9 +1403,14 @@ describe("static contracts", () => {
 
     const owners = new Set<string>();
 
+    // Scoped to the `awcms_whatsapp_` prefix this module owns (#1735). The old
+    // `awcms_\w*whatsapp\w*` also matched a legitimate queue of ANOTHER module
+    // (`awcms_commerce_whatsapp_messages` in a derived `commerce` module), which
+    // is not a second queue of `whatsapp-delivery`. A table added under this
+    // module's own prefix still fails here, so the "one queue" intent holds.
     for (const file of readdirSync("sql")) {
       for (const match of read(`sql/${file}`).matchAll(
-        /CREATE TABLE IF NOT EXISTS (awcms_\w*whatsapp\w*)/g
+        /CREATE TABLE IF NOT EXISTS (awcms_whatsapp_\w+)/g
       )) {
         owners.add(match[1]!);
       }
