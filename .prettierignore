@@ -37,3 +37,5 @@ tools/ci/sast/rules/SUMBER.md
 # SAST baseline, written only by `opengrep-scan.ts baseline` (ADR-0173): the
 # script is its author, and a reformat would show up as churn on every `--rapikan`.
 tools/ci/sast/baseline.json
+# SAST rule manifest, written only by `opengrep-scan.ts manifest --tulis` (ADR-0173).
+tools/ci/sast/rules.manifest.json
