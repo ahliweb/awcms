@@ -50,6 +50,10 @@ import {
   hashSessionToken
 } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  removeEmailTestRecipient,
+  upgradeLegacyTestRecipientHash
+} from "../../src/modules/email/application/email-test-recipients-directory";
 import { decideEmailTestRecipient } from "../../src/modules/email/application/email-test-send";
 import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../../src/modules/email/domain/email-test-recipients";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
@@ -629,6 +633,65 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
     withTenantOrThrow(getHandlerDatabaseClient(), tenantId, (tx) =>
       decideEmailTestRecipient(tx, tenantId, who, address)
     );
+
+  test("a remove cannot interleave with an upgrade-on-touch: it waits for the per-tenant lock and then removes the rewritten row, never a 404 over a row that stays (audit F-2)", async () => {
+    if (!handlerReady) return;
+
+    const legacy = await insertLegacyRow(
+      env.tenantId,
+      env.manager.tenantUserId
+    );
+    const hashes = emailRecipientHashesFor(env.tenantId, NORMALIZED)!;
+    let upgradeDone!: () => void;
+    let releaseUpgrade!: () => void;
+    const upgraded = new Promise<void>((resolve) => (upgradeDone = resolve));
+    const hold = new Promise<void>((resolve) => (releaseUpgrade = resolve));
+
+    // Connection 1: rewrites the row (DELETE + INSERT) and keeps the
+    // transaction open, so the keyed row is not yet visible to anyone else.
+    const upgrade = withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      env.tenantId,
+      async (tx) => {
+        const rewrote = await upgradeLegacyTestRecipientHash(
+          tx,
+          env.tenantId,
+          legacy.id,
+          hashIdentifierValue(NORMALIZED),
+          hashes
+        );
+
+        upgradeDone();
+        await hold;
+
+        return rewrote;
+      }
+    );
+
+    await upgraded;
+
+    // Connection 2: the remove of the SAME row id, while the upgrade is open.
+    let removeFinished = false;
+    const removal = withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      env.tenantId,
+      (tx) => removeEmailTestRecipient(tx, env.tenantId, legacy.id)
+    ).then((result) => {
+      removeFinished = true;
+
+      return result;
+    });
+
+    await Bun.sleep(300);
+    expect(removeFinished).toBe(false);
+    releaseUpgrade();
+
+    expect(await upgrade).toBe(true);
+    // Not null: the remove found the keyed row the upgrade committed, and the
+    // list is empty. Without the lock it answered null (404) and the row stayed.
+    expect(await removal).toMatchObject({ id: legacy.id });
+    expect(await rows(env.tenantId)).toHaveLength(0);
+  });
 
   test("decideEmailTestRecipient: a keyed row admits, another tenant's identical address never does, a legacy row admits and is upgraded on touch", async () => {
     if (!handlerReady) return;

@@ -84,6 +84,8 @@ const DIGEST =
 const ALLOW_LIST_STATEMENT =
   /(?:FROM|INTO|JOIN|UPDATE)\s+awcms_email_test_recipients\b/g;
 
+const ALLOW_LIST_STATEMENT_ONCE = new RegExp(ALLOW_LIST_STATEMENT.source);
+
 function emailSources(): string[] {
   const files: string[] = [];
 
@@ -190,5 +192,63 @@ describe("the unkeyed recipient hash is not used for a keyed table", () => {
     );
 
     expect(stale).toEqual([]);
+  });
+});
+
+/**
+ * Audit F-2 (Issue #1663): every WRITER of the allow-list, and the decision that
+ * can trigger an upgrade, takes the per-tenant lock before touching the table.
+ * Source-order only; the behaviour is the two-connection test in
+ * `tests/integration/email-test-recipients.integration.test.ts`.
+ */
+describe("the allow-list writers take the per-tenant lock first", () => {
+  const DIRECTORY =
+    "src/modules/email/application/email-test-recipients-directory.ts";
+  const SEND = "src/modules/email/application/email-test-send.ts";
+
+  /** The body of `export async function <name>` up to the next top-level export. */
+  const body = (source: string, name: string) => {
+    const start = source.indexOf(`export async function ${name}(`);
+
+    expect(start, `${name} is missing`).toBeGreaterThan(-1);
+
+    const next = source.indexOf("\nexport ", start + 1);
+
+    return source.slice(start, next === -1 ? undefined : next);
+  };
+
+  test.each(["upgradeLegacyTestRecipientHash", "removeEmailTestRecipient"])(
+    "%s locks before its first statement on the table",
+    (name) => {
+      const fn = body(code(DIRECTORY), name);
+      const lock = fn.indexOf("lockEmailTestRecipients(tx, tenantId)");
+      const table = fn.search(ALLOW_LIST_STATEMENT_ONCE);
+
+      expect(lock).toBeGreaterThan(-1);
+      expect(table).toBeGreaterThan(-1);
+      expect(lock).toBeLessThan(table);
+    }
+  );
+
+  test("the add locks before reading the table", () => {
+    const fn = body(code(DIRECTORY), "createEmailTestRecipient");
+
+    expect(fn.indexOf("lockEmailTestRecipients(tx, tenantId)")).toBeGreaterThan(
+      -1
+    );
+    expect(fn.indexOf("lockEmailTestRecipients(tx, tenantId)")).toBeLessThan(
+      fn.search(ALLOW_LIST_STATEMENT_ONCE)
+    );
+  });
+
+  test("the test-send decision locks before the allow-list lookup, and before the rate lock", () => {
+    const source = code(SEND);
+    const fn = body(source, "decideEmailTestRecipient");
+    const lock = fn.indexOf("lockEmailTestRecipients(tx, tenantId)");
+
+    expect(lock).toBeGreaterThan(-1);
+    expect(lock).toBeLessThan(fn.search(ALLOW_LIST_STATEMENT_ONCE));
+    // The rate lock is `email_test_send:<tenant>`; this one must never follow it.
+    expect(fn.includes("email_test_send:")).toBe(false);
   });
 });

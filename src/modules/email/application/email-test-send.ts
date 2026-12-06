@@ -45,7 +45,10 @@ import {
 } from "../domain/email-test-send";
 import { resolveLocaleVariant } from "../domain/email-template-render";
 import type { EmailSenderSnapshot } from "./email-sender-directory";
-import { upgradeLegacyTestRecipientHash } from "./email-test-recipients-directory";
+import {
+  lockEmailTestRecipients,
+  upgradeLegacyTestRecipientHash
+} from "./email-test-recipients-directory";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -113,6 +116,12 @@ export async function decideEmailTestRecipient(
   const hashes = emailRecipientHashesFor(tenantId, normalized);
 
   if (hashes === null) return { allowed: false };
+
+  // Before the lookup, not only inside the upgrade: a remove that commits
+  // between the SELECT and the upgrade would otherwise admit an address that was
+  // taken off the list a moment ago. Held to the end of the transaction, and
+  // taken before the send-rate lock, never after it.
+  await lockEmailTestRecipients(tx, tenantId);
 
   const listed = (await tx`
     SELECT id, recipient_hash
