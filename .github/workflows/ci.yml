@@ -200,11 +200,13 @@ jobs:
           # CRM fixtures (see `seedConsumerOwnedRows`).
           OMNICHANNEL_INBOX_ENABLED: "true"
           # Issue #1634. The social_publishing listing answers "off" (and so
-          # links no publication) unless its deployment switch is on; one
-          # inert publication is seeded below so `/admin/social-publishing/[id]`
-          # gets a real id from the listing. Only the SCREENS need the switch:
-          # no dispatcher runs in this job, and the Facebook connector stays off.
+          # links no publication) unless its deployment switch is on; with
+          # `E2E_SOCIAL_PUBLISHING=1` `tests/e2e/auth.setup.ts` seeds one inert
+          # publication so `/admin/social-publishing/[id]` gets a real id from
+          # the listing. Only the SCREENS need the switch: no dispatcher runs in
+          # this job, and the Facebook connector stays off.
           SOCIAL_PUBLISHING_ENABLED: "true"
+          E2E_SOCIAL_PUBLISHING: "1"
           E2E_CRM: "1"
         run: |
           CHANNEL_SECRETS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
@@ -249,17 +251,6 @@ jobs:
              auth_mode, status)
           VALUES (:'tenant', 'starsender', 'device', 'CI-SEED-DEVICE-0001',
                   'CI seed device', 'device_key', 'pending');
-
-          -- One inert social publication (a manual draft waiting for approval,
-          -- no job, no media, no link), so the render sweep derives a real id
-          -- for `/admin/social-publishing/[id]` (Issue #1634).
-          INSERT INTO awcms_social_publications
-            (tenant_id, source_kind, trigger_event, state, title, caption,
-             content_hash, approval_required)
-          VALUES (:'tenant', 'manual', 'manual_editor_action',
-                  'pending_approval', 'CI seed publication',
-                  'Inert seed caption for the render sweep.',
-                  repeat('0', 64), true);
           SQL
 
           bun run test:e2e

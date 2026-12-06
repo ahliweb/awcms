@@ -4,7 +4,7 @@
  *
  * `/admin/social-publishing/[id]` is a dynamic route: the render sweep derives
  * its id from the listing and FAILS (never skips) when there is no link. That is
- * only satisfiable if the job switches the screens on and seeds one publication.
+ * only satisfiable if the job switches the screens on and seeds one publication (via the shared `auth.setup.ts`).
  * Pure: reads the workflow and the sweep as text.
  */
 import { readFileSync } from "node:fs";
@@ -24,14 +24,16 @@ describe("the e2e-smoke job seeds a social publication", () => {
     expect(e2eStep).not.toContain("SOCIAL_PUBLISHING_FACEBOOK_ENABLED");
   });
 
-  test("it seeds one inert publication after the tenant exists, before the specs", () => {
-    const insert = e2eStep.indexOf("INSERT INTO awcms_social_publications");
+  test("it asks the shared setup to seed one inert publication, and the setup does", () => {
+    expect(e2eStep).toContain('E2E_SOCIAL_PUBLISHING: "1"');
+    // The seed is no longer a psql heredoc in the workflow (ci-local cannot run it).
+    expect(e2eStep).not.toContain("INSERT INTO awcms_social_publications");
 
-    expect(insert).toBeGreaterThan(-1);
-    expect(insert).toBeGreaterThan(
-      e2eStep.indexOf('export E2E_TENANT_ID="$tenant_id"')
-    );
-    expect(insert).toBeLessThan(e2eStep.indexOf("bun run test:e2e"));
+    const setup = readFileSync("tests/e2e/auth.setup.ts", "utf8");
+
+    expect(setup).toContain('process.env.E2E_SOCIAL_PUBLISHING === "1"');
+    expect(setup).toContain("INSERT INTO awcms_social_publications");
+    expect(setup).toContain("'pending_approval'");
   });
 
   test("the sweep has no exception for the route: it must derive a real id", () => {
