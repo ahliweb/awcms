@@ -2332,6 +2332,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/telegram/progress.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/telegram/settings.ts",
       "workClass": "interactive",
       "source": "factory"

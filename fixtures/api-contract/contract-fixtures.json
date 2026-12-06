@@ -1,14 +1,14 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a25344ba3244852c617767e74f2aa105320b68f2f2b5404741f707544dfa22c9",
-  "contentSha256": "36d778051480aaee88075b9a3854b96c3a3258d5ab705c8f20d5990288c551ed",
+  "contractSha256": "da765247b7614dda16092881fb98f51b63d8a5e0cbbe7c21d818f53a6c594052",
+  "contentSha256": "633ad2cc4a27234db5bb41c807f1180e642da8247cde6bf82f2899d33a4dc90d",
   "summary": {
-    "operations": 757,
-    "fixtures": 1826,
+    "operations": 759,
+    "fixtures": 1829,
     "declared": 21,
-    "generated": 1805,
-    "skipped": 5
+    "generated": 1808,
+    "skipped": 6
   },
   "sharedResponses": {
     "BadRequest": {
@@ -39522,6 +39522,94 @@
       },
       "operationId": "createTelegramLink"
     },
+    "GET /api/v1/telegram/progress": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "v": 1,
+              "topic": "telegram.delivery.progress",
+              "resourceId": "telegram",
+              "cursor": "example",
+              "at": "2026-01-01T00:00:00Z",
+              "counts": {
+                "queued": 1,
+                "retry_wait": 1,
+                "sending": 1,
+                "sent": 1,
+                "failed": 1,
+                "cancelled": 1,
+                "expired": 1
+              },
+              "countWindowDays": 7,
+              "countCap": 10000,
+              "recent": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "status": "queued",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "getTelegramDeliveryProgress"
+    },
+    "GET /api/v1/telegram/progress/stream": {
+      "responses": {
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "streamTelegramDeliveryProgress"
+    },
     "GET /api/v1/telegram/settings": {
       "responses": {
         "200": {
@@ -44166,6 +44254,11 @@
     },
     {
       "operation": "GET /api/v1/push/stream",
+      "slot": "200",
+      "reason": "media type text/event-stream is not JSON"
+    },
+    {
+      "operation": "GET /api/v1/telegram/progress/stream",
       "slot": "200",
       "reason": "media type text/event-stream is not JSON"
     },
