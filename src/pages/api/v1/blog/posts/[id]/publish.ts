@@ -272,6 +272,7 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
         articleId: postId,
         title: updated.title,
         slug: updated.slug,
+        locale: updated.locale,
         excerpt: updated.excerpt,
         featuredMediaId: updated.featuredMediaId,
         trigger: "post_published"

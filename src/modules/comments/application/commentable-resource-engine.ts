@@ -32,6 +32,7 @@
  * that resolves the registry and passes descriptors in — which is also what
  * makes this file testable against a fixture registry.
  */
+import { localizePublicLink } from "../../../lib/i18n/public-locale-path";
 import type { CommentableResourceDescriptor } from "../../_shared/module-contract";
 import {
   assertSafeIdentifier,
@@ -66,7 +67,13 @@ export function findDescriptorByResourceType(
  */
 export function buildCommentableResourceUrl(
   descriptor: CommentableResourceDescriptor,
-  parts: { resourceId: string; slug: string | null; tenantCode?: string | null }
+  parts: {
+    resourceId: string;
+    slug: string | null;
+    tenantCode?: string | null;
+    /** Request locale (#1713); absent/unsupported leaves the bare path to the 307. */
+    locale?: string | null;
+  }
 ): string {
   let url = descriptor.urlTemplate;
 
@@ -89,7 +96,7 @@ export function buildCommentableResourceUrl(
     url = url.split(":id").join(encodeURIComponent(parts.resourceId));
   }
 
-  return url;
+  return localizePublicLink(url, parts.locale);
 }
 
 /**
@@ -173,7 +180,8 @@ export async function resolvePublishedCommentableResource(
     url: buildCommentableResourceUrl(descriptor, {
       resourceId: input.resourceId,
       slug: row.__slug ?? null,
-      tenantCode: input.tenantCode ?? null
+      tenantCode: input.tenantCode ?? null,
+      locale: input.locale
     })
   };
 }
