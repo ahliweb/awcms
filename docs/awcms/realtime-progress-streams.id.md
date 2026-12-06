@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](realtime-progress-streams.md)
 
-<!-- i18n-source-hash: sha256:b7dfb518819d61f4f231fa88596151548063ba53db5b3a4cd446e90413d04d78 -->
+<!-- i18n-source-hash: sha256:7d802acd3abf2bcd7adfd9c1425b11209f314ad2cf59de1fb82738e4a03907fa -->
 
 # Stream progres real-time — operasional
 
@@ -12,7 +12,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
 - **Transport:** Server-Sent Events dari proses Bun yang sudah ada
   (`bun ./dist/standalone-entry.mjs`). Tanpa listener kedua, tanpa port kedua,
   tanpa WebSocket, tanpa Socket.IO, tanpa proses Node.
-- **Tiga topik yang diadmisi.** `whatsapp.sender.progress` yang pertama; `inbox.status.progress` dan `push.delivery.progress` menyusul. ADR-0178: status pengiriman per pesan adalah satu topik per kanal, masing-masing proyeksi outbox kanal itu sendiri; email dan Telegram menyusul dalam perubahannya sendiri.
+- **Lima topik yang diadmisi.** `whatsapp.sender.progress` yang pertama; `inbox.status.progress`, `push.delivery.progress`, `telegram.delivery.progress` dan `email.delivery.progress` menyusul. ADR-0178: status pengiriman per pesan adalah satu topik per kanal, masing-masing proyeksi outbox kanal itu sendiri.
 - **Topik `whatsapp.sender.progress`:** — progres pengiriman
   satu pengirim WhatsApp milik tenant, diproyeksikan dari
   `awcms_whatsapp_messages`.
@@ -84,6 +84,29 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), diputuskan oleh
     pengguna tenant lewat binding), jadi tidak ada filter baris: setiap pemegang
     izin melihat seluruh antrean tenant, seperti `messages.read` yang sudah ada,
     dan tidak ada milik tenant lain. Wake-hint menyala hanya pada INSERT dan
+    perubahan STATUS.
+  - Belum ada layar admin yang memakainya.
+- **Topik `email.delivery.progress`:** progres pengiriman email tenant,
+  diproyeksikan dari `awcms_email_messages` (Issue #1597, ADR-0178: satu topik
+  per kanal). Hitungan per status atas pesan yang dibuat dalam tujuh hari
+  terakhir, masing-masing dibatasi 10.000 (nilai sama dengan batas berarti
+  "setidaknya"; biaya satu tick dibatasi oleh batas itu, bukan oleh antrean); per
+  pesan yang berubah hanya id, status dan waktunya. Tidak pernah alamat penerima
+  (mentah, ter-mask atau hash), subjek, kunci atau variabel template, pengirim,
+  business scope, nama atau id pesan provider, kategori, correlation id maupun
+  teks galat.
+  - Stream: `GET /api/v1/email/progress/stream`
+  - Snapshot dan fallback polling: `GET /api/v1/email/progress`
+  - Izin: `email.progress.read` (di-seed `sql/590`, yang juga menambah indeks
+    keyset dan jendela hitung serta dua trigger wake-hint pada
+    `awcms_email_messages`), terpisah dari `email.message.read`
+  - Satu resource per tenant, tanpa id di path. Pesan boleh membawa business
+    scope (`sql/346`), tetapi `email.message.read` tidak membatasi baris
+    dengannya dan topik ini menampilkan lebih sedikit (hitungan, id, status,
+    waktu), jadi tidak ada filter baris: pemegang izin melihat seluruh antrean
+    tenant sebagai hitungan, dan tidak ada milik tenant lain. Membatasi baris
+    ke business scope pemanggil, seperti `whatsapp.sender.progress`, adalah
+    keputusan terbuka (README modul). Wake-hint menyala hanya pada INSERT dan
     perubahan STATUS.
   - Belum ada layar admin yang memakainya.
 - **Petunjuk bangun lintas-instance (dibangun, `sql/418`):** lihat

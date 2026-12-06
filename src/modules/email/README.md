@@ -757,6 +757,12 @@ operator no longer adds rows by SQL:
   later change that wants more can declare `requiresMfaEnrolment: true` on the
   permission (ADR-0141) without a migration.
 
+## Realtime progress (Issue #1597, ADR-0178)
+
+`GET /api/v1/email/progress` (snapshot, polling fallback) and `GET /api/v1/email/progress/stream` (SSE, re-authorized every tick) project `awcms_email_messages` as the topic `email.delivery.progress`, under the permission `email.progress.read` (`sql/590`, separate from `email.message.read`). A frame carries counts per status over the last seven days and, per changed message, only its id, status and time: never the recipient address (raw, masked or hashed), subject, template key or variable, sender, business scope, provider name or message id, category, correlation id or error text. Counts are capped per status at 10,000 (`countCap`; a counter equal to the cap means "at least"), each counted over a LIMITed index range of `awcms_email_messages_progress_status_idx`, so a tick costs at most seven times the cap in index entries however large the queue is (`tests/integration/email-progress-query-budget.integration.test.ts`). `sql/590` adds two indexes and two wake-hint triggers (INSERT and STATUS change only; off unless `awcms.realtime_wake = 'on'`); read its lock note before running it on a busy queue. No admin screen consumes it yet (`screensPending` on the descriptor).
+
+**Open decision (fail-closed alternative recorded).** A message may carry a business scope (`sql/346`). There is no row filter: `email.message.read` does not confine rows by scope either, and this topic exposes strictly less than that list. A holder of `email.progress.read` therefore sees the tenant's whole queue as counts, ids and statuses. If the owner decides that a scope-confined caller must see only their own scopes' rows, `whatsapp.sender.progress` is the pattern (a row filter in the counts, changes, recent list and cursor); that would also have to apply to `GET /api/v1/email/messages`.
+
 ## Disabled / offline-LAN behavior
 
 `EMAIL_ENABLED=false` must never stop the app or any business path.
