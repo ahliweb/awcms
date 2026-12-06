@@ -1087,7 +1087,10 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       expect(page.exceptions[0]!.status).toBe("refused");
       expect(page.summary.counts.posted).toBe(1);
       expect(page.summary.counts.refused).toBe(1);
-      expect(text).not.toContain("7777");
+      // Match the amount as formatted (dotted/comma decimal, optional thousands
+      // separator), never a bare digit run: a random UUID id can contain "7777".
+      // UUIDs hold no "." or "," so this pattern cannot match an id.
+      expect(text).not.toMatch(/7[.,]?777[.,]77/);
       expect(text).not.toContain("1000.10");
       expect(text).not.toContain("ORD-SECRET-1234");
       expect(text).not.toContain(employment);
