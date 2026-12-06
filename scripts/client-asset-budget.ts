@@ -1637,8 +1637,16 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 424,835 B, so this branch's own raise
  * (+1,679 B, written against 424,683 B) is stacked on it, giving
  * 426,514 B; the gate re-measures the combined bundle.
+ *
+ * Rebase note (2026-12-07): after `main` moved again, CI measured the APP
+ * surface 203 B over the effective budget with this branch's checkbox choice
+ * list; the raise grows by +343 B (203 B + the usual 140 B margin).
+ *
+ * Rebase note: `main` had moved to 426,514 B, so this branch's own raise
+ * (+343 B, written against 426,362 B) is stacked on it, giving
+ * 426,857 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 426_514;
+export const APP_BUDGET_BYTES = 426_857;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
