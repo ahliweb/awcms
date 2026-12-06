@@ -1027,6 +1027,52 @@ suite("realtime wake-up hint across instances (#1171)", () => {
     }
   });
 
+  test("email.delivery.progress (#1597): an INSERT and a STATUS change notify with exactly a tenant id and the topic; a lease/bookkeeping update (next_attempt_at, retry_count, updated_at) notifies nobody", async () => {
+    const probe = new Bun.SQL(urlFor(ROLES.probe), { max: 1, prepare: false });
+    const payloads: string[] = [];
+
+    try {
+      await probe.listen(REALTIME_WAKE_CHANNEL, (raw: string) =>
+        payloads.push(raw)
+      );
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, status, to_address, to_address_hash,
+           to_address_masked, subject)
+        VALUES (${tenantId}, 'wake.notice', 'queued', 'secret-wake@leak.example',
+                'k1:wake', 's****', 'S-secret-subject')
+      `;
+      await until(() => payloads.length === 1);
+      expect(JSON.parse(payloads[0]!)).toEqual({
+        t: tenantId,
+        k: "email.delivery.progress"
+      });
+      expect(payloads[0]).not.toContain("secret");
+
+      await admin()`
+        UPDATE awcms_email_messages
+        SET next_attempt_at = now() + interval '5 minutes',
+            retry_count = retry_count + 1, updated_at = now()
+        WHERE subject = 'S-secret-subject'
+      `;
+      await Bun.sleep(300);
+      expect(payloads).toHaveLength(1);
+
+      await admin()`
+        UPDATE awcms_email_messages SET status = 'sent', updated_at = now()
+        WHERE subject = 'S-secret-subject'
+      `;
+      await until(() => payloads.length === 2);
+      expect(JSON.parse(payloads[1]!)).toEqual({
+        t: tenantId,
+        k: "email.delivery.progress"
+      });
+      expect(payloads[1]).not.toContain("secret");
+    } finally {
+      await probe.close({ timeout: 0 });
+    }
+  });
+
   test("B1: 100 streams, one hint, then wakeAll: every stream gets the change and none ends in stream-error", async () => {
     const instance = await startInstance(ROLES.two);
     const viewer = await seedUser(tenantId, "viewer", ROWS);
