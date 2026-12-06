@@ -5,7 +5,7 @@
  * only its sha256 hash is ever persisted (sql/158).
  */
 import {
-  LEGACY_WORKER_SIGNATURE_SCHEME,
+  DEFAULT_ENROLLMENT_SIGNATURE_SCHEME,
   type WorkerSignatureScheme
 } from "../domain/worker-identity";
 import {
@@ -19,6 +19,7 @@ export type IssueChallengeOutcome =
       workerId: string;
       rawChallenge: string;
       expiresAt: string;
+      signatureScheme: WorkerSignatureScheme;
     }
   | { outcome: "server_not_found" }
   | { outcome: "server_not_eligible"; status: string };
@@ -41,12 +42,14 @@ export async function issueEnrollmentChallengeForServer(
    * The request-signature scheme the redeeming worker will be pinned to
    * (ADR-0177 option C, `sql/500`). Chosen HERE, on the operator side, and
    * immutable afterwards; the worker's enroll request never supplies it. The
-   * default is the scheme in force before ADR-0177. NOT exposed by the
-   * issuance route yet: offering `omes-worker-sig-v1/v2` to operators waits for
-   * the producer's enrollment wire shape to be reconciled (module README,
-   * "Open decisions").
+   * default is `omes-worker-sig-v2` (#1664); an operator may name another one
+   * through the issuance route (`validateEnrollmentChallengeRequest`), which
+   * audits the choice. The scheme is ALWAYS written explicitly: the `sql/500`
+   * column default stays `omes-worker-legacy` on purpose (it is the meaning of
+   * every row that predates the column), so a path that omitted the column
+   * would get the weakest scheme, not the default.
    */
-  signatureScheme: WorkerSignatureScheme = LEGACY_WORKER_SIGNATURE_SCHEME
+  signatureScheme: WorkerSignatureScheme = DEFAULT_ENROLLMENT_SIGNATURE_SCHEME
 ): Promise<IssueChallengeOutcome> {
   const serverRows = (await tx`
     SELECT server_id, status FROM awcms_omes_servers
@@ -94,7 +97,8 @@ export async function issueEnrollmentChallengeForServer(
     outcome: "issued",
     workerId: challenge.workerId,
     rawChallenge: challenge.rawChallenge,
-    expiresAt: challenge.expiresAt.toISOString()
+    expiresAt: challenge.expiresAt.toISOString(),
+    signatureScheme
   };
 }
 

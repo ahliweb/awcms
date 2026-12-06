@@ -88,6 +88,22 @@ export type WorkerSignatureScheme = (typeof WORKER_SIGNATURE_SCHEMES)[number];
 export const LEGACY_WORKER_SIGNATURE_SCHEME: WorkerSignatureScheme =
   "omes-worker-legacy";
 
+/**
+ * The scheme a NEWLY issued enrollment challenge is pinned to unless an
+ * authorised operator names another one (ADR-0177 option C, step 2, #1664).
+ * `omes-worker-sig-v2` is the target scheme: version line plus the explicit
+ * tenant/server/worker lines.
+ *
+ * Deliberately distinct from `LEGACY_WORKER_SIGNATURE_SCHEME`, which is what the
+ * `sql/500` column default and every enrollment that predates it carry. The two
+ * answer different questions ("what do old rows mean" vs "what do new rows
+ * get"), and conflating them is how the default stayed `legacy` after the v2
+ * verifier shipped. Changing the default never rewrites an existing row: the
+ * scheme is immutable per enrollment (trigger in `sql/500`).
+ */
+export const DEFAULT_ENROLLMENT_SIGNATURE_SCHEME: WorkerSignatureScheme =
+  "omes-worker-sig-v2";
+
 export function isWorkerSignatureScheme(
   value: unknown
 ): value is WorkerSignatureScheme {

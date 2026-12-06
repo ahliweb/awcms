@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0177-omes-worker-request-signature-format-is-reconciled-with-the-control-center-envelope.md)
 
-<!-- i18n-source-hash: sha256:87972590feb3de73a549bb65b27da4247bab103b8894946fa505370c2b5614d5 -->
+<!-- i18n-source-hash: sha256:a6424455866615d4efc4b140d40d99cd1cd771fbda192c17b44a21c28b35eca9 -->
 
 # ADR-0177 — Format tanda tangan request worker OMES direkonsiliasi dengan envelope Control Center
 
@@ -95,3 +95,9 @@ Pemilik memilih **opsi C** (alasan di bawah adalah rekomendasi yang diajukan kep
 - Tes pin membuat setiap perubahan tak sengaja pada bentuk wire gagal di CI sebelum sampai ke worker.
 - Masih terbuka: tanggal sunset `v1`; konfirmasi tidak ada worker buatan produsen yang terdaftar di produksi; konfirmasi detail produsen terhadap commit produsen yang dipin. Tes pin ditulis ulang pada irisan implementasi, bukan sebelumnya.
 - Tindak lanjut untuk opsi A dan C: (1) bukti kepemilikan kunci saat enrollment hari ini hanya menandatangani challenge mentah (`worker-enrollment-exchange.ts`, `verifyEd25519Signature(publicKeyPem, rawChallenge, ...)`); sebaiknya menandatangani (versi, challenge, tenant, server, kunci) seperti `OMES-WORKER-ENROLL-V1` produsen. (2) Header `X-Omes-Contract-Version` tidak ditandatangani; untuk `v2` versi harus diikat di string kanonik atau di catatan enrollment.
+
+## Status implementasi (diperbarui 2026-12-06)
+
+- **Sudah mendarat:** verifier untuk ketiga skema, kolom `signature_scheme` yang dipatok per enrollment, dan bukti enrollment pengikat-konteks ([#1662](https://github.com/ahliweb/awcms/pull/1662), `sql/500`); dan, pada [#1664](https://github.com/ahliweb/awcms/issues/1664) langkah 1-3, **`omes-worker-sig-v2` sebagai skema bawaan setiap enrollment challenge yang baru diterbitkan**. Rute penerbitan (`POST /api/v1/omes/servers/{id}/enrollment-challenges`) menerima body operator opsional `{ "signatureScheme": ... }` atas daftar tertutup tiga skema; pilihan itu diaudit, ikut hash idempotency request, tidak berubah pada enrollment sesudahnya, dan tidak pernah berasal dari worker. Enrollment yang sudah ada mempertahankan skemanya.
+- **Sunset `omes-worker-legacy` (bentuk yang ADR ini sebut "bentuk konsumen lama" dan, pada paragraf di atas, sunset "`v1`"): diputuskan pemilik pada 2026-12-06.** Ia **mengikuti rilis worker OMES produsen**: tidak ada jumlah hari tetap dan belum ada tanggal di ADR ini. Sampai rilis worker produsen mendukung `omes-worker-sig-v2`, `omes-worker-legacy` tetap diterima, baik untuk enrollment yang ada maupun sebagai pilihan eksplisit operator untuk challenge baru. Setelah rilis itu ada, tanggal sunset ditetapkan relatif terhadapnya dan dicatat di sini; baru kemudian challenge legacy baru ditolak dan bentuk legacy, penerimaan ganda, serta literal pin yang digantikan dihapus (Migrasi, langkah 4). [#1664](https://github.com/ahliweb/awcms/issues/1664) tetap terbuka sampai itu: butir acceptance yang tersisa (re-vendor kontrak enrollment produsen, menolak legacy untuk challenge baru, tes ujung-ke-ujung dengan worker produsen) bergantung pada rilis produsen, di luar repo ini.
+- **Belum dikerjakan:** re-vendor `worker-enrollment.request` produsen; menaikkan `DECLARED_WORKER_RANGE.maxExclusive`; pemilih skema untuk operator pada layar admin enrollment (layar menerbitkan bawaan).
