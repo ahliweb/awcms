@@ -676,6 +676,31 @@ suite("visitor_analytics session retention (integration, Issue #1686)", () => {
           "a visitor_key_hash that is not the sentinel",
           "23514"
         );
+        // LOW-1 (audit): a value that merely starts with the sentinel prefix
+        // is a covert write channel (the raw address smuggled into the key
+        // while every other column is erased). Only the exact shape the purge
+        // writes (`anonymized:` + a lowercase uuid) passes.
+        for (const forged of [
+          "anonymized:exfil-203.0.113.5",
+          "anonymized:",
+          "anonymized:00000000-0000-0000-0000-00000000000g",
+          "anonymized:00000000-0000-0000-0000-000000000000-extra",
+          "ANONYMIZED:00000000-0000-0000-0000-000000000000"
+        ]) {
+          await expectRefused(
+            run(
+              idle,
+              (tx) =>
+                tx`UPDATE awcms_visitor_sessions SET
+                   ip_address = NULL, ip_hash = NULL, user_agent_hash = NULL,
+                   login_identifier_snapshot = NULL, identity_id = NULL,
+                   city = NULL, region = NULL, visitor_key_hash = ${forged}
+                 WHERE id = ${idle}`
+            ),
+            `a visitor_key_hash that only starts with the prefix (${forged})`,
+            "23514"
+          );
+        }
         await expectRefused(
           run(
             idle,
@@ -754,6 +779,41 @@ suite("visitor_analytics session retention (integration, Issue #1686)", () => {
 
     expect(probe.finding).toBeUndefined();
     expect(probe.ran).toBe(true);
+  });
+
+  test("a guard loosened from the exact uuid shape back to the prefix turns the pin red", async () => {
+    const admin = getAdminSql();
+    const [row] = (await admin.unsafe(
+      `SELECT pg_get_functiondef('awcms_visitor_sessions_worker_guard'::regproc) AS def`
+    )) as { def: string }[];
+    const def = row!.def;
+    const loosened = def.replace(
+      /NEW\.visitor_key_hash !~ '[^']*'/,
+      "NEW.visitor_key_hash NOT LIKE 'anonymized:%'"
+    );
+
+    expect(loosened).not.toBe(def);
+
+    let found: string[] = [];
+
+    try {
+      await admin.begin(async (tx) => {
+        await tx.unsafe(loosened);
+        for (const pin of VISITOR_SESSIONS_RETENTION_TRIGGERS) {
+          const finding = await pinTriggerFunction(
+            tx as unknown as Bun.SQL,
+            pin
+          );
+
+          if (finding) found.push(finding);
+        }
+        throw new Error("rollback");
+      });
+    } catch {
+      // rollback-by-throw: the mutation is never committed.
+    }
+
+    expect(found.length).toBeGreaterThan(0);
   });
 
   test("mutations of the controls turn the pins red", async () => {

@@ -77,7 +77,7 @@ column that could disagree with it.
   table is column-only (it cannot write `last_seen_at`, the age every floor rests
   on); `awcms_visitor_sessions_worker_guard` allows the raw address and snapshot
   only to be erased and the hashes/identity/city/region only by anonymising the
-  whole row once idle for 90 days; a RESTRICTIVE DELETE policy refuses any row idle
+  whole row once idle for 90 days, with `visitor_key_hash` exactly `anonymized:` plus a lowercase uuid (a bare prefix would be a covert write channel); a RESTRICTIVE DELETE policy refuses any row idle
   for under 395 days. Pinned exactly and probed by `security:readiness`. The
   window env vars are clamped to the same bounds
   (`domain/session-retention-windows.ts`), so a misconfiguration is the stated

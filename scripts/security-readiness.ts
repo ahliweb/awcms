@@ -3353,7 +3353,7 @@ export const VISITOR_SESSIONS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_visitor_sessions_worker_guard",
     fn: "awcms_visitor_sessions_worker_guard",
     events: "update",
-    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF (NEW.ip_address IS DISTINCT FROM OLD.ip_address AND NEW.ip_address IS NOT NULL) OR (NEW.login_identifier_snapshot IS DISTINCT FROM OLD.login_identifier_snapshot AND NEW.login_identifier_snapshot IS NOT NULL) THEN RAISE EXCEPTION 'the visitor-analytics purge may only erase the raw address and login snapshot of a session' USING ERRCODE = '23514'; END IF; IF NEW.visitor_key_hash IS DISTINCT FROM OLD.visitor_key_hash OR NEW.ip_hash IS DISTINCT FROM OLD.ip_hash OR NEW.user_agent_hash IS DISTINCT FROM OLD.user_agent_hash OR NEW.identity_id IS DISTINCT FROM OLD.identity_id OR NEW.city IS DISTINCT FROM OLD.city OR NEW.region IS DISTINCT FROM OLD.region THEN IF OLD.last_seen_at >= now() - interval '90 days' OR NEW.visitor_key_hash NOT LIKE 'anonymized:%' OR NEW.ip_hash IS NOT NULL OR NEW.user_agent_hash IS NOT NULL OR NEW.identity_id IS NOT NULL OR NEW.city IS NOT NULL OR NEW.region IS NOT NULL OR NEW.ip_address IS NOT NULL OR NEW.login_identifier_snapshot IS NOT NULL THEN RAISE EXCEPTION 'the visitor-analytics purge anonymises a whole session, idle for 90 days, or nothing' USING ERRCODE = '23514'; END IF; END IF; RETURN NEW; END;"
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF (NEW.ip_address IS DISTINCT FROM OLD.ip_address AND NEW.ip_address IS NOT NULL) OR (NEW.login_identifier_snapshot IS DISTINCT FROM OLD.login_identifier_snapshot AND NEW.login_identifier_snapshot IS NOT NULL) THEN RAISE EXCEPTION 'the visitor-analytics purge may only erase the raw address and login snapshot of a session' USING ERRCODE = '23514'; END IF; IF NEW.visitor_key_hash IS DISTINCT FROM OLD.visitor_key_hash OR NEW.ip_hash IS DISTINCT FROM OLD.ip_hash OR NEW.user_agent_hash IS DISTINCT FROM OLD.user_agent_hash OR NEW.identity_id IS DISTINCT FROM OLD.identity_id OR NEW.city IS DISTINCT FROM OLD.city OR NEW.region IS DISTINCT FROM OLD.region THEN IF OLD.last_seen_at >= now() - interval '90 days' OR NEW.visitor_key_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR NEW.ip_hash IS NOT NULL OR NEW.user_agent_hash IS NOT NULL OR NEW.identity_id IS NOT NULL OR NEW.city IS NOT NULL OR NEW.region IS NOT NULL OR NEW.ip_address IS NOT NULL OR NEW.login_identifier_snapshot IS NOT NULL THEN RAISE EXCEPTION 'the visitor-analytics purge anonymises a whole session, idle for 90 days, or nothing' USING ERRCODE = '23514'; END IF; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -4072,6 +4072,15 @@ export async function probeVisitorSessionRetentionFloors(
         "moving last_seen_at",
         "UPDATE awcms_visitor_sessions SET last_seen_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
         young,
+        false
+      );
+      await attempt(
+        "anonymising a 100-day session with a free-text key (covert write channel)",
+        anonymize.replace(
+          "'anonymized:' || gen_random_uuid()::text",
+          "'anonymized:exfil-203.0.113.5'"
+        ),
+        middle,
         false
       );
       await attempt("anonymising a 100-day session", anonymize, middle, true);
