@@ -233,11 +233,20 @@ export async function purgeVisitorAnalyticsData(
   `;
 
   // The whole row at once: `sql/610`'s worker guard refuses a partial rewrite,
-  // a value that is not NULL or the sentinel, and a row idle for under 90 days.
-  // The partial index `awcms_visitor_sessions_anonymize_idx` carries the same
+  // a `visitor_key_hash` that is not EXACTLY `anonymized:` + a lowercase uuid
+  // (the shape written below; a bare prefix would be a covert write channel),
+  // any other column left non-NULL, and a row idle for under 90 days. The
+  // partial index `awcms_visitor_sessions_anonymize_idx` carries the same
   // `NOT LIKE` predicate, so the planner can use it, and a row anonymised by an
-  // earlier pass (or by a subject's erasure that wrote the same prefix) is not
-  // selected again.
+  // earlier pass is not selected again.
+  //
+  // A subject's erasure (`subject-data-executor`) does NOT write this prefix: it
+  // writes `[erased]` into `visitor_key_hash` and leaves `city`, `region` and
+  // `identity_id` alone. Such a row therefore still matches the `NOT LIKE`
+  // filter and is anonymised again here once it has been idle for 90 days. That
+  // is harmless and wanted: the second pass clears the geography and the linked
+  // identity the erasure left, and replaces the `[erased]` marker with the
+  // sentinel.
   const anonymizedSessions = await tx`
     UPDATE awcms_visitor_sessions
     SET ip_address = NULL,
