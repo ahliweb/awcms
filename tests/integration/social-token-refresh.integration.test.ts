@@ -952,14 +952,17 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
   });
 
   describe("the scope allow-list (audit L4)", () => {
-    test("a grant holding a scope outside the provider's list is not extended", async () => {
+    test("a grant holding a scope outside the provider's list is not extended, and the provider is never called", async () => {
       const live = await seedLive(TENANT_A, {
         scopes: ["scope_a", "ads_management"]
       });
       const youtube = refresher(() => ok());
       const summary = await runJob([youtube]);
 
-      expect(youtube.calls).toHaveLength(1);
+      // The stored scopes are checked BEFORE the call (audit M4 of PR #1777):
+      // a token is never sent to the provider for a grant it will not extend.
+      expect(youtube.calls).toHaveLength(0);
+      expect(summary.totals.attempted).toBe(1);
       expect(summary.totals.reauthorisationRequired).toBe(1);
       expect((await connection(live.id)).grant_state).toBe("expired");
       expect((await auditOf(TENANT_A))[0]!.attributes).toMatchObject({

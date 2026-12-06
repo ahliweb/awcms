@@ -17,7 +17,9 @@
  *      BEFORE the lease (an open breaker leases nothing), then the refresher
  *      runs. A rotating refresher whose answer was lost is tried ONCE more with
  *      the same token and then ends the grant, never looping on a credential
- *      that may be dead (ADR-0174 section 4).
+ *      that may be dead (ADR-0174 section 4). The call is SKIPPED when the
+ *      stored scopes already fall outside the provider's allow-list: the grant
+ *      ends (`SCOPE_NOT_ALLOWED`) and the provider is never asked.
  *   3. SWAP or FAIL (transaction): the answer is checked (token shape, expiry
  *      bounds, the per-provider scope allow-list), then `completeRefresh`
  *      swaps the tokens atomically under the lease version, or `failRefresh`
@@ -576,25 +578,48 @@ export async function runTokenRefreshForTenant(
 
         lease = leased.lease;
 
-        let answer = await callOnce(refresher, tenantId, lease, clock, permit);
+        // Audit M4 of PR #1777: the allow-list holds on BOTH sides of the call.
+        // The stored scopes are checked BEFORE it (the answer's scopes after,
+        // in `judge`): a grant already holding a scope outside the provider's
+        // list is not extended, and no token is sent to the provider for it.
+        // The permit is released unused, so it records neither a success nor a
+        // failure of a provider that was never asked.
+        const stored = checkRefreshScopes(
+          refresher.allowedScopes,
+          lease.grantedScopes,
+          null
+        );
+        let answer: TokenRefreshResult;
 
-        // A lost answer of a refresher that ROTATES the refresh token: the
-        // stored one may already be dead. Try ONCE more with the same token;
-        // never loop on a credential that may be dead (ADR-0174 section 4).
-        if (
-          answer.outcome === "failed" &&
-          answer.unknown &&
-          refresher.rotatesRefreshToken
-        ) {
-          answer = await callOnce(refresher, tenantId, lease, clock, null);
+        if (!stored.ok) {
+          permit.release();
+          answer = {
+            outcome: "failed",
+            code: stored.code,
+            permanent: true,
+            unknown: false
+          };
+        } else {
+          answer = await callOnce(refresher, tenantId, lease, clock, permit);
 
-          if (answer.outcome === "failed" && answer.unknown) {
-            answer = {
-              outcome: "failed",
-              code: "REFRESH_OUTCOME_UNKNOWN",
-              permanent: true,
-              unknown: true
-            };
+          // A lost answer of a refresher that ROTATES the refresh token: the
+          // stored one may already be dead. Try ONCE more with the same token;
+          // never loop on a credential that may be dead (ADR-0174 section 4).
+          if (
+            answer.outcome === "failed" &&
+            answer.unknown &&
+            refresher.rotatesRefreshToken
+          ) {
+            answer = await callOnce(refresher, tenantId, lease, clock, null);
+
+            if (answer.outcome === "failed" && answer.unknown) {
+              answer = {
+                outcome: "failed",
+                code: "REFRESH_OUTCOME_UNKNOWN",
+                permanent: true,
+                unknown: true
+              };
+            }
           }
         }
 
