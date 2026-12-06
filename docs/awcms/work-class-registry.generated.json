@@ -812,6 +812,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/eligible-owners.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/index.ts",
       "workClass": "interactive",
       "source": "factory"

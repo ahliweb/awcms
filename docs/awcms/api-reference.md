@@ -17444,7 +17444,7 @@ Erases the display name, every contact point and every free-text reason and note
 - **operationId**: `assignCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-The owner must be an active user of this tenant. Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-owners` lists; the caller's own id is exempt). Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -17458,16 +17458,16 @@ The owner must be an active user of this tenant. Appends an assignment row and p
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The lead.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                           | [`ApiError`](#standard-error-envelope) |
-| 422    | `OWNER_NOT_FOUND`.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead.                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | `OWNER_NOT_FOUND`: the named owner is unknown, inactive or not eligible to own a lead (one answer for all three). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/leads/{id}/candidates` — Identity candidates for a lead
 
@@ -17524,6 +17524,33 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `EVIDENCE_REUSED`, `ALREADY_CONVERTED`, `NO_CONVERTED_STAGE`, `TRANSITION_NOT_ALLOWED`, `GUARD_NOT_MET`. | [`ApiError`](#standard-error-envelope) |
 | 422    | `STAGE_NOT_FOUND` or `CONVERSION_MODE_MISMATCH`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/leads/{id}/eligible-owners` — List the staff who could be made the owner of a lead
+
+- **operationId**: `listCrmLeadEligibleOwners`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). An unknown, foreign, deleted, merged or anonymised lead is one `404`. Returns ONLY people who may be handed a lead: an active person holding `crm_leads.leads.update` on a tenant-wide grant and not confined to a business scope (a lead carries no business scope). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND` for an unknown, inactive or ineligible owner; the caller's own id is exempt).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+| `limit`            | query  | no       | integer       |             |
+| `cursor`           | query  | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                                         |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 200    | One page of eligible owners.                                                | [`CrmLeadEligibleOwnerList`](#schema-crmleadeligibleownerlist) |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope)                         |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope)                         |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope)                         |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope)                         |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                         |
 
 ### `POST /api/v1/crm-leads/leads/{id}/manual-conversions` — Record a manual (unconfirmed) conversion
 
@@ -20164,6 +20191,32 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 ```json
 {
   "expectedVersion": 1
+}
+```
+
+### Schema: CrmLeadEligibleOwnerList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | no       | no       |             |
+| `data`    | object       | no       | no       |             |
+| `meta`    | object       | no       | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "tenantUserId": "00000000-0000-0000-0000-000000000000",
+        "displayName": "string"
+      }
+    ],
+    "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
 }
 ```
 

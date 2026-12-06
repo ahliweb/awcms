@@ -13,7 +13,7 @@
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
 | Test files                          | 1024  |
-| Route files                         | 720   |
+| Route files                         | 721   |
 | ADR                                 | 360   |
 
 ### Modules
@@ -696,7 +696,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 585   |
+| `/api/v1/**`    | 586   |
 | `/admin/**`     | 104   |
 | publik / anonim | 31    |
 
