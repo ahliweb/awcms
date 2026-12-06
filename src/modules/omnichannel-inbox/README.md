@@ -91,8 +91,8 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   queues nothing (the tenant's opt-in); the day is still recorded. Audited as
   `sla_summary.produced` (counts and a `truncated` flag). Bounded: 500 scope
   groups and 200 recipients per day. Rows older than 90 days are pruned by the
-  job itself. Still open on #1164: the operator screen, and the internal note
-  of K19.13 (deferred by decision).
+  job itself. The operator screens are built (see Screens below); the internal
+  note of K19.13 is still not built (deferred by decision).
 
 ## Access
 
@@ -145,8 +145,9 @@ conversation the purge removed.
 
 ## Screens (Issue #1164, UP-14)
 
-Server-rendered Astro pages under `/admin/omnichannel-inbox`, one sidebar entry
-(`omnichannel_inbox.conversations.read`), all reading through the routes' own
+Server-rendered Astro pages under `/admin/omnichannel-inbox`, two sidebar
+entries (the queue, `omnichannel_inbox.conversations.read`; the settings page,
+`omnichannel_inbox.sla_policies.read`), all reading through the routes' own
 functions (`visibilityFor`, `listConversations`, `getConversation`,
 `listSlaPolicies`), so business-scope confinement and tenant isolation are the
 API's and not a copy. They show no message body, name, address or Telegram id:
@@ -165,8 +166,13 @@ a staff member is "you" or "another staff member".
 - `/admin/omnichannel-inbox/{id}` — state, tags, deadline and the append-only
   history; change status, set tags, record a response (`conversations.update`),
   assign to me / unassign (`conversations.assign`, `Idempotency-Key`). Every
-  write carries `expectedVersion`. **"Assign to another person" is shown
-  disabled**: no endpoint lists the eligible assignees.
+  write carries `expectedVersion`. **"Assign to another person"** loads the
+  eligible assignees on demand from
+  `GET .../conversations/{id}/eligible-assignees` (Issue #1486, see the picker
+  section below): a page at a time, only people who pass the assignment rule,
+  never a free user-id box. The choice goes through the same assignment
+  endpoint as "assign to me", which re-checks eligibility at write time. The
+  controls are disabled for a customer who opted out or withdrew.
 - `/admin/omnichannel-inbox/settings` — SLA policies (list; create the tenant
   default, retire), the tag catalogue (create, delete) and the projection
   rebuild. A new policy picks its scope: the whole-tenant default (not offered
@@ -180,9 +186,11 @@ a staff member is "you" or "another staff member".
 - The downstream commerce inbox (an embedder's own threads) is **not** projected
   into this inbox. Whether it ever should be is a human decision; nothing here
   reads it.
-- Not built, on purpose: a split-pane thread view, internal notes and quick
-  replies (the inbox stores no text, ADR-0160 section 1), and a bulk-action
-  toolbar (no bulk API exists).
+- Not built, on purpose (tracked on #1667 and the follow-up issues it names): a
+  split-pane thread view, internal notes and quick replies (the inbox stores no
+  text, ADR-0160 section 1; there is no reply box either, an answer goes out
+  through the arrival channel's own route and is then recorded here), and a
+  bulk-action toolbar (no bulk API exists).
 
 ## Realtime wake-up (sql/418)
 
@@ -203,11 +211,10 @@ The cost of the counts follows the active work (`awcms_inbox_conversations_activ
 
 ## Follow-ups
 
-- A business-scope picker for scoped SLA policies (the people picker for
-  "assign to another person" shipped with #1486, see below).
-- A realtime "inbox hint" topic (ADR-0154 registry), an outbound "reply queued"
-  event from the channel modules to replace the manual response record, and
-  WhatsApp inbound once it exists.
+- An outbound "reply queued" event from the channel modules to replace the
+  manual response record, and WhatsApp inbound once it exists. (The business
+  scope picker for SLA policies shipped with #1580, the people picker with
+  #1486, and the realtime topic `inbox.status.progress` with #1171.)
 - If `data_lifecycle` ever gains a per-tenant retention override, the rebuild
   window must follow it.
 

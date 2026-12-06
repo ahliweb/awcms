@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c5b04d8b3cba791c1c5e14f58d5b82c3793bab8e7196829a22453e4eda45e4fd -->
+<!-- i18n-source-hash: sha256:0eb9199b9674ea8272c49fe3f36e3d103a4700aeceeadda75c5fbb8dab0b4a5e -->
 
 # `omnichannel_inbox`
 
@@ -99,8 +99,9 @@ domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   pun. Template yang tidak ada tidak mengantre apa pun (opt-in tenant); harinya
   tetap dicatat. Diaudit sebagai `sla_summary.produced` (hitungan dan bendera
   `truncated`). Dibatasi: 500 grup scope dan 200 penerima per hari. Baris lebih
-  tua dari 90 hari dipangkas job itu sendiri. Masih terbuka di #1164: layar
-  operator, dan catatan internal K19.13 (ditunda oleh keputusan).
+  tua dari 90 hari dipangkas job itu sendiri. Layar operator sudah dibangun
+  (lihat Layar di bawah); catatan internal K19.13 masih belum dibangun (ditunda
+  oleh keputusan).
 
 ## Akses
 
@@ -154,8 +155,9 @@ menghidupkan kembali percakapan yang sudah di-purge.
 
 ## Layar (Issue #1164, UP-14)
 
-Halaman Astro server-rendered di `/admin/omnichannel-inbox`, satu entri sidebar
-(`omnichannel_inbox.conversations.read`), seluruhnya membaca lewat fungsi milik
+Halaman Astro server-rendered di `/admin/omnichannel-inbox`, dua entri sidebar
+(antrean, `omnichannel_inbox.conversations.read`; halaman pengaturan,
+`omnichannel_inbox.sla_policies.read`), seluruhnya membaca lewat fungsi milik
 rute sendiri (`visibilityFor`, `listConversations`, `getConversation`,
 `listSlaPolicies`), sehingga pembatasan lingkup bisnis dan isolasi tenant adalah
 milik API, bukan salinan. Tidak menampilkan isi pesan, nama, alamat, atau id
@@ -177,8 +179,13 @@ Telegram: staf disebut "Anda" atau "staf lain".
   append-only; ubah status, atur label, catat respons (`conversations.update`),
   tugaskan ke saya / batalkan penugasan (`conversations.assign`,
   `Idempotency-Key`). Setiap tulis membawa `expectedVersion`. **"Tugaskan ke
-  orang lain" ditampilkan nonaktif**: belum ada endpoint yang mendaftar calon
-  penerima tugas.
+  orang lain"** memuat calon penerima tugas sesuai permintaan dari
+  `GET .../conversations/{id}/eligible-assignees` (Isu #1486, lihat bagian
+  pemilih di bawah): satu halaman sekali muat, hanya orang yang lolos aturan
+  penugasan, tidak pernah kotak id pengguna bebas. Pilihan dikirim lewat
+  endpoint penugasan yang sama dengan "tugaskan ke saya", yang memeriksa ulang
+  kelayakan saat menulis. Kontrol dinonaktifkan untuk pelanggan yang menolak
+  atau menarik diri.
 - `/admin/omnichannel-inbox/settings` — kebijakan SLA (daftar; buat bawaan
   tenant, pensiunkan), katalog label (buat, hapus), dan bangun ulang proyeksi.
   Kebijakan baru memilih cakupannya: bawaan seluruh tenant (tidak ditawarkan
@@ -192,9 +199,11 @@ Telegram: staf disebut "Anda" atau "staf lain".
   keputusan.
 - Inbox commerce di hilir (utas milik embedder) **tidak** diproyeksikan ke inbox
   ini. Perlu-tidaknya adalah keputusan manusia; tidak ada yang membacanya di sini.
-- Sengaja belum dibangun: tampilan utas split-pane, catatan internal dan balasan
-  cepat (inbox tidak menyimpan teks, ADR-0160 bagian 1), dan toolbar aksi massal
-  (tidak ada API massal).
+- Sengaja belum dibangun (dilacak di #1667 dan isu lanjutan yang disebutnya):
+  tampilan utas split-pane, catatan internal dan balasan cepat (inbox tidak
+  menyimpan teks, ADR-0160 bagian 1; kotak balasan pun tidak ada, jawaban
+  keluar lewat rute milik kanal kedatangan lalu dicatat di sini), dan toolbar
+  aksi massal (tidak ada API massal).
 
 ## Bangun realtime (sql/418)
 
@@ -215,11 +224,10 @@ Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work
 
 ## Tindak lanjut
 
-- Pemilih lingkup bisnis untuk kebijakan SLA per lingkup (pemilih orang untuk
-  "tugaskan ke orang lain" sudah hadir bersama #1486, lihat di bawah).
-- Topik realtime "inbox hint" (registry ADR-0154), event outbound "balasan
-  diantrekan" dari modul kanal untuk menggantikan pencatatan respons manual,
-  dan inbound WhatsApp setelah tersedia.
+- Event outbound "balasan diantrekan" dari modul kanal untuk menggantikan
+  pencatatan respons manual, dan inbound WhatsApp setelah tersedia. (Pemilih
+  lingkup bisnis untuk kebijakan SLA hadir bersama #1580, pemilih orang
+  bersama #1486, dan topik realtime `inbox.status.progress` bersama #1171.)
 - Bila `data_lifecycle` kelak punya override retensi per tenant, jendela
   rebuild wajib mengikutinya.
 
