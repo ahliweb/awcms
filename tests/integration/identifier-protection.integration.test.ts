@@ -791,6 +791,40 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
       }
     });
 
+    test("an unprotected type admits the erasure sentinel PAIR and nothing mixed with it (audit HIGH-1)", async () => {
+      for (const type of [
+        "email",
+        "phone",
+        "whatsapp",
+        "external_code",
+        "other"
+      ]) {
+        // Both columns are the sentinel: what an erasure writes.
+        expect(
+          await rawInsert(
+            type,
+            ANONYMIZED_TEXT,
+            `${ANONYMIZED_TEXT}:${crypto.randomUUID()}`
+          )
+        ).toBeUndefined();
+
+        // The sentinel beside a real keyed hash, or a real envelope beside the
+        // sentinel hash, is NOT an erasure: still refused by the type check.
+        for (const [encrypted, keyed] of [
+          [ANONYMIZED_TEXT, GOOD_KEYED],
+          [GOOD_ENCRYPTED, `${ANONYMIZED_TEXT}:${crypto.randomUUID()}`]
+        ] as const) {
+          const error = await rawInsert(type, encrypted, keyed);
+
+          expect(errnoOf(error)).toBe("23514");
+          expect(String((error as Error).message)).toContain(
+            "awcms_profile_identifiers_protection_type_check"
+          );
+          resetDatabaseCircuitBreakerForTests();
+        }
+      }
+    });
+
     test("a malformed envelope or hash is refused, an unkeyed bare SHA-256 included", async () => {
       for (const [encrypted, keyed, constraint] of [
         ["not-an-envelope", GOOD_KEYED, "value_encrypted_check"],
@@ -869,6 +903,12 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
     test("the ciphertext and the keyed hash do not survive an erasure", async () => {
       await addProfileIdentifier(TENANT_A, "national_id", FAKE_NIK);
       await addProfileIdentifier(TENANT_A, "tax_id", FAKE_NPWP);
+      // The unprotected types are on the SAME profile (audit HIGH-1 of PR
+      // #1787): the descriptor names the protection columns for the whole
+      // table, so the erasure writes the sentinel to THEIR rows too, and the
+      // type check of sql/690 must admit it or the whole erasure aborts 23514.
+      await addProfileIdentifier(TENANT_A, "email", "subject-a@example.test");
+      await addProfileIdentifier(TENANT_A, "phone", "+628123456789");
 
       // The subject: a tenant user whose identity points at the profile the
       // identifiers belong to.
@@ -886,7 +926,19 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
 
       const before = await profileRows(TENANT_A);
 
-      expect(before.every((row) => row.value_encrypted !== null)).toBe(true);
+      expect(before).toHaveLength(4);
+      expect(
+        before
+          .filter((row) =>
+            ["national_id", "tax_id"].includes(row.identifier_type)
+          )
+          .every((row) => row.value_encrypted !== null)
+      ).toBe(true);
+      expect(
+        before
+          .filter((row) => ["email", "phone"].includes(row.identifier_type))
+          .every((row) => row.value_encrypted === null)
+      ).toBe(true);
 
       await inTenant(TENANT_A, async (tx) => {
         const resolution = await resolveSubject(
@@ -916,7 +968,7 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
 
       const after = await profileRows(TENANT_A);
 
-      expect(after).toHaveLength(2);
+      expect(after).toHaveLength(4);
 
       for (const [index, row] of after.entries()) {
         expect(row.normalized_value).toStartWith(ANONYMIZED_TEXT);
@@ -928,6 +980,8 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
       }
 
       expect(JSON.stringify(after)).not.toContain(FAKE_NIK);
+      expect(JSON.stringify(after)).not.toContain("subject-a@example.test");
+      expect(JSON.stringify(after)).not.toContain("+628123456789");
       expect(JSON.stringify(after)).not.toContain(before[0]!.value_encrypted!);
     });
   });

@@ -47,6 +47,16 @@
 -- plaintext columns NULL"; it cannot be written here because the plaintext
 -- columns are still NOT NULL.
 --
+-- The type check ALSO admits the erasure sentinel pair on ANY type (audit HIGH-1
+-- of PR #1787): the subject-data descriptor names both columns as anonymized
+-- for the whole table, so an erasure writes `[erased]` / `[erased]:<uuid>` to
+-- every identifier row of the subject, including the email, phone and WhatsApp
+-- rows that carry no protected value. Without that branch the erasure aborted
+-- 23514 for any profile holding one of those types, after the request had been
+-- claimed. The branch is exactly the sentinel and nothing else, and it requires
+-- BOTH columns to be the sentinel, so a real envelope or a real keyed hash on an
+-- unprotected type is still refused.
+--
 -- ## Uniqueness moves, it is not lost
 --
 -- The new partial unique index carries the predicate of
@@ -114,6 +124,10 @@ ALTER TABLE awcms_profile_identifiers
   CHECK (
     value_encrypted IS NULL
     OR identifier_type IN ('national_id', 'tax_id')
+    OR (
+      value_encrypted = '[erased]'
+      AND value_hash_keyed ~ '^\[erased\]:'
+    )
   );
 
 CREATE UNIQUE INDEX IF NOT EXISTS awcms_profile_identifiers_keyed_dedup_key
