@@ -104,7 +104,9 @@ Ported and adapted from the awcms-mini module-management module.
   (`access:grant-readers:check`). Each gate reads the central list plus the
   declaration, and prints a declaration's problems itself. The central ceiling,
   `scripts/lib/module-exemptions.ts`: the table must exist in `sql/` and be one
-  the module's own source mentions (whole identifier); a grant reader must be an
+  the module's own code WRITES (a literal `INSERT INTO` / `UPDATE` / `DELETE FROM`
+  outside `module.ts`, comments removed, whole identifier: the descriptor that
+  names a table is never evidence that it owns it, Issue #1748); a grant reader must be an
   existing file inside the module's own directory; the reason must be as
   substantive as the central bar (120 / 60 / 60 characters); an entry appears
   once and never repeats a central entry or a central ledger line; and
@@ -158,7 +160,8 @@ reason }]` for a tenant-scoped (FORCE RLS) table of its own that `awcms_app` hol
   is no field for any role but `awcms_app`, so `awcms_worker`, the setup role and
   every dedicated-role job are unreachable. The central ceiling,
   `scripts/lib/module-expected-privileges.ts`: the table exists, has FORCE RLS and
-  is named by the module's own source; it is not RLS-free
+  is WRITTEN by the module's own code (same ownership fact as `exemptions`: a literal
+  write outside `module.ts`, Issue #1748); it is not RLS-free
   (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES` stays central) and not owned by any central
   matrix (`RETIRED_TENANT_TABLE_PRIVILEGES`, `WORKER_ROLE_GRANTS`, the setup,
   dispatch and credential-report matrices): the central entry always wins, and is

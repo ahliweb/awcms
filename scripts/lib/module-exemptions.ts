@@ -16,7 +16,8 @@
  * central list forbids. Concretely, every entry:
  *
  * - names an object that EXISTS (a table in `sql/`; a source file on disk);
- * - names an object the module OWNS (a table its own source files mention; a
+ * - names an object the module OWNS (a table its own code writes, never one the
+ *   descriptor merely names, see `module-exemption-facts.ts`; a
  *   file under its own `src/modules/<key>/` directory) — a module cannot refuse
  *   on behalf of another module's table;
  * - carries a reason at least as substantive as the central bar of that list
@@ -65,8 +66,8 @@ export type ExemptionCeiling = {
   centralNoSubject?: ReadonlySet<string>;
   centralSubjectLedger?: ReadonlySet<string>;
   centralGrantReaderFiles?: ReadonlySet<string>;
-  /** Does the module's own source (directory) mention this table? */
-  moduleMentionsTable: (moduleKey: string, table: string) => boolean;
+  /** Does the module's own code (descriptor excluded) write this table? */
+  moduleOwnsTable: (moduleKey: string, table: string) => boolean;
   /** Does the file exist on disk? */
   fileExists: (file: string) => boolean;
 };
@@ -129,10 +130,10 @@ function validateTableEntries(
       continue;
     }
 
-    if (!ceiling.moduleMentionsTable(module.key, entry.table)) {
+    if (!ceiling.moduleOwnsTable(module.key, entry.table)) {
       fail(
         `${where} names a table ${module.key} does not own (none of its ` +
-          "source files mention it). A module can only refuse for its own tables."
+          "code writes it). A module can only refuse for its own tables."
       );
       continue;
     }

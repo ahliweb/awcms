@@ -42,7 +42,7 @@ import { join } from "node:path";
 
 import { listModules } from "../src/modules";
 import { stripComments } from "./access-chokepoint-check";
-import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { fileExists, moduleOwnsTable } from "./lib/module-exemption-facts";
 import { validateModuleExemptions } from "./lib/module-exemptions";
 
 /**
@@ -301,7 +301,7 @@ export function collectGrantReaders(): {
       centralGrantReaderFiles: new Set(
         GRANT_READERS.map((entry) => entry.file)
       ),
-      moduleMentionsTable,
+      moduleOwnsTable,
       fileExists
     },
     "grantReaders"
