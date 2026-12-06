@@ -53,6 +53,22 @@ describe("G1: algorithm availability on the CI-pinned Bun", () => {
     expect(Bun.version).toBe(pinned!);
   });
 
+  // #1405 G7 LOW-2: the production image is the runtime that serves passkeys;
+  // it must run the Bun the vectors were measured on. (The `bun-version:
+  // "1.3.0"` floor job in ci.yml does not run these tests and is a separate,
+  // recorded open decision, see docs/awcms/passkey-s1-gate-evidence.md.)
+  test("Bun version matches the production image (Dockerfile.production)", () => {
+    const dockerfile = readFileSync(
+      join(import.meta.dir, "..", "Dockerfile.production"),
+      "utf8"
+    );
+    const tags = [...dockerfile.matchAll(/^FROM\s+oven\/bun:([\d.]+)\b/gm)].map(
+      (m) => m[1]
+    );
+    expect(tags.length).toBeGreaterThan(0);
+    for (const tag of tags) expect(tag).toBe(Bun.version);
+  });
+
   test("P-256 (ES256), Ed25519 (EdDSA) and RSA PKCS#1 v1.5/SHA-256 (RS256) all verify", () => {
     expect([...supportedCoseAlgorithms()].sort((a, b) => a - b)).toEqual([
       -257, -8, -7
