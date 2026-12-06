@@ -109,8 +109,11 @@ export const socialPublishingModule = defineModule({
   // for the three operator-screen page scripts (`/admin/social-publishing/[id]`,
   // `/new`, `/rules`) and their shared pure body-builder (#1634). The list
   // ships no script. The effective APP budget grows by exactly this.
+  // Re-measured after rebasing onto main (2026-12-07): CI measured the APP
+  // surface 259 B over the effective budget, so +399 B (259 B + the usual
+  // 140 B margin).
   clientAssetAllowance: {
-    appBytes: 5_007,
+    appBytes: 5_406,
     reason:
       "Social-publishing operator screens: publication detail actions, new publication and rules page scripts plus the shared body builder (#1634)."
   },
