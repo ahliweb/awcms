@@ -44,9 +44,12 @@
 --     clear of the existing job, VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS).
 --   * `visitor_key_hash`, `ip_hash`, `user_agent_hash`, `identity_id`, `city`,
 --     `region`: only in ONE statement that anonymises the whole row (all of them
---     erased, `visitor_key_hash` set to the sentinel) and only when the row has
---     been idle for 90 days. A partial rewrite, a value that is not the sentinel
---     or NULL, or a row younger than 90 days is refused with SQLSTATE 23514.
+--     erased, `visitor_key_hash` set to `anonymized:` + a lowercase uuid, the exact
+--     shape the purge writes) and only when the row has been idle for 90 days. A
+--     partial rewrite, a `visitor_key_hash` of any other shape (a bare
+--     `anonymized:` prefix would be a covert write channel), a non-NULL value in
+--     the other columns, or a row younger than 90 days is refused with SQLSTATE
+--     23514.
 --   * `updated_at`: free (it carries no data).
 --
 -- `country_code`, `timezone`, `browser_*`, `os_name`, `device_type`, `area`,
@@ -101,7 +104,7 @@ BEGIN
      OR NEW.city IS DISTINCT FROM OLD.city
      OR NEW.region IS DISTINCT FROM OLD.region THEN
     IF OLD.last_seen_at >= now() - interval '90 days'
-       OR NEW.visitor_key_hash NOT LIKE 'anonymized:%'
+       OR NEW.visitor_key_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        OR NEW.ip_hash IS NOT NULL
        OR NEW.user_agent_hash IS NOT NULL
        OR NEW.identity_id IS NOT NULL

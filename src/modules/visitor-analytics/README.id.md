@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:952ef46d8266889f1b82a789fbb64922e6f79c7ebcca992cad1c0c85ffbe3e00 -->
+<!-- i18n-source-hash: sha256:52b7ed985f5d1b94a199012489ea62b0b1b38083106ab09eddb67f640049ff6a -->
 
 # visitor_analytics
 
@@ -82,7 +82,7 @@ penanda yang bisa berselisih dengannya.
   ini hanya per kolom (tak bisa menulis `last_seen_at`, usia yang menjadi dasar
   setiap lantai); `awcms_visitor_sessions_worker_guard` hanya membolehkan alamat
   mentah dan snapshot dihapus, dan hash/identitas/city/region hanya dengan
-  menganonimkan seluruh baris setelah menganggur 90 hari; kebijakan DELETE
+  menganonimkan seluruh baris setelah menganggur 90 hari, dengan `visitor_key_hash` persis `anonymized:` ditambah uuid huruf kecil (awalan saja akan menjadi kanal tulis terselubung); kebijakan DELETE
   RESTRICTIVE menolak baris yang menganggur kurang dari 395 hari. Dipin persis dan
   diprobe oleh `security:readiness`. Variabel env jendela dijepit ke batas yang
   sama (`domain/session-retention-windows.ts`), sehingga salah konfigurasi menjadi
