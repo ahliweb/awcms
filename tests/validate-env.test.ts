@@ -334,6 +334,42 @@ describe("validateEnv", () => {
       expect(collectEnvWarnings(env).join(" ")).toMatch(/NOT approved/);
     });
 
+    test("v1 deprecation notice is opt-in: a warning only with the flag, mailketing and v1; never an error", () => {
+      const base = {
+        ...email,
+        EMAIL_PROVIDER: "mailketing",
+        EMAIL_MAILKETING_V1_DEPRECATION_NOTICE: "true"
+      };
+
+      expect(validateEnv(base)).toEqual([]);
+      expect(collectEnvWarnings(base).join(" ")).toMatch(/v1 is DEPRECATED/);
+      expect(
+        collectEnvWarnings({
+          ...base,
+          EMAIL_MAILKETING_API_VERSION: "v1"
+        }).join(" ")
+      ).toMatch(/DEPRECATED/);
+      // flag off / v2 / other provider / unknown version: no notice
+      expect(collectEnvWarnings(email)).toEqual([]);
+      expect(
+        collectEnvWarnings({
+          ...base,
+          EMAIL_MAILKETING_API_VERSION: "v2",
+          EMAIL_MAILKETING_V2_VERIFIED: "true"
+        })
+      ).toEqual([]);
+      expect(collectEnvWarnings({ ...base, EMAIL_PROVIDER: "noop" })).toEqual(
+        []
+      );
+      expect(
+        collectEnvWarnings({ ...base, EMAIL_MAILKETING_API_VERSION: "v3" })
+      ).toEqual([]);
+      expect(
+        validateEnv({ ...base, EMAIL_MAILKETING_V1_DEPRECATION_NOTICE: "yes" })
+          .length
+      ).toBeGreaterThan(0);
+    });
+
     test("the acknowledgement silences the warning; v1 and unset never warn", () => {
       expect(
         collectEnvWarnings({

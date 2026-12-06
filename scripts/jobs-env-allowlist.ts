@@ -1744,6 +1744,12 @@ export const GLOBAL_SECRETS: readonly {
       "operator acknowledgement that the live Mailketing v2 stage-2 check was done; a flag, not a credential"
   },
   {
+    name: "EMAIL_MAILKETING_V1_DEPRECATION_NOTICE",
+    kind: "not-a-secret",
+    reason:
+      "opt-in flag that prints a Mailketing v1 deprecation warning; changes no behaviour and carries no credential"
+  },
+  {
     name: "EMAIL_MAILKETING_API_VERSION",
     kind: "not-a-secret",
     reason:

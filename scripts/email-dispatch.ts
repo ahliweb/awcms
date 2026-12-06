@@ -33,6 +33,7 @@ import { channelSenderCredentialAdapter } from "../src/modules/channel-accounts/
 import { snapshotSecretDecryptCounts } from "../src/modules/channel-accounts/application/secret-store";
 import {
   MAILKETING_V2_UNVERIFIED_WARNING,
+  mailketingV1DeprecationNotice,
   isMailketingV2Verified
 } from "../src/modules/email/domain/mailketing-v2-contract";
 import { dispatchEmailQueue } from "../src/modules/email/application/email-dispatch";
@@ -144,6 +145,12 @@ async function main() {
       !isMailketingV2Verified(process.env)
     ) {
       console.warn(`email:dispatch — ${MAILKETING_V2_UNVERIFIED_WARNING}`);
+    }
+
+    const v1Notice = mailketingV1DeprecationNotice(process.env);
+
+    if (v1Notice !== null) {
+      console.warn(`email:dispatch — ${v1Notice}`);
     }
 
     // Issue #1412: an uncertain outcome (the provider may have accepted it) is
