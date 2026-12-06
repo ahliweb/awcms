@@ -1133,7 +1133,7 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
   });
 
   describe("the role's own bounds", () => {
-    test("a live pointer cannot move without the lease, and the lease must be released with it", async () => {
+    test("the leased-swap clause refuses the buggy-job shapes (no lease, lease kept, failures not reset); it is not a bound on a job that takes its own lease", async () => {
       const live = await seedLive(TENANT_A);
       const move = (leaseSet: string, failures: number) =>
         asRole(TENANT_A, async (tx) => {
@@ -1302,7 +1302,7 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
         "awcms_channel_provider_connections_social_token_guard"
       );
       expect(joined).toContain(
-        "move a live token pointer without having taken the refresh lease"
+        "move a live token pointer outside a leased refresh (no lease taken: the buggy-job shape)"
       );
       expect(outcome.restored).toBe("pass");
     });

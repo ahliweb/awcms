@@ -20,6 +20,10 @@
  * LEASED refresh (a lease taken, released in the same step, the failure count
  * reset, a new access token), and the swap is ONE statement that also deletes
  * the old ciphertext; both are probed below, each with a positive control.
+ * The leased-swap clause is defence in depth against a BUGGY job (a path that
+ * repoints outside a refresh), NOT a bound on a compromised one: that role can
+ * take its own lease and then move the pointer (ADR-0174 section 1, residual
+ * risk), so the refused attempts below are the buggy-job shapes.
  *
  * When the checking connection cannot assume the role (not a superuser and not
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
@@ -684,7 +688,10 @@ export async function probeSocialTokenRole(
 
       // sql/670 (ADR-0174 slice S3): a live pointer moves only inside a
       // leased refresh. Each attempt stores its own fresh token first, so
-      // only the lease conditions can refuse it.
+      // only the lease conditions can refuse it. These are the shapes of a
+      // BUGGY job (defence in depth); a job that takes the lease itself and
+      // then moves the pointer is allowed, and is the residual risk of
+      // ADR-0174 section 1, not something this clause bounds.
       const freshAccess = async (sp: Bun.SQL) =>
         (
           (await sp`
@@ -695,7 +702,7 @@ export async function probeSocialTokenRole(
         )[0]!.id;
 
       await refused(
-        "move a live token pointer without having taken the refresh lease",
+        "move a live token pointer outside a leased refresh (no lease taken: the buggy-job shape)",
         async (sp) => {
           const fresh = await freshAccess(sp);
 

@@ -21,12 +21,25 @@
 -- crash never leaves the connection without a usable refresh token.
 --
 -- The guard of sql/479 already admitted a new pointer only to a token THIS
--- transaction stored (audit M1). Nothing bounded WHEN: the role could repoint a
--- live connection at a fresh token of its own at any moment. This file closes
--- that: in an `active -> active` update a token pointer moves only as the
--- completion of a LEASED refresh (the lease was taken, it is released in the
--- same step, the failure count resets, a new access token accompanies the move
--- and any new expiry lies ahead). `completeRefresh` is that single statement.
+-- transaction stored (audit M1). Nothing bounded WHEN. This file adds, in an
+-- `active -> active` update, a leased-swap clause: a token pointer moves only
+-- as the completion of a LEASED refresh (the lease was taken, it is released in
+-- the same step, the failure count resets, a new access token accompanies the
+-- move and any new expiry lies ahead). `completeRefresh` is that single
+-- statement.
+--
+-- What the clause is, and is not. It is defence in depth against a BUGGY job (a
+-- code path that repoints a connection outside a refresh) and it makes every
+-- legitimate swap leave the same shape of evidence. It is NOT a bound on a
+-- COMPROMISED job: that role can take the lease itself (the lease is only a
+-- compare-and-set column it may write) and then move the pointer, in two
+-- transactions or in one. The compromised-job risk (a token of its own
+-- choosing, the readable refresh tokens) stays what ADR-0174 section 1 states
+-- as residual and sql/479 recorded; the bounds that hold against it are the
+-- ones that do not depend on the lease: the token must be one this
+-- transaction stored, of the right purpose, with no creator, never for a
+-- Facebook refresh token, the scopes never change, the tenant row-level
+-- policies, and the audit rows.
 --
 -- ## 2. The audit rows of a refresh
 --
@@ -126,7 +139,7 @@ CREATE POLICY awcms_audit_events_social_token_insert
   );
 
 -- ---------------------------------------------------------------------------
--- The legal transitions, with the leased-swap bound (the sql/482 text plus one
+-- The legal transitions, with the leased-swap clause (the sql/482 text plus one
 -- clause in the active -> active branch). Acts only for the role.
 -- ---------------------------------------------------------------------------
 
@@ -311,8 +324,10 @@ BEGIN
     -- completion of a refresh. The refresh LEASE must have been taken (the
     -- compare-and-set of acquireRefreshLease, one winner), it is released in
     -- the same step, the failure count resets, a NEW access token accompanies
-    -- any pointer change, and a new expiry lies ahead. Before this, the role
-    -- could swap a live pointer to a fresh token of its own at any time.
+    -- any pointer change, and a new expiry lies ahead. This is defence in
+    -- depth against a BUGGY job; it is NOT a bound on a compromised one, which
+    -- can take its own lease and then move the pointer (ADR-0174 section 1,
+    -- residual risk; sql/479).
     IF (NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id
         OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id)
        AND (OLD.refresh_lease_until IS NULL
