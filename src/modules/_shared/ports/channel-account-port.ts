@@ -233,6 +233,77 @@ export interface ChannelPublisherCredentialPort {
 }
 
 // ---------------------------------------------------------------------------
+// Publisher verification (Issue #1157; capability `channel_account` 1.5.0,
+// additive)
+// ---------------------------------------------------------------------------
+//
+// A Telegram channel is a publishing destination only while Telegram says its
+// authorising bot is an administrator with the post right (ADR-0152 E3, TG9).
+// `social_publishing`'s dispatcher job asks Telegram and reports one closed
+// verdict; `channel_accounts` owns what the verdict does to the account. Three
+// narrow operations, in SEPARATE types so a 1.4.0 implementer or fake still
+// compiles.
+
+/** A channel account waiting for (or due) a rights check. Identity only, never a credential. */
+export type ChannelDueForVerification = {
+  accountId: string;
+  /** The provider-stable channel id (`-100...` or `@name`), read from the account. */
+  externalId: string;
+};
+
+/** The closed answers of recording a verdict (the SQL function's answers, `sql/570`). */
+export type ChannelRightsReport =
+  /** `OK` moved a `pending` or `degraded` channel to `connected`. */
+  | "CONNECTED"
+  /** `OK` on a channel that is already `connected`, or a failing verdict on one that is not. */
+  | "UNCHANGED"
+  /** A failing verdict moved a `connected` channel to `degraded`. */
+  | "DEGRADED"
+  /** `OK` on a revoked or disabled channel: health recorded, status never changed. */
+  | "INACTIVE"
+  /** No live Telegram channel of the transaction tenant, or its bot is not `connected`. */
+  | "NOT_A_CHANNEL";
+
+export interface ChannelPublisherVerificationPort {
+  /**
+   * Live Telegram channel accounts of `tenantId` that are `pending` or
+   * `degraded`, whose authorising bot is `connected`, least recently touched
+   * first, at most `limit`. A channel checked in the last minute is not
+   * returned again, so a failing channel is asked about once a minute, not on
+   * every pass, and no channel is starved by the batch bound.
+   */
+  listChannelsDueForVerification(
+    tx: Bun.SQL,
+    input: { tenantId: string; limit: number }
+  ): Promise<ChannelDueForVerification[]>;
+
+  /**
+   * DISPATCHER ONLY. Records one rights verdict for a channel
+   * (`OK`, `NOT_ADMIN`, `RIGHT_MISSING`, `CHAT_UNREACHABLE`, `NOT_A_CHANNEL`,
+   * `TOKEN_REJECTED`, `ID_MISMATCH`). The database decides every value written;
+   * the dispatcher states a fact. An answer outside the closed set throws.
+   */
+  reportChannelRights(
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string; verdict: string }
+  ): Promise<ChannelRightsReport>;
+}
+
+export interface ChannelPublisherVerificationCredentialPort {
+  /**
+   * DISPATCHER ONLY. Decrypts the bot token a Telegram channel borrows from its
+   * `connected` authorising bot, for a channel that is `pending`, `connected`
+   * or `degraded` (a rights check is how a channel becomes `connected`, so it
+   * cannot require that). Same rules as {@link ChannelPublisherCredentialPort}:
+   * in memory, never logged, stored, evented or audited.
+   */
+  resolvePublishVerificationCredential(
+    tx: Bun.SQL,
+    input: ResolvePublisherInput
+  ): Promise<ResolvePublishCredentialResult>;
+}
+
+// ---------------------------------------------------------------------------
 // Email senders (Issue #1160, ADR-0151 section 2; capability `channel_account`
 // 1.2.0)
 // ---------------------------------------------------------------------------

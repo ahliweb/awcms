@@ -926,7 +926,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
       {
         target: "social-publishing:dispatch",
         reason:
-          "decrypts a social account's publishing access token in memory, per claimed job, for that job's tenant, and only while a connector is switched on (#1146, ADR-0157 section 6). It connects ONLY as its own role awcms_social_dispatch (sql/358, sql/373), whose RESTRICTIVE policy shows it only the access token of a live, publish-granted facebook/instagram/threads/tiktok/youtube/linkedin account; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start if one is present or if it is not connected as that role, so the ring meets no login that could read a WhatsApp, Mailketing or Telegram secret"
+          "decrypts a social account's publishing access token, or the bot token of a Telegram bot that authorises a publishing channel (#1157), in memory, per claimed job or per channel rights check, for that row's tenant, and only while a connector is switched on (#1146, ADR-0157 section 6). It connects ONLY as its own role awcms_social_dispatch (sql/358, sql/373, sql/570), whose RESTRICTIVE policy shows it only the access token of a live, publish-granted facebook/instagram/threads/tiktok/youtube/linkedin account and the bot token of a connected Telegram bot with a live channel; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start if one is present or if it is not connected as that role, so the ring meets no login that could read a WhatsApp, Mailketing or Telegram secret"
       },
       {
         target: "social-publishing:token-exchange",
@@ -986,7 +986,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "SOCIAL_PUBLISHING_DATABASE_URL",
     reason:
-      "the login of the awcms_social_dispatch role (sql/358, sql/373); whoever holds it can read the publishing access tokens of every tenant's social accounts, and nothing else of the channel secrets",
+      "the login of the awcms_social_dispatch role (sql/358, sql/373, sql/570); whoever holds it can read the publishing access tokens of every tenant's social accounts and the bot tokens of every tenant's Telegram publishing bots, and nothing else of the channel secrets",
     jobs: [
       {
         target: "social-publishing:dispatch",

@@ -70,6 +70,12 @@ export type ProviderAccountKindRule = {
   container?: true;
   /** The kind the parent account must have. Absent: the account has no parent. */
   parentKind?: string;
+  /**
+   * Capabilities this KIND can never hold, whatever the provider's cell says
+   * (the matrix cell belongs to the provider row, not to a kind). A Telegram
+   * bot is not a publishing destination: its channel is (Issue #1157).
+   */
+  denied?: readonly ChannelCapability[];
 };
 
 /** Phase of a provider that is documented but NOT admitted (section 3.1). */
@@ -191,7 +197,13 @@ export const PROVIDER_MATRIX: Readonly<Record<string, ProviderMatrixRow>> = {
     docLabel: "Telegram bot / channel (customer scope, #1155)",
     registrable: true,
     authModes: ["bot_token"],
-    kinds: { bot: {}, channel: {} },
+    kinds: {
+      // A bot talks (reply, dm, inbound) but is not a publishing destination;
+      // a channel is the destination and borrows its authorising bot's token
+      // (ADR-0152 section 3, O7 child account; Issue #1157).
+      bot: { denied: ["publish"] },
+      channel: { parentKind: "bot" }
+    },
     cells: cells(C, C, C, C, U, N, N, N, R)
   },
   website: {
@@ -385,6 +397,12 @@ export function cellGrantability(
   // A container (a WABA) never performs an action itself.
   if (kind?.container) {
     return { grantable: false, code: "ACCOUNT_KIND_CONTAINER" };
+  }
+
+  // A kind-level refusal (a Telegram bot never publishes): the same answer as a
+  // cell the provider does not offer.
+  if (kind?.denied?.includes(capability)) {
+    return { grantable: false, code: "PROVIDER_NOT_OFFERED" };
   }
 
   const cell = row.cells[capability];

@@ -2475,13 +2475,36 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       });
 
       test("L-d: a Telegram username is one claim whatever its case, and an id has one spelling (no leading zero); the refusal is the ordinary one", async () => {
+        // Issue #1157: a Telegram channel is the child of a bot of its tenant.
+        const botT1 = await create(
+          T1,
+          U1,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7600000001"
+        );
+        const botT2 = await create(
+          T2,
+          U2,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7600000002"
+        );
+
+        if (botT1.outcome !== "created" || botT2.outcome !== "created") {
+          throw new Error("fixture: the parent bots were not created");
+        }
+
         const first = await create(
           T1,
           U1,
           "telegram",
           "channel",
           "bot_token",
-          "@VictimChannel"
+          "@VictimChannel",
+          botT1.account.id
         );
 
         expect(first.outcome).toBe("created");
@@ -2495,7 +2518,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           "telegram",
           "channel",
           "bot_token",
-          "@victimchannel"
+          "@victimchannel",
+          botT2.account.id
         );
         const third = await create(
           T2,
@@ -2503,7 +2527,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           "telegram",
           "channel",
           "bot_token",
-          "@VICTIMCHANNEL"
+          "@VICTIMCHANNEL",
+          botT2.account.id
         );
 
         expect(second).toEqual({
@@ -2537,8 +2562,32 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           ["starsender", "device", "device_key", "dev-1", true]
         ];
 
+        // Issue #1157: a Telegram channel needs a bot of its tenant as parent.
+        const parent = await create(
+          T1,
+          U1,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7000000999"
+        );
+
+        if (parent.outcome !== "created") {
+          throw new Error("fixture: the parent bot was not created");
+        }
+
         for (const [provider, kind, authMode, id, ok] of cases) {
-          const result = await create(T1, U1, provider, kind, authMode, id);
+          const result = await create(
+            T1,
+            U1,
+            provider,
+            kind,
+            authMode,
+            id,
+            provider === "telegram" && kind === "channel"
+              ? parent.account.id
+              : null
+          );
 
           expect([provider, kind, id, result.outcome]).toEqual([
             provider,

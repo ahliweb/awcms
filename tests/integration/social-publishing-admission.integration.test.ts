@@ -507,7 +507,7 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
       expect(ids).toContain(wa.secretId);
     });
 
-    test("L-6: the role sees only the accounts and connections of the six social providers", async () => {
+    test("L-6: the role sees only the accounts of the six social providers and Telegram (sql/570), and the connections of the six", async () => {
       const fb = await seedSocial(TENANT_A);
       const wa = await seedWhatsapp(TENANT_A);
       const admin = getAdminSql();
@@ -548,7 +548,11 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
         ).map((row) => row.provider)
       }));
 
-      expect(seen.accounts).toEqual(["facebook"]);
+      // sql/570 (Issue #1157): the Telegram bot account is now visible to the
+      // role (its id, `secret_id` and status: it is the parent of a publishing
+      // channel); a Mailketing or WhatsApp account still is not, and no
+      // Telegram CONNECTION exists to see (a bot holds its own token).
+      expect([...seen.accounts].sort()).toEqual(["facebook", "telegram"]);
       expect(seen.connections).toEqual(["facebook"]);
       expect(wa.accountId).not.toBe(fb.accountId);
     });
@@ -1112,10 +1116,14 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     // The secret policy as sql/427 narrowed it (MEDIUM-1, L3 of the #1145
     // credential-path review); the account and connection policies are still
     // the sql/358 ones.
-    const SECRETS_FILE =
-      "sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql";
+    // sql/570 (Issue #1157) re-created the secret policy and the accounts
+    // policy (now with the Telegram branch / provider); the CURRENT definition
+    // is what a mutation is restored to. The connections policy is still sql/358's.
+    const SECRETS_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
     const PROVIDER_POLICIES_FILE =
       "sql/358_awcms_social_dispatch_credential_role.sql";
+    const ACCOUNT_POLICY_FILE =
+      "sql/570_awcms_social_dispatch_telegram_channel.sql";
     const SECRETS_POLICY = "awcms_channel_secrets_social_dispatch_publish";
     const FLOOR_FILE = "sql/357_awcms_social_publishing_retention.sql";
 
@@ -1264,7 +1272,12 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
           "awcms_channel_provider_connections_social_dispatch_providers"
         ]
       ] as const) {
-        const original = policyStatement(PROVIDER_POLICIES_FILE, name);
+        const original = policyStatement(
+          table === "awcms_channel_accounts"
+            ? ACCOUNT_POLICY_FILE
+            : PROVIDER_POLICIES_FILE,
+          name
+        );
         const outcome = await withPolicy(
           table,
           name,

@@ -9,10 +9,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { facebookPagesAdapter } from "../src/modules/social-publishing/infrastructure/facebook-pages-adapter";
+import { telegramChannelAdapter } from "../src/modules/social-publishing/infrastructure/telegram-channel-adapter";
 import {
   ADMITTED_ADAPTER_ERROR_CODES,
   ADMITTED_EXTERNAL_POST_ID_PATTERN,
   ADMITTED_EXTERNAL_POST_URL_PREFIX,
+  ADMITTED_TELEGRAM_POST_ID_PATTERN,
+  ADMITTED_TELEGRAM_POST_URL_PATTERN,
+  SOCIAL_DISPATCH_CHANNEL_AUDIT_ACTIONS,
   SOCIAL_DISPATCH_FAILURE_CODES,
   SOCIAL_DISPATCH_PROVIDERS,
   SOCIAL_DISPATCH_ALLOWED_PHRASES,
@@ -23,8 +27,10 @@ import {
   phraseFor
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
 
+// The CURRENT definition of every bound: sql/570 drops and re-creates each of
+// the policies sql/427 introduced, now with the Telegram vocabulary.
 const MIGRATION = readFileSync(
-  "sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql",
+  "sql/570_awcms_social_dispatch_telegram_channel.sql",
   "utf8"
 );
 const DISPATCHER = readFileSync(
@@ -34,10 +40,10 @@ const DISPATCHER = readFileSync(
 const literal = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
 /** The quoted literals of the `IN ( ... )` list that follows `marker` in the migration. */
-function inList(marker: string): string[] {
-  const from = MIGRATION.indexOf(marker);
+function inList(marker: string, after = 0): string[] {
+  const from = MIGRATION.indexOf(marker, Math.max(0, after));
   const open = MIGRATION.indexOf("(", from + marker.length - 1);
-  const close = MIGRATION.indexOf("\n    )", open);
+  const close = open + MIGRATION.slice(open).search(/\n\s*\)/);
   const body = MIGRATION.slice(open + 1, close);
 
   return [...body.matchAll(/'((?:[^']|'')*)'/g)].map((match) =>
@@ -81,9 +87,17 @@ describe("social dispatch vocabulary (L1)", () => {
     expect(inList("AND message IN (")).toEqual(
       Object.values(SOCIAL_DISPATCH_AUDIT_MESSAGES)
     );
-    expect(inList("AND action IN (")).toEqual([
+    // The two action lists of the audit policy: job rows and Telegram channel
+    // rows (Issue #1157), each tied to its own resource type.
+    expect(inList("        action IN (")).toEqual([
       ...SOCIAL_DISPATCH_AUDIT_ACTIONS
     ]);
+    expect(
+      inList(
+        "        action IN (",
+        MIGRATION.indexOf("'channel_account'") - 400
+      )
+    ).toEqual([...SOCIAL_DISPATCH_CHANNEL_AUDIT_ACTIONS]);
 
     for (const key of SOCIAL_DISPATCH_AUDIT_ATTRIBUTE_KEYS) {
       expect(MIGRATION).toContain(literal(key));
@@ -113,10 +127,28 @@ describe("social dispatch vocabulary (L1)", () => {
     }
   });
 
-  test("the admitted adapter's codes, post id pattern and post URL host are the ones the policies pin", () => {
-    expect([...facebookPagesAdapter.errorCodes].sort()).toEqual(
-      [...ADMITTED_ADAPTER_ERROR_CODES].sort()
+  test("the admitted adapters' codes, post id patterns and post URL hosts are the ones the policies pin", () => {
+    expect(
+      [
+        ...facebookPagesAdapter.errorCodes,
+        ...telegramChannelAdapter.errorCodes
+      ].sort()
+    ).toEqual([...ADMITTED_ADAPTER_ERROR_CODES].sort());
+    expect(telegramChannelAdapter.externalPostIdPattern.source).toBe(
+      ADMITTED_TELEGRAM_POST_ID_PATTERN
     );
+    expect(telegramChannelAdapter.postUrlHosts).toEqual(["t.me"]);
+    expect(
+      new RegExp(ADMITTED_TELEGRAM_POST_URL_PATTERN).test(
+        "https://t.me/news_kalteng/123"
+      )
+    ).toBe(true);
+    expect(SOCIAL_DISPATCH_PROVIDERS).toContain(
+      telegramChannelAdapter.provider
+    );
+    // The SQL carries the same two patterns, with the backslash of `t\.me`.
+    expect(MIGRATION).toContain(literal(ADMITTED_TELEGRAM_POST_ID_PATTERN));
+    expect(MIGRATION).toContain(literal(ADMITTED_TELEGRAM_POST_URL_PATTERN));
     expect(facebookPagesAdapter.externalPostIdPattern.source).toBe(
       ADMITTED_EXTERNAL_POST_ID_PATTERN
     );
