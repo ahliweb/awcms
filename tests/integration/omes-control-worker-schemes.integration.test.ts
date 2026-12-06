@@ -905,29 +905,72 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
       });
     });
 
-    test("issuing a challenge records the scheme chosen server-side; default is legacy", async () => {
+    test("issuing a challenge records the scheme chosen server-side; default is omes-worker-sig-v2 (#1664)", async () => {
       if (!ready) return;
       const sql = getHandlerAdminSql();
       const serverRows = (await sql`
         SELECT id FROM awcms_omes_servers WHERE tenant_id = ${TENANT_A} AND server_id = ${SERVER}
       `) as { id: string }[];
-      const issued = await sql.begin(async (tx) =>
+
+      // 1. No scheme named: the default.
+      const byDefault = await sql.begin(async (tx) =>
+        issueEnrollmentChallengeForServer(
+          tx,
+          TENANT_A,
+          serverRows[0]!.id,
+          new Date()
+        )
+      );
+      expect(byDefault.outcome).toBe("issued");
+      if (byDefault.outcome !== "issued") return;
+      expect(byDefault.signatureScheme).toBe("omes-worker-sig-v2");
+      const afterDefault = (await sql`
+        SELECT worker_id, status, signature_scheme FROM awcms_omes_enrollments
+        WHERE tenant_id = ${TENANT_A} AND server_id = ${SERVER}
+        ORDER BY created_at
+      `) as { worker_id: string; status: string; signature_scheme: string }[];
+      expect(afterDefault.map((r) => [r.status, r.signature_scheme])).toEqual([
+        ["pending", "omes-worker-sig-v2"]
+      ]);
+
+      // 2. An explicit legacy choice is still honoured (no sunset yet), and
+      //    issuing it never rewrites the scheme of the earlier row: that row
+      //    is only superseded (expired), keeping its own scheme.
+      const legacy = await sql.begin(async (tx) =>
         issueEnrollmentChallengeForServer(
           tx,
           TENANT_A,
           serverRows[0]!.id,
           new Date(),
-          "omes-worker-sig-v2"
+          "omes-worker-legacy"
         )
       );
-      expect(issued.outcome).toBe("issued");
-      const rows = (await sql`
-        SELECT signature_scheme FROM awcms_omes_enrollments WHERE status = 'pending'
-      `) as { signature_scheme: string }[];
-      expect(rows.map((r) => r.signature_scheme)).toEqual([
-        "omes-worker-sig-v2"
+      expect(legacy.outcome).toBe("issued");
+      if (legacy.outcome !== "issued") return;
+      expect(legacy.signatureScheme).toBe("omes-worker-legacy");
+      const afterLegacy = (await sql`
+        SELECT worker_id, status, signature_scheme FROM awcms_omes_enrollments
+        WHERE tenant_id = ${TENANT_A} AND server_id = ${SERVER}
+        ORDER BY created_at
+      `) as { worker_id: string; status: string; signature_scheme: string }[];
+      expect(
+        afterLegacy.map((r) => [r.worker_id, r.status, r.signature_scheme])
+      ).toEqual([
+        [byDefault.workerId, "expired", "omes-worker-sig-v2"],
+        [legacy.workerId, "pending", "omes-worker-legacy"]
       ]);
 
+      // 3. Explicit v1 (the shipped producer's form) and the default again.
+      const v1 = await sql.begin(async (tx) =>
+        issueEnrollmentChallengeForServer(
+          tx,
+          TENANT_A,
+          serverRows[0]!.id,
+          new Date(),
+          "omes-worker-sig-v1"
+        )
+      );
+      expect(v1.outcome).toBe("issued");
       const again = await sql.begin(async (tx) =>
         issueEnrollmentChallengeForServer(
           tx,
@@ -938,11 +981,33 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
       );
       expect(again.outcome).toBe("issued");
       const latest = (await sql`
-        SELECT signature_scheme FROM awcms_omes_enrollments WHERE status = 'pending'
+        SELECT signature_scheme FROM awcms_omes_enrollments
+        WHERE tenant_id = ${TENANT_A} AND status = 'pending'
       `) as { signature_scheme: string }[];
       expect(latest.map((r) => r.signature_scheme)).toEqual([
-        "omes-worker-legacy"
+        "omes-worker-sig-v2"
       ]);
+    });
+
+    test("an enrollment that pre-dates the default keeps its scheme (the scheme is immutable per row)", async () => {
+      if (!ready) return;
+      const sql = getHandlerAdminSql();
+      // A pre-sql/500 shaped row (no scheme named) is `omes-worker-legacy`, and
+      // changing the default for NEW challenges must not move it.
+      await seedEnrolled(TENANT_A, "worker_old_row", A.publicKeyPem);
+      const before = (await sql`
+        SELECT signature_scheme FROM awcms_omes_enrollments WHERE worker_id = 'worker_old_row'
+      `) as { signature_scheme: string }[];
+      expect(before[0]!.signature_scheme).toBe("omes-worker-legacy");
+      await expect(
+        (async () => {
+          await sql`UPDATE awcms_omes_enrollments SET signature_scheme = 'omes-worker-sig-v2' WHERE worker_id = 'worker_old_row'`;
+        })()
+      ).rejects.toThrow();
+      const after = (await sql`
+        SELECT signature_scheme FROM awcms_omes_enrollments WHERE worker_id = 'worker_old_row'
+      `) as { signature_scheme: string }[];
+      expect(after[0]!.signature_scheme).toBe("omes-worker-legacy");
     });
   });
 

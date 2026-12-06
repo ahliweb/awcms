@@ -493,7 +493,10 @@ paths:
       tags:
         - OMES Control Center
       summary: Issue an enrollment challenge for a registered server
-      description: Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
+      description: |-
+        Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
+
+        The request signature scheme the redeeming worker is pinned to (ADR-0177 option C) defaults to omes-worker-sig-v2. The OPTIONAL body lets the authorised operator name another scheme (omes-worker-sig-v1, omes-worker-legacy); the choice is audited (action omes_control.enrollments.manage, attributes signatureScheme and signatureSchemeSource), is part of the idempotency request hash, and is immutable on the enrollment afterwards. It never comes from the worker. The legacy scheme is still accepted while the producer worker lacks v2 support (its sunset follows the producer worker release, ADR-0177); an enrollment that already exists never changes scheme.
       operationId: omesIssueEnrollmentChallenge
       parameters:
         - name: id
@@ -504,6 +507,20 @@ paths:
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                signatureScheme:
+                  type: string
+                  enum:
+                    [omes-worker-sig-v2, omes-worker-sig-v1, omes-worker-legacy]
+                  default: omes-worker-sig-v2
+                  description: Operator-chosen request-signature scheme for the worker that redeems this challenge. Omitted means omes-worker-sig-v2.
       responses:
         "201":
           description: Challenge issued.
@@ -525,6 +542,15 @@ paths:
                         description: The raw one-time challenge value. Shown only in the live response to the original request — a replay of the same Idempotency-Key returns a redacted stand-in.
                       expiresAt:
                         type: string
+                      signatureScheme:
+                        type: string
+                        enum:
+                          [
+                            omes-worker-sig-v2,
+                            omes-worker-sig-v1,
+                            omes-worker-legacy
+                          ]
+                        description: The scheme this enrollment is pinned to (immutable).
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

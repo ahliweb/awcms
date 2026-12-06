@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "da765247b7614dda16092881fb98f51b63d8a5e0cbbe7c21d818f53a6c594052",
-  "contentSha256": "633ad2cc4a27234db5bb41c807f1180e642da8247cde6bf82f2899d33a4dc90d",
+  "contractSha256": "ede962b63ace29722d481de72cffa220a9cb13a1ed187d0e97457750eeebbb17",
+  "contentSha256": "4e90c6bb6c21e8310becaab1afeb98605dcbd510d9030e5659f0cd6411348382",
   "summary": {
     "operations": 759,
-    "fixtures": 1829,
+    "fixtures": 1830,
     "declared": 21,
-    "generated": 1808,
+    "generated": 1809,
     "skipped": 6
   },
   "sharedResponses": {
@@ -29458,7 +29458,8 @@
             "data": {
               "workerId": "example",
               "enrollmentChallenge": "example",
-              "expiresAt": "example"
+              "expiresAt": "example",
+              "signatureScheme": "omes-worker-sig-v2"
             }
           }
         },
@@ -29505,7 +29506,14 @@
           }
         }
       },
-      "operationId": "omesIssueEnrollmentChallenge"
+      "operationId": "omesIssueEnrollmentChallenge",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "signatureScheme": "omes-worker-sig-v2"
+        }
+      }
     },
     "POST /api/v1/omes/servers/{id}/enrollment-challenges/{workerId}/revoke": {
       "responses": {
