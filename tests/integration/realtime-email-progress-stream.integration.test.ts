@@ -181,13 +181,20 @@ const SECRET_SUBJECT = "SECRET-SUBJECT-do-not-stream";
 const SECRET_CATEGORY = "secret_cat.notice";
 
 /** One email message, with recognisable secrets in every column a frame must never carry, so a leak is detectable. */
+/**
+ * Either the pooled admin client or a transaction on it, so a helper can run
+ * inside one `begin` and its rows commit together.
+ */
+type SqlRunner = Bun.SQL | Bun.TransactionSQL;
+
 async function emailMessage(
   tenant: string,
   tenantUserId: string,
-  status = "queued"
+  status = "queued",
+  db: SqlRunner = admin()
 ): Promise<string> {
   counter += 1;
-  const rows = (await admin()`
+  const rows = (await db`
     INSERT INTO awcms_email_messages
       (tenant_id, correlation_id, category, template_key, status, to_address,
        to_address_hash, to_address_masked, subject, variables, provider_name,
@@ -733,9 +740,13 @@ suite("realtime progress stream: email.delivery.progress (#1597)", () => {
     );
 
     await stream.waitFor((e) => e.event === "progress");
-    for (let i = 0; i < 4; i += 1) {
-      await emailMessage(tenantId, ownerTenantUserId);
-    }
+    // ONE transaction: the wake hint fires per row but is only delivered at
+    // COMMIT, so a tick can never see a partial set and split it across frames.
+    await admin().begin(async (tx) => {
+      for (let i = 0; i < 4; i += 1) {
+        await emailMessage(tenantId, ownerTenantUserId, "queued", tx);
+      }
+    });
 
     const required = await stream.waitFor(
       (e) => e.event === "snapshot-required"
