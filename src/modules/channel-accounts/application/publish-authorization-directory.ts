@@ -12,11 +12,13 @@
  *
  * This file is the ONLY writer of `publish_authorized`: the route calls
  * {@link setBotPublishAuthorization}; the credential write calls
- * {@link clearBotPublishAuthorization}. A test holds that no other source file
- * writes the column. The database adds its own walls (`sql/660`): the marker
- * can be raised only on a connected Telegram bot, is cleared when the account
- * becomes revoked, disabled or deleted, and no role but the application's holds
- * a write on it.
+ * {@link clearBotPublishAuthorization}. A static test
+ * (`tests/channel-accounts-publish-authorization-sole-writer.test.ts`) holds
+ * that no other file under `src/` writes the column. The database adds its own
+ * walls (`sql/660`): the marker is never set on CREATE by a role that is not a
+ * superuser, can be raised only on a connected Telegram bot, is cleared when
+ * the account becomes revoked, disabled or deleted and whenever its credential
+ * reference changes, and no role but the application's holds a write on it.
  */
 
 export type SetPublishAuthorizationOutcome =
