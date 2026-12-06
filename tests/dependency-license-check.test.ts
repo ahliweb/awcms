@@ -10,6 +10,7 @@ import {
   evaluateLicenses,
   exceptionMatches,
   expressionAllowed,
+  findStoreDir,
   installPathOf,
   licenseFindings,
   parseBunLock,
@@ -454,5 +455,92 @@ describe("CycloneDX", () => {
         expect(refs.has(target), target).toBe(true);
       }
     }
+  });
+});
+
+describe("Bun workspace + isolated linker (#1734)", () => {
+  const WS_LOCK = `{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": { "name": "ws", "devDependencies": { "tool": "^1.0.0", }, },
+    "apps/cms": {
+      "name": "cms",
+      "dependencies": { "a": "^1.0.0", "@ws/lib": "workspace:*", },
+    },
+    "packages/lib": { "name": "@ws/lib", "dependencies": { "c": "^1.0.0", }, },
+  },
+  "packages": {
+    "@ws/lib": ["@ws/lib@workspace:packages/lib"],
+    "a": ["a@1.0.0", "", { "dependencies": { "c": "^1.0.0" } }, "sha512-AAAA"],
+    "c": ["c@1.0.0", "", {}, "sha512-CCCC"],
+    "tool": ["tool@1.0.0", "", {}, "sha512-TTTT"],
+    "cms": ["cms@workspace:apps/cms"],
+  }
+}`;
+
+  test("root dependencies come from EVERY workspace, minus workspace: links", () => {
+    expect(parseRootDependencies(WS_LOCK)).toEqual(["a", "c", "tool"]);
+  });
+
+  test("a workspace-protocol package is not a component and is not UNKNOWN", () => {
+    const report = evaluateLicenses({
+      packages: parseBunLock(WS_LOCK),
+      rootDependencies: parseRootDependencies(WS_LOCK),
+      readPackageJson: () => ({ license: "MIT" }),
+      allowed: [...ALLOWED],
+      exceptions: [],
+      today: "2026-11-14"
+    });
+
+    expect(report.failures).toEqual([]);
+    expect(report.components.map((c) => c.name).sort()).toEqual([
+      "a",
+      "c",
+      "tool"
+    ]);
+  });
+
+  test("the store directory is found by name and version, scoped and peer-hashed", () => {
+    const entries = [
+      "a@1.0.0",
+      "a@1.0.0+peerhash",
+      "a@1.0.10",
+      "@s+b@2.0.0",
+      "node_modules"
+    ];
+
+    expect(findStoreDir(entries, "a", "1.0.0")).toBe("a@1.0.0");
+    expect(findStoreDir(entries, "a", "1.0.1")).toBeNull();
+    expect(findStoreDir(entries, "@s/b", "2.0.0")).toBe("@s+b@2.0.0");
+    expect(findStoreDir(["a@1.0.0+peerhash"], "a", "1.0.0")).toBe(
+      "a@1.0.0+peerhash"
+    );
+    expect(findStoreDir(entries, "b", "2.0.0")).toBeNull();
+  });
+
+  test("reading ZERO licenses is a failure, not a vacuous OK", () => {
+    const report = evaluateLicenses({
+      packages: parseBunLock(LOCK),
+      rootDependencies: [],
+      readPackageJson: () => undefined,
+      allowed: [...ALLOWED],
+      exceptions: [],
+      today: "2026-11-14"
+    });
+
+    expect(report.failures.join("\n")).toContain("no license could be read");
+  });
+
+  test("a lock with no root dependencies and no packages also fails", () => {
+    const report = evaluateLicenses({
+      packages: [],
+      rootDependencies: [],
+      readPackageJson: () => undefined,
+      allowed: [...ALLOWED],
+      exceptions: [],
+      today: "2026-11-14"
+    });
+
+    expect(report.failures.join("\n")).toContain("no license could be read");
   });
 });

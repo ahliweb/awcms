@@ -38,7 +38,7 @@
  * Exit code 1 on: a license outside the allow-list, a package whose license
  * cannot be read, an exception that matches nothing, or an expired exception.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -117,30 +117,59 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(out);
 }
 
-/** Direct dependencies of the root workspace (`workspaces[""]`), all kinds. */
+/**
+ * Direct dependencies of EVERY workspace in the lock (`workspaces.*`, the root
+ * `""` included), all kinds. A workspace root whose own entry is empty (the
+ * downstream layout: the real dependencies live in `apps/*`) would otherwise
+ * yield nothing and let the gate pass without reading a license. `workspace:`
+ * links are internal packages, not third-party ones, and are skipped.
+ */
 export function parseRootDependencies(text: string): string[] {
   const parsed = parseJsonc(text) as {
     workspaces?: Record<string, Record<string, unknown>>;
   };
-  const root = parsed.workspaces?.[""] ?? {};
   const names = new Set<string>();
 
-  for (const field of [
-    "dependencies",
-    "devDependencies",
-    "optionalDependencies",
-    "peerDependencies"
-  ]) {
-    const group = root[field];
+  for (const workspace of Object.values(parsed.workspaces ?? {})) {
+    for (const field of [
+      "dependencies",
+      "devDependencies",
+      "optionalDependencies",
+      "peerDependencies"
+    ]) {
+      const group = workspace?.[field];
 
-    if (group && typeof group === "object") {
-      for (const name of Object.keys(group)) {
-        names.add(name);
+      if (group && typeof group === "object") {
+        for (const [name, range] of Object.entries(group)) {
+          if (typeof range === "string" && range.startsWith("workspace:")) {
+            continue;
+          }
+
+          names.add(name);
+        }
       }
     }
   }
 
   return [...names].sort();
+}
+
+/**
+ * Directory under `node_modules/.bun/` (Bun's isolated linker store) holding
+ * `name@version`: `<name with "/" as "+">@<version>` with an optional
+ * `+<peer hash>` suffix. Exact version match, so `1.0.1` never picks `1.0.10`.
+ */
+export function findStoreDir(
+  entries: readonly string[],
+  name: string,
+  version: string
+): string | null {
+  const prefix = `${name.replace("/", "+")}@${version}`;
+  const matches = entries
+    .filter((entry) => entry === prefix || entry.startsWith(`${prefix}+`))
+    .sort();
+
+  return matches[0] ?? null;
 }
 
 export function parseBunLock(text: string): LockPackage[] {
@@ -509,7 +538,14 @@ export function evaluateLicenses(input: {
   packages: readonly LockPackage[];
   /** Root workspace dependency names (see `parseRootDependencies`). */
   rootDependencies: readonly string[];
-  readPackageJson: (installPath: string) => unknown | undefined;
+  /**
+   * `pkg` lets an isolated-linker store resolve by name and version; the
+   * hoisted layout needs only `installPath`.
+   */
+  readPackageJson: (
+    installPath: string,
+    pkg: LockPackage
+  ) => unknown | undefined;
   allowed: readonly string[];
   exceptions: readonly LicenseException[];
   today: string;
@@ -524,7 +560,13 @@ export function evaluateLicenses(input: {
   const required = requiredReachable(input.packages, input.rootDependencies);
 
   for (const pkg of input.packages) {
-    const packageJson = input.readPackageJson(installPathOf(pkg.key));
+    // Internal workspace packages are the repository's own code, not a
+    // third-party dependency, and have no installed copy to read.
+    if (pkg.version.startsWith("workspace:")) {
+      continue;
+    }
+
+    const packageJson = input.readPackageJson(installPathOf(pkg.key), pkg);
     const installed = packageJson !== undefined;
     const license = installed ? declaredLicense(packageJson) : null;
 
@@ -625,7 +667,17 @@ export function evaluateLicenses(input: {
         `${exception.packageName} (${exception.license}): review date ${exception.reviewDate} has passed`
     );
 
+  // A gate that read nothing proved nothing: a wrong root or an unreadable
+  // layout must not look like a clean bill of health.
+  const nothingRead =
+    Object.keys(byLicense).length === 0
+      ? [
+          "no license could be read from any package (wrong --root, missing install, or an unsupported node_modules layout)"
+        ]
+      : [];
+
   const failures = [
+    ...nothingRead,
     ...violations.map((line) => `license outside the allow-list: ${line}`),
     ...unreadable.map((line) => `license UNKNOWN: ${line}`),
     ...staleExceptions.map((line) => `stale license exception: ${line}`),
@@ -878,15 +930,29 @@ async function main(): Promise<void> {
   const packages = parseBunLock(lockText);
   const { allowed, exceptions } = await loadPolicy(argValue(args, "--policy"));
   const generatedAt = new Date().toISOString();
+  const storeRoot = path.join(root, "node_modules", ".bun");
+  const storeEntries = existsSync(storeRoot) ? readdirSync(storeRoot) : [];
 
   const report = evaluateLicenses({
     packages,
     rootDependencies: parseRootDependencies(lockText),
-    readPackageJson: (installPath) => {
-      const file = path.join(root, installPath, "package.json");
+    readPackageJson: (installPath, pkg) => {
+      const hoisted = path.join(root, installPath, "package.json");
 
-      return existsSync(file)
-        ? (JSON.parse(readFileSync(file, "utf8")) as unknown)
+      if (existsSync(hoisted)) {
+        return JSON.parse(readFileSync(hoisted, "utf8")) as unknown;
+      }
+
+      // Isolated linker: only direct dependencies are linked at
+      // node_modules/<name>; the rest live in the .bun store.
+      const dir = findStoreDir(storeEntries, pkg.name, pkg.version);
+      const stored =
+        dir === null
+          ? null
+          : path.join(storeRoot, dir, "node_modules", pkg.name, "package.json");
+
+      return stored !== null && existsSync(stored)
+        ? (JSON.parse(readFileSync(stored, "utf8")) as unknown)
         : undefined;
     },
     allowed,
