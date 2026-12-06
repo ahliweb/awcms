@@ -174,8 +174,20 @@ describe("D4 — two analytics jobs abandoned every remaining tenant", () => {
     expect(result.skippedTenantIds).toEqual([TENANT_A, TENANT_B]);
   });
 
-  test("a purge DEFECT — a legal hold, a broken query — is not laundered into a skip", async () => {
-    const { sql } = createFakeSql(
+  test("a purge DEFECT — a legal hold, a broken query — is not laundered into a skip, and does not stop the next tenant", async () => {
+    // Issue #1686. This used to assert that the defect was RETHROWN out of the
+    // run. That was the other half of the same bug: the first tenant whose purge
+    // failed stopped retention for every tenant after it, on every run. The
+    // defect now stays a FAILURE (counted, named, the run ends non-zero) and the
+    // loop carries on; `tenantsSkipped` keeps meaning "database busy" only.
+    const originalExitCode = process.exitCode;
+    const originalError = console.error;
+    const logged: string[] = [];
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
+
+    const { sql, queries } = createFakeSql(
       (text) =>
         text.includes("FROM awcms_tenants")
           ? [{ id: TENANT_A }, { id: TENANT_B }]
@@ -187,19 +199,30 @@ describe("D4 — two analytics jobs abandoned every remaining tenant", () => {
       }
     );
 
-    let thrown: unknown = null;
+    let result: Awaited<ReturnType<typeof runVisitorAnalyticsPurge>> | null =
+      null;
 
     try {
-      await runVisitorAnalyticsPurge(
+      result = await runVisitorAnalyticsPurge(
         sql,
         { dryRun: false },
         VISITOR_ANALYTICS_DEFAULTS
       );
-    } catch (error) {
-      thrown = error;
+    } finally {
+      console.error = originalError;
+      process.exitCode = originalExitCode ?? 0;
     }
 
-    expect((thrown as Error | null)?.message).toContain("boom");
+    expect(result?.tenantsSkipped).toBe(0);
+    expect(result?.tenantsFailed).toBe(2);
+    expect(result?.failedTenantIds).toEqual([TENANT_A, TENANT_B]);
+    // The second tenant was REACHED: its own purge statement ran.
+    expect(
+      queries.filter((query) =>
+        query.text.includes("DELETE FROM awcms_visit_events")
+      )
+    ).toHaveLength(2);
+    expect(logged.join("\n")).toContain("boom");
   });
 });
 

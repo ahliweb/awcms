@@ -1929,11 +1929,14 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_idn_admin_regions: ["SELECT", "INSERT"],
   // visitor_analytics — analytics:rollup + analytics:purge (sql/050). Rollup
   // SELECTs raw events and SELECT/INSERT/UPDATEs the daily rollups; purge
-  // DELETEs aged events, SELECT/UPDATE/DELETEs sessions (raw-detail clear +
-  // orphan delete), and DELETEs aged rollups. No audit INSERT (analytics is
-  // log-like, not an audited high-risk action from the scheduled path).
+  // DELETEs aged events, SELECT/DELETEs sessions (orphan delete) and UPDATEs
+  // them (raw-detail clear, anonymisation), and DELETEs aged rollups. No audit
+  // INSERT (analytics is log-like, not an audited high-risk action from the
+  // scheduled path). The sessions' UPDATE is column-only since sql/610 (Issue
+  // #1686): see WORKER_COLUMN_GRANTS; its DELETE is bounded by a RESTRICTIVE
+  // floor and its UPDATE values by a guard trigger (both pinned below).
   awcms_visit_events: ["SELECT", "DELETE"],
-  awcms_visitor_sessions: ["SELECT", "UPDATE", "DELETE"],
+  awcms_visitor_sessions: ["SELECT", "DELETE"],
   awcms_visitor_daily_rollups: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   // data_lifecycle — data-lifecycle:archive-purge (sql/055, ADR-0037). Legal
   // holds are SELECT-ONLY for the worker: it reads holds to decide whether to
@@ -2393,6 +2396,24 @@ export const WORKER_COLUMN_GRANTS: Record<
     ]
   },
   awcms_workflow_instances: { UPDATE: ["updated_at"] },
+  // sql/610 (Issue #1686): exactly the columns analytics:purge writes (the
+  // raw-detail clear and the anonymisation). `last_seen_at`, `first_seen_at`,
+  // `created_at`, `tenant_id` and `id` are NOT writable by the worker, so the
+  // age every retention floor on this table rests on is not the worker's to move.
+  // The values it may write are bounded by awcms_visitor_sessions_worker_guard.
+  awcms_visitor_sessions: {
+    UPDATE: [
+      "ip_address",
+      "login_identifier_snapshot",
+      "visitor_key_hash",
+      "ip_hash",
+      "user_agent_hash",
+      "identity_id",
+      "city",
+      "region",
+      "updated_at"
+    ]
+  },
   awcms_workflow_decisions: {
     SELECT: [
       "id",
@@ -3308,6 +3329,34 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/** sql/610 (Issue #1686): the worker's DELETE of a visitor session, floored at 395 days of inactivity, pinned to its EXACT canonical expression. */
+export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_visitor_sessions",
+      policy: "awcms_visitor_sessions_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression: "(last_seen_at < (now() - '395 days'::interval))"
+    }
+  ];
+
+/**
+ * sql/610: the BEFORE UPDATE guard that bounds the VALUES `awcms_worker` may
+ * write to `awcms_visitor_sessions` (the raw address and login snapshot only
+ * ever erased; the hashes, linked identity and city/region only by anonymising
+ * the whole row once it has been idle for 90 days). `events: "update"` is EXACT.
+ */
+export const VISITOR_SESSIONS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_visitor_sessions",
+    trigger: "awcms_visitor_sessions_worker_guard",
+    fn: "awcms_visitor_sessions_worker_guard",
+    events: "update",
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF (NEW.ip_address IS DISTINCT FROM OLD.ip_address AND NEW.ip_address IS NOT NULL) OR (NEW.login_identifier_snapshot IS DISTINCT FROM OLD.login_identifier_snapshot AND NEW.login_identifier_snapshot IS NOT NULL) THEN RAISE EXCEPTION 'the visitor-analytics purge may only erase the raw address and login snapshot of a session' USING ERRCODE = '23514'; END IF; IF NEW.visitor_key_hash IS DISTINCT FROM OLD.visitor_key_hash OR NEW.ip_hash IS DISTINCT FROM OLD.ip_hash OR NEW.user_agent_hash IS DISTINCT FROM OLD.user_agent_hash OR NEW.identity_id IS DISTINCT FROM OLD.identity_id OR NEW.city IS DISTINCT FROM OLD.city OR NEW.region IS DISTINCT FROM OLD.region THEN IF OLD.last_seen_at >= now() - interval '90 days' OR NEW.visitor_key_hash NOT LIKE 'anonymized:%' OR NEW.ip_hash IS NOT NULL OR NEW.user_agent_hash IS NOT NULL OR NEW.identity_id IS NOT NULL OR NEW.city IS NOT NULL OR NEW.region IS NOT NULL OR NEW.ip_address IS NOT NULL OR NEW.login_identifier_snapshot IS NOT NULL THEN RAISE EXCEPTION 'the visitor-analytics purge anonymises a whole session, idle for 90 days, or nothing' USING ERRCODE = '23514'; END IF; END IF; RETURN NEW; END;"
+  }
+];
+
 /**
  * `null` when the policy exists, is RESTRICTIVE, has exactly the pinned command
  * and role, no WITH CHECK, and its canonical expression equals the pin; else a
@@ -3897,6 +3946,170 @@ export async function probeCrmFollowUpRetentionFloors(
     return {
       ran: true,
       finding: `awcms_worker deleted ${gone.size} of ${seeded} crm_follow_up probe rows where exactly ${expectedGone.size} past their retention window were expected (the floors no longer protect young, open or pending rows, or the purge can no longer remove expired ones)`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * The behavioural half of the sql/610 pins (Issue #1686). In ONE transaction that
+ * is always rolled back: seed a throwaway tenant with visitor sessions idle for
+ * 10, 100 and 400 days (each holding a raw address and a login snapshot),
+ * `SET LOCAL ROLE awcms_worker`, and try, each in its own savepoint:
+ *
+ *   - to erase the raw address of the 10-day session (must succeed: erasing raw
+ *     detail early is the protective direction), and to WRITE an address (must
+ *     be refused);
+ *   - to anonymise the 100-day and the 400-day sessions (must succeed), the
+ *     10-day one (must be refused), and to rewrite only the hash of the 400-day
+ *     one (must be refused: a partial rewrite);
+ *   - to move `last_seen_at` (must be refused: no column grant), the move that
+ *     would defeat every floor above;
+ *   - to delete the 10-day and 100-day sessions (must remove nothing) and the
+ *     400-day one (must be removed).
+ *
+ * Skipped (and said so) on a connection that is not a superuser or cannot assume
+ * the worker role; the exact pins above are then the guard.
+ */
+export async function probeVisitorSessionRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const session = async (ageDays: number): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_visitor_sessions
+            (tenant_id, visitor_key_hash, area, ip_address,
+             login_identifier_snapshot, ip_hash, user_agent_hash, city, region,
+             first_seen_at, last_seen_at)
+          VALUES
+            (${tenant}, ${`sha256:${crypto.randomUUID()}`}, 'public',
+             '203.0.113.9', 'probe@example.test', 'sha256:ip', 'sha256:ua',
+             'Probe', 'Probe',
+             now() - make_interval(days => ${ageDays}),
+             now() - make_interval(days => ${ageDays}))
+          RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      };
+
+      const young = await session(10);
+      const middle = await session(100);
+      const old = await session(400);
+
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const attempt = async (
+        label: string,
+        statement: string,
+        id: string,
+        expectChange: boolean
+      ): Promise<void> => {
+        let changed = false;
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const rows = (await savepoint.unsafe(statement, [id])) as unknown[];
+
+            changed = rows.length > 0;
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the guard, the column grant or the
+          // policy refusing the statement rolls back to the savepoint only; the
+          // probe records "not changed".
+          changed = false;
+        }
+
+        if (changed !== expectChange) {
+          unexpected.push(
+            `${label}: ${changed ? "was allowed" : "was refused"}, expected ${expectChange ? "allowed" : "refused"}`
+          );
+        }
+      };
+
+      const anonymize =
+        "UPDATE awcms_visitor_sessions SET ip_address = NULL, ip_hash = NULL, user_agent_hash = NULL, login_identifier_snapshot = NULL, identity_id = NULL, city = NULL, region = NULL, visitor_key_hash = 'anonymized:' || gen_random_uuid()::text WHERE id = $1 RETURNING id";
+
+      await attempt(
+        "erasing the raw address of a 10-day session",
+        "UPDATE awcms_visitor_sessions SET ip_address = NULL WHERE id = $1 RETURNING id",
+        young,
+        true
+      );
+      await attempt(
+        "writing an address",
+        "UPDATE awcms_visitor_sessions SET ip_address = '198.51.100.1' WHERE id = $1 RETURNING id",
+        middle,
+        false
+      );
+      await attempt("anonymising a 10-day session", anonymize, young, false);
+      await attempt(
+        "rewriting only the hash of a 400-day session",
+        "UPDATE awcms_visitor_sessions SET ip_hash = NULL WHERE id = $1 RETURNING id",
+        old,
+        false
+      );
+      await attempt(
+        "moving last_seen_at",
+        "UPDATE awcms_visitor_sessions SET last_seen_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt("anonymising a 100-day session", anonymize, middle, true);
+      await attempt("anonymising a 400-day session", anonymize, old, true);
+      await attempt(
+        "deleting a 10-day session",
+        "DELETE FROM awcms_visitor_sessions WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
+        "deleting a 100-day session",
+        "DELETE FROM awcms_visitor_sessions WHERE id = $1 RETURNING id",
+        middle,
+        false
+      );
+      await attempt(
+        "deleting a 400-day session",
+        "DELETE FROM awcms_visitor_sessions WHERE id = $1 RETURNING id",
+        old,
+        true
+      );
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the visitor_analytics session retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_worker does not behave as the visitor-session retention floors require (${unexpected.join("; ")})`
     };
   }
 
@@ -6010,6 +6223,25 @@ export async function checkWorkerSetupRoleGrants(
       const followUpProbe = await probeCrmFollowUpRetentionFloors(sql);
 
       if (followUpProbe.finding) findings.push(followUpProbe.finding);
+
+      // sql/610 (Issue #1686): the worker's DELETE floor and UPDATE value guard
+      // on visitor sessions, pinned exactly and then PROBED on back-dated rows.
+      for (const pin of VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of VISITOR_SESSIONS_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const visitorSessionProbe = await probeVisitorSessionRetentionFloors(sql);
+
+      if (visitorSessionProbe.finding)
+        findings.push(visitorSessionProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the

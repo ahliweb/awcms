@@ -788,6 +788,18 @@ export const RULES: readonly Rule[] = [
     min: 1
   },
   {
+    name: "VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "VISITOR_ANALYTICS_SESSION_RETENTION_DAYS",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
     name: "VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS",
     required: false,
     type: "int",

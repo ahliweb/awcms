@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 324   |
+| Migrations                          | 325   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1023  |
+| Test files                          | 1025  |
 | Route files                         | 720   |
 | ADR                                 | 358   |
 
@@ -389,6 +389,7 @@
 | 322 | `sql/540_awcms_tenant_scoped_fk_parent_keys.sql`                       |
 | 323 | `sql/541_awcms_tenant_scoped_fk_composite_keys.sql`                    |
 | 324 | `sql/542_awcms_tenant_scoped_fk_composite_validate.sql`                |
+| 325 | `sql/610_awcms_visitor_sessions_retention.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -685,9 +686,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 744        |
+| `(root)`      | 745        |
 | `e2e`         | 34         |
-| `integration` | 243        |
+| `integration` | 244        |
 | `unit`        | 2          |
 
 ### Routes

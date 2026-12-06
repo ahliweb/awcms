@@ -52,16 +52,26 @@ import {
   type VisitorAnalyticsSettings
 } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
+import { logScriptFailure } from "../src/lib/logging/error-log";
 
 export type VisitorAnalyticsPurgeResult = {
   tenantsChecked: number;
   eventsDeleted: number;
   sessionsRawDetailCleared: number;
+  sessionsAnonymized: number;
   sessionsDeleted: number;
   rollupsDeleted: number;
   tenantsSkipped: number;
   /** Named, not just counted — a re-run needs to know which tenants still hold data past retention. */
   skippedTenantIds: string[];
+  /**
+   * Issue #1686 — tenants whose purge THREW (a legal-hold lookup, a broken query,
+   * a statement the worker's sql/610 guard refused). One tenant's failure must
+   * not stop the tenants after it from being purged, and must not be quiet: they
+   * are counted, named, and turn the run `partial` (non-zero exit).
+   */
+  tenantsFailed: number;
+  failedTenantIds: string[];
   /** Finding C2 — tenants that hit the pass cap with work still to do. The next run continues them; silence here would read as "finished". */
   tenantsWithBacklog: string[];
 };
@@ -78,10 +88,13 @@ export async function runVisitorAnalyticsPurge(
     tenantsChecked: tenants.length,
     eventsDeleted: 0,
     sessionsRawDetailCleared: 0,
+    sessionsAnonymized: 0,
     sessionsDeleted: 0,
     rollupsDeleted: 0,
     tenantsSkipped: 0,
     skippedTenantIds: [],
+    tenantsFailed: 0,
+    failedTenantIds: [],
     tenantsWithBacklog: []
   };
 
@@ -132,6 +145,7 @@ export async function runVisitorAnalyticsPurge(
 
           totals.eventsDeleted += pass.eventsDeleted;
           totals.sessionsRawDetailCleared += pass.sessionsRawDetailCleared;
+          totals.sessionsAnonymized += pass.sessionsAnonymized;
           totals.sessionsDeleted += pass.sessionsDeleted;
           totals.rollupsDeleted += pass.rollupsDeleted;
 
@@ -148,14 +162,31 @@ export async function runVisitorAnalyticsPurge(
         totals.tenantsWithBacklog.push(tenant.id);
       }
     } catch (error) {
-      // ONLY backpressure is a skip. A legal-hold refusal or a broken query is
-      // a real failure and must reach the job runner, which classifies a
-      // thrown error as a retryable failure — swallowing it would turn a
-      // retention job that cannot run into a quiet zero.
-      if (!(error instanceof DatabaseBusyError)) throw error;
+      // ONLY backpressure is a skip. Anything else is a real failure of THIS
+      // tenant: a legal-hold refusal, a broken query, a statement the worker's
+      // sql/610 guard refused. It is recorded and logged and the loop goes on,
+      // because rethrowing here (as this used to) meant that the first tenant
+      // whose purge failed stopped retention for every tenant after it, on every
+      // run, forever; and it is NOT laundered into `tenantsSkipped`, which means
+      // "database busy, try again". The run ends `partial` (see `main`) so the
+      // scheduler sees it.
+      if (error instanceof DatabaseBusyError) {
+        totals.tenantsSkipped += 1;
+        totals.skippedTenantIds.push(tenant.id);
 
-      totals.tenantsSkipped += 1;
-      totals.skippedTenantIds.push(tenant.id);
+        continue;
+      }
+
+      // tx-swallow-ok: `sql` here is the pooled worker client, not a
+      // transaction; each pass opened and finished its own transaction inside
+      // `withTenantOrThrow`, so the failed tenant has already rolled back and the
+      // next tenant starts clean.
+      totals.tenantsFailed += 1;
+      totals.failedTenantIds.push(tenant.id);
+      logScriptFailure(
+        `analytics:purge tenant ${tenant.id} FAILED (other tenants continue)`,
+        error
+      );
     }
   }
 
@@ -172,10 +203,11 @@ async function main() {
       {
         name: "analytics:purge",
         description:
-          "Deletes/clears visitor analytics data past its retention windows (events, session raw detail, sessions, rollups) for every active tenant.",
+          "Deletes/clears/anonymises visitor analytics data past its retention windows (events, session raw detail, session anonymisation, sessions, rollups) for every active tenant.",
         handler: async (ctx) => {
           const purgeResult = await runVisitorAnalyticsPurge(sql, ctx, config);
           const skipped = purgeResult.tenantsSkipped > 0;
+          const failed = purgeResult.tenantsFailed > 0;
           // Finding C2 — the batching means "finished this pass" and "finished"
           // are now different states, and a run that stops with work left must
           // say so. A summary that reads identically either way is the same
@@ -186,11 +218,15 @@ async function main() {
             `analytics:purge complete — correlationId=${ctx.correlationId} ` +
               `tenants=${purgeResult.tenantsChecked} eventsDeleted=${purgeResult.eventsDeleted} ` +
               `sessionsRawDetailCleared=${purgeResult.sessionsRawDetailCleared} ` +
+              `sessionsAnonymized=${purgeResult.sessionsAnonymized} ` +
               `sessionsDeleted=${purgeResult.sessionsDeleted} rollupsDeleted=${purgeResult.rollupsDeleted}` +
               (ctx.dryRun ? " (dry-run: nothing was deleted)" : "") +
               (skipped
                 ? ` (WARNING: ${purgeResult.tenantsSkipped} tenant(s) skipped — database busy;` +
                   ` data past retention is STILL HELD for: ${purgeResult.skippedTenantIds.join(", ")})`
+                : "") +
+              (failed
+                ? ` (FAILED for ${purgeResult.tenantsFailed} tenant(s); data past retention is STILL HELD for: ${purgeResult.failedTenantIds.join(", ")})`
                 : "") +
               (backlog
                 ? ` (${purgeResult.tenantsWithBacklog.length} tenant(s) hit the pass cap with work remaining;` +
@@ -199,21 +235,25 @@ async function main() {
           );
 
           return {
-            status: skipped || backlog ? "partial" : "success",
+            status: skipped || failed || backlog ? "partial" : "success",
             itemCounts: {
               tenantsChecked: purgeResult.tenantsChecked,
               eventsDeleted: purgeResult.eventsDeleted,
               sessionsRawDetailCleared: purgeResult.sessionsRawDetailCleared,
+              sessionsAnonymized: purgeResult.sessionsAnonymized,
               sessionsDeleted: purgeResult.sessionsDeleted,
               rollupsDeleted: purgeResult.rollupsDeleted,
               tenantsSkipped: purgeResult.tenantsSkipped,
+              tenantsFailed: purgeResult.tenantsFailed,
               tenantsWithBacklog: purgeResult.tenantsWithBacklog.length
             },
-            detail: skipped
-              ? `${purgeResult.tenantsSkipped} tenant(s) skipped due to database backpressure`
-              : backlog
-                ? `${purgeResult.tenantsWithBacklog.length} tenant(s) hit the pass cap with work remaining`
-                : undefined
+            detail: failed
+              ? `${purgeResult.tenantsFailed} tenant(s) failed their purge`
+              : skipped
+                ? `${purgeResult.tenantsSkipped} tenant(s) skipped due to database backpressure`
+                : backlog
+                  ? `${purgeResult.tenantsWithBacklog.length} tenant(s) hit the pass cap with work remaining`
+                  : undefined
           };
         }
       },

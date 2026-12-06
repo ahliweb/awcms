@@ -212,9 +212,9 @@ needed (e.g. a short-term security investigation, abuse debugging):
 - `VISITOR_ANALYTICS_RAW_IP_ENABLED=true` — populates
   `awcms_visitor_sessions.ip_address` (an `inet` column). Must be accompanied by
   a short `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` (default 30
-  days, must not exceed `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`) —
-  `bun run security:readiness`'s `checkVisitorAnalyticsRawIpRetentionReady`
-  (critical) fails go-live if this ordering is violated.
+  days; keep it short, and no longer than the 90-day anonymise window, which erases
+  the address regardless). No `security:readiness` check enforces this ordering
+  (an earlier version of this text named one that does not exist).
 - `VISITOR_ANALYTICS_RAW_USER_AGENT_ENABLED=true` — **currently a no-op**:
   there is no raw-user-agent column yet (only `user_agent_hash` +
   the parsed `user_agent_parsed` are stored). It is still validated
@@ -223,24 +223,24 @@ needed (e.g. a short-term security investigation, abuse debugging):
 
 ## Data retention (per table/column)
 
-| Data                                                                            | Default retention                                        | Env var                                         | Purge mechanism                                                                                       |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `awcms_visit_events` (whole row)                                                | 90 days                                                  | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`        | Hard delete (`bun run analytics:purge`)                                                               |
-| `awcms_visitor_sessions.ip_address`/`login_identifier_snapshot`                 | 30 days (from `last_seen_at`)                            | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS`   | Cleared in place (row remains)                                                                        |
-| `awcms_visitor_sessions` (whole row)                                            | 90 days (from `last_seen_at`, same as the event)         | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`        | Hard delete, only when no events remain (`NOT EXISTS`)                                                |
-| `awcms_visitor_daily_rollups` (whole row)                                       | 730 days                                                 | `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS`       | Hard delete (`bun run analytics:purge`)                                                               |
-| Anonymous `awcms_visitor_key` cookie (in the visitor's browser, not a DB table) | 30 days (Issue #624 audit addendum, previously ~2 years) | `VISITOR_ANALYTICS_VISITOR_KEY_COOKIE_TTL_DAYS` | Browser expiry (natural rotation) + active revocation when the module is disabled (§Anonymous cookie) |
+| Data                                                                            | Default retention                                                  | Env var                                          | Purge mechanism                                                                                                                        |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `awcms_visit_events` (whole row)                                                | 90 days                                                            | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`         | Hard delete (`bun run analytics:purge`)                                                                                                |
+| `awcms_visitor_sessions.ip_address`/`login_identifier_snapshot`                 | 30 days (from `last_seen_at`)                                      | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS`    | Cleared in place (row remains)                                                                                                         |
+| `awcms_visitor_sessions` (anonymised in place)                                  | 90 days idle (`last_seen_at`; floor 90)                            | `VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS` | Hashes, address, login snapshot, linked identity, city and region erased; `visitor_key_hash` becomes `anonymized:<uuid>` (Issue #1686) |
+| `awcms_visitor_sessions` (whole row)                                            | 13 months = 395 days idle (`last_seen_at`; floor 395, ceiling 730) | `VISITOR_ANALYTICS_SESSION_RETENTION_DAYS`       | Hard delete, only when no events remain (`NOT EXISTS`); the worker role is floored at 395 days by `sql/610`                            |
+| `awcms_visitor_daily_rollups` (whole row)                                       | 730 days                                                           | `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS`        | Hard delete (`bun run analytics:purge`)                                                                                                |
+| Anonymous `awcms_visitor_key` cookie (in the visitor's browser, not a DB table) | 30 days (Issue #624 audit addendum, previously ~2 years)           | `VISITOR_ANALYTICS_VISITOR_KEY_COOKIE_TTL_DAYS`  | Browser expiry (natural rotation) + active revocation when the module is disabled (§Anonymous cookie)                                  |
 
-The retention ordering (raw detail ≤ event ≤ rollup) is an invariant
-enforced by `bun run security:readiness`'s
-`checkVisitorAnalyticsRetentionOrderingReady` (warning — configuration
-hygiene, not a direct security violation) and
-`checkVisitorAnalyticsRawIpRetentionReady` (critical — specific to
-raw IP that is genuinely active). "Unless explicitly justified" (the wording of
-the original issue): an operator with a legitimate reason to invert this ordering (e.g.
-a long-term investigation need) can accept that warning
-consciously — `security:readiness` does not block go-live for
-`warning`-severity violations, only `critical`.
+The intended ordering is raw detail <= session anonymise <= session delete <=
+rollup (30 <= 90 <= 395 <= 730 days by default). The session windows are clamped in
+code and, for `awcms_worker`, enforced by `sql/610`
+(`session-retention-windows.ts`). The older text here named two `security:readiness`
+checks for the event/raw-detail/rollup ordering
+(`checkVisitorAnalyticsRetentionOrderingReady`,
+`checkVisitorAnalyticsRawIpRetentionReady`); no such check exists in the code, so
+that ordering is a convention, not a gate. What `security:readiness` does check for
+sessions is the worker's DELETE floor and UPDATE guard (pinned exactly and probed).
 
 ## Rollup (`bun run analytics:rollup`, Issue #624)
 
@@ -303,8 +303,8 @@ Four independent cutoffs per run (full detail in
 deleted/cleared get a new audit event
 (`module_key='visitor_analytics'`, `action='retention_purged'`,
 `severity='critical'`, `resourceType='visitor_analytics_data'`) —
-the attributes contain only four summary numbers (`eventsDeleted`,
-`sessionsRawDetailCleared`, `sessionsDeleted`, `rollupsDeleted`), never
+the attributes contain only five summary numbers (`eventsDeleted`,
+`sessionsRawDetailCleared`, `sessionsAnonymized`, `sessionsDeleted`, `rollupsDeleted`), never
 raw data/a list of the deleted rows. Tenants with no expired
 data produce no audit noise.
 
