@@ -55,8 +55,9 @@
 -- that can no longer be refreshed also degrades its accounts; that needs an
 -- account UPDATE (or a reviewed definer, as sql/426 did for the dispatcher), a
 -- write the role must not have. The grant ends (`expired`), which the
--- dispatcher already refuses (`CONNECTION_NOT_ACTIVE`), and the operator
--- status slice (S4) reads the connection. Recorded as an open decision.
+-- dispatcher answers `CONNECTION_EXPIRED`, a HOLD reason (12 holds of 15
+-- minutes, then `HOLD_EXHAUSTED`), and the operator status slice (S4) reads the
+-- connection. Recorded as an open decision.
 --
 -- Both controls are pinned to their EXACT definition by `security:readiness`
 -- and probed behaviourally in a rolled-back transaction.
