@@ -20,6 +20,14 @@ export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
 
 /**
+ * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
+ * owner (Issue #1672): the right to work a lead. A read-only person is never
+ * offered, and a person confined to a business scope is never offered a lead
+ * (a lead carries no business scope, so unscoped work is not theirs).
+ */
+export const OWNER_ELIGIBILITY_PERMISSION_KEY = `${CRM_LEADS_MODULE_KEY}.${LEADS_ACTIVITY_CODE}.update`;
+
+/**
  * The route guards. ADR-0153's working permission names map onto the shared,
  * closed `AccessAction` vocabulary through the activity code (`sql/343`).
  * Written out literally: the enforcement gate reads these object literals.

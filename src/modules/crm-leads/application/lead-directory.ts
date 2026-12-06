@@ -889,7 +889,14 @@ export async function assignLead(
   actor: string,
   leadId: string,
   input: AssignLeadInput,
-  emit: EmitContext
+  emit: EmitContext,
+  /**
+   * Write-time eligibility of a NAMED owner (Issue #1672): the route supplies
+   * the shared staff-directory predicate, so the server never trusts the
+   * client's pick. Not asked for the caller's own id (they just passed the
+   * `assign` chokepoint) nor for an unassign.
+   */
+  isEligibleOwner: (ownerTenantUserId: string) => Promise<boolean>
 ): Promise<AssignLeadResult> {
   const lead = await lockLead(tx, tenantId, leadId);
   const refused = writeRefusal(lead, input.expectedVersion);
@@ -905,8 +912,11 @@ export async function assignLead(
 
   if (
     input.ownerTenantUserId &&
-    !(await isAssignableUser(tx, tenantId, input.ownerTenantUserId))
+    (!(await isAssignableUser(tx, tenantId, input.ownerTenantUserId)) ||
+      (input.ownerTenantUserId !== actor &&
+        !(await isEligibleOwner(input.ownerTenantUserId))))
   ) {
+    // Unknown, inactive and ineligible are ONE answer (no existence oracle).
     return { outcome: "owner_not_found" };
   }
 
