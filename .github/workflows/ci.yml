@@ -418,7 +418,7 @@ jobs:
           # is selected by name, and `tests/db-gated-suite-ci-parity.test.ts`
           # (which polices the DATABASE_URL-gated list) does not mistake it
           # for a DB-gated entry.
-          bun test shared-rate-limit-redis --timeout 60000
+          bun test shared-rate-limit-redis rate-limit-effective-instances --timeout 60000
 
       - name: Run DB-gated integration tests (legacy ad-hoc suite)
         # Runs ONCE (shard 1 only, after its harness slice): the suite is not

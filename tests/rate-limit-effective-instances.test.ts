@@ -129,14 +129,23 @@ describe("two real processes", () => {
     return outs.flatMap((o) => o.verdicts).filter(Boolean).length;
   };
 
-  test.skipIf(!REDIS_TEST_URL)(
+  // Where the pipeline requires Redis (REQUIRE_REDIS_TEST=1, Issue #1705) a
+  // missing URL must fail, not skip.
+  test.skipIf(!REDIS_TEST_URL && process.env.REQUIRE_REDIS_TEST !== "1")(
     "with Redis the limit holds across both processes",
     async () => {
+      expect(REDIS_TEST_URL).toBeTruthy();
+
       const key = `eff-${crypto.randomUUID()}`;
       const allowed = await run({
         REDIS_ENABLED: "true",
         REDIS_URL: REDIS_TEST_URL!,
-        REDIS_KEY_PREFIX: `t1503-${key}`,
+        // The shipped ACL (deploy/redis/docker-compose.yml) only allows keys
+        // under `~awcms:*`, and `buildRedisKey` puts REDIS_KEY_PREFIX first.
+        // A prefix of its own (as this used to pass) is denied by the ACL, the
+        // limiter fails open by design (ADR-0066) and no verdict is printed.
+        // Isolation comes from the unique FIXTURE_KEY instead.
+        REDIS_KEY_PREFIX: "awcms",
         FIXTURE_KEY: key,
         FIXTURE_ATTEMPTS: "3",
         FIXTURE_MAX: "3"
