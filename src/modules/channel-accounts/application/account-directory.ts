@@ -35,7 +35,10 @@ import type {
   UpdateAccountInput
 } from "../domain/channel-accounts-validation";
 import { revokeConnection } from "./connection-directory";
-import { clearBotPublishAuthorization } from "./publish-authorization-directory";
+import {
+  clearBotPublishAuthorization,
+  isBotPublishAuthorized
+} from "./publish-authorization-directory";
 import type { SecretStorePort } from "./secret-store";
 import { revokeAccountWebhookSubscriptions } from "./webhook-subscription-directory";
 
@@ -712,19 +715,32 @@ async function demoteAfterCredentialChange(
 
 /**
  * Issue #1712: a Telegram bot's "may publish" marker attests THE TOKEN a person
- * authorised. Replacing it withdraws the marker (the guard of sql/660 cannot
- * know the token changed, the row keeps its secret reference), so a swapped-in
- * token of another bot never inherits the authorisation.
+ * authorised. Replacing it withdraws the marker, so a swapped-in token of
+ * another bot never inherits the authorisation. Replacing in place keeps the
+ * secret reference, which the guard of sql/660 cannot see, so this clears it
+ * here; a write that changes the reference (the first token) is cleared by the
+ * guard before this runs, and `wasMarked` (read under the row lock before the
+ * write) keeps the answer, and so the audit row, truthful.
  */
 async function withdrawAfterCredentialChange(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string,
-  account: AccountRecord
+  account: AccountRecord,
+  wasMarked: boolean
 ): Promise<boolean> {
-  return account.provider === "telegram" && account.accountKind === "bot"
-    ? clearBotPublishAuthorization(tx, tenantId, actorTenantUserId, account.id)
-    : false;
+  if (account.provider !== "telegram" || account.accountKind !== "bot") {
+    return false;
+  }
+
+  const cleared = await clearBotPublishAuthorization(
+    tx,
+    tenantId,
+    actorTenantUserId,
+    account.id
+  );
+
+  return cleared || wasMarked;
 }
 
 export async function writeAccountCredential(
@@ -762,6 +778,13 @@ export async function writeAccountCredential(
     return { outcome: "refused", code: "ACCOUNT_STATE_INVALID" };
   }
 
+  // Before any write: the guard of sql/660 clears the marker itself when the
+  // secret reference changes, and the audit row must still say it was cleared.
+  const wasMarked =
+    account.provider === "telegram" && account.accountKind === "bot"
+      ? await isBotPublishAuthorized(tx, tenantId, account.id)
+      : false;
+
   if (account.secretId) {
     const replaced = await store.replace(tx, {
       tenantId,
@@ -792,7 +815,8 @@ export async function writeAccountCredential(
           tx,
           tenantId,
           actorTenantUserId,
-          account
+          account,
+          wasMarked
         )
       };
     }
@@ -826,7 +850,8 @@ export async function writeAccountCredential(
       tx,
       tenantId,
       actorTenantUserId,
-      account
+      account,
+      wasMarked
     )
   };
 }
