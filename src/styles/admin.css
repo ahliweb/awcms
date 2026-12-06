@@ -1700,18 +1700,25 @@
 }
 
 /* Checkbox rows read left-to-right; the column stack above would put the box
-   on its own line above its own label. */
-.admin-checkbox {
+   on its own line above its own label. Scoped under `.admin-form` /
+   `.admin-field` because `.admin-form label` (0,1,1) outranks a bare
+   `.admin-checkbox` (0,1,0) and kept the column direction (Issue #1722).
+   `flex-start` pins the box to the first line of a wrapping description. */
+.admin-checkbox,
+.admin-form .admin-checkbox,
+.admin-field .admin-checkbox {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-2);
   color: var(--color-text);
 }
 
-.admin-checkbox input {
+.admin-form .admin-checkbox input,
+.admin-field .admin-checkbox input {
   width: auto;
   min-height: 0;
   flex: 0 0 auto;
+  margin-top: 0.2em;
 }
 
 .admin-actions {
