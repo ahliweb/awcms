@@ -93,8 +93,12 @@ itself duplicated into a mutable settings table.
 (`data_lifecycle.data_lifecycle_runs`, declared in this module's own `module.ts`)
 — the module dogfoods its own generic engine on data it owns outright, the only
 way to prove real (non-delegated) archive/purge execution without reaching into
-another module's schema. Two existing tables are registered as `"delegated"`
-adopters: `logging.audit_events` and `visitor_analytics.visit_events`.
+another module's schema. Among the tables registered as `"delegated"`
+adopters (many more since) are `logging.audit_events`,
+`visitor_analytics.visit_events` and, since Issue #1686,
+`visitor_analytics.visitor_sessions` — the pilot of the PII retention review
+(epic #1397): a delegated descriptor whose job anonymises at 90 days and deletes at
+13 months, replacing the table's entry in the legacy ledger.
 
 ## Registry validation gate
 

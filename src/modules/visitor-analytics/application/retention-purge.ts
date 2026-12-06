@@ -11,7 +11,8 @@
  * dry-run snapshot, so THIS function is the real enforcement point. Before any
  * DELETE, this asks the caller-supplied `legalHoldGuard` (a `LegalHoldGuardPort`,
  * see `_shared/ports/legal-hold-guard-port.ts`) and, if a hold covers
- * `visitor_analytics.visit_events` (a descriptor-scoped hold OR a tenant-wide
+ * `visitor_analytics.visit_events` — or, since Issue #1686, the sessions' own
+ * `visitor_analytics.visitor_sessions` (a descriptor-scoped hold OR a tenant-wide
  * `descriptorKey: null` hold — `isDescriptorHeld` surfaces both), skips **every**
  * step and preserves all of this tenant's analytics data. This is deliberately
  * broader than awcms-micro (which gated only the events DELETE): steps 2-4
@@ -25,30 +26,60 @@
  * way around it, wired at the composition roots (the retention-purge route and
  * `scripts/visitor-analytics-purge.ts`).
  *
- * Four independent cutoffs, each from the module's config
+ * Five independent steps, in this order, each from the module's config
  * (`VisitorAnalyticsSettings`):
  *   1. `awcms_visit_events` older than `eventRetentionDays` — hard deleted.
  *   2. `awcms_visitor_sessions.ip_address`/`login_identifier_snapshot` (the
- *      two genuinely "raw detail" columns) older than `rawDetailRetentionDays`
+ *      two genuinely "raw detail" columns) idle for `rawDetailRetentionDays`
  *      — cleared in place, row kept (device/browser aggregate fields remain
  *      useful long after raw detail should be gone).
- *   3. `awcms_visitor_sessions` rows older than `eventRetentionDays` — hard
- *      deleted, but only ones with no remaining `visit_events` row
+ *   3. `awcms_visitor_sessions` idle for `deleteAfterDays` (13 months = 395) —
+ *      hard deleted, but only ones with no remaining `visit_events` row
  *      (`NOT EXISTS`): the collector's own write-throttle (30s) can leave
  *      `last_seen_at` trailing a session's newest event, so a purge landing
  *      inside that straddle window could otherwise hit the
  *      `visit_events.visitor_session_id` FK and abort the transaction. The
  *      `NOT EXISTS` guard makes the delete self-defending.
- *   4. `awcms_visitor_daily_rollups` older than `rollupRetentionDays` — hard
- *      deleted.
+ *   4. `awcms_visitor_sessions` idle for `anonymizeAfterDays` (90, Issue #1686,
+ *      owner decision K19) — ANONYMISED in one statement: the keyed hashes, the
+ *      raw address, the login snapshot, the linked identity and the city/region
+ *      are erased and `visitor_key_hash` (NOT NULL) becomes
+ *      `anonymized:<uuid>`. Row kept: browser, device, area and country are what
+ *      an anonymised row exists for. Runs AFTER step 3, so a row that is already
+ *      due for deletion is deleted, not rewritten first.
+ *   5. `awcms_visitor_daily_rollups` older than `rollupRetentionDays` — hard
+ *      deleted. The rollups are what survives the anonymising and the deleting
+ *      above; steps 3 and 4 never touch them.
+ *
+ * The session steps (2-4) read their cutoff from the DATABASE clock
+ * (`now() - make_interval(days => n)`), not from the `now` this function is
+ * handed: `sql/610`'s floors on `awcms_worker` compare `last_seen_at` with the
+ * database's `now()`, and a cutoff taken from the application clock (millisecond
+ * resolution, possibly skewed) could land a hair on the wrong side of a floor
+ * that is evaluated on the database's. Steps 1 and 5 keep the `now` argument:
+ * their tables are not the subject of #1686 and their callers pass it.
+ *
+ * The two windows of steps 3-4 are held to the descriptor's bounds by
+ * `resolveSessionRetentionWindows` (domain), the same numbers `sql/610` enforces
+ * on the worker role. A statement the worker's guard refuses (SQLSTATE 23514)
+ * surfaces as a failure of the pass — never as a quiet zero.
  */
 import type { VisitorAnalyticsSettings } from "../domain/visitor-analytics-settings";
-import { VISITOR_ANALYTICS_VISIT_EVENTS_LIFECYCLE_KEY } from "../module";
+import {
+  VISITOR_ANALYTICS_VISIT_EVENTS_LIFECYCLE_KEY,
+  VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY
+} from "../module";
+import {
+  ANONYMIZED_VISITOR_KEY_PREFIX,
+  resolveSessionRetentionWindows
+} from "../domain/session-retention-windows";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 
 export type RetentionPurgeResult = {
   eventsDeleted: number;
   sessionsRawDetailCleared: number;
+  /** Issue #1686 — sessions whose hashes, address and linked identity were erased this pass. */
+  sessionsAnonymized: number;
   sessionsDeleted: number;
   rollupsDeleted: number;
   /**
@@ -89,7 +120,11 @@ export async function purgeVisitorAnalyticsData(
   tenantId: string,
   config: Pick<
     VisitorAnalyticsSettings,
-    "eventRetentionDays" | "rawDetailRetentionDays" | "rollupRetentionDays"
+    | "eventRetentionDays"
+    | "rawDetailRetentionDays"
+    | "sessionAnonymizeAfterDays"
+    | "sessionRetentionDays"
+    | "rollupRetentionDays"
   >,
   now: Date,
   legalHoldGuard: LegalHoldGuardPort,
@@ -97,24 +132,35 @@ export async function purgeVisitorAnalyticsData(
 ): Promise<RetentionPurgeResult> {
   const batchLimit = options.batchLimit ?? VISITOR_ANALYTICS_PURGE_BATCH_LIMIT;
   const eventCutoff = daysAgo(now, config.eventRetentionDays);
-  const rawDetailCutoff = daysAgo(now, config.rawDetailRetentionDays);
+  const { anonymizeAfterDays, deleteAfterDays } =
+    resolveSessionRetentionWindows(config);
   const rollupCutoff = daysAgo(now, config.rollupRetentionDays)
     .toISOString()
     .slice(0, 10);
 
+  // A hold on EITHER descriptor of this module preserves ALL of it: the events
+  // (a hold on `visitor_analytics.visit_events`, the original coupling, ADR-0037)
+  // and the sessions (`visitor_analytics.visitor_sessions`, Issue #1686). A
+  // tenant-wide hold (`descriptorKey: null`) is surfaced by both lookups.
   const visitEventsHeld = await legalHoldGuard.isDescriptorHeld(
     tx,
     tenantId,
     VISITOR_ANALYTICS_VISIT_EVENTS_LIFECYCLE_KEY
   );
+  const visitorSessionsHeld = await legalHoldGuard.isDescriptorHeld(
+    tx,
+    tenantId,
+    VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY
+  );
 
   // A hold covering this module's data preserves ALL of it (see header): skip
   // every step, not just the events DELETE, so session PII and rollups survive
   // the hold too.
-  if (visitEventsHeld) {
+  if (visitEventsHeld || visitorSessionsHeld) {
     return {
       eventsDeleted: 0,
       sessionsRawDetailCleared: 0,
+      sessionsAnonymized: 0,
       sessionsDeleted: 0,
       rollupsDeleted: 0,
       // A hold is not "more to purge": looping would spin forever against a
@@ -147,13 +193,18 @@ export async function purgeVisitorAnalyticsData(
     RETURNING id
   `;
 
+  // The three session statements filter in SQL on exactly what they will change
+  // (an age AND a "still has something to do" predicate) and order oldest first,
+  // so a batch is never spent on rows that were already handled and every
+  // eligible row is reached on a later pass, however many there are (Issue #1686,
+  // brief-common lesson 13). Cutoffs are the database clock, see the header.
   const clearedSessions = await tx`
     UPDATE awcms_visitor_sessions
     SET ip_address = NULL, login_identifier_snapshot = NULL, updated_at = now()
     WHERE id IN (
       SELECT id FROM awcms_visitor_sessions
       WHERE tenant_id = ${tenantId}
-        AND last_seen_at < ${rawDetailCutoff}
+        AND last_seen_at < now() - make_interval(days => ${config.rawDetailRetentionDays})
         AND (ip_address IS NOT NULL OR login_identifier_snapshot IS NOT NULL)
       ORDER BY last_seen_at ASC
       LIMIT ${batchLimit}
@@ -169,12 +220,41 @@ export async function purgeVisitorAnalyticsData(
     DELETE FROM awcms_visitor_sessions
     WHERE id IN (
       SELECT s.id FROM awcms_visitor_sessions s
-      WHERE s.tenant_id = ${tenantId} AND s.last_seen_at < ${eventCutoff}
+      WHERE s.tenant_id = ${tenantId}
+        AND s.last_seen_at < now() - make_interval(days => ${deleteAfterDays})
         AND NOT EXISTS (
           SELECT 1 FROM awcms_visit_events e
           WHERE e.visitor_session_id = s.id
         )
       ORDER BY s.last_seen_at ASC
+      LIMIT ${batchLimit}
+    )
+    RETURNING id
+  `;
+
+  // The whole row at once: `sql/610`'s worker guard refuses a partial rewrite,
+  // a value that is not NULL or the sentinel, and a row idle for under 90 days.
+  // The partial index `awcms_visitor_sessions_anonymize_idx` carries the same
+  // `NOT LIKE` predicate, so the planner can use it, and a row anonymised by an
+  // earlier pass (or by a subject's erasure that wrote the same prefix) is not
+  // selected again.
+  const anonymizedSessions = await tx`
+    UPDATE awcms_visitor_sessions
+    SET ip_address = NULL,
+        ip_hash = NULL,
+        user_agent_hash = NULL,
+        login_identifier_snapshot = NULL,
+        identity_id = NULL,
+        city = NULL,
+        region = NULL,
+        visitor_key_hash = ${ANONYMIZED_VISITOR_KEY_PREFIX} || gen_random_uuid()::text,
+        updated_at = now()
+    WHERE id IN (
+      SELECT id FROM awcms_visitor_sessions
+      WHERE tenant_id = ${tenantId}
+        AND last_seen_at < now() - make_interval(days => ${anonymizeAfterDays})
+        AND visitor_key_hash NOT LIKE 'anonymized:%'
+      ORDER BY last_seen_at ASC
       LIMIT ${batchLimit}
     )
     RETURNING id
@@ -198,12 +278,14 @@ export async function purgeVisitorAnalyticsData(
   return {
     eventsDeleted: deletedEvents.length,
     sessionsRawDetailCleared: clearedSessions.length,
+    sessionsAnonymized: anonymizedSessions.length,
     sessionsDeleted: deletedSessions.length,
     rollupsDeleted: deletedRollups.length,
     // Any statement that filled its batch means there is more behind it.
     hasMore:
       deletedEvents.length === batchLimit ||
       clearedSessions.length === batchLimit ||
+      anonymizedSessions.length === batchLimit ||
       deletedSessions.length === batchLimit ||
       deletedRollups.length === batchLimit
   };

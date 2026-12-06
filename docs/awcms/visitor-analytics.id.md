@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](visitor-analytics.md)
 
-<!-- i18n-source-hash: sha256:7ea82029893b56a805d5bdc33d45db378b3a77ea9ab72a04e482fc5a3636fb2b -->
+<!-- i18n-source-hash: sha256:e62403a7ab95a85ca7f37ff7576b02eea186dd0aca210422976487859d6a7353 -->
 
 # Visitor Analytics — panduan operasional dan kepatuhan
 
@@ -214,9 +214,9 @@ dibutuhkan (mis. investigasi keamanan jangka pendek, debugging abuse):
 - `VISITOR_ANALYTICS_RAW_IP_ENABLED=true` — mengisi
   `awcms_visitor_sessions.ip_address` (kolom `inet`). Wajib disertai
   `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` yang pendek (default 30
-  hari, tidak boleh melebihi `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`) —
-  `bun run security:readiness`'s `checkVisitorAnalyticsRawIpRetentionReady`
-  (critical) menggagalkan go-live bila urutan ini dilanggar.
+  hari; jaga tetap pendek, dan tidak lebih lama dari jendela anonimisasi 90 hari,
+  yang menghapus alamat apa pun yang terjadi). Tidak ada cek `security:readiness`
+  yang menegakkan urutan ini (versi teks sebelumnya menyebut cek yang tidak ada).
 - `VISITOR_ANALYTICS_RAW_USER_AGENT_ENABLED=true` — **saat ini no-op**:
   belum ada kolom raw-user-agent (hanya `user_agent_hash` +
   `user_agent_parsed` hasil parse yang tersimpan). Tetap divalidasi
@@ -225,24 +225,24 @@ dibutuhkan (mis. investigasi keamanan jangka pendek, debugging abuse):
 
 ## Retensi data (per tabel/kolom)
 
-| Data                                                                      | Retensi default                                    | Env var                                         | Mekanisme purge                                                                                |
-| ------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `awcms_visit_events` (seluruh baris)                                      | 90 hari                                            | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`        | Hard delete (`bun run analytics:purge`)                                                        |
-| `awcms_visitor_sessions.ip_address`/`login_identifier_snapshot`           | 30 hari (dari `last_seen_at`)                      | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS`   | Cleared in place (row tetap ada)                                                               |
-| `awcms_visitor_sessions` (seluruh baris)                                  | 90 hari (dari `last_seen_at`, sama dengan event)   | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`        | Hard delete, hanya bila tanpa event tersisa (`NOT EXISTS`)                                     |
-| `awcms_visitor_daily_rollups` (seluruh baris)                             | 730 hari                                           | `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS`       | Hard delete (`bun run analytics:purge`)                                                        |
-| Cookie anonim `awcms_visitor_key` (di browser pengunjung, bukan tabel DB) | 30 hari (Issue #624 audit addendum, dulu ~2 tahun) | `VISITOR_ANALYTICS_VISITOR_KEY_COOKIE_TTL_DAYS` | Expiry browser (natural rotation) + revocation aktif saat modul dinonaktifkan (§Cookie anonim) |
+| Data                                                                      | Retensi default                                                             | Env var                                          | Mekanisme purge                                                                                                                        |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `awcms_visit_events` (seluruh baris)                                      | 90 hari                                                                     | `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS`         | Hard delete (`bun run analytics:purge`)                                                                                                |
+| `awcms_visitor_sessions.ip_address`/`login_identifier_snapshot`           | 30 hari (dari `last_seen_at`)                                               | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS`    | Cleared in place (row tetap ada)                                                                                                       |
+| `awcms_visitor_sessions` (dianonimkan di tempat)                          | 90 hari menganggur (`last_seen_at`; lantai 90)                              | `VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS` | Hash, alamat, snapshot login, identitas terkait, city dan region dihapus; `visitor_key_hash` menjadi `anonymized:<uuid>` (Issue #1686) |
+| `awcms_visitor_sessions` (seluruh baris)                                  | 13 bulan = 395 hari menganggur (`last_seen_at`; lantai 395, batas atas 730) | `VISITOR_ANALYTICS_SESSION_RETENTION_DAYS`       | Hard delete, hanya bila tak ada event tersisa (`NOT EXISTS`); role worker dilantai 395 hari oleh `sql/610`                             |
+| `awcms_visitor_daily_rollups` (seluruh baris)                             | 730 hari                                                                    | `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS`        | Hard delete (`bun run analytics:purge`)                                                                                                |
+| Cookie anonim `awcms_visitor_key` (di browser pengunjung, bukan tabel DB) | 30 hari (Issue #624 audit addendum, dulu ~2 tahun)                          | `VISITOR_ANALYTICS_VISITOR_KEY_COOKIE_TTL_DAYS`  | Expiry browser (natural rotation) + revocation aktif saat modul dinonaktifkan (§Cookie anonim)                                         |
 
-Urutan retensi (raw detail ≤ event ≤ rollup) adalah invarian yang
-ditegakkan `bun run security:readiness`'s
-`checkVisitorAnalyticsRetentionOrderingReady` (warning — hygiene
-konfigurasi, bukan pelanggaran keamanan langsung) dan
-`checkVisitorAnalyticsRawIpRetentionReady` (critical — spesifik untuk
-raw IP yang benar-benar aktif). "Unless explicitly justified" (kata-kata
-issue asli): operator yang punya alasan sah membalik urutan ini (mis.
-kebutuhan investigasi jangka panjang) bisa menerima warning tersebut
-secara sadar — `security:readiness` tidak memblokir go-live untuk
-pelanggaran severity `warning`, hanya `critical`.
+Urutan yang dimaksud adalah detail mentah <= anonimisasi sesi <= penghapusan
+sesi <= rollup (bawaan 30 <= 90 <= 395 <= 730 hari). Jendela sesi dijepit di kode
+dan, untuk `awcms_worker`, ditegakkan oleh `sql/610`
+(`session-retention-windows.ts`). Teks lama di sini menyebut dua cek
+`security:readiness` untuk urutan event/detail-mentah/rollup
+(`checkVisitorAnalyticsRetentionOrderingReady`,
+`checkVisitorAnalyticsRawIpRetentionReady`); cek seperti itu tidak ada di kode,
+sehingga urutan itu konvensi, bukan gerbang. Yang diperiksa `security:readiness`
+untuk sesi adalah lantai DELETE dan guard UPDATE worker (dipin persis dan diprobe).
 
 ## Rollup (`bun run analytics:rollup`, Issue #624)
 
@@ -305,8 +305,8 @@ Empat cutoff independen per run (detail lengkap di
 terhapus/terbersihkan yang mendapat audit event baru
 (`module_key='visitor_analytics'`, `action='retention_purged'`,
 `severity='critical'`, `resourceType='visitor_analytics_data'`) —
-attributes hanya berisi empat angka ringkasan (`eventsDeleted`,
-`sessionsRawDetailCleared`, `sessionsDeleted`, `rollupsDeleted`), tidak
+attributes hanya berisi lima angka ringkasan (`eventsDeleted`,
+`sessionsRawDetailCleared`, `sessionsAnonymized`, `sessionsDeleted`, `rollupsDeleted`), tidak
 pernah data mentah/daftar baris yang terhapus. Tenant tanpa data
 kedaluwarsa tidak menghasilkan audit noise.
 

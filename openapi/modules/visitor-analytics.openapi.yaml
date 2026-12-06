@@ -700,6 +700,12 @@ components:
           type: integer
         sessionsRawDetailCleared:
           type: integer
+        sessionsAnonymized:
+          type: integer
+          description: >-
+            Sessions idle for the anonymise window (90 days by default, never
+            under 90) whose keyed hashes, raw address, login snapshot, linked
+            identity and city/region were erased this pass. Issue #1686.
         sessionsDeleted:
           type: integer
         rollupsDeleted:

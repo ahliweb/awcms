@@ -163,6 +163,19 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "Nothing it writes is ever committed, so it is a behavioural probe of " +
       "the floors, not a second writer of these tables."
   })),
+  {
+    table: "awcms_visitor_sessions",
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeVisitorSessionRetentionFloors` " +
+      "(Issue #1686) seeds a throwaway tenant and visitor sessions idle for 10, " +
+      "100 and 400 days inside ONE transaction that it ALWAYS rolls back (it " +
+      "throws a sentinel), assumes `awcms_worker`, and proves the sql/610 guard, " +
+      "column grant and DELETE floor allow exactly the writes the retention " +
+      "purge makes and refuse the rest. Nothing it writes is ever committed, " +
+      "so it is a behavioural probe of the floors, not a second writer of this " +
+      "table."
+  },
   ...[
     "awcms_tenants",
     "awcms_channel_accounts",
