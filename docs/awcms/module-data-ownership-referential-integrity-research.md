@@ -2,8 +2,8 @@
 
 # Module data ownership and tenant-safe referential integrity — evidence matrix and gap proposal
 
-- Version: 0.1.0
-- Date: 2026-12-01
+- Version: 0.2.0
+- Date: 2026-12-06
 - Status: PROPOSED research, pre-Gate 9 (lifecycle steps 1-9 as applicable). It does not supersede any ADR, changes no code, migration, grant or policy, and authorises no implementation. ADR-0013 section 6 stays in force. Gate 9 and Gate 15 still apply.
 - Issue: #1544 (research only). Neighbours that stay separate: #1534, #1535, #1536. Related prior art: [modular architecture fitness research](modular-architecture-fitness-research.md) section 3 (the audit scope this document executes).
 - Evidence snapshot: `main` at commit `f5ccee96585a` (2026-12-01). Facts about SQL objects were measured on a **throwaway local PostgreSQL 18.7** migrated from that snapshot with `bun run db:migrate` (299 migrations applied), read-only catalog queries only. Facts about code are static reading. The throwaway database was removed afterwards; no real data, no deployed system.
@@ -160,10 +160,16 @@ None of these ran in this repository. All planned tests run as a non-owner login
 
 ## 8. Open points for the owner
 
-1. Decide the order of G1.
-2. Is a catalog-based gate (G4) acceptable in CI time, or should it parse migration text?
-3. Who owns each of the 17 tables in section 3.2?
-4. Is the OMES cascade-to-tenant intentional (G7)?
+Decided by the owner on 2026-12-06 (dialog recorded in #1747 and #1544); implemented by #1747:
+
+1. Order of G1: the catalogue gate comes first (see below).
+2. A catalog-based gate is accepted: it reads `pg_class` and `pg_constraint` of a migrated database, not migration text. It costs about 6 seconds as one integration file (`tests/integration/tenant-fk-catalogue.integration.test.ts`, sharded with the rest of `tests/integration/`) plus a database-free unit file.
+3. Ownership of the 17 tables of section 3.2 is declared per module in `scripts/lib/table-ownership-registry.ts` (all 286 tables are listed there now, each owner a module key; a comment records the reason where no literal writer proves it).
+4. The OMES cascade-to-tenant is intentional: the 16 `omes_control` keys to `awcms_tenants` are reasoned entries in `CASCADE_EXCEPTIONS` (`scripts/lib/tenant-fk-catalogue.ts`). The 17th tenant cascade, `awcms_abac_policy_versions.tenant_id`, is also recorded there but was not covered by that decision; it remains an open point on #1747. The tenant offboarding sequence (G7) stays deferred.
+
+### Gate G1 as built (#1747)
+
+`findCatalogueProblems` (in `scripts/lib/tenant-fk-catalogue.ts`) fails on: a table without an owner or a registry entry for a vanished table; an owner that is not a module key; a registry owner that contradicts the module that writes the table literally; a foreign key between two tenant-scoped tables that does not pair `tenant_id` on both sides and is not in the #1640 ledger; a foreign key whose child-owner to parent-owner pair is not in `CROSS_OWNER_FK_PAIRS` (37 pairs today); an `ON DELETE CASCADE` across owners without a reasoned `CASCADE_EXCEPTIONS` entry; and any stale entry in those lists. The two integration-test mutations that matter (a new unregistered table with a single-column key; a new composite or cascade key to another owner) run real DDL inside a transaction that is always rolled back.
 
 ## 9. Source and licence register
 
@@ -187,3 +193,7 @@ No software, model or dataset is admitted; there is nothing to add to an SBOM.
 ### 2026-12-01 - v0.1.0
 
 - Initial evidence matrix (279 tables, 677 foreign keys at `f5ccee96585a`), foreign-key classification, gap proposal G1-G8 and test plan T01-T14 for #1544.
+
+### 2026-12-06 - v0.2.0
+
+- Section 8 answered by the owner (#1747, #1544) and implemented: catalogue gate G1, the ownership registry for all tables including the 17 without a literal writer, and the OMES cascade exceptions. The matrix above is unchanged evidence at `f5ccee96585a`.
