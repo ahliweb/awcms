@@ -13,6 +13,7 @@ import { parse } from "yaml";
 import { CENTRAL_SESSION_FREE_BODY_ENDPOINTS } from "../src/lib/security/api-body-auth-boundary";
 import {
   ALLOWED_PUBLIC_OPERATIONS,
+  catchAllRouteProblems,
   discoverRouteFiles,
   routeFileToTemplate
 } from "./api-spec-check";
@@ -45,8 +46,23 @@ export function centralKeys(): Set<string> {
   );
 }
 
-export async function routeTemplates(): Promise<string[]> {
-  const files = await discoverRouteFiles(path.resolve("src/pages/api/v1"));
+export async function routeTemplates(
+  dir: string = path.resolve("src/pages/api/v1")
+): Promise<string[]> {
+  const files = await discoverRouteFiles(dir);
+
+  // Fail closed (Issue #1750): an empty discovery (routes moved to another
+  // extension or directory) must not turn the own-route and swallow guards
+  // into silent no-ops, and a catch-all is not modelled by the derivation.
+  if (files.length === 0) {
+    throw new Error(
+      `route discovery returned no route files under ${dir}; refusing to derive session-free endpoints without the route tree (the own-route and swallow guards would be no-ops).`
+    );
+  }
+
+  const catchAll = catchAllRouteProblems(files);
+
+  if (catchAll.length > 0) throw new Error(catchAll.join("\n"));
 
   return files.map(routeFileToTemplate);
 }

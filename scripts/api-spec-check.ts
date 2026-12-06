@@ -755,6 +755,25 @@ export async function discoverRouteFiles(dir: string): Promise<string[]> {
   return files;
 }
 
+/**
+ * Catch-all route files (`[...rest].ts`, `[[...rest]].ts`) are REFUSED under
+ * `src/pages/api/v1` (Issue #1750). `routeFileToTemplate` and the session-free
+ * derivation map a route to one segment per bracket, so a catch-all would be
+ * modelled as a single parameter while it really matches any depth: the
+ * "a {param} must not swallow another route" guard would not see what it
+ * swallows. Refusing is the fail-closed choice; modelling catch-alls properly
+ * (multi-depth overlap in `templatesOverlap` and in the route parity check)
+ * would need an ADR first, and the same ADR would lift this gate.
+ */
+export function catchAllRouteProblems(files: readonly string[]): string[] {
+  return files
+    .filter((file) => /\[\[?\.\.\.[^\]]*\]\]?/.test(file))
+    .map(
+      (file) =>
+        `${path.relative(process.cwd(), file)} is a catch-all route ([...x]); catch-all routes are not allowed under src/pages/api/v1 because the route model (session-free derivation, route parity) maps every bracket to ONE segment. Use explicit routes, or write an ADR that models catch-alls (multi-depth overlap) before adding one.`
+    );
+}
+
 export function routeFileToTemplate(filePath: string): string {
   const relative = path
     .relative(API_ROUTES_DIR, filePath)
@@ -802,6 +821,9 @@ export function collectRouteParityProblems(
 
 async function checkRouteParity(doc: OpenApiDocument): Promise<void> {
   const routeFiles = await discoverRouteFiles(API_ROUTES_DIR);
+
+  for (const problem of catchAllRouteProblems(routeFiles)) fail(problem);
+
   const declaredPaths = new Set(Object.keys(doc.paths ?? {}));
   const routeTemplates = new Set(routeFiles.map(routeFileToTemplate));
   for (const problem of collectRouteParityProblems(
