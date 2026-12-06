@@ -150,12 +150,37 @@ END;
 `;
 
 /**
- * `sql/660` (Issue #1712): the "may publish" marker of a Telegram bot is raised
- * only on a connected Telegram bot and is cleared whenever the account becomes
- * terminal, so a re-enabled or restored bot must be authorised again.
+ * `sql/660` (Issue #1712): the "may publish" marker of a Telegram bot is never
+ * CREATED set by a role that is not a superuser, is raised only on a connected
+ * Telegram bot, and is cleared whenever the credential reference changes or the
+ * account becomes terminal, so a re-enabled, restored or re-keyed bot must be
+ * authorised again.
  */
 const AWCMS_CHANNEL_ACCOUNTS_PUBLISH_AUTHORIZATION_GUARD_BODY = `
 BEGIN
+  -- An account is never CREATED already authorised by a role that is not a
+  -- superuser: the application writes the marker only through the audited
+  -- route, as an UPDATE of a connected bot. Without this an INSERT bypassed
+  -- every rule below (a pending bot, a Page of another provider, no person).
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.publish_authorized
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = current_user AND r.rolsuper) THEN
+      RAISE EXCEPTION 'a channel account is never created already authorised to publish'
+        USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  -- The person authorised THAT token: a credential reference that changed (a
+  -- token swapped in, or taken away) carries no authorisation, whichever code
+  -- wrote it.
+  IF NEW.publish_authorized
+     AND NEW.secret_id IS DISTINCT FROM OLD.secret_id THEN
+    NEW.publish_authorized := false;
+    NEW.publish_authorized_at := NULL;
+  END IF;
+
   -- A terminal account carries no authorisation: reviving it (re-enabling a
   -- disabled bot, restoring a deleted one) is a new decision for a person.
   IF NEW.publish_authorized
@@ -195,7 +220,7 @@ type PinnedGuard = {
   table: string;
   trigger: string;
   fn: string;
-  /** `pg_trigger.tgtype` exactly: 1 ROW, 2 BEFORE, 8 DELETE, 16 UPDATE (AFTER has no bit). */
+  /** `pg_trigger.tgtype` exactly: 1 ROW, 2 BEFORE, 4 INSERT, 8 DELETE, 16 UPDATE (AFTER has no bit). */
   tgtype: number;
   /** Set when the trigger fires only on an UPDATE of this column (`UPDATE OF`). */
   updateOf: string | null;
@@ -231,7 +256,7 @@ export const CHANNEL_ACCOUNTS_ACCESS_GUARDS: readonly PinnedGuard[] = [
     table: "awcms_channel_accounts",
     trigger: "awcms_channel_accounts_publish_authorization_guard",
     fn: "awcms_channel_accounts_publish_authorization_guard",
-    tgtype: 1 | 2 | 16,
+    tgtype: 1 | 2 | 4 | 16,
     updateOf: null,
     body: AWCMS_CHANNEL_ACCOUNTS_PUBLISH_AUTHORIZATION_GUARD_BODY
   },
@@ -464,6 +489,19 @@ export async function probeChannelAccountsAccessGuards(
   `) as { can: boolean }[];
 
   if (!can[0]?.can) return null;
+
+  // Issue #1712 (sql/660): two of its checks need more than the seed above: the
+  // application's role to assume (the INSERT refusal is for every role but a
+  // superuser, so it can only be seen AS a role that is not one), and a secret
+  // row to point an account at.
+  const reach = (await sql`
+    SELECT (to_regrole('awcms_app') IS NOT NULL
+            AND ((SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+                 OR pg_has_role(current_user, 'awcms_app', 'SET'))) AS app,
+           has_table_privilege(current_user, 'awcms_channel_secrets', 'INSERT') AS secrets
+  `) as { app: boolean; secrets: boolean }[];
+  const canAssumeApp = reach[0]?.app === true;
+  const canSeedSecret = reach[0]?.secrets === true;
 
   const findings: string[] = [];
 
@@ -784,6 +822,84 @@ export async function probeChannelAccountsAccessGuards(
 
       if ((await marker(bot.id)).on) {
         findings.push("a deleted bot kept its publish authorisation");
+      }
+
+      // The INSERT half of the guard: the application's role creates every
+      // account unmarked, so a CREATE that arrives already marked (any shape)
+      // is refused for it; the seeds above, made as the connection (a
+      // superuser, or an operator), are not.
+      if (canAssumeApp) {
+        for (const [provider, kind, authMode, status] of [
+          ["telegram", "bot", "bot_token", "connected"],
+          ["facebook", "page", "oauth2", "connected"]
+        ] as const) {
+          await refuses(
+            `an account (${provider} ${kind}) created already authorised to publish, as the application's role`,
+            async () => {
+              await tx`SET LOCAL ROLE awcms_app`;
+              await tx`
+                INSERT INTO awcms_channel_accounts
+                  (tenant_id, provider, account_kind, external_id, display_name,
+                   auth_mode, status, publish_authorized, publish_authorized_at)
+                VALUES (${tenant}, ${provider}, ${kind},
+                        ${`probe-ins-${crypto.randomUUID()}`}, 'probe',
+                        ${authMode}, ${status}, true, now())
+              `;
+            }
+          );
+        }
+
+        await tx`RESET ROLE`;
+      }
+
+      // The credential half: a bot whose credential reference changes (a token
+      // swapped in, or taken away) loses the authorisation, whichever code wrote
+      // the change; an unrelated update keeps it.
+      if (canSeedSecret) {
+        const keyed = await newAccount("keyed");
+        const secret = (await tx`
+          INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+          VALUES (${tenant}, 'bot_token', 'v2:k1:AA:AA:AA', 'k1')
+          RETURNING id
+        `) as { id: string }[];
+        const reauthorise = async () => {
+          await tx`UPDATE awcms_channel_accounts SET status = 'connected'
+                   WHERE tenant_id = ${tenant} AND id = ${keyed.id}`;
+          await tx`UPDATE awcms_channel_accounts
+                   SET publish_authorized = true, publish_authorized_at = now()
+                   WHERE tenant_id = ${tenant} AND id = ${keyed.id}`;
+        };
+
+        await reauthorise();
+        await tx`UPDATE awcms_channel_accounts SET display_name = 'renamed'
+                 WHERE tenant_id = ${tenant} AND id = ${keyed.id}`;
+
+        if (!(await marker(keyed.id)).on) {
+          findings.push(
+            "an unrelated update withdrew the publish authorisation of a bot"
+          );
+        }
+
+        await tx`UPDATE awcms_channel_accounts SET secret_id = ${secret[0]!.id}
+                 WHERE tenant_id = ${tenant} AND id = ${keyed.id}`;
+
+        const swapped = await marker(keyed.id);
+
+        if (swapped.on || swapped.at !== null) {
+          findings.push(
+            "a bot kept its publish authorisation when its credential reference changed"
+          );
+        }
+
+        await reauthorise();
+        await tx`UPDATE awcms_channel_accounts SET secret_id = NULL
+                 WHERE tenant_id = ${tenant} AND id = ${keyed.id}`;
+
+        if ((await marker(keyed.id)).on) {
+          findings.push(
+            "a bot kept its publish authorisation when its credential was taken away"
+          );
+        }
       }
 
       throw new ProbeRollback();

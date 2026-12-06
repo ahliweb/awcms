@@ -22,13 +22,19 @@
 --       `publish_authorized_at` timestamptz (when it was set; the person is in
 --       the audit row, not here, so no foreign key to a person is added);
 --   * a CHECK: the instant is present exactly when the marker is;
---   * a BEFORE UPDATE guard that (a) refuses raising the marker on anything but
---     a `connected` Telegram bot with a bot token, and (b) CLEARS it whenever
---     the account becomes terminal (`revoked`, `disabled`, `deleted`, or
---     soft-deleted) so a re-enabled or restored bot must be authorised again by
---     a person. (The shape rule is the guard's, not a CHECK, on purpose: the
---     row policies of sql/661 test provider, kind and auth mode themselves and
---     `security:readiness` seeds mis-shaped marked rows to prove it.)
+--   * a BEFORE INSERT OR UPDATE guard that (a) refuses CREATING an account
+--     already marked, unless the session is a superuser (the readiness probes
+--     and an operator seed marked rows; the application's role creates every
+--     account unmarked and raises the marker later, through the audited route),
+--     (b) refuses raising the marker on anything but a `connected` Telegram bot
+--     with a bot token, (c) CLEARS it whenever the account becomes terminal
+--     (`revoked`, `disabled`, `deleted`, or soft-deleted) so a re-enabled or
+--     restored bot must be authorised again by a person, and (d) CLEARS it
+--     whenever the credential reference (`secret_id`) changes, whoever wrote
+--     the change: the person authorised THAT token. (The shape rule is the
+--     guard's, not a CHECK, on purpose: the row policies of sql/661 test
+--     provider, kind and auth mode themselves and `security:readiness` seeds
+--     mis-shaped marked rows, as a superuser, to prove it.)
 --   * the permission `channel_accounts.publish_authorizations.configure`;
 --   * `SELECT (publish_authorized)` for the two roles whose row policies and
 --     verification function must read it. NO role but the application's gets a
@@ -65,6 +71,29 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
 BEGIN
+  -- An account is never CREATED already authorised by a role that is not a
+  -- superuser: the application writes the marker only through the audited
+  -- route, as an UPDATE of a connected bot. Without this an INSERT bypassed
+  -- every rule below (a pending bot, a Page of another provider, no person).
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.publish_authorized
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = current_user AND r.rolsuper) THEN
+      RAISE EXCEPTION 'a channel account is never created already authorised to publish'
+        USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  -- The person authorised THAT token: a credential reference that changed (a
+  -- token swapped in, or taken away) carries no authorisation, whichever code
+  -- wrote it.
+  IF NEW.publish_authorized
+     AND NEW.secret_id IS DISTINCT FROM OLD.secret_id THEN
+    NEW.publish_authorized := false;
+    NEW.publish_authorized_at := NULL;
+  END IF;
+
   -- A terminal account carries no authorisation: reviving it (re-enabling a
   -- disabled bot, restoring a deleted one) is a new decision for a person.
   IF NEW.publish_authorized
@@ -96,10 +125,10 @@ END;
 $function$;
 
 COMMENT ON FUNCTION awcms_channel_accounts_publish_authorization_guard() IS
-  'Issue #1712. BEFORE UPDATE guard of awcms_channel_accounts: clears the publish authorisation when the account becomes revoked, disabled or deleted, and refuses raising it on anything but a connected Telegram bot (23514). SECURITY INVOKER, pinned search_path; pinned by security:readiness.';
+  'Issue #1712. BEFORE INSERT OR UPDATE guard of awcms_channel_accounts: refuses creating an account already authorised to publish unless the session is a superuser (23514), clears the publish authorisation when the credential reference changes or the account becomes revoked, disabled or deleted, and refuses raising it on anything but a connected Telegram bot (23514). SECURITY INVOKER, pinned search_path; pinned by security:readiness.';
 
 CREATE TRIGGER awcms_channel_accounts_publish_authorization_guard
-  BEFORE UPDATE ON awcms_channel_accounts
+  BEFORE INSERT OR UPDATE ON awcms_channel_accounts
   FOR EACH ROW
   EXECUTE FUNCTION awcms_channel_accounts_publish_authorization_guard();
 

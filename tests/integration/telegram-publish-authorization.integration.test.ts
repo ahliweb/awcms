@@ -35,6 +35,7 @@ import {
 } from "bun:test";
 
 import {
+  APP_ROLE_NAME,
   getAdminSql,
   getRuntimeSql,
   integrationEnabled,
@@ -73,6 +74,8 @@ const SCHEMA_MIGRATION =
 const SECRETS_POLICY = "awcms_channel_secrets_social_dispatch_publish";
 const ACCOUNTS_POLICY = "awcms_channel_accounts_social_dispatch_providers";
 const VERDICT_FN = "awcms_social_report_telegram_channel_check";
+const GUARD_FN = "awcms_channel_accounts_publish_authorization_guard";
+const CREATE_GUARD_TRIGGER = `CREATE TRIGGER ${GUARD_FN} BEFORE INSERT OR UPDATE ON awcms_channel_accounts FOR EACH ROW EXECUTE FUNCTION ${GUARD_FN}()`;
 
 const bytes = (mul: number) =>
   Buffer.from(
@@ -656,6 +659,92 @@ suite(
       expect((await marker(bot.id)).on).toBe(false);
     });
 
+    test("the application's role cannot CREATE an account already authorised to publish, whatever its shape; an unmarked insert and a superuser seed are accepted (M1)", async () => {
+      const app = getRuntimeSql();
+
+      expect(
+        (
+          (await readAs(
+            app,
+            TENANT_A,
+            (tx) => tx`SELECT current_user AS u, session_user AS s`
+          )) as { u: string; s: string }[]
+        )[0]
+      ).toEqual({ u: APP_ROLE_NAME, s: APP_ROLE_NAME });
+
+      const create = (
+        provider: string,
+        kind: string,
+        mode: string,
+        status: string,
+        marked: boolean
+      ) =>
+        attempt(
+          app,
+          TENANT_A,
+          (tx) =>
+            tx`INSERT INTO awcms_channel_accounts
+                 (tenant_id, provider, account_kind, external_id, display_name,
+                  auth_mode, status, publish_authorized, publish_authorized_at)
+               VALUES (${TENANT_A}, ${provider}, ${kind},
+                       ${`ins-${crypto.randomUUID()}`}, 'x', ${mode}, ${status},
+                       ${marked}, ${marked ? new Date() : null})`
+        );
+
+      // The shapes the UPDATE guard would also refuse (a pending bot, a Page of
+      // another provider) AND the one it would accept (a connected Telegram
+      // bot): none may be CREATED marked by the application's role.
+      for (const [provider, kind, mode, status] of [
+        ["telegram", "bot", "bot_token", "pending"],
+        ["telegram", "bot", "bot_token", "connected"],
+        ["facebook", "page", "oauth2", "connected"]
+      ] as const) {
+        expect(
+          await create(provider, kind, mode, status, true),
+          `${provider}/${kind}/${status}`
+        ).toBe("23514");
+      }
+
+      // The controls: unmarked is the normal way an account is born, and a
+      // superuser (the readiness probes' seed, an operator) may seed a marked row.
+      expect(
+        await create("telegram", "bot", "bot_token", "pending", false)
+      ).toBe("allowed");
+      await seedBot(TENANT_A, { authorized: true });
+    });
+
+    test("the database clears the marker whenever the credential REFERENCE changes (swapped, cleared), whoever wrote it; an unrelated update keeps it (L3)", async () => {
+      const sql = getAdminSql();
+      const bot = await seedBot(TENANT_A, { authorized: true });
+      const other = await inTenant(TENANT_A, (tx) =>
+        store.put(tx, {
+          tenantId: TENANT_A,
+          purpose: "bot_token",
+          plaintext: "7120888888:AAH-swapped-in-token-0123456789",
+          createdBy: null
+        })
+      );
+      const raise = () =>
+        sql`UPDATE awcms_channel_accounts
+            SET publish_authorized = true, publish_authorized_at = now()
+            WHERE id = ${bot.id}`;
+
+      await sql`UPDATE awcms_channel_accounts SET display_name = 'renamed' WHERE id = ${bot.id}`;
+      expect((await marker(bot.id)).on).toBe(true);
+
+      await sql`UPDATE awcms_channel_accounts SET secret_id = ${other.secretId} WHERE id = ${bot.id}`;
+
+      const swapped = await marker(bot.id);
+
+      expect(swapped.on).toBe(false);
+      expect(swapped.at).toBeNull();
+
+      await raise();
+      expect((await marker(bot.id)).on).toBe(true);
+      await sql`UPDATE awcms_channel_accounts SET secret_id = NULL WHERE id = ${bot.id}`;
+      expect((await marker(bot.id)).on).toBe(false);
+    });
+
     test("replacing the bot's credential withdraws the marker: a swapped-in token never inherits the authorisation", async () => {
       const person = await seedPerson(TENANT_A);
       const bot = await seedBot(TENANT_A, { authorized: true });
@@ -981,7 +1070,7 @@ suite(
         );
         const dropTrigger = await around(
           "DROP TRIGGER awcms_channel_accounts_publish_authorization_guard ON awcms_channel_accounts",
-          "CREATE TRIGGER awcms_channel_accounts_publish_authorization_guard BEFORE UPDATE ON awcms_channel_accounts FOR EACH ROW EXECUTE FUNCTION awcms_channel_accounts_publish_authorization_guard()",
+          CREATE_GUARD_TRIGGER,
           probeCheck(async (db) => pinChannelAccountsAccessGuards(db))
         );
 
@@ -1015,6 +1104,96 @@ suite(
 
         expect(byProbe.broken.status).toBe("fail");
         expect(byProbe.broken.evidence).toContain("publish authorisation");
+        expect(byProbe.restored).toBe("pass");
+      });
+
+      const guardSource = () =>
+        statement(
+          `CREATE OR REPLACE FUNCTION ${GUARD_FN}()`,
+          "$function$;",
+          SCHEMA_MIGRATION
+        );
+      const pinCheck = probeCheck(async (db) =>
+        pinChannelAccountsAccessGuards(db)
+      );
+      const behaviourCheck = probeCheck(probeChannelAccountsAccessGuards);
+
+      test("a guard trigger that no longer fires on INSERT FAILS the pin and the behavioural probe (M1)", async () => {
+        const dropTrigger = `DROP TRIGGER ${GUARD_FN} ON awcms_channel_accounts`;
+        const updateOnly = `${dropTrigger}; CREATE TRIGGER ${GUARD_FN} BEFORE UPDATE ON awcms_channel_accounts FOR EACH ROW EXECUTE FUNCTION ${GUARD_FN}()`;
+        const restore = `${dropTrigger}; ${CREATE_GUARD_TRIGGER}`;
+        const byPin = await around(updateOnly, restore, pinCheck);
+
+        expect(byPin.broken.status).toBe("fail");
+        expect(byPin.broken.evidence).toContain(GUARD_FN);
+        expect(byPin.broken.evidence).toContain("fires on other events");
+        expect(byPin.restored).toBe("pass");
+
+        const byProbe = await around(updateOnly, restore, behaviourCheck);
+
+        expect(byProbe.broken.status).toBe("fail");
+        expect(byProbe.broken.evidence).toContain(
+          "created already authorised to publish"
+        );
+        expect(byProbe.restored).toBe("pass");
+      });
+
+      test("a guard function without its INSERT refusal FAILS the pin and the behavioural probe (M1)", async () => {
+        const original = await guardSource();
+        const mutated = original.replace(
+          "RAISE EXCEPTION 'a channel account is never created already authorised to publish'\n        USING ERRCODE = '23514';",
+          "NULL;"
+        );
+
+        expect(mutated).not.toBe(original);
+
+        const byPin = await around(mutated, original, pinCheck);
+
+        expect(byPin.broken.status).toBe("fail");
+        expect(byPin.restored).toBe("pass");
+
+        const byProbe = await around(mutated, original, behaviourCheck);
+
+        expect(byProbe.broken.status).toBe("fail");
+        expect(byProbe.broken.evidence).toContain(
+          "created already authorised to publish"
+        );
+        expect(byProbe.restored).toBe("pass");
+      });
+
+      test("a guard function that refuses the superuser's seed too FAILS the pin (the readiness probes could no longer seed their negative rows)", async () => {
+        const original = await guardSource();
+        const mutated = original.replace(
+          /IF NEW\.publish_authorized\s+AND NOT EXISTS \(SELECT 1 FROM pg_catalog\.pg_roles r WHERE r\.rolname = current_user AND r\.rolsuper\) THEN/,
+          "IF NEW.publish_authorized THEN"
+        );
+
+        expect(mutated).not.toBe(original);
+
+        const byPin = await around(mutated, original, pinCheck);
+
+        expect(byPin.broken.status).toBe("fail");
+        expect(byPin.restored).toBe("pass");
+      });
+
+      test("a guard function that leaves the marker when the credential reference changes FAILS the pin and the behavioural probe (L3)", async () => {
+        const original = await guardSource();
+        const mutated = original.replace(
+          "AND NEW.secret_id IS DISTINCT FROM OLD.secret_id",
+          "AND false"
+        );
+
+        expect(mutated).not.toBe(original);
+
+        const byPin = await around(mutated, original, pinCheck);
+
+        expect(byPin.broken.status).toBe("fail");
+        expect(byPin.restored).toBe("pass");
+
+        const byProbe = await around(mutated, original, behaviourCheck);
+
+        expect(byProbe.broken.status).toBe("fail");
+        expect(byProbe.broken.evidence).toContain("credential");
         expect(byProbe.restored).toBe("pass");
       });
 

@@ -3485,16 +3485,19 @@ class RollbackProbe extends Error {}
  * account, an expired grant, an Instagram account), `SET LOCAL ROLE
  * awcms_social_dispatch`, and require that exactly the first is visible.
  *
- * It needs to assume the role. A connection that cannot (the usual
- * `awcms_app` DATABASE_URL in production) skips it and says so: the exact
- * expression pin above is then the guard.
+ * It needs a SUPERUSER connection (it assumes the role and seeds bots already
+ * authorised to publish). A connection that is not one (the usual `awcms_app`
+ * DATABASE_URL in production) skips it and says so: the exact expression pin
+ * above is then the guard.
  */
 export async function probeSocialDispatchSecretVisibility(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  // A superuser, not merely a member that may SET the role: the seed below
+  // creates bots already authorised to publish, which the guard of sql/660
+  // refuses for every role but a superuser (Issue #1712).
   const can = (await db`
-    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
-    FROM pg_roles WHERE rolname = current_user
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
   if (!can[0]?.can) return { ran: false };
@@ -3837,14 +3840,16 @@ export async function probeSocialDispatchSecretVisibility(
  * `denied`, that a failing verdict degrades a connected channel exactly once
  * (`version + 1`, then `UNCHANGED`) and leaves a pending one alone, and that the
  * role still cannot write the account, health or capability rows around it.
- * Skipped (and says so) when the connection cannot assume the role.
+ * Skipped (and says so) when the connection is not a superuser: it seeds bots
+ * already authorised to publish, which sql/660 refuses for every other role.
  */
 export async function probeSocialTelegramChannelCheck(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  // A superuser, as for the secret visibility probe: it seeds bots already
+  // authorised to publish (sql/660 refuses that for every other role).
   const can = (await db`
-    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
-    FROM pg_roles WHERE rolname = current_user
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
   if (!can[0]?.can) return { ran: false };
@@ -6997,6 +7002,9 @@ export async function checkWorkerSetupRoleGrants(
       if (!probe.ran) skippedProbes.push("secret visibility (sql/358)");
       if (!writeProbe.ran) skippedProbes.push("write boundary (sql/373)");
       if (!sourceProbe.ran) skippedProbes.push("source re-check (sql/386)");
+      if (!channelProbe.ran) {
+        skippedProbes.push("Telegram channel verdict (sql/570)");
+      }
     }
 
     // sql/479 (ADR-0174 slice S1, Issue #1473): the token-exchange and
@@ -7321,7 +7329,7 @@ export async function checkWorkerSetupRoleGrants(
       name,
       severity,
       status: "pass",
-      evidence: `Provisioned split role(s) ${present.join(", ")} hold exactly their least-privilege matrix and nothing more (non-super, non-BYPASSRLS, zero grant on every out-of-matrix awcms_% table)${absent.length > 0 ? `; ${absent.join(", ")} not provisioned (DATABASE_URL fallback, fine)` : ""}${skippedProbes.length > 0 ? `; WARNING: behavioural probe(s) NOT run, only the exact pins stood: ${skippedProbes.join(", ")} (this connection can neither SET ROLE ${SOCIAL_DISPATCH_ROLE} nor is it a superuser)` : ""}.`
+      evidence: `Provisioned split role(s) ${present.join(", ")} hold exactly their least-privilege matrix and nothing more (non-super, non-BYPASSRLS, zero grant on every out-of-matrix awcms_% table)${absent.length > 0 ? `; ${absent.join(", ")} not provisioned (DATABASE_URL fallback, fine)` : ""}${skippedProbes.length > 0 ? `; WARNING: behavioural probe(s) NOT run, only the exact pins stood: ${skippedProbes.join(", ")} (this connection cannot SET ROLE ${SOCIAL_DISPATCH_ROLE}, or is not a superuser where the probe seeds bots already authorised to publish)` : ""}.`
     };
   } catch (error) {
     return {
