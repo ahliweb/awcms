@@ -110,11 +110,41 @@ function parseFile(file: string): Parsed {
   return parsed;
 }
 
+/*
+ * Top-level answers, memoised per (pattern, file, name) (#1719). The walk is
+ * deterministic for a given start, and the suites below ask the same question
+ * of the same handler more than once (`reading` is computed for every handler,
+ * then the "declares it => reads it" test asks again for each declaring one),
+ * so without this the second walk repeats ~100 call-graph traversals and the
+ * test crossed bun's 5 s default on slow CI hosts. Only the TOP-LEVEL call is
+ * cached: recursive calls share a `seen` set that makes their `false` answers
+ * path-dependent, so caching those would be unsound.
+ */
+const reachesCache = new Map<string, boolean>();
+
 function reaches(
   pattern: { test(body: string): boolean; source: string },
   file: string,
   name: string,
-  seen = new Set<string>()
+  seen?: Set<string>
+): boolean {
+  if (seen === undefined) {
+    const key = `${pattern.source}|${file}|${name}`;
+    let answer = reachesCache.get(key);
+    if (answer === undefined) {
+      answer = walkReaches(pattern, file, name, new Set<string>());
+      reachesCache.set(key, answer);
+    }
+    return answer;
+  }
+  return walkReaches(pattern, file, name, seen);
+}
+
+function walkReaches(
+  pattern: { test(body: string): boolean; source: string },
+  file: string,
+  name: string,
+  seen: Set<string>
 ): boolean {
   const key = `${pattern.source}|${file}|${name}`;
   if (seen.has(key)) return false;
