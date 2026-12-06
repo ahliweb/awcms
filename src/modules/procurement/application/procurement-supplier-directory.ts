@@ -20,7 +20,10 @@
  *
  * `tx` is the caller's tenant transaction. A failed statement aborts a Postgres
  * transaction, so every "already exists" case is handled with `ON CONFLICT ...
- * DO NOTHING RETURNING` rather than by catching a unique violation.
+ * DO NOTHING RETURNING` rather than by catching a unique violation. The ONE
+ * exception is `addIdentifier`: a conflict clause takes a single target, and
+ * there are two dedup indexes (legacy and keyed), so it inserts inside a
+ * savepoint and swallows a 23505 of those two named constraints only.
  */
 import {
   decodeKeysetCursor,
@@ -526,6 +529,29 @@ export type IdentifierAcknowledgement = {
   classification: string;
 };
 
+/**
+ * The two unique indexes that mean "this supplier already holds this value":
+ * the legacy one on the unkeyed hash (sql/174) and the keyed one (sql/691).
+ */
+export const SUPPLIER_IDENTIFIER_DEDUP_CONSTRAINTS: readonly string[] = [
+  "awcms_procurement_supplier_identifiers_dedup_key",
+  "awcms_procurement_supplier_identifiers_keyed_dedup_key"
+];
+
+/** True for a unique violation (23505) of one of the two dedup indexes and of nothing else. */
+export function isSupplierIdentifierDedupViolation(error: unknown): boolean {
+  const { errno, constraint } = (error ?? {}) as {
+    errno?: unknown;
+    constraint?: unknown;
+  };
+
+  return (
+    errno === "23505" &&
+    typeof constraint === "string" &&
+    SUPPLIER_IDENTIFIER_DEDUP_CONSTRAINTS.includes(constraint)
+  );
+}
+
 export async function addIdentifier(
   tx: Bun.SQL,
   tenantId: string,
@@ -587,9 +613,12 @@ export async function addIdentifier(
   `;
 
   // At most two attempts: if the conflicting row vanishes between the check and
-  // the INSERT (DO NOTHING; a concurrent remove), insert again rather than ever
-  // surfacing a distinguishing 409. The INSERT's conflict clause is UNTARGETED,
-  // so a collision on EITHER unique index is the same quiet no-op.
+  // the INSERT (a concurrent remove), insert again rather than ever surfacing a
+  // distinguishing 409. The INSERT runs in a SAVEPOINT and a unique violation on
+  // EITHER dedup index (legacy or keyed) is the same quiet no-op. Only those two
+  // constraint names are swallowed: an untargeted `ON CONFLICT DO NOTHING` would
+  // also have hidden a collision on the primary key or the tenant/id key (audit
+  // LOW-1 of PR #1787), which is a bug, not a duplicate, and must surface.
   let rows: IdentifierRow[] = [];
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -607,18 +636,28 @@ export async function addIdentifier(
       return { outcome: "ok", acknowledgement };
     }
 
-    rows = (await tx`
-      INSERT INTO awcms_procurement_supplier_identifiers
-        (id, tenant_id, supplier_id, identifier_type, label, normalized_value,
-         value_hash, masked_value, classification, created_by,
-         value_encrypted, value_hash_keyed)
-      VALUES (${rowId}, ${tenantId}, ${supplierId}, ${input.type}, ${input.label},
-              ${prepared.normalizedValue}, ${prepared.valueHash},
-              ${prepared.maskedValue}, ${classification}, ${actor.actorTenantUserId},
-              ${protection.valueEncrypted}, ${protection.valueHashKeyed})
-      ON CONFLICT DO NOTHING
-      RETURNING ${tx.unsafe(IDENTIFIER_COLUMNS)}
-    `) as IdentifierRow[];
+    try {
+      rows = await (tx as Bun.TransactionSQL).savepoint(
+        async (sp) =>
+          (await sp`
+            INSERT INTO awcms_procurement_supplier_identifiers
+              (id, tenant_id, supplier_id, identifier_type, label, normalized_value,
+               value_hash, masked_value, classification, created_by,
+               value_encrypted, value_hash_keyed)
+            VALUES (${rowId}, ${tenantId}, ${supplierId}, ${input.type}, ${input.label},
+                    ${prepared.normalizedValue}, ${prepared.valueHash},
+                    ${prepared.maskedValue}, ${classification}, ${actor.actorTenantUserId},
+                    ${protection.valueEncrypted}, ${protection.valueHashKeyed})
+            RETURNING ${sp.unsafe(IDENTIFIER_COLUMNS)}
+          `) as IdentifierRow[]
+      );
+    } catch (error) {
+      if (!isSupplierIdentifierDedupViolation(error)) {
+        throw error;
+      }
+
+      rows = [];
+    }
 
     if (rows[0]) {
       break;

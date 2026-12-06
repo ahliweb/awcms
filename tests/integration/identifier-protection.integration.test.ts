@@ -31,6 +31,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test
 } from "bun:test";
 
@@ -85,6 +86,7 @@ import {
 import {
   addIdentifier,
   createSupplier,
+  isSupplierIdentifierDedupViolation,
   revealIdentifier,
   supplierIdentifierExists
 } from "../../src/modules/procurement/application/procurement-supplier-directory";
@@ -1379,6 +1381,94 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
       expect(rows).toHaveLength(5);
       // 600 bytes -> 800 base64url characters, plus the envelope.
       expect(rows.every((row) => row.value_encrypted!.length < 900)).toBe(true);
+    });
+  });
+
+  describe("the supplier insert swallows ONLY a dedup violation (audit LOW-1)", () => {
+    test("the predicate matches the two real dedup indexes, taken from the database, and nothing else", async () => {
+      await addSupplierIdentifier(TENANT_A, "tax_id", FAKE_NPWP);
+      const [row] = await supplierRows(TENANT_A);
+      const admin = getAdminSql();
+      const tryInsert = (valueHash: string, keyed: string, id: string) =>
+        capture(
+          admin`
+            INSERT INTO awcms_procurement_supplier_identifiers
+              (id, tenant_id, supplier_id, identifier_type, normalized_value,
+               value_hash, masked_value, value_encrypted, value_hash_keyed)
+            VALUES (${id}, ${TENANT_A}, ${supplier(TENANT_A)}, 'tax_id', 'v',
+                    ${valueHash}, 'm',
+                    'v2:k1:AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA:AAAA', ${keyed})
+          `
+        );
+
+      // Legacy index: same unkeyed hash, a different keyed hash.
+      const legacy = await tryInsert(
+        row!.value_hash,
+        `h1:${"b".repeat(64)}`,
+        crypto.randomUUID()
+      );
+      // Keyed index: same keyed hash, a different unkeyed hash.
+      const keyed = await tryInsert(
+        "another-legacy-hash",
+        row!.value_hash_keyed!,
+        crypto.randomUUID()
+      );
+      // Primary key: the row's own id with otherwise fresh hashes.
+      const primaryKey = await tryInsert(
+        "fresh-legacy-hash",
+        `h1:${"c".repeat(64)}`,
+        row!.id
+      );
+
+      expect(errnoOf(legacy)).toBe("23505");
+      expect(errnoOf(keyed)).toBe("23505");
+      expect(errnoOf(primaryKey)).toBe("23505");
+      expect((legacy as { constraint?: string }).constraint).toBe(
+        "awcms_procurement_supplier_identifiers_dedup_key"
+      );
+      expect((keyed as { constraint?: string }).constraint).toBe(
+        "awcms_procurement_supplier_identifiers_keyed_dedup_key"
+      );
+      expect(isSupplierIdentifierDedupViolation(legacy)).toBe(true);
+      expect(isSupplierIdentifierDedupViolation(keyed)).toBe(true);
+      expect(isSupplierIdentifierDedupViolation(primaryKey)).toBe(false);
+      expect(isSupplierIdentifierDedupViolation(new Error("x"))).toBe(false);
+      expect(isSupplierIdentifierDedupViolation(undefined)).toBe(false);
+    });
+
+    test("a primary-key collision of the new row surfaces, it is not a quiet acknowledgement", async () => {
+      await addSupplierIdentifier(TENANT_A, "tax_id", FAKE_NPWP);
+      const [existing] = await supplierRows(TENANT_A);
+      const spy = spyOn(crypto, "randomUUID").mockImplementationOnce(
+        () => existing!.id as ReturnType<typeof crypto.randomUUID>
+      );
+      let outcome: unknown;
+
+      try {
+        outcome = await inTenant(TENANT_A, async (tx) => {
+          try {
+            return await addIdentifier(
+              tx,
+              TENANT_A,
+              supplier(TENANT_A),
+              {
+                actorTenantUserId: actor(TENANT_A),
+                correlationId: "corr-1704"
+              },
+              { type: "business_id", value: "NIB-0000000000002", label: null },
+              ringEnv
+            );
+          } catch (error) {
+            return error;
+          }
+        });
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(errnoOf(outcome)).toBe("23505");
+      expect(isSupplierIdentifierDedupViolation(outcome)).toBe(false);
+      expect(await supplierRows(TENANT_A)).toHaveLength(1);
     });
   });
 

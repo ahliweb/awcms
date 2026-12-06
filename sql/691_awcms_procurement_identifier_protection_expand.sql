@@ -41,9 +41,11 @@
 -- (`awcms_procurement_supplier_identifiers_dedup_key`, sql/174) on the keyed
 -- column, partial on "present". The OLD constraint stays until the contract
 -- release. Neither sees the other form, so the writer checks BOTH under a
--- per-tenant advisory lock before it inserts, and its insert uses an UNTARGETED
--- `ON CONFLICT DO NOTHING` so either unique index turns a race into the same
--- uniform acknowledgement instead of an error that tells a caller a value
+-- per-tenant advisory lock before it inserts, and its insert runs in a savepoint
+-- that swallows a unique violation of EITHER of the two dedup indexes (and of no
+-- other constraint: audit LOW-1 of PR #1787, an untargeted `ON CONFLICT DO
+-- NOTHING` would have hidden a primary-key collision too) so a race becomes the
+-- same uniform acknowledgement instead of an error that tells a caller a value
 -- exists.
 --
 -- ## Declarations that follow a column change
