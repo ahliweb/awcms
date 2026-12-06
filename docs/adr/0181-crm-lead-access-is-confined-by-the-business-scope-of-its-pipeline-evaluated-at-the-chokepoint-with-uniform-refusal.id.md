@@ -1,10 +1,10 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md)
 
-<!-- i18n-source-hash: sha256:f18f4c1d6acec6d61feee968f4d73ca9a14af579c5d680eb5e083cd90297468c -->
+<!-- i18n-source-hash: sha256:b54bacc14a4b20510914063f43bf37b0cf7f49472daf895a2716809cd48e38db -->
 
 # ADR-0181 — Akses lead CRM dibatasi oleh business scope pipeline-nya, dievaluasi di chokepoint, dengan penolakan seragam
 
-- **Status:** Diusulkan
+- **Status:** Diterima
 - **Tanggal:** 2026-12-06
 - **Pengambil keputusan:** ahliweb (pemilik). Belum diputuskan. Pemilik memecah ini dari #1685 pada 2026-12-06 (dicatat di Issue #1685); ADR ini adalah langkah "ADR dulu" dari Issue #1739. Tanpa kode dan tanpa migrasi dalam perubahan ini.
 - **Terkait:** Issue [#1739](https://github.com/ahliweb/awcms/issues/1739) (keputusan ini), Issue #1685 (intake kredensial mesin, tetap di sana), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) (pipeline milik sebuah business scope; lead milik tepat satu pipeline), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) I1 (business scope adalah satuan akses), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.id.md) (fakta scope di chokepoint, hierarki `office`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md) (satu chokepoint per handler), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.id.md) (grant ber-scope), catatan port Issue #180 (`businessScopeFacts`).
@@ -134,10 +134,12 @@ Plus: tes properti atas fungsi cakupan murni (tidak ada input yang mengubah scop
 - **Pengurungan lintas modul.** Pengurungan untuk brand WhatsApp kini juga mengurung CRM. Ini disengaja (satu definisi, bukan satu per modul) dan tugas komunikasi utama migrasi.
 - **Pemotongan pada 200 kandidat** menyembunyikan baris, tidak menampilkan lebih banyak; pemanggil dengan lebih dari 200 scope yang dipegang melihat subset. Batas sama dengan modul lain.
 
-## Pertanyaan terbuka untuk pemilik
+## Keputusan pemilik (2026-12-07)
 
-1. **Saklar rollback**: kirim `CRM_LEADS_SCOPE_ENFORCED` untuk satu rilis (disarankan), atau tegakkan tanpa saklar (lebih sederhana, tanpa tombol fail-open, tetapi tanpa rollback murah)?
-2. **`crm_follow_up`**: apakah tugas atau aturan follow-up mewarisi scope lead untuk siapa yang boleh melihatnya (disarankan, di ADR sendiri), atau tetap tenant-wide?
-3. **Pemisahan permission**: pertahankan key `crm_leads.leads.*` yang ada (disarankan: tanpa backfill), atau tambah key "lihat lead tenant-wide" agar orang tak terkurung dapat ditolak dari kolam tenant-wide?
-4. **Cakupan descendant**: konfirmasi `exact` + `descendant` (disarankan) alih-alih `exact` saja.
-5. **Duplikat intake untuk pemanggil terkurung**: konfirmasi `409` seragam tanpa data lead (disarankan).
+Pemilik menjawab kelima pertanyaan terbuka pada 2026-12-07 (dicatat di Issue #1739) dan memilih opsi yang disarankan pada setiap butir:
+
+1. **Saklar rollback**: kirim `CRM_LEADS_SCOPE_ENFORCED` untuk satu rilis.
+2. **`crm_follow_up`**: tugas atau aturan follow-up mewarisi scope lead untuk siapa yang boleh melihatnya, diputuskan di ADR tersendiri.
+3. **Pemisahan permission**: pertahankan key `crm_leads.leads.*` yang ada tanpa backfill; tanpa key "lihat lead tenant-wide" tersendiri.
+4. **Cakupan descendant**: `exact` + `descendant`, bukan `exact` saja.
+5. **Duplikat intake untuk pemanggil terkurung**: `409` seragam tanpa data lead.

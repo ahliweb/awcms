@@ -2,7 +2,7 @@
 
 # ADR-0181 — CRM lead access is confined by the business scope of its pipeline, evaluated at the chokepoint, with uniform refusal
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Decision maker:** ahliweb (owner). Not yet decided. The owner split this out of #1685 on 2026-12-06 (recorded on Issue #1685); this ADR is the "ADR first" step of Issue #1739. No code and no migration in this change.
 - **Related:** Issue [#1739](https://github.com/ahliweb/awcms/issues/1739) (this decision), Issue #1685 (machine-credential intake, stays there), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (a pipeline belongs to a business scope; a lead belongs to exactly one pipeline), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) I1 (a business scope is the unit of access), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.md) (scope facts at the chokepoint, the `office` hierarchy), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (one chokepoint per handler), [ADR-0078](0078-a-grant-carries-its-own-scope.md) and [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.md) (scoped grants), the port notes of Issue #180 (`businessScopeFacts`).
@@ -132,10 +132,12 @@ Plus: a property test over the pure coverage function (no input turns an uncover
 - **Cross-module confinement.** Confinement for WhatsApp brands now also confines CRM. This is by design (one definition, not one per module) and is the migration's main communication task.
 - **Truncation at 200 candidates** hides rows rather than showing more; a caller with more than 200 held scopes sees a subset. Same bound as the other modules.
 
-## Open questions for the owner
+## Owner decisions (2026-12-07)
 
-1. **Rollback switch**: ship `CRM_LEADS_SCOPE_ENFORCED` for one release (recommended), or enforce with no switch (simpler, no fail-open knob, but no cheap rollback)?
-2. **`crm_follow_up`**: does a follow-up task or rule inherit the lead's scope for who may see it (recommended, in its own ADR), or stay tenant-wide?
-3. **Permission split**: keep the existing `crm_leads.leads.*` keys (recommended: no backfill), or add a "see tenant-wide leads" key so unconfined people can be denied tenant-wide pools?
-4. **Descendant coverage**: confirm `exact` + `descendant` (recommended) instead of `exact` only.
-5. **Intake duplicate for a confined caller**: confirm the uniform `409` without lead data (recommended).
+The owner answered the five open questions on 2026-12-07 (recorded in Issue #1739) and chose the recommended option on each:
+
+1. **Rollback switch**: ship `CRM_LEADS_SCOPE_ENFORCED` for one release.
+2. **`crm_follow_up`**: a follow-up task or rule inherits the lead's scope for who may see it, decided in its own ADR.
+3. **Permission split**: keep the existing `crm_leads.leads.*` keys with no backfill; no separate "see tenant-wide leads" key.
+4. **Descendant coverage**: `exact` + `descendant`, not `exact` alone.
+5. **Intake duplicate for a confined caller**: a uniform `409` without lead data.
