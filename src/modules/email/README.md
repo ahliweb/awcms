@@ -819,7 +819,15 @@ files still hashing without a key and that list can only shrink.
   role holds no UPDATE on the table (`sql/490`), so the rewrite is a DELETE and an
   INSERT of the same row, safe to race (the DELETE names the exact legacy value, the
   INSERT is `ON CONFLICT DO NOTHING`). A row never touched stays as weak as it
-  was, not weaker.
+  was, not weaker. The upgrade takes the same per-tenant advisory lock as add and
+  remove (`email_test_recipients:<tenant>`, held to the end of the transaction),
+  so a concurrent remove waits for it and then removes the rewritten row instead
+  of answering 404 over a row that stays.
+- **The upgrade is not audited.** It also runs from a test send (no audit row of
+  its own: the send is audited as a send). It changes only the STORAGE
+  REPRESENTATION of the hash; the row, its id, its masked form, its author and
+  its creation time are the same, and nothing about who may receive a test email
+  changes. Add and remove remain audited with the masked address only.
 - **Fail closed.** No usable ring: adding is one uniform
   `503 KEY_RING_UNAVAILABLE` (after authorization and validation, before any write,
   not recorded under the `Idempotency-Key`); a test send's allow-list lookup
