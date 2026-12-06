@@ -181,13 +181,20 @@ const SECRET_BODY = "SECRET-BODY-do-not-stream";
 const SECRET_TEMPLATE = "secret_tpl.notice";
 
 /** A binding (chat id as ciphertext, hash and mask) and one Telegram message to it, with recognisable secrets so a leak is detectable. */
+/**
+ * Either the pooled admin client or a transaction on it, so a helper can run
+ * inside one `begin` and its rows commit together.
+ */
+type SqlRunner = Bun.SQL | Bun.TransactionSQL;
+
 async function telegramMessage(
   tenant: string,
   tenantUserId: string,
-  status = "queued"
+  status = "queued",
+  db: SqlRunner = admin()
 ): Promise<string> {
   counter += 1;
-  const binding = (await admin()`
+  const binding = (await db`
     INSERT INTO awcms_telegram_bindings
       (tenant_id, principal_id, status, chat_ciphertext, chat_hash, hash_key_id,
        chat_masked, revoked_at, revoke_cause)
@@ -195,7 +202,7 @@ async function telegramMessage(
             ${`k1:${SECRET_CHAT}-${counter}`}, 'k1', 'SECRET-m****', now(), 'admin')
     RETURNING id
   `) as { id: string }[];
-  const rows = (await admin()`
+  const rows = (await db`
     INSERT INTO awcms_telegram_messages
       (tenant_id, idempotency_key, correlation_id, template_key, principal_id,
        binding_id, variables, body, status, expires_at, provider_message_id,
@@ -738,9 +745,13 @@ suite("realtime progress stream: telegram.delivery.progress (#1597)", () => {
     );
 
     await stream.waitFor((e) => e.event === "progress");
-    for (let i = 0; i < 4; i += 1) {
-      await telegramMessage(tenantId, ownerTenantUserId);
-    }
+    // ONE transaction: the wake hint fires per row but is only delivered at
+    // COMMIT, so a tick can never see a partial set and split it across frames.
+    await admin().begin(async (tx) => {
+      for (let i = 0; i < 4; i += 1) {
+        await telegramMessage(tenantId, ownerTenantUserId, "queued", tx);
+      }
+    });
 
     const required = await stream.waitFor(
       (e) => e.event === "snapshot-required"
