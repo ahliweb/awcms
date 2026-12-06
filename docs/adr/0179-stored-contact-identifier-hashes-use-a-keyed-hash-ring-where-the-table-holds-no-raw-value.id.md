@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0179-stored-contact-identifier-hashes-use-a-keyed-hash-ring-where-the-table-holds-no-raw-value.md)
 
-<!-- i18n-source-hash: sha256:5ca3a8da8e5b843f05f23e9b3bb1c611052e62233b313adb41f160bd73aa3ee8 -->
+<!-- i18n-source-hash: sha256:739cd27543af047e9b5ac4c41104f4d504b5ffdaea889633c1bd766b0f75018b -->
 
 # ADR-0179 — Hash pengenal kontak yang tersimpan memakai ring hash berkunci bila tabelnya tidak menyimpan nilai mentah
 
@@ -135,3 +135,9 @@ Pemilik menjawab kelima pertanyaan pada 2026-12-02 (dicatat di Issue #1663 dan P
 3. `comments`: berhenti menyimpan / hapus (baris 7, 10), masukan fingerprint, baris 9 berkunci plus job hash-ulang.
 4. Tes §5, terbukti lewat mutasi, dan batas waktu bertanggal keputusan 3.
 5. Issue terpisah: kolom `normalized_value` mentah (keputusan 4) dan hash IP/user-agent tanpa kunci milik `comments`.
+
+## Status implementasi
+
+- **Irisan 1 + bagian pertama irisan 2 (Issue #1663, perubahan ini): pembungkus bersama dan `awcms_email_test_recipients` (baris 5).** `src/modules/email/domain/email-recipient-hash.ts` adalah pembungkus berkunci (purpose `email.recipient`, ring `EMAIL_RECIPIENT_HASH_KEYS`, ring per dataset §2 dideklarasikan pada deskriptor `email`, `WEB_ONLY` di allow-list env job, divalidasi dan dicek ketidaksamaannya oleh `config:validate`). Baris 5 ditulis berkunci, dibaca dengan setiap kandidat plus nilai lama, di-upgrade saat disentuh (DELETE dan INSERT baris yang sama: role request tidak memegang UPDATE, `sql/490`), dan gagal tertutup tanpa ring (503 saat menambah; "tidak terdaftar" saat mencari; login milik pemanggil sendiri tak terpengaruh). Tidak perlu migrasi: kolomnya `text` dengan CHECK panjang saja. Teks registry setiap kolom terkait di `NON_CREDENTIAL_LOOKALIKES` kini berkata yang benar (baris 3, 4, 6, 7, 9, 10 dulu disebut berkunci; padahal tak berkunci sampai irisannya). `tests/email-recipient-hash-coverage.test.ts` adalah gerbang statis §5 untuk modul email, dengan daftar menyusut-saja untuk berkas yang masih men-hash tanpa kunci.
+- **Penyimpangan tercatat:** §4.5 meminta `validate-env` mewajibkan ring di produksi selama `email` aktif. Irisan ini hanya **memperingatkan** (dan menolak ring malformed atau berbagi kunci), karena satu-satunya jalur yang butuh ring saat ini adalah daftar izin penerima uji dan syarat keras akan menghentikan `config:validate` deployment yang ada demi itu. Syaratnya menjadi keras pada irisan yang membuat jalur suppression bergantung pada ring.
+- **Irisan berikutnya, tak berubah:** baris 3, 4 dan 6 bersama (outbox, daftar suppression dan provider events saling di-join dengan kesetaraan) dengan penggantian CHECK baris 6, penjaga batal-saat-suppress §4.4, pin readiness "tak ada baris pada key id yang tak ada di ring" dan batas waktu bertanggal keputusan 3; lalu `comments` (baris 7-10); lalu issue terpisah (#1704 dan hash IP tak berkunci milik `comments`).

@@ -207,6 +207,19 @@ rewrite a queued row's recipient, subject, variables, template or category
 | `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (default) or `v2`        |
 | `EMAIL_MAILKETING_V2_VERIFIED`           | –               | unset   | Stage-2 acknowledgement flag  |
 | `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | unset   | Opt-in v1 deprecation warning |
+| `EMAIL_RECIPIENT_HASH_KEYS`              | –               | unset   | Recipient-hash ring (secret)  |
+
+**Recipient-hash ring (Issue #1663, ADR-0179).** `EMAIL_RECIPIENT_HASH_KEYS` is
+the secret HMAC ring (`keyId:base64` pairs, exactly 32 random bytes each, first
+key writes, all keys read) that keys the hash of a recipient address in the
+tables that store a hash and no address. No default and no unkeyed fallback: with
+no usable ring a new test-recipient is refused (`503 KEY_RING_UNAVAILABLE`) and
+the allow-list answers "not listed". `config:validate` refuses a malformed ring or
+one that shares a key with another dataset's ring and **warns** when
+`EMAIL_ENABLED=true` and the ring is unset; it is held by the request role only
+(`awcms_worker` and every job stay key-free, so it is `WEB_ONLY` in
+`jobs:env-allowlist`). Back it up with the other rings: a lost key makes a
+hash-only row unmatchable. Details in the section "Keyed recipient hash" below.
 
 **Production v2 is NOT approved** until the live stage-2 check (send-body field
 names, auth scheme, `/credits` shape) is done. Until `EMAIL_MAILKETING_V2_VERIFIED=true`
@@ -694,8 +707,9 @@ anything else:
   `bun run identity-access:permissions:backfill` before their roles hold it.
 - **Who may be mailed:** the caller's OWN login address (their active identity's
   `login_identifier`), or an address on the tenant's allowlist
-  (`awcms_email_test_recipients`, a hash plus a masked form, never the address,
-  tenant-scoped under FORCE RLS). Anything else is one
+  (`awcms_email_test_recipients`, a KEYED hash plus a masked form, never the
+  address, tenant-scoped under FORCE RLS; see "Keyed recipient hash"). Anything
+  else is one
   `422 RECIPIENT_NOT_ALLOWED`, which does not say whether the address was
   somebody else's, unknown or merely unlisted.
 - **Which sender:** a connected, verified sender identity of THIS tenant that the
@@ -748,7 +762,7 @@ operator no longer adds rows by SQL:
   `bun run identity-access:permissions:backfill` (dry-run by default, `--commit`
   to write) before their roles hold it.
 - **Safeguards:** a mandatory `Idempotency-Key` on both mutations (the request
-  hash carries the address's lookup hash, never the address), a signed-in person
+  hash carries the address's KEYED lookup hash, never the address), a signed-in person
   (a machine credential is refused), at most 25 addresses per tenant
   (`409 LIST_FULL`, counted under a per-tenant advisory lock), adding an address
   already listed is a no-op (`200 alreadyListed`), and removal is a hard DELETE
@@ -772,6 +786,68 @@ operator no longer adds rows by SQL:
 `GET /api/v1/email/progress` (snapshot, polling fallback) and `GET /api/v1/email/progress/stream` (SSE, re-authorized every tick) project `awcms_email_messages` as the topic `email.delivery.progress`, under the permission `email.progress.read` (`sql/590`, separate from `email.message.read`). A frame carries counts per status over the last seven days and, per changed message, only its id, status and time: never the recipient address (raw, masked or hashed), subject, template key or variable, sender, business scope, provider name or message id, category, correlation id or error text. Counts are capped per status at 10,000 (`countCap`; a counter equal to the cap means "at least"), each counted over a LIMITed index range of `awcms_email_messages_progress_status_idx`, so a tick costs at most seven times the cap in index entries however large the queue is (`tests/integration/email-progress-query-budget.integration.test.ts`). `sql/590` adds two indexes and two wake-hint triggers (INSERT and STATUS change only; off unless `awcms.realtime_wake = 'on'`); read its lock note before running it on a busy queue. No admin screen consumes it yet (`screensPending` on the descriptor).
 
 **Open decision (fail-closed alternative recorded).** A message may carry a business scope (`sql/346`). There is no row filter: `email.message.read` does not confine rows by scope either, and this topic exposes strictly less than that list. A holder of `email.progress.read` therefore sees the tenant's whole queue as counts, ids and statuses. If the owner decides that a scope-confined caller must see only their own scopes' rows, `whatsapp.sender.progress` is the pattern (a row filter in the counts, changes, recent list and cursor); that would also have to apply to `GET /api/v1/email/messages`.
+
+## Keyed recipient hash (Issue #1663, ADR-0179)
+
+Several tables store a HASH of a recipient address, and two of them store nothing
+else about it. Until #1663 that hash was `sha256(lowercase(trim(address)))`: no
+key, so a dictionary of likely addresses recovers an address from a database or a
+backup copy, and a hash-only row can never be migrated away later. The hash is
+now `keyedHash(address, { purpose: "email.recipient", tenantId }, key)`
+(`domain/email-recipient-hash.ts`, the shared helper of ADR-0137 sections 2-3):
+`keyId:hex` under `EMAIL_RECIPIENT_HASH_KEYS`, bound to the tenant and to one
+purpose shared by every `email` table so they stay joinable.
+
+**State after the first slice (this change).** Only
+`awcms_email_test_recipients.recipient_hash` is keyed. The other email hash
+columns (`awcms_email_messages.to_address_hash`,
+`awcms_email_suppression_list.recipient_hash`,
+`awcms_email_provider_events.recipient_hash`) are still the unkeyed value and
+move together in the next slice, because they join each other by equality
+(ADR-0179 section 4); `tests/email-recipient-hash-coverage.test.ts` lists the
+files still hashing without a key and that list can only shrink.
+
+- **Write keyed, read both.** A new entry is written under the FIRST ring key. A
+  lookup matches one candidate per ring key (always the ring's size, so timing
+  does not say which key wrote a row) PLUS the legacy unkeyed value while a legacy
+  row exists.
+- **Upgrade on touch, no backfill.** A row from before the change holds nothing
+  to hash from, so there is no bulk job. Whenever the application sees the raw
+  address and matches a legacy row (adding the same address again, or a test send
+  that the row admits) it rewrites the row under the active key in the same
+  transaction, keeping its id, masked form, author and creation time. The request
+  role holds no UPDATE on the table (`sql/490`), so the rewrite is a DELETE and an
+  INSERT of the same row, safe to race (the DELETE names the exact legacy value, the
+  INSERT is `ON CONFLICT DO NOTHING`). A row never touched stays as weak as it
+  was, not weaker.
+- **Fail closed.** No usable ring: adding is one uniform
+  `503 KEY_RING_UNAVAILABLE` (after authorization and validation, before any write,
+  not recorded under the `Idempotency-Key`); a test send's allow-list lookup
+  answers the same `RECIPIENT_NOT_ALLOWED` as any unlisted address (no oracle),
+  while a person's own login address, which needs no hash, still works. Nothing is
+  ever written under an unkeyed hash.
+- **Rotation.** Prepend `k2` to the ring and deploy: new rows use `k2`, lookups
+  match both. A row without a raw value cannot be re-keyed, so a key id is retired
+  only when a read-only count over the stored key-id prefix
+  (`split_part(recipient_hash, ':', 1)`) shows no row on it in the database or any
+  retained backup (ADR-0137 section 2). For this table that is retention, not
+  re-keying. The legacy value has no key id; the dated cut-off for legacy rows of
+  the transient tables (ADR-0179 decision 3) lands with the slice that adds the
+  retention.
+- **Not in the ring's reach.** `awcms_worker` and every job hold no ring
+  (ADR-0179 section 2, Option D rejected); nothing a job imports may import
+  `domain/email-recipient-hash.ts`.
+
+### Open decisions of this slice
+
+- `config:validate` only **warns** when email is on and the ring is unset (ADR-0179
+  section 4.5 says the ring is required in production whenever the module is
+  active). It becomes a hard requirement in the slice that makes the suppression
+  path depend on it; making it hard now would stop an existing deployment's
+  `config:validate` for a feature that merely refuses a new test-recipient.
+- The `Idempotency-Key` request hash of `POST /email/test-recipients` carries the
+  KEYED primary hash. After a rotation, a retry of an in-flight request under the
+  same key answers `409 IDEMPOTENCY_CONFLICT` once.
 
 ## Disabled / offline-LAN behavior
 

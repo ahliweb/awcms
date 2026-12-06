@@ -9,10 +9,8 @@ import {
   createEmailTestRecipient,
   listEmailTestRecipients
 } from "../../../../../modules/email/application/email-test-recipients-directory";
-import {
-  hashIdentifierValue,
-  normalizeIdentifierValue
-} from "../../../../../modules/profile-identity/domain/identifier";
+import { normalizeIdentifierValue } from "../../../../../modules/profile-identity/domain/identifier";
+import { emailRecipientHashesFor } from "../../../../../modules/email/domain/email-recipient-hash";
 import {
   personOnlyRefusal,
   readIdempotencyKey,
@@ -97,6 +95,21 @@ export const POST = defineTenantRoute<Prepared>({
     }
 
     const actor = auth.context.tenantUserId;
+    const hashes = emailRecipientHashesFor(
+      tenantId,
+      normalizeIdentifierValue("email", validation.value.recipient)
+    );
+
+    // After authorization and validation, before any work that would hash a
+    // recipient: no usable ring is one uniform configuration error, and nothing
+    // unkeyed is ever written (Issue #1663, ADR-0179 section 4.5).
+    if (hashes === null) {
+      return fail(
+        503,
+        "KEY_RING_UNAVAILABLE",
+        "Recipient hash keys are not configured on this deployment."
+      );
+    }
 
     return runIdempotent(
       tx,
@@ -104,12 +117,10 @@ export const POST = defineTenantRoute<Prepared>({
       EMAIL_TEST_RECIPIENT_ADD_SCOPE,
       prepared.idempotencyKey,
       actor,
-      // The lookup hash, never the address: the request hash is stored.
-      {
-        recipientHash: hashIdentifierValue(
-          normalizeIdentifierValue("email", validation.value.recipient)
-        )
-      },
+      // The KEYED lookup hash, never the address: the request hash is stored,
+      // and an unkeyed hash here would put a dictionary-recoverable value back
+      // into the idempotency table.
+      { recipientHash: hashes.primary },
       async () => {
         const result = await createEmailTestRecipient(
           tx,
@@ -123,6 +134,14 @@ export const POST = defineTenantRoute<Prepared>({
             409,
             "LIST_FULL",
             "The test-recipient list is full. Remove an address before adding another."
+          );
+        }
+
+        if (result.outcome === "ring_unavailable") {
+          return fail(
+            503,
+            "KEY_RING_UNAVAILABLE",
+            "Recipient hash keys are not configured on this deployment."
           );
         }
 

@@ -7655,29 +7655,29 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_abuse_events.ip_hash":
     "keyed hash of a client IP for abuse counting; not a login secret",
   "awcms_comments_comments.author_email_hash":
-    "keyed hash of a commenter address for matching; not a login secret",
+    "UNKEYED SHA-256 of a commenter address (no key, no tenant); nothing reads it, so ADR-0179 section 6 stops writing it and drops the column in a later slice (Issue #1663); not a login secret",
   "awcms_comments_comments.author_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_comments_comments.user_agent_hash":
     "hash of a user agent string; not a login secret",
   "awcms_comments_reply_subscriptions.subscriber_email_hash":
-    "keyed hash of a subscriber address for de-duplication; the readable form is subscriber_email_encrypted (a credential column)",
+    "UNKEYED SHA-256 of a subscriber address for de-duplication, to be keyed under COMMENTS_EMAIL_HASH_KEYS in a later slice (ADR-0179 section 6, Issue #1663); the readable form is subscriber_email_encrypted (a credential column)",
   "awcms_comments_reports.reporter_email_hash":
-    "keyed hash of a reporter address; not a login secret",
+    "UNKEYED SHA-256 slot for a reporter address that no writer ever fills (always NULL); ADR-0179 section 6 removes it in a later slice (Issue #1663); not a login secret",
   "awcms_comments_reports.reporter_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_email_messages.to_address_hash":
-    "keyed hash of a recipient address for suppression matching; not a login secret",
+    "UNKEYED SHA-256 of a recipient address for suppression matching; the address itself is stored beside it for the provider. ADR-0179 keys it under EMAIL_RECIPIENT_HASH_KEYS in the next email slice (Issue #1663); not a login secret",
   "awcms_email_messages.variables_hash":
     "integrity hash of the template variables; not a login secret",
   "awcms_email_suppression_list.recipient_hash":
-    "keyed hash of a suppressed address; not a login secret",
+    "UNKEYED SHA-256 of a suppressed address (the table stores no address); ADR-0179 keys it under EMAIL_RECIPIENT_HASH_KEYS with dual-read in the next email slice (Issue #1663); not a login secret",
   "awcms_email_test_recipients.recipient_hash":
-    "the lookup hash of an allow-listed test recipient address, the same hash awcms_email_messages.to_address_hash and the suppression list use (sql/468); not a login secret",
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex, purpose email.recipient, tenant-bound) of an allow-listed test recipient address, written by Issue #1663 (ADR-0179); a row from before that change still holds the unkeyed SHA-256 until it is touched (sql/468); not a login secret",
   "awcms_public_form_challenge_burns.burn_hash":
     "SHA-256 of a provider key, a challenge id and a presented single-use token (sql/470): a one-way burn marker, not the token and not a login secret; only awcms_app holds any privilege on the table",
   "awcms_email_provider_events.recipient_hash":
-    "the same lookup hash of a recipient address as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); not a login secret",
+    "UNKEYED SHA-256 of a recipient address, the same value as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); ADR-0179 keys it with the rest of the email tables in the next email slice (Issue #1663); not a login secret",
   "awcms_email_provider_events.link_hash":
     "SHA-256 of a clicked link reported by the provider, kept instead of the URL so the link is never stored, rendered or fetched (sql/379); not a secret",
   "awcms_idempotency_keys.request_hash":

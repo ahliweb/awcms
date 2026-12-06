@@ -71,6 +71,7 @@ import {
   hashIdentifierValue,
   maskIdentifierValue
 } from "../../src/modules/profile-identity/domain/identifier";
+import { emailRecipientHashesFor } from "../../src/modules/email/domain/email-recipient-hash";
 import { POST as testSend } from "../../src/pages/api/v1/email/senders/[accountId]/test-send";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
@@ -79,6 +80,10 @@ const RING_KEY = Buffer.from(
   Array.from({ length: 32 }, (_, i) => (i * 7 + 3) % 251)
 ).toString("base64");
 const RING = `k1:${RING_KEY}`;
+// The recipient-hash ring (Issue #1663), distinct from the channel ring above.
+const RECIPIENT_HASH_RING = `k1:${Buffer.from(
+  Array.from({ length: 32 }, (_, i) => (i * 11 + 5) % 251)
+).toString("base64")}`;
 const CANARY_TOKEN = "CANARY-MAILKETING-TOKEN-1521";
 const TEST_KEY = "email.senders.test";
 const CA_ENV = {
@@ -306,13 +311,24 @@ async function otherTenant(code: string): Promise<string> {
   return id;
 }
 
-async function allowlist(tenantId: string, address: string): Promise<void> {
+/**
+ * Adds an allow-list row under the KEYED hash (Issue #1663, ADR-0179), or, with
+ * `legacy`, under the pre-change unkeyed value a row from before it still holds.
+ */
+async function allowlist(
+  tenantId: string,
+  address: string,
+  legacy = false
+): Promise<void> {
   const normalized = address.trim().toLowerCase();
+  const hashes = emailRecipientHashesFor(tenantId, normalized);
+
+  if (!hashes) throw new Error("test ring is not configured");
 
   await admin()`
     INSERT INTO awcms_email_test_recipients
       (tenant_id, recipient_hash, recipient_masked)
-    VALUES (${tenantId}, ${hashIdentifierValue(normalized)},
+    VALUES (${tenantId}, ${legacy ? hashIdentifierValue(normalized) : hashes.primary},
             ${maskIdentifierValue(normalized, "email")})
   `;
 }
@@ -385,7 +401,8 @@ suite("email test send (Issue #1521)", () => {
     for (const name of [
       "CHANNEL_ACCOUNTS_ENABLED",
       "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-      "EMAIL_SENDER_ROUTING_ENABLED"
+      "EMAIL_SENDER_ROUTING_ENABLED",
+      "EMAIL_RECIPIENT_HASH_KEYS"
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -393,6 +410,7 @@ suite("email test send (Issue #1521)", () => {
     process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
     process.env.CHANNEL_SECRETS_ENCRYPTION_KEYS = RING;
     process.env.EMAIL_SENDER_ROUTING_ENABLED = "true";
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RECIPIENT_HASH_RING;
     handlerReady = await ensureHandlerDatabaseReady();
   });
 
@@ -410,6 +428,7 @@ suite("email test send (Issue #1521)", () => {
     process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
     process.env.CHANNEL_SECRETS_ENCRYPTION_KEYS = RING;
     process.env.EMAIL_SENDER_ROUTING_ENABLED = "true";
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RECIPIENT_HASH_RING;
     resetProviderCircuitBreakersForTests();
     await resetHandlerDatabase();
     env = await bootstrap();
@@ -529,6 +548,68 @@ suite("email test send (Issue #1521)", () => {
       1
     );
     expect(await testMessages(env.tenantId)).toHaveLength(1);
+  });
+
+  test("a legacy (unkeyed) allow-list row still admits and is rewritten under the keyed hash by the very send (Issue #1663)", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+
+    await allowlist(env.tenantId, "legacy.inbox@partner.example", true);
+
+    const res = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "Legacy.Inbox@Partner.Example"
+    });
+
+    expect(res.status).toBe(202);
+    expect(res.body.data!.recipientSource).toBe("allowlist");
+
+    const stored = (await admin()`
+      SELECT recipient_hash FROM awcms_email_test_recipients
+      WHERE tenant_id = ${env.tenantId}
+    `) as { recipient_hash: string }[];
+
+    expect(stored.map((row) => row.recipient_hash)).toEqual([
+      emailRecipientHashesFor(env.tenantId, "legacy.inbox@partner.example")!
+        .primary
+    ]);
+  });
+
+  test("with no usable recipient-hash ring the allow-list admits nothing, in the SAME refusal, while the caller's own login still sends (Issue #1663)", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+
+    await allowlist(env.tenantId, "listed.inbox@partner.example");
+    delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+    const listed = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "listed.inbox@partner.example"
+    });
+    const stranger = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "stranger@elsewhere.example"
+    });
+    const own = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: env.owner.login
+    });
+
+    expect(listed.status).toBe(422);
+    expect(listed.body.error?.code).toBe("RECIPIENT_NOT_ALLOWED");
+    expect(JSON.stringify(listed.body)).toBe(JSON.stringify(stranger.body));
+    expect(own.status).toBe(202);
+    expect(own.body.data!.recipientSource).toBe("own_login");
   });
 
   test("the allowlist is tenant-scoped: another tenant's entry never admits this tenant's caller", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 
 import { collectEnvWarnings, validateEnv } from "../scripts/validate-env";
 
@@ -256,7 +257,13 @@ describe("validateEnv", () => {
   });
 
   describe("Mailketing API version switch (Issue #1159)", () => {
-    const email = { ...base, EMAIL_ENABLED: "true" };
+    // The recipient-hash ring is set so the assertions below see only the
+    // Mailketing warnings (the ring's own warning is tested at the end).
+    const email = {
+      ...base,
+      EMAIL_ENABLED: "true",
+      EMAIL_RECIPIENT_HASH_KEYS: `k1:${randomBytes(32).toString("base64")}`
+    };
 
     test("unset is clean (v1 is the default; nothing is required)", () => {
       expect(validateEnv(email)).toEqual([]);
@@ -368,6 +375,19 @@ describe("validateEnv", () => {
         validateEnv({ ...base, EMAIL_MAILKETING_V1_DEPRECATION_NOTICE: "yes" })
           .length
       ).toBeGreaterThan(0);
+    });
+
+    test("email on without EMAIL_RECIPIENT_HASH_KEYS warns (ADR-0179, Issue #1663) and is not an error; with the ring, or with email off, it is silent", () => {
+      const { EMAIL_RECIPIENT_HASH_KEYS: _ring, ...withoutRing } = email;
+
+      expect(validateEnv(withoutRing)).toEqual([]);
+      expect(collectEnvWarnings(withoutRing).join(" ")).toMatch(
+        /EMAIL_RECIPIENT_HASH_KEYS/
+      );
+      expect(collectEnvWarnings(email)).toEqual([]);
+      expect(
+        collectEnvWarnings({ ...withoutRing, EMAIL_ENABLED: "false" })
+      ).toEqual([]);
     });
 
     test("the acknowledgement silences the warning; v1 and unset never warn", () => {
