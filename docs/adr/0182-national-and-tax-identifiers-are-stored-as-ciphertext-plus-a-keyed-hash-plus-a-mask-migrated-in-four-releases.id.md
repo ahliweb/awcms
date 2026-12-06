@@ -1,10 +1,10 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.md)
 
-<!-- i18n-source-hash: sha256:78e397bd32d7babe818d3eba79a99d76cfe70d00cbb41b8af041ba6d79abb217 -->
+<!-- i18n-source-hash: sha256:ed20d149e80260f39c145d20c7f159e8a2a78d79ddc1383de9ca4383d6f38bdc -->
 
 # ADR-0182 — Pengenal nasional dan pajak disimpan sebagai ciphertext, hash berkunci, dan bentuk tersamar, dimigrasikan dalam empat rilis
 
-- **Status:** Diusulkan
+- **Status:** Diterima
 - **Tanggal:** 2026-12-06
 - **Pengambil keputusan:** ahliweb (pemilik). **Arah** diputuskan pemilik pada 2026-12-06 dan dicatat di Issue #1704: simpan NIK/NPWP sebagai ciphertext AES-GCM dari key ring, hash berkunci (pencarian dan keunikan), dan bentuk tersamar (tampilan), mengikuti pola dua ring `crm_leads`; nilai asli tetap dapat dipulihkan untuk ekspor subjek data (ADR-0094) dan tampilan yang sah. **Semua di bawah arah itu (cakupan tipe, kolom, ring, fase, role backfill) adalah usulan** yang menunggu pemilik. Tanpa kode dan tanpa migrasi dalam perubahan ini.
 - **Mengamandemen:** [ADR-0179](0179-stored-contact-identifier-hashes-use-a-keyed-hash-ring-where-the-table-holds-no-raw-value.id.md) §1 untuk baris 1 dan 2 inventarisnya (dua tabel yang ia biarkan pada hash tanpa kunci "sampai kolom mentah dienkripsi"). Inilah keputusan itu.
@@ -195,10 +195,12 @@ Mask (`masked_value`) adalah satu-satunya bentuk tampilan di daftar, respons `PO
 - **Plaintext di backup** hidup lebih lama dari migrasi selama jendela retensi.
 - **Biaya dekripsi di jalur panas.** Satu-satunya pembaca nilai polos adalah reveal dan ekspor subjek, keduanya jarang; pencarian memakai hash dan tidak pernah mendekripsi.
 
-## Pertanyaan terbuka untuk pemilik
+## Keputusan pemilik (2026-12-07)
 
-1. **Cakupan procurement**: lindungi kelima tipe pengenal pemasok (disarankan: satu bentuk, satu jalur reveal), atau hanya `tax_id` dan `business_id` (tipe yang sudah dipaksa `sensitive`)?
-2. **Isi ekspor subjek**: bawa NIK/NPWP **polos** dalam ekspor subjek data (kata-kata pemilik, butuh proyeksi ekspor dan bump MINOR kontrak), atau hanya mask (tanpa perubahan kontrak, tetapi nilai kemudian tak dapat dipulihkan siapa pun selain reveal di masa depan)?
-3. **Penjaga teks bebas**: tambah validasi lanjutan yang menolak nilai berbentuk NIK atau NPWP di `external_code` dan `other` (disarankan; mengubah input yang diterima), atau biarkan plaintext dan terdokumentasi?
-4. **Reveal untuk profil**: biarkan di luar perubahan ini (disarankan, tak ada pembaca), atau tambah reveal ADR-0137 §4 (permission sendiri, step-up, audit) di slice yang sama?
-5. **Kadensi rilis**: konfirmasi empat rilis terpisah (disarankan; gerbangnya bergantung data), atau padatkan N+2 dan N+3 untuk tenant tanpa baris terlindungi yang sudah ada?
+Pemilik menjawab kelima pertanyaan terbuka pada 2026-12-07 (dicatat di Issue #1704) dan memilih:
+
+1. **Cakupan procurement**: lindungi kelima tipe pengenal pemasok, dalam satu bentuk dan satu jalur reveal.
+2. **Isi ekspor subjek**: ekspor subjek data membawa NIK/NPWP **polos**, lewat proyeksi ekspor milik modul, dengan bump MINOR kontrak modul.
+3. **Penjaga teks bebas**: validasi lanjutan menolak nilai berbentuk NIK atau NPWP di `external_code` dan `other`, yang mengubah input yang diterima.
+4. **Reveal untuk profil**: di luar slice ini; belum ada pembaca.
+5. **Kadensi rilis**: empat rilis terpisah; gerbangnya bergantung data.

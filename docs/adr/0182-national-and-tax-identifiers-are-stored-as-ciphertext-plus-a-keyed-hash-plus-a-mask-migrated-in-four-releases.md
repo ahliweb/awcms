@@ -2,7 +2,7 @@
 
 # ADR-0182 — National and tax identifiers are stored as ciphertext plus a keyed hash plus a mask, migrated in four releases
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Decision maker:** ahliweb (owner). The **direction** was decided by the owner on 2026-12-06 and recorded on Issue #1704: store NIK/NPWP as AES-GCM ciphertext from a key ring, a keyed hash (lookup and uniqueness) and a masked form (display), following the two-ring `crm_leads` pattern; the original value stays recoverable for the data-subject export (ADR-0094) and for legitimate display. **Everything below the direction (scope of types, columns, rings, phases, the backfill role) is a proposal** awaiting the owner. No code and no migration in this change.
 - **Amends:** [ADR-0179](0179-stored-contact-identifier-hashes-use-a-keyed-hash-ring-where-the-table-holds-no-raw-value.md) §1 for rows 1 and 2 of its inventory (the two tables it left on an unkeyed hash "until the raw column is encrypted"). This is that decision.
@@ -193,10 +193,12 @@ Plus: a query-budget test that lookup stays one statement regardless of ring siz
 - **Plaintext in backups** outlives the migration by the retention window.
 - **Decrypt cost on a hot path.** The only readers of the clear value are reveal and the subject export, both rare; lookup uses the hash and never decrypts.
 
-## Open questions for the owner
+## Owner decisions (2026-12-07)
 
-1. **Procurement scope**: protect all five supplier identifier types (recommended: one shape, one reveal path), or only `tax_id` and `business_id` (the types already forced to `sensitive`)?
-2. **Subject export content**: carry the **clear** NIK/NPWP in the data-subject export (the owner's wording, needs the export projection and a contract MINOR bump), or the mask only (no contract change, but the value would then be recoverable by nobody but a future reveal)?
-3. **Free-text guard**: add a follow-up validation that refuses NIK- or NPWP-shaped values in `external_code` and `other` (recommended; changes accepted input), or leave them plaintext and documented?
-4. **Reveal for profiles**: keep it out of this change (recommended, no reader exists), or add the ADR-0137 §4 reveal (own permission, step-up, audit) in the same slice?
-5. **Release cadence**: confirm four separate releases (recommended; the gates are data-dependent), or compress N+2 and N+3 for tenants with no pre-existing protected rows?
+The owner answered the five open questions on 2026-12-07 (recorded in Issue #1704) and chose:
+
+1. **Procurement scope**: protect all five supplier identifier types, under one shape and one reveal path.
+2. **Subject export content**: the data-subject export carries the **clear** NIK/NPWP, through an export projection owned by the module, with a MINOR bump of the module contract.
+3. **Free-text guard**: a follow-up validation refuses NIK- or NPWP-shaped values in `external_code` and `other`, which changes the accepted input.
+4. **Reveal for profiles**: kept out of this slice; no reader exists.
+5. **Release cadence**: four separate releases; the gates are data-dependent.
