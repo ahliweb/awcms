@@ -196,3 +196,14 @@ describe("real-Redis suites (Issue #1540)", () => {
     expect(step!.run).toContain("::add-mask::");
   });
 });
+
+describe("two-process effective-instances Redis case (Issue #1705)", () => {
+  test("runs in the ACL-restricted Redis step", () => {
+    const [, shardJob] = shardJobs[0]!;
+    const step = shardJob.steps.find((s) =>
+      s.name?.startsWith("Real-Redis rate-limit suites")
+    );
+
+    expect(step!.run).toContain("rate-limit-effective-instances");
+  });
+});
