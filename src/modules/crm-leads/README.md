@@ -59,9 +59,13 @@ The reusable **lead/prospect pipeline** (Issue #1166, [ADR-0153](../../../docs/a
 - It is the **set form of the write-time rule** (`identity_access` `listEligibleStaff`, parameterised): an active person (`principal_kind = 'user'`) holding `crm_leads.leads.update` on a **tenant-wide** grant and **not confined to a business scope** (a lead carries no business scope, so a confined person is never offered one). An ineligible colleague is absent, exactly like one who does not exist: it is never a staff directory. Items are `{ tenantUserId, displayName }` only, keyset-paginated (`limit` 1-50, default 25).
 - `POST /leads/{id}/assign` **re-checks the same statement at write time** (`isEligibleStaffMember`, the single-person form of the list query) and never trusts the picker: an unknown, inactive, ineligible or foreign owner is one `422 OWNER_NOT_FOUND`. The caller's own id is exempt (they just passed the `assign` guard), and unassigning needs no check. Intake with an `ownerTenantUserId` still only requires an active user (not changed here).
 
+## Erasure screen (Issue #1671)
+
+`/admin/crm-leads/{id}/anonymize` is the screen of the data-subject erasure request, over the existing `POST /leads/{id}/anonymize` (the endpoint is unchanged). Gated by `crm_leads.leads.delete` (the permission the endpoint enforces); the edit page links to it for someone who may delete. It shows the NUMBER of live contact points (never a value, masked form or hash), needs an acknowledgement box and a confirm dialog, sends a stable `Idempotency-Key`, and afterwards writes only counts and links to the leads that were merged into this one (opaque ids) as text; the display name is not repeated. A soft-deleted lead is still erasable, and the tenant switch does not apply (a request stays answerable after the module was switched off). The audit row is the endpoint's (`crm_leads.lead.anonymize`, warning, counts only). Loader: `loadLeadAnonymize` in `application/screen-write-loaders.ts`.
+
 ## Deferred (recorded, not built in this slice)
 
-- Remaining screen work: the pipeline / revision editor (the catalogue is shown read-only; `POST /pipelines` and `POST /pipelines/{id}/revisions` stay on the API), and the data-subject erasure (`POST /leads/{id}/anonymize`, which belongs to the data-subject request flow, not to a lead screen). Import, CSV and API intake have no screen by design (they need an `externalEventId`).
+- Remaining screen work: the pipeline / revision editor (the catalogue is shown read-only; `POST /pipelines` and `POST /pipelines/{id}/revisions` stay on the API). Import, CSV and API intake have no screen by design (they need an `externalEventId`).
 - Backend gaps the screens made visible (not built here): `GET /leads` filters by pipeline, stage category and owner only (no `unassigned` owner filter, no source filter, no per-stage counts), so the source filter and the search run over the loaded 200 rows; and no lead is confined by business scope (above).
 - `website_form` intake through the `website_engagement.submission.received` subscription and the `inbound_message` tenant rule (O8); both source kinds are refused over HTTP until their consumers exist.
 - CSV import/export with formula neutralisation (T-X1) and `leads.export`; milestones; typed extensions (O9 recommends no `pii` extensions in v1); consent references and `lead.consent_changed`; notes; the optional `profile_id` link (O6).
@@ -78,6 +82,7 @@ The reusable **lead/prospect pipeline** (Issue #1166, [ADR-0153](../../../docs/a
 
 ## Open decisions (fail-closed choices made here)
 
+- Erasure screen (#1671): no `requireStepUp` (ADR-0058). Demanding a fresh second-factor proof is an endpoint decision and the endpoint is out of scope; an UNCONDITIONAL step-up would lock out everyone without a factor (ADR-0141 section 4). Recommended follow-up: apply it conditionally in `POST /leads/{id}/anonymize` behind `getMfaStatus`, and the screen already shows any refusal through the generic message.
 - Mutations refuse machine credentials (accountable person required).
 - A merge is allowed only inside one pipeline (stricter than "the same business scope").
 - A converted lead cannot be absorbed by a merge; reversal does not need an allowed edge (it is a correction), and an anonymised or merged lead keeps its stage on reversal.

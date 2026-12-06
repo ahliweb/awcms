@@ -13,7 +13,8 @@
  * A second control, shown only to someone who may delete, is the SOFT delete
  * (`DELETE /leads/{id}`): the lead leaves the list and can be restored from
  * `/admin/crm-leads/deleted`. Erasing the PERSON is a different act (the
- * anonymise endpoint of the data-subject request flow) and is not offered here.
+ * anonymise endpoint of the data-subject request flow, Issue #1671): this page
+ * only LINKS to its own screen, `/admin/crm-leads/{id}/anonymize`.
  *
  * ## Concurrency and replay
  *
@@ -299,6 +300,11 @@ const messages = {
       >
         {t("Delete lead")}
       </button>
+      <p class="page-description">
+        <a id="crm-lead-erase-link" href={`${LIST_PATH}/${lead.id}/anonymize`}>
+          {t("Erase this person's personal data (data-subject request)")}
+        </a>
+      </p>
     </section>
   )}
 </AdminLayout>

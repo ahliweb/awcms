@@ -122,6 +122,55 @@ export async function loadLeadEdit(input: {
   };
 }
 
+// ---- /admin/crm-leads/{id}/anonymize ---------------------------------------
+
+/**
+ * What the erasure screen may know: that the lead exists, how many contact
+ * points it still holds (a COUNT: never a value, a hash or a masked form) and
+ * whether it is already erased. A soft-deleted lead stays erasable: a data
+ * subject's request does not lapse because staff deleted the row.
+ */
+export type LeadAnonymizeData =
+  | { enabled: false }
+  | { enabled: true; found: false }
+  | {
+      enabled: true;
+      found: true;
+      leadId: string;
+      displayName: string | null;
+      status: LeadView["status"];
+      deleted: boolean;
+      liveContactPoints: number;
+    };
+
+export async function loadLeadAnonymize(input: {
+  context: CrmLeadsScreenContext;
+  leadId: string | null;
+}): Promise<LeadAnonymizeData> {
+  const { tx, tenantId } = input.context;
+
+  if (!isCrmLeadsEnabled()) return { enabled: false };
+
+  if (input.leadId === null) return { enabled: true, found: false };
+
+  const lead = await fetchLeadView(tx, tenantId, input.leadId);
+
+  // A foreign id and an unknown id are one answer.
+  if (!lead) return { enabled: true, found: false };
+
+  return {
+    enabled: true,
+    found: true,
+    leadId: lead.id,
+    displayName: lead.displayName,
+    status: lead.status,
+    deleted: lead.deletedAt !== null,
+    liveContactPoints: lead.contactPoints.filter(
+      (point) => point.revokedAt === null && !point.erased
+    ).length
+  };
+}
+
 // ---- /admin/crm-leads/deleted ---------------------------------------------
 
 export type DeletedLeadsData = {

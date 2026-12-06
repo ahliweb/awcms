@@ -11236,6 +11236,53 @@ msgid_plural "{count} conversions"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Erase a lead's personal data"
+msgstr ""
+
+msgid "Anonymise a prospect at their request: the name, every contact point and every reason and note are erased for good."
+msgstr ""
+
+msgid "You do not have permission to erase leads."
+msgstr ""
+
+msgid "This lead is already erased."
+msgstr ""
+
+msgid "Could not erase the lead. Please try again."
+msgstr ""
+
+msgid "Erase this person's data for good? The name and every contact point are removed and this cannot be undone."
+msgstr ""
+
+msgid "Contact points erased: {count}"
+msgstr ""
+
+msgid "Other leads were merged into this one. If they are the same person, erase them too:"
+msgstr ""
+
+msgid "Lead {number}"
+msgstr ""
+
+msgid "The name, every contact point and every free-text reason and note of this lead are erased for good. The stage, the source touches, the transitions and the conversion facts stay, so funnel counts do not change."
+msgstr ""
+
+msgid "This lead is deleted; it can still be erased."
+msgstr ""
+
+msgid "I understand that this cannot be undone."
+msgstr ""
+
+msgid "Erase personal data"
+msgstr ""
+
+msgid "Erase this person's personal data (data-subject request)"
+msgstr ""
+
+msgid "{count} contact point will be erased"
+msgid_plural "{count} contact points will be erased"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Pipeline settings"
 msgstr ""
 

@@ -11184,6 +11184,52 @@ msgid "{count} conversion"
 msgid_plural "{count} conversions"
 msgstr[0] "{count} konversi"
 
+msgid "Erase a lead's personal data"
+msgstr "Hapus data pribadi prospek"
+
+msgid "Anonymise a prospect at their request: the name, every contact point and every reason and note are erased for good."
+msgstr "Anonimkan prospek atas permintaannya: nama, setiap titik kontak, serta setiap alasan dan catatan dihapus untuk selamanya."
+
+msgid "You do not have permission to erase leads."
+msgstr "Anda tidak memiliki izin untuk menghapus data prospek."
+
+msgid "This lead is already erased."
+msgstr "Prospek ini sudah dihapus datanya."
+
+msgid "Could not erase the lead. Please try again."
+msgstr "Tidak dapat menghapus data prospek. Silakan coba lagi."
+
+msgid "Erase this person's data for good? The name and every contact point are removed and this cannot be undone."
+msgstr "Hapus data orang ini untuk selamanya? Nama dan setiap titik kontak dihapus dan ini tidak dapat dibatalkan."
+
+msgid "Contact points erased: {count}"
+msgstr "Titik kontak yang dihapus: {count}"
+
+msgid "Other leads were merged into this one. If they are the same person, erase them too:"
+msgstr "Prospek lain pernah digabung ke prospek ini. Jika orangnya sama, hapus juga datanya:"
+
+msgid "Lead {number}"
+msgstr "Prospek {number}"
+
+msgid "The name, every contact point and every free-text reason and note of this lead are erased for good. The stage, the source touches, the transitions and the conversion facts stay, so funnel counts do not change."
+msgstr "Nama, setiap titik kontak, serta setiap alasan dan catatan teks bebas prospek ini dihapus untuk selamanya. Tahap, titik sumber, transisi, dan fakta konversi tetap ada, sehingga hitungan corong tidak berubah."
+
+msgid "This lead is deleted; it can still be erased."
+msgstr "Prospek ini sudah dihapus; datanya tetap dapat dihapus permanen."
+
+msgid "I understand that this cannot be undone."
+msgstr "Saya mengerti bahwa ini tidak dapat dibatalkan."
+
+msgid "Erase personal data"
+msgstr "Hapus data pribadi"
+
+msgid "Erase this person's personal data (data-subject request)"
+msgstr "Hapus data pribadi orang ini (permintaan subjek data)"
+
+msgid "{count} contact point will be erased"
+msgid_plural "{count} contact points will be erased"
+msgstr[0] "{count} titik kontak akan dihapus"
+
 msgid "Pipeline settings"
 msgstr "Pengaturan pipeline"
 

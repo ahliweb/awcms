@@ -48,6 +48,7 @@ import {
   loadDeletedLeads,
   loadLeadConversion,
   loadLeadCreate,
+  loadLeadAnonymize,
   loadLeadEdit,
   loadLeadMerge
 } from "../../src/modules/crm-leads/application/screen-write-loaders";
@@ -61,6 +62,7 @@ import { POST as moveLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/mo
 import { POST as restoreLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/restore";
 import { POST as mergeLeads } from "../../src/pages/api/v1/crm-leads/leads/merge";
 import { POST as revertMerge } from "../../src/pages/api/v1/crm-leads/merges/[id]/revert";
+import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 import { POST as convertLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/conversions";
 
 setDefaultTimeout(60_000);
@@ -351,6 +353,10 @@ const create = (token: string) =>
 const edit = (token: string, leadId: string | null) =>
   screen(token, SCREEN.update, ({ context, can }) =>
     loadLeadEdit({ context, leadId, deleteGuard: SCREEN.delete, can })
+  );
+const anonymize = (token: string, leadId: string | null) =>
+  screen(token, SCREEN.delete, ({ context }) =>
+    loadLeadAnonymize({ context, leadId })
   );
 const deleted = (token: string) =>
   screen(token, SCREEN.restore, ({ context }) => loadDeletedLeads({ context }));
@@ -706,6 +712,84 @@ suite("crm_leads write screens (#1166, ADR-0153)", () => {
     ]);
     expect(after.conversions[0].mode).toBe("authority_confirmed");
     expectNoSecrets(after, ["cust-secret-ref-77", "evidence-secret-ref-88"]);
+  });
+
+  test("anonymize screen (#1671): a count, never a value; foreign and unknown are one answer; a soft-deleted lead stays erasable; after erasure the count is zero", async () => {
+    await enableTenant(tenantId, ownerToken);
+    const pipeline = await newPipeline(tenantId, ownerToken);
+    const mine = await newLead(pipeline.id, tenantId, ownerToken);
+    const gone = await newLead(pipeline.id, tenantId, ownerToken);
+    const other = await newTenantWithPipeline();
+    const eraser = await seedUser(tenantId, "eraser", [
+      "crm_leads.leads.delete"
+    ]);
+
+    await call(deleteLead, {
+      method: "DELETE",
+      path: `${BASE}/leads/${gone.id}`,
+      params: { id: gone.id },
+      headers: { "if-match": `"${gone.version}"` }
+    });
+
+    const shown = (await anonymize(eraser.token, mine.id)) as any;
+
+    expect(shown).toMatchObject({
+      enabled: true,
+      found: true,
+      leadId: mine.id,
+      status: "open",
+      deleted: false,
+      liveContactPoints: 1
+    });
+    expectNoSecrets(shown);
+    expect(JSON.stringify(shown)).not.toContain("masked");
+
+    const removed = (await anonymize(eraser.token, gone.id)) as any;
+
+    expect(removed.found).toBe(true);
+    expect(removed.deleted).toBe(true);
+
+    for (const answer of [
+      await anonymize(eraser.token, other.leadId),
+      await anonymize(eraser.token, crypto.randomUUID()),
+      await anonymize(eraser.token, null)
+    ]) {
+      expect(answer).toEqual({ enabled: true, found: false });
+    }
+
+    const erased = await call(anonymizeLead, {
+      method: "POST",
+      path: `${BASE}/leads/${mine.id}/anonymize`,
+      params: { id: mine.id }
+    });
+
+    expect(erased.status).toBe(200);
+
+    const after = (await anonymize(eraser.token, mine.id)) as any;
+
+    expect(after).toMatchObject({
+      found: true,
+      status: "anonymized",
+      displayName: null,
+      liveContactPoints: 0
+    });
+    expectNoSecrets(after, [SECRET_NAME.toLowerCase()]);
+  });
+
+  test("anonymize screen (#1671): denied without leads.delete, and off with the deployment switch", async () => {
+    await enableTenant(tenantId, ownerToken);
+    const reader = await seedUser(tenantId, "reader-anon", [READ]);
+    const pipeline = await newPipeline(tenantId, ownerToken);
+    const lead = await newLead(pipeline.id, tenantId, ownerToken);
+
+    expect(await anonymize(reader.token, lead.id)).toBe("denied");
+
+    const eraser = await seedUser(tenantId, "eraser-off", [
+      "crm_leads.leads.delete"
+    ]);
+
+    process.env.CRM_LEADS_ENABLED = "false";
+    expect(await anonymize(eraser.token, lead.id)).toEqual({ enabled: false });
   });
 
   test("a foreign lead is 'not found' on the merge and conversion screens", async () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f887a52587682c64f77bcfe7461838bc2b3cb94496e6d3d2be1604a0b7c2e35a -->
+<!-- i18n-source-hash: sha256:6c51ade176d36c4651aa4daf37799c4048bf24d4aff8fd6f1f2eeaf16406b33f -->
 
 # `crm_leads`
 
@@ -61,9 +61,13 @@
 - Ini adalah **bentuk himpunan dari aturan saat tulis** (`identity_access` `listEligibleStaff`, berparameter): orang aktif (`principal_kind = 'user'`) yang memegang `crm_leads.leads.update` pada grant **seluruh tenant** dan **tidak dibatasi business scope** (lead tak membawa business scope, jadi orang yang dibatasi tak pernah ditawari). Rekan yang tidak eligible tidak ada dalam daftar, persis seperti orang yang tidak ada: ini bukan direktori staf. Item hanya `{ tenantUserId, displayName }`, keyset (`limit` 1-50, bawaan 25).
 - `POST /leads/{id}/assign` **memeriksa ulang pernyataan yang sama saat tulis** (`isEligibleStaffMember`, bentuk satu orang dari kueri daftar) dan tidak pernah memercayai pemilih: pemilik tak dikenal, nonaktif, tidak eligible, atau milik tenant lain adalah satu `422 OWNER_NOT_FOUND`. Id pemanggil sendiri dikecualikan (ia baru lolos penjaga `assign`), dan membatalkan penugasan tak diperiksa. Intake dengan `ownerTenantUserId` tetap hanya mensyaratkan pengguna aktif (tidak diubah di sini).
 
+## Layar penghapusan (Issue #1671)
+
+`/admin/crm-leads/{id}/anonymize` adalah layar permintaan penghapusan subjek data, di atas `POST /leads/{id}/anonymize` yang sudah ada (endpoint tidak diubah). Dijaga `crm_leads.leads.delete` (izin yang ditegakkan endpoint); halaman edit menautkannya bagi yang boleh menghapus. Layar menampilkan JUMLAH titik kontak aktif (tidak pernah nilai, bentuk tersamar, atau hash), butuh kotak pengakuan dan dialog konfirmasi, mengirim `Idempotency-Key` yang stabil, dan sesudahnya hanya menulis hitungan dan tautan ke lead yang pernah digabung ke lead ini (id buram) sebagai teks; nama tampilan tidak diulang. Lead yang di-soft-delete tetap dapat dihapus datanya, dan saklar tenant tidak berlaku (permintaan tetap terjawab setelah modul dimatikan). Baris audit milik endpoint (`crm_leads.lead.anonymize`, warning, hanya hitungan). Loader: `loadLeadAnonymize` di `application/screen-write-loaders.ts`.
+
 ## Ditunda (dicatat, tidak dibangun di irisan ini)
 
-- Sisa pekerjaan layar: editor pipeline / revisi (katalog ditampilkan hanya-baca; `POST /pipelines` dan `POST /pipelines/{id}/revisions` tetap di API), dan penghapusan data subjek (`POST /leads/{id}/anonymize`, yang milik alur permintaan subjek data, bukan layar lead). Impor, CSV, dan pemasukan API sengaja tanpa layar (membutuhkan `externalEventId`).
+- Sisa pekerjaan layar: editor pipeline / revisi (katalog ditampilkan hanya-baca; `POST /pipelines` dan `POST /pipelines/{id}/revisions` tetap di API). Impor, CSV, dan pemasukan API sengaja tanpa layar (membutuhkan `externalEventId`).
 - Celah backend yang terlihat oleh layar (tidak dibangun di sini): `GET /leads` hanya menyaring menurut pipeline, kategori tahap, dan pemilik (tanpa filter pemilik `unassigned`, tanpa filter sumber, tanpa hitungan per tahap), sehingga filter sumber dan pencarian berjalan atas 200 baris termuat; dan tidak ada lead yang dibatasi business scope (di atas).
 - Intake `website_form` lewat langganan `website_engagement.submission.received` dan aturan tenant `inbound_message` (O8); kedua jenis sumber ditolak lewat HTTP sampai konsumennya ada.
 - Impor/ekspor CSV dengan netralisasi formula (T-X1) dan `leads.export`; milestone; ekstensi bertipe (O9 menyarankan tanpa ekstensi `pii` di v1); referensi consent dan `lead.consent_changed`; catatan; tautan `profile_id` opsional (O6).
@@ -80,6 +84,7 @@
 
 ## Keputusan terbuka (pilihan fail-closed yang diambil di sini)
 
+- Layar penghapusan (#1671): tanpa `requireStepUp` (ADR-0058). Meminta bukti faktor kedua yang segar adalah keputusan endpoint dan endpoint di luar cakupan; step-up TANPA SYARAT mengunci semua orang tanpa faktor (ADR-0141 bagian 4). Tindak lanjut yang disarankan: terapkan bersyarat di `POST /leads/{id}/anonymize` di balik `getMfaStatus`; layar sudah menampilkan penolakan lewat pesan umum.
 - Mutasi menolak kredensial mesin (wajib orang yang akuntabel).
 - Merge hanya diizinkan di dalam satu pipeline (lebih ketat dari "business scope yang sama").
 - Lead terkonversi tidak dapat diserap merge; pembalikan tidak memerlukan edge yang diizinkan (itu koreksi), dan lead yang dianonimkan atau di-merge mempertahankan tahapnya saat pembalikan.
