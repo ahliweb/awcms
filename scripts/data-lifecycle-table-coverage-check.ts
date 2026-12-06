@@ -76,7 +76,7 @@
 
 import { listModules } from "../src/modules";
 import { INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS } from "../src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry";
-import { fileExists, moduleMentionsTable } from "./lib/module-exemption-facts";
+import { fileExists, moduleOwnsTable } from "./lib/module-exemption-facts";
 import { validateModuleExemptions } from "./lib/module-exemptions";
 import { loadMigrations } from "./lib/migrations";
 import { deriveTableRlsStates } from "./lib/table-rls-states";
@@ -645,7 +645,7 @@ export function collectBoundedByDesign(tables: readonly string[]): {
       tables: new Set(tables),
       centralBounded: new Set(BOUNDED_BY_DESIGN.map((entry) => entry.table)),
       centralBoundedLedger: new Set(TABLES_PREDATING_THE_RULE),
-      moduleMentionsTable,
+      moduleOwnsTable,
       fileExists
     },
     "boundedByDesign"

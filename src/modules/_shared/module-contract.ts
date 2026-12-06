@@ -184,7 +184,7 @@ export type ModuleEnvironmentContract = {
  * `NO_SUBJECT_DATA`.
  */
 export type ModuleExemptionEntry = {
-  /** `awcms_*` table; MUST exist in `sql/` and be mentioned by this module. */
+  /** `awcms_*` table; MUST exist in `sql/` and be WRITTEN by this module's own code (a literal INSERT/UPDATE/DELETE outside `module.ts`; Issue #1748). */
   table: string;
   /** The mechanism a reviewer can dispute. Substance is enforced per list. */
   reason: string;
@@ -268,7 +268,7 @@ export type ModuleAppPrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
  * has no field for any role other than `awcms_app`.
  */
 export type ModuleExpectedPrivilege = {
-  /** `awcms_*` table; MUST exist in `sql/`, have FORCE RLS and be named by this module. */
+  /** `awcms_*` table; MUST exist in `sql/`, have FORCE RLS and be WRITTEN by this module's own code (a literal INSERT/UPDATE/DELETE outside `module.ts`; Issue #1748). */
   table: string;
   /** The exact set `awcms_app` may hold: non-empty and STRICTLY narrower than all four. */
   appMay: ModuleAppPrivilege[];

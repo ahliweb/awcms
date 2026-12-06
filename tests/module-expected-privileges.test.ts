@@ -37,7 +37,7 @@ const facts = (
   forceRlsTables: new Set(["awcms_demo_a", "awcms_other_t"]),
   centralOwned: new Set(["awcms_central_t"]),
   rlsFree: new Set(["awcms_demo_rls_free"]),
-  moduleMentionsTable: (key, table) =>
+  moduleOwnsTable: (key, table) =>
     key === "demo_mod" && table.startsWith("awcms_demo_"),
   ...over
 });
