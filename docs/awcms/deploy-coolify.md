@@ -383,6 +383,14 @@ SOCIAL_META_APP_SECRET_NEXT=<rotation value>                                    
 
 The runner **refuses** (exit non-zero, naming the file or variable, never a value) when the file is missing or a symlink, its mode lets group or other in (or sets an execute bit), its owner is not the runner's user, a line is malformed or has a CR, a variable outside the three above appears (`DATABASE_URL`, `WORKER_DATABASE_URL` and `SETUP_DATABASE_URL` get their own message), a variable repeats, or `SOCIAL_TOKEN_DATABASE_URL` is absent or blank. Values are appended to the runner's 0600 temporary env file and handed to the job container through `--env-file`; they are never echoed, logged or placed on a command line. No other job reads the directory. The list lives in `JOB_SECRET_FILE` in `scripts/jobs-env-allowlist.ts` (only a dedicated-role job may be listed); `tests/jobs-runner-secret-file.test.ts` runs the real runner against a fake `docker`. Install: `install -d -m 0700 /etc/awcms/job-secrets` and create the file with `umask 077`.
 
+**`social-publishing:token-refresh` (ADR-0174 slice S3) has its OWN file**, `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/social-publishing:token-refresh.env`, with the same rules (mode 0600 or stricter, the runner's owner, no symlink, no repeat, no shared login) and exactly one variable:
+
+```
+SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<secret>@<host>:5432/awcms   # required; the same login as the exchange
+```
+
+No provider client secret is listed yet: no connector registers a refresher, and the secret a future connector needs is added to this entry of `JOB_SECRET_FILE` in that connector's change, so the refresh job holds nothing it does not use. The two jobs are separate files on purpose: a leak of one file is not a leak of the other job's optional secrets. Until a connector registers a refresher the job is a no-op, but the runner still refuses it without the file, like any listed job.
+
 ### The jobs image carries the runner and both env files; the runner refuses on drift (Issue #1131, L5)
 
 `ops/run-job.sh`, `ops/awcms-jobs.env-global` and `ops/awcms-jobs.env-scoped` are copied to the host by hand, while the jobs image (`ghcr.io/ahliweb/awcms-jobs`, `:latest` unless pinned) arrives on its own schedule. A newer image can read a scoped secret in a job that an older host `awcms-jobs.env-scoped` does not grant; the job then runs without it and the push and Telegram resolvers answer a non-retryable "misconfigured" provider. So:

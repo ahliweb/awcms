@@ -71,6 +71,7 @@
     "social-publishing:dispatch": "bun scripts/social-publishing-dispatch.ts",
     "social-publishing:retention:purge": "bun scripts/social-publishing-retention-purge.ts",
     "social-publishing:token-exchange": "bun scripts/social-publishing-token-exchange.ts",
+    "social-publishing:token-refresh": "bun scripts/social-publishing-token-refresh.ts",
     "telegram-engagement:dispatch": "bun scripts/telegram-engagement-dispatch.ts",
     "telegram:dispatch": "bun scripts/telegram-dispatch.ts",
     "telegram:queue:purge": "bun scripts/telegram-queue-purge.ts",

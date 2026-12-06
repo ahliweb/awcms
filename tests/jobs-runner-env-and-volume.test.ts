@@ -49,6 +49,8 @@ const DEDICATED_ROLE_JOBS = new Set([
   "social-publishing:dispatch",
   // ADR-0174 slice S2: the token exchange runs as awcms_social_token.
   "social-publishing:token-exchange",
+  // ADR-0174 slice S3: the token refresh runs as the same role.
+  "social-publishing:token-refresh",
   "telegram-engagement:dispatch"
 ]);
 

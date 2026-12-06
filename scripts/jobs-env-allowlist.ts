@@ -658,6 +658,13 @@ export const JOB_SECRET_FILE: readonly JobSecretFile[] = [
     optional: ["SOCIAL_META_APP_SECRET", "SOCIAL_META_APP_SECRET_NEXT"],
     reason:
       "the token exchange connects as awcms_social_token and holds the platform Meta app secret (and its rotation value); the web container must not hold either, so both come from a 0600 file only the runner reads"
+  },
+  {
+    target: "social-publishing:token-refresh",
+    required: ["SOCIAL_TOKEN_DATABASE_URL"],
+    optional: [],
+    reason:
+      "the token refresh connects as awcms_social_token (ADR-0174 slice S3) and holds no provider client secret yet: no connector registers a refresher, so it needs no app secret, and the one a future connector needs is added to this entry in that connector's change; the login comes from a 0600 file only the runner reads, never from the web container"
   }
 ];
 
@@ -932,6 +939,11 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "social-publishing:token-exchange",
         reason:
           "decrypts a social OAuth hand-off (authorisation code and PKCE verifier) once, when it claims it, and encrypts the provider tokens it derives (ADR-0174 slice S2). It connects ONLY as its own role awcms_social_token (sql/479, sql/482), which sees the hand-offs and tokens of the six social providers and no WhatsApp, Mailketing or Telegram secret; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start next to another database login or when it is not connected as that role"
+      },
+      {
+        target: "social-publishing:token-refresh",
+        reason:
+          "decrypts a live social connection's access and refresh token to present them to the provider, and encrypts the refreshed ones (ADR-0174 slice S3). It connects ONLY as the same role awcms_social_token (sql/479, sql/482, sql/670), whose RESTRICTIVE policies show it the tokens of the six social providers only and bound every write; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start next to another database login or when it is not connected as that role, so the ring meets no login that could read a WhatsApp, Mailketing or Telegram secret"
       }
     ]
   },
@@ -968,6 +980,11 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "social-publishing:token-exchange",
         reason:
           "its only database connection, with no fallback to another one (ADR-0174 section 1); delivered by the job-only secret file, never from the app container (JOB_SECRET_FILE)"
+      },
+      {
+        target: "social-publishing:token-refresh",
+        reason:
+          "its only database connection, the same login as the exchange and with no fallback to another one (ADR-0174 section 1, slice S3); delivered by the job-only secret file, never from the app container (JOB_SECRET_FILE)"
       }
     ]
   },
@@ -1688,6 +1705,18 @@ export const GLOBAL_SECRETS: readonly {
     kind: "not-a-secret",
     reason:
       "a boolean switch of the Facebook token exchange (ADR-0174 slice S2, default off); TOKEN is in its name, not in its value"
+  },
+  {
+    name: "SOCIAL_TOKEN_REFRESH_WINDOW_DAYS",
+    kind: "not-a-secret",
+    reason:
+      "a whole number of days before expiry at which the token refresh starts (ADR-0174 slice S3, owner decision Q7, default 14); TOKEN is in its name, not in its value"
+  },
+  {
+    name: "SOCIAL_TOKEN_REFRESH_RETRY_MINUTES",
+    kind: "not-a-secret",
+    reason:
+      "a whole number of minutes between two token refresh attempts after a failure (ADR-0174 slice S3, owner decision Q7, default 60); TOKEN is in its name, not in its value"
   },
   {
     name: "DATABASE_URL",

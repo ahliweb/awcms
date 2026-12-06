@@ -135,6 +135,7 @@ describe("fetchModuleJobs", () => {
         "bun run social-publishing:dispatch",
         "bun run social-publishing:retention:purge",
         "bun run social-publishing:token-exchange",
+        "bun run social-publishing:token-refresh",
         "bun run sync:objects:dispatch",
         "bun run sync:objects:purge",
         "bun run telegram:chat:rekey",

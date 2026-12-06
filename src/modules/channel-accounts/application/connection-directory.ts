@@ -1145,6 +1145,49 @@ export async function recordExchangeOutcome(
   });
 }
 
+/** The audit messages of a refresh outcome, byte for byte (sql/670). */
+export const REFRESH_FAILED_MESSAGE =
+  "A provider connection token refresh failed; the next attempt follows after the retry interval.";
+export const REAUTHORISATION_REQUIRED_MESSAGE =
+  "A provider connection could not be refreshed and is no longer usable; the person must authorise again.";
+
+/**
+ * The audit row of a refresh that did not succeed (ADR-0174 section 4): a
+ * `warning` either way, `refresh_failed` while it will be retried and
+ * `reauthorisation_required` when the grant ended. Closed values only (the
+ * provider and a code of the refresher's closed vocabulary): never a token or
+ * provider text, which sql/670 refuses. A routine success is not audited (a
+ * short-lived provider would write a row per connection per hour); it is the
+ * job's own summary line.
+ */
+export async function recordRefreshOutcome(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    connectionId: string;
+    provider: string;
+    code: string;
+    reauthorisationRequired: boolean;
+    correlationId?: string;
+  }
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    moduleKey: "channel_accounts",
+    action: input.reauthorisationRequired
+      ? "channel_accounts.connection.reauthorisation_required"
+      : "channel_accounts.connection.refresh_failed",
+    resourceType: "channel_provider_connection",
+    resourceId: input.connectionId,
+    severity: "warning",
+    message: input.reauthorisationRequired
+      ? REAUTHORISATION_REQUIRED_MESSAGE
+      : REFRESH_FAILED_MESSAGE,
+    attributes: { provider: input.provider, code: input.code },
+    correlationId: input.correlationId
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Revocation
 // ---------------------------------------------------------------------------
@@ -1266,7 +1309,29 @@ export async function acquireRefreshLease(
 export type CompleteRefreshOutcome =
   { outcome: "refreshed" } | { outcome: "lease_lost" };
 
-/** Stores the refreshed tokens, but only for the holder of the lease it took (its version must still be current). */
+/**
+ * Stores the refreshed tokens, but only for the holder of the lease it took
+ * (its version must still be current).
+ *
+ * ## The swap (ADR-0174 section 4, slice S3)
+ *
+ * The new access token (and the provider's ROTATED refresh token, when there
+ * is one) is INSERTED as a new secret, then ONE statement repoints the
+ * connection at it and deletes the old ciphertext. Never an in-place overwrite:
+ * the token role has no UPDATE on `awcms_channel_secrets` (an overwrite would
+ * let it rewrite any visible token), and never "repoint, then delete": once the
+ * pointer moved, the delete policy no longer sees the old row through it, so it
+ * would be orphaned. One statement (a writable CTE) keeps the old token visible
+ * to the delete through the pointer the same statement moves, and the foreign
+ * key is checked at the end of the statement (the technique of
+ * {@link revokeUnclaimedConnection}). The new refresh token exists before the
+ * old one is deleted, in the same transaction, so a crash never leaves the
+ * connection without a usable refresh token on our side.
+ *
+ * The same statement runs for `awcms_app` and for `awcms_social_token`
+ * (sql/670 bounds the role's pointer moves to exactly this shape). A stale
+ * lease stores nothing: the version check comes before any insert.
+ */
 export async function completeRefresh(
   tx: Bun.SQL,
   store: SecretStorePort,
@@ -1279,64 +1344,67 @@ export async function completeRefresh(
     expiresAt: Date | null;
   }
 ): Promise<CompleteRefreshOutcome> {
-  const claimed = (await tx`
-    UPDATE awcms_channel_provider_connections
-    SET refresh_lease_until = NULL, refresh_failure_count = 0,
-        expires_at = ${tokens.expiresAt}, version = version + 1,
-        updated_at = now()
+  const held = (await tx`
+    SELECT access_secret_id, refresh_secret_id
+    FROM awcms_channel_provider_connections
     WHERE tenant_id = ${tenantId} AND id = ${connectionId}
       AND grant_state = 'active' AND version = ${leaseVersion}
       AND refresh_lease_until IS NOT NULL
-    RETURNING access_secret_id, refresh_secret_id
+    FOR UPDATE
   `) as { access_secret_id: string | null; refresh_secret_id: string | null }[];
-  const row = claimed[0];
+  const row = held[0];
 
   if (!row) return { outcome: "lease_lost" };
 
-  if (row.access_secret_id) {
-    await store.replace(tx, {
-      tenantId,
-      secretId: row.access_secret_id,
-      purpose: "provider_access_token",
-      plaintext: tokens.accessToken
-    });
-  } else {
-    const access = await store.put(tx, {
-      tenantId,
-      purpose: "provider_access_token",
-      plaintext: tokens.accessToken,
-      createdBy: null
-    });
-
-    await tx`
-      UPDATE awcms_channel_provider_connections
-      SET access_secret_id = ${access.secretId}
-      WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-    `;
-  }
-
-  if (tokens.refreshToken) {
-    if (row.refresh_secret_id) {
-      await store.replace(tx, {
-        tenantId,
-        secretId: row.refresh_secret_id,
-        purpose: "provider_refresh_token",
-        plaintext: tokens.refreshToken
-      });
-    } else {
-      const refresh = await store.put(tx, {
+  const access = await store.put(tx, {
+    tenantId,
+    purpose: "provider_access_token",
+    plaintext: tokens.accessToken,
+    createdBy: null
+  });
+  const rotated = tokens.refreshToken
+    ? await store.put(tx, {
         tenantId,
         purpose: "provider_refresh_token",
         plaintext: tokens.refreshToken,
         createdBy: null
-      });
+      })
+    : null;
+  const replaced = [
+    row.access_secret_id,
+    rotated ? row.refresh_secret_id : null
+  ].filter((id): id is string => id !== null);
+  const swapped = (await tx`
+    WITH moved AS (
+      UPDATE awcms_channel_provider_connections
+      SET access_secret_id = ${access.secretId},
+          refresh_secret_id = ${rotated?.secretId ?? row.refresh_secret_id},
+          expires_at = ${tokens.expiresAt},
+          refresh_lease_until = NULL, refresh_failure_count = 0,
+          version = version + 1, updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${connectionId}
+        AND grant_state = 'active' AND version = ${leaseVersion}
+        AND refresh_lease_until IS NOT NULL
+      RETURNING 1
+    ), erased AS (
+      DELETE FROM awcms_channel_secrets
+      WHERE tenant_id = ${tenantId}
+        AND id = ANY(${tx.array(replaced, "uuid")})
+        AND EXISTS (SELECT 1 FROM moved)
+      RETURNING id
+    )
+    SELECT (SELECT count(*)::int FROM moved) AS moved,
+           (SELECT count(*)::int FROM erased) AS erased
+  `) as { moved: number; erased: number }[];
 
-      await tx`
-        UPDATE awcms_channel_provider_connections
-        SET refresh_secret_id = ${refresh.secretId}
-        WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-      `;
-    }
+  // Every replaced token must be gone with the move. A mismatch means a token
+  // this caller could not see: refuse (the transaction rolls back, the lease
+  // stays and expires on its own) rather than leave ciphertext behind or
+  // point at a token whose predecessor survived.
+  if (swapped[0]?.moved !== 1 || swapped[0]?.erased !== replaced.length) {
+    throw new Error(
+      "channel_accounts: a refreshed connection could not be swapped with its old tokens erased"
+    );
   }
 
   return { outcome: "refreshed" };
@@ -1349,16 +1417,29 @@ export type FailRefreshOutcome =
 
 /**
  * A failed refresh. `permanent` (the provider says the grant is invalid or
- * revoked) or too many failures end the grant (`expired`) and degrade its
- * accounts, which stops sends; otherwise the lease is pushed out by a bounded
- * exponential backoff. No path retries immediately.
+ * revoked) or too many failures end the grant (`expired`) and, by default,
+ * degrade its accounts, which stops sends; otherwise the lease is pushed out
+ * by a bounded exponential backoff. No path retries immediately.
+ *
+ * `options` is how the scheduled token job (ADR-0174 slice S3) uses the same
+ * function under the token role, which has no account write:
+ * `degradeAccounts: false` leaves the accounts alone (the dispatcher already
+ * refuses a grant that is not `active`); `retryAfterSeconds` fixes the delay
+ * to the configured retry interval (owner decision Q7: hourly) instead of the
+ * exponential one; `maxFailures` lets the grant survive as many attempts as
+ * cover its refresh window instead of the default five.
  */
 export async function failRefresh(
   tx: Bun.SQL,
   tenantId: string,
   connectionId: string,
   leaseVersion: number,
-  options: { permanent: boolean },
+  options: {
+    permanent: boolean;
+    degradeAccounts?: boolean;
+    retryAfterSeconds?: number;
+    maxFailures?: number;
+  },
   now: Date
 ): Promise<FailRefreshOutcome> {
   const rows = (await tx`
@@ -1372,7 +1453,10 @@ export async function failRefresh(
 
   const failures = rows[0]!.refresh_failure_count + 1;
 
-  if (options.permanent || failures >= MAX_REFRESH_FAILURES) {
+  if (
+    options.permanent ||
+    failures >= (options.maxFailures ?? MAX_REFRESH_FAILURES)
+  ) {
     await tx`
       UPDATE awcms_channel_provider_connections
       SET grant_state = 'expired', refresh_lease_until = NULL,
@@ -1380,21 +1464,26 @@ export async function failRefresh(
           updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${connectionId}
     `;
-    await tx`
-      UPDATE awcms_channel_accounts
-      SET status = 'degraded', status_reason = 'TOKEN_REFRESH_FAILED',
-          updated_at = now(), version = version + 1
-      WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
-        AND deleted_at IS NULL AND status = 'connected'
-    `;
+
+    if (options.degradeAccounts ?? true) {
+      await tx`
+        UPDATE awcms_channel_accounts
+        SET status = 'degraded', status_reason = 'TOKEN_REFRESH_FAILED',
+            updated_at = now(), version = version + 1
+        WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
+          AND deleted_at IS NULL AND status = 'connected'
+      `;
+    }
 
     return { outcome: "expired" };
   }
 
-  const backoff = Math.min(
-    REFRESH_LEASE_SECONDS * 2 ** failures,
-    MAX_REFRESH_BACKOFF_SECONDS
-  );
+  const backoff =
+    options.retryAfterSeconds ??
+    Math.min(
+      REFRESH_LEASE_SECONDS * 2 ** failures,
+      MAX_REFRESH_BACKOFF_SECONDS
+    );
 
   await tx`
     UPDATE awcms_channel_provider_connections

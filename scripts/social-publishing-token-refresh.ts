@@ -1,0 +1,266 @@
+/**
+ * social-publishing-token-refresh.ts — `bun run social-publishing:token-refresh`.
+ *
+ * ADR-0174 slice S3 (Issue #1473). Internal job, run on a schedule, never
+ * exposed over HTTP. For every `active` tenant, one pass of
+ * `runTokenRefreshForTenant`: keep the live social connections ahead of expiry
+ * (select those expiring inside the refresh window, lease, refresh through the
+ * connector with NO transaction open, swap the tokens atomically), back off or
+ * end the grant on failure, one audit row per failure.
+ *
+ * ## It runs as its own role, `awcms_social_token` (ADR-0174 section 1)
+ *
+ * The same role and login as `social-publishing:token-exchange`, through
+ * `SOCIAL_TOKEN_DATABASE_URL` with NO fallback, delivered by the job-only
+ * secret file on the host (never the web container). It refuses to start when
+ * another database login (app, worker, setup, or the publish dispatcher's) is
+ * in its environment, and when the server says the connection is not exactly
+ * that role (login and current user, no SUPERUSER, no BYPASSRLS, a member of no
+ * role). The runner withholds the shared logins from it
+ * (`dedicatedRoleTargets`).
+ *
+ * ## When it does nothing
+ *
+ *   - `SOCIAL_PUBLISHING_ENABLED` is not `"true"`: skipped, exit 0, no
+ *     connection opened (safe on every profile, offline/LAN included);
+ *   - no refresher is composed: skipped, exit 0, no connection opened. No
+ *     connector registers one yet (`social-token-refreshers.ts`): Facebook Page
+ *     tokens have no refresh, and each remaining provider's connector adds its
+ *     own.
+ *
+ * ## One run at a time, and failures stay local
+ *
+ * A session advisory lock makes the run exclusive across hosts. A tenant whose
+ * pass throws is logged for THAT tenant and the others continue (audit lesson
+ * 7); the process exits non-zero when any tenant or any connection failed
+ * unexpectedly, or a switched-on connector could not be composed, or a
+ * configured window or interval is invalid. A provider REFUSING a refresh, and
+ * a grant that ends, are ordinary audited outcomes, not job failures.
+ */
+import {
+  assertConnectedAsSocialTokenRole,
+  assertNoBroaderLogins,
+  getSocialTokenDatabaseClient,
+  isSocialTokenLoginConfigured
+} from "../src/lib/database/social-token-client";
+import {
+  acquireAdvisoryLock,
+  type AdvisoryLockHandle
+} from "../src/lib/jobs/advisory-lock";
+import { logScriptFailure } from "../src/lib/logging/error-log";
+import { defaultSecretStore } from "../src/modules/channel-accounts/application/secret-store";
+import {
+  runTokenRefreshForTenant,
+  type TenantRefreshResult
+} from "../src/modules/channel-accounts/application/token-refresh-run";
+import { isSocialPublishingEnabled } from "../src/modules/social-publishing/domain/social-publishing-constants";
+import { buildSocialTokenHttp } from "../src/modules/social-publishing/infrastructure/social-token-http";
+import {
+  composeTokenRefreshers,
+  resolveRefreshPolicy
+} from "../src/modules/social-publishing/infrastructure/social-token-refreshers";
+
+/** The run-wide lock name (`src/lib/jobs/advisory-lock.ts` derives the key). */
+export const TOKEN_REFRESH_LOCK_NAME = "social-publishing:token-refresh";
+
+type TenantRow = { id: string };
+
+export type TokenRefreshJobSummary = {
+  tenants: number;
+  failedTenants: number;
+  totals: TenantRefreshResult;
+};
+
+/**
+ * Every active tenant, each in isolation. Exported for the integration test,
+ * which runs it on a real login as the role.
+ */
+export async function runTokenRefreshJob(
+  sql: Bun.SQL,
+  options: Omit<Parameters<typeof runTokenRefreshForTenant>[2], "store"> & {
+    store?: Parameters<typeof runTokenRefreshForTenant>[2]["store"];
+    onTenantFailure?: (tenantId: string, error: unknown) => void;
+  }
+): Promise<TokenRefreshJobSummary> {
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants WHERE status = 'active' ORDER BY id
+  `) as TenantRow[];
+  const totals: TenantRefreshResult = {
+    attempted: 0,
+    refreshed: 0,
+    failed: 0,
+    reauthorisationRequired: 0,
+    leaseLost: 0,
+    providersSkipped: 0,
+    errors: 0
+  };
+  let failedTenants = 0;
+
+  for (const tenant of tenants) {
+    try {
+      const result = await runTokenRefreshForTenant(sql, tenant.id, {
+        ...options,
+        store: options.store ?? defaultSecretStore
+      });
+
+      for (const key of Object.keys(totals) as (keyof TenantRefreshResult)[]) {
+        totals[key] += result[key];
+      }
+    } catch (error) {
+      // tx-swallow-ok: no transaction is open here (pooled `sql`); the tenant
+      // pass's own transactions rolled back as a whole.
+      failedTenants += 1;
+      options.onTenantFailure?.(tenant.id, error);
+    }
+  }
+
+  return { tenants: tenants.length, failedTenants, totals };
+}
+
+/**
+ * Non-zero when anything failed that an operator must look at: a tenant pass
+ * that threw, a connection whose swap was refused, a switched-on connector that
+ * could not be composed, or an invalid window or interval.
+ */
+export function tokenRefreshExitCode(
+  summary: TokenRefreshJobSummary,
+  refusals: number
+): 0 | 1 {
+  return summary.failedTenants > 0 || summary.totals.errors > 0 || refusals > 0
+    ? 1
+    : 0;
+}
+
+async function main(): Promise<void> {
+  if (!isSocialPublishingEnabled()) {
+    console.log(
+      "social-publishing:token-refresh skipped — SOCIAL_PUBLISHING_ENABLED is not true"
+    );
+
+    return;
+  }
+
+  const { policy, problems } = resolveRefreshPolicy(process.env);
+
+  for (const problem of problems) {
+    console.error(`social-publishing:token-refresh refused — ${problem}`);
+  }
+
+  if (problems.length > 0) {
+    process.exitCode = 1;
+
+    return;
+  }
+
+  // The refusal comes BEFORE the "nothing to do" skip: a login configured next
+  // to another database login is a misconfiguration that must be visible even
+  // while no connector is composed (the runner withholds the shared logins, so
+  // this only ever fires on a hand-started or mis-provisioned run).
+  if (isSocialTokenLoginConfigured()) {
+    try {
+      assertNoBroaderLogins(process.env, "social-publishing:token-refresh");
+    } catch (error) {
+      // tx-swallow-ok: no transaction is open here (a start-up check).
+      logScriptFailure("social-publishing:token-refresh REFUSED", error);
+      process.exitCode = 1;
+
+      return;
+    }
+  }
+
+  const composed = composeTokenRefreshers((providerKey) =>
+    buildSocialTokenHttp(process.env, providerKey)
+  );
+
+  for (const reason of composed.refused) {
+    console.error(
+      `social-publishing:token-refresh connector refused — ${reason}`
+    );
+  }
+
+  if (composed.refreshers.length === 0) {
+    console.log(
+      "social-publishing:token-refresh skipped — no refresher is composed (no connector switched on)"
+    );
+
+    if (composed.refused.length > 0) process.exitCode = 1;
+
+    return;
+  }
+
+  let sql: Bun.SQL;
+
+  try {
+    sql = getSocialTokenDatabaseClient();
+    await assertConnectedAsSocialTokenRole(
+      sql,
+      "social-publishing:token-refresh"
+    );
+  } catch (error) {
+    // tx-swallow-ok: no transaction is open here (pooled `sql`, a start-up check).
+    logScriptFailure("social-publishing:token-refresh REFUSED", error);
+    process.exitCode = 1;
+
+    return;
+  }
+
+  const correlationId = crypto.randomUUID();
+  let lock: AdvisoryLockHandle | null = null;
+
+  try {
+    lock = await acquireAdvisoryLock(sql, TOKEN_REFRESH_LOCK_NAME);
+
+    if (lock === null) {
+      console.log(
+        "social-publishing:token-refresh skipped — another run holds the lock"
+      );
+
+      return;
+    }
+
+    const summary = await runTokenRefreshJob(sql, {
+      refreshers: composed.refreshers,
+      correlationId,
+      windowSeconds: policy.windowSeconds,
+      retrySeconds: policy.retrySeconds,
+      onTenantFailure: (_tenantId, error) =>
+        logScriptFailure(
+          "social-publishing:token-refresh tenant pass FAILED",
+          error
+        )
+    });
+    const t = summary.totals;
+
+    console.log(
+      `social-publishing:token-refresh complete — correlationId=${correlationId} ` +
+        `tenants=${summary.tenants} failedTenants=${summary.failedTenants} ` +
+        `connectors=${composed.refreshers.map((r) => r.provider).join(",")} ` +
+        `windowSeconds=${policy.windowSeconds} retrySeconds=${policy.retrySeconds} ` +
+        `attempted=${t.attempted} refreshed=${t.refreshed} failed=${t.failed} ` +
+        `reauthorisationRequired=${t.reauthorisationRequired} leaseLost=${t.leaseLost} ` +
+        `providersSkipped=${t.providersSkipped} errors=${t.errors}`
+    );
+
+    if (tokenRefreshExitCode(summary, composed.refused.length) !== 0) {
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    // tx-swallow-ok: no transaction is open here (pooled `sql`); every tenant
+    // transaction rolled back as a whole.
+    logScriptFailure("social-publishing:token-refresh FAILED", error);
+    process.exitCode = 1;
+  } finally {
+    try {
+      await lock?.release();
+    } catch {
+      // tx-swallow-ok: no transaction is open here (the lock's own session);
+      // a session advisory lock dies with its session anyway.
+    }
+
+    await sql.close({ timeout: 1 });
+  }
+}
+
+if (import.meta.main) {
+  await main();
+}

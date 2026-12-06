@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:9e315f18d90e70c7e78fba7e95469953819777a5f28e97cf8921a9716b12ed2b -->
+<!-- i18n-source-hash: sha256:f306674299723fa8b5d15905666d8d0908cc953668c71589c5a064b50cf5f10f -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
@@ -150,3 +150,14 @@ Keputusan pemilik 2026-12-01 (dialog pemilik, dicatat orchestrator pada PR #1575
 - **Q8:** Keputusan pemilik 2026-12-01: rekomendasi diterima, (a) I/O provider di `social_publishing/infrastructure`, grant dimiliki `channel_accounts`.
 - **Q9:** Keputusan pemilik 2026-12-01: rekomendasi diterima, 24 jam.
 - **Q10:** Keputusan pemilik 2026-12-01: app review Meta plus verifikasi bisnis adalah **gerbang keras** sebelum #1146 dan #1147 siap produksi.
+
+## Status implementasi (slice S3, Issue #1473)
+
+S1 (role, `sql/478`, `sql/479`) dan S2 (job pertukaran, `sql/482`) sudah merged. **S3** menambah job refresh `social-publishing:token-refresh` dan `sql/670`. Di mana hasil bangun berbeda dari bagian 4 sebagaimana tertulis, dan mengapa:
+
+- **Penukaran adalah satu pernyataan, bukan "sisipkan, pindahkan, hapus".** Dua pernyataan membuat role tidak dapat melihat, sehingga tidak dapat menghapus, token lama setelah penunjuk pindah (barisnya tak lagi terlihat lewat penunjuk itu). Token baru disisipkan, lalu CTE yang dapat menulis memindahkan penunjuk koneksi dan menghapus ciphertext lama (teknik yang dipakai `sql/482` untuk sweep tak-diklaim). `completeRefresh` adalah satu implementasi itu untuk `awcms_app` dan untuk role; `sql/670` membatasi perpindahan penunjuk role pada refresh yang BER-LEASE (lease diambil, dilepas di langkah yang sama, hitungan kegagalan direset, token akses baru, kedaluwarsa baru di depan).
+- **Grant yang tak dapat di-refresh berakhir (`expired`) tetapi akunnya tidak di-degrade.** Role tidak punya tulis akun (butuh definer yang ditinjau, seperti `sql/426`); dispatcher sudah menolak grant yang bukan `active`. Diserahkan ke pemilik, dicatat di README modul sebagai keputusan terbuka.
+- **Batas percobaan menutup jendela refresh.** Bagian 4 menyebut "retry per jam dengan back-off eksponensial yang ada"; batas lima kegagalan yang ada akan mengakhiri setiap grant 60 hari setelah gangguan penyedia satu jam, sehingga `failRefresh` menerima interval retry dan batas jendela dibagi interval (336 untuk 14 hari dan per jam). Kedua nilai tetap dapat dikonfigurasi (Q7, `SOCIAL_TOKEN_REFRESH_WINDOW_DAYS`, `SOCIAL_TOKEN_REFRESH_RETRY_MINUTES`).
+- **Keberhasilan refresh rutin dihitung, tidak diaudit; hanya kegagalan dan grant yang berakhir menulis baris.** Bagian 4 menyebut audit `info` untuk aktivasi dan `warning` untuk kegagalan refresh dan otorisasi ulang paksa; penyedia 1 jam akan menulis satu baris per koneksi per jam.
+- **Metrik:** hanya `provider_call_http_class_total` (Issue #1412) yang dipasang, pada HTTP job refresh. Seri hasil dan hari-ke-kedaluwarsa butuh kosakata metrik tertutup diperluas dan ditinjau, dan peringatan hari ke-7 adalah status operator (S4).
+- **Tidak ada refresher yang didaftarkan.** Token Page Facebook tidak punya refresh; isu konektor mendaftarkan miliknya, masing-masing dengan allow-list scope per penyedia (audit L4), ditegakkan di kedua sisi panggilan (grant di luar daftar tidak diperpanjang; token hasil refresh yang scope-nya berbeda dari himpunan tersimpan dibuang).

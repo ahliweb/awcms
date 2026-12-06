@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:b92f96e3ac350adc2da85dab578fcc604d1319e0f5d3182f5638a33805b6d3a6 -->
+<!-- i18n-source-hash: sha256:b4f59b8a69e59d9c1c2cf577a2ea57b5a8d32a309a44b643b0aa43f8fe0b1f7b -->
 
 # Deploy Coolify
 
@@ -386,6 +386,14 @@ SOCIAL_META_APP_SECRET_NEXT=<nilai rotasi>                                      
 ```
 
 Runner **menolak** (exit non-nol, menyebut berkas atau nama variabel, tidak pernah nilainya) bila berkas hilang atau symlink, modenya membuka akses grup/other (atau ada bit execute), pemiliknya bukan user runner, ada baris cacat atau ber-CR, muncul variabel di luar ketiga di atas (`DATABASE_URL`, `WORKER_DATABASE_URL`, `SETUP_DATABASE_URL` mendapat pesan sendiri), ada variabel berulang, atau `SOCIAL_TOKEN_DATABASE_URL` hilang atau kosong. Nilai ditambahkan ke berkas env sementara 0600 milik runner dan diteruskan ke container job lewat `--env-file`; tidak pernah di-echo, dicatat, atau ditaruh di baris perintah. Job lain tidak membaca direktori itu. Daftarnya ada di `JOB_SECRET_FILE` dalam `scripts/jobs-env-allowlist.ts` (hanya job dedicated-role yang boleh terdaftar); `tests/jobs-runner-secret-file.test.ts` menjalankan runner asli terhadap `docker` palsu. Pasang: `install -d -m 0700 /etc/awcms/job-secrets` dan buat berkas dengan `umask 077`.
+
+**`social-publishing:token-refresh` (ADR-0174 slice S3) punya berkasnya SENDIRI**, `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/social-publishing:token-refresh.env`, dengan aturan yang sama (mode 0600 atau lebih ketat, pemilik runner, bukan symlink, tanpa pengulangan, tanpa login bersama) dan tepat satu variabel:
+
+```
+SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/awcms   # wajib; login yang sama dengan pertukaran
+```
+
+Belum ada secret klien penyedia yang terdaftar: belum ada konektor yang mendaftarkan refresher, dan secret yang kelak dibutuhkan sebuah konektor ditambahkan ke entri `JOB_SECRET_FILE` ini dalam perubahan konektor itu, sehingga job refresh tidak memegang yang tidak ia pakai. Kedua job sengaja berkas terpisah: bocornya satu berkas bukan bocornya secret opsional job lain. Sampai konektor mendaftarkan refresher, job ini no-op, tetapi runner tetap menolaknya tanpa berkas itu, seperti job terdaftar mana pun.
 
 ### Image jobs membawa runner dan kedua berkas env; runner menolak bila berbeda (Issue #1131, L5)
 
