@@ -242,6 +242,29 @@ export const procurementModule = defineModule({
       requiredPermission: "procurement.documents.read"
     }
   ],
+  /**
+   * The two key rings that protect EVERY supplier identifier at rest (ADR-0182,
+   * Issue #1704), separate from profile_identity's pair so one leaked key
+   * bounds to one dataset. Declared where `procurement-identifier-protection.ts`
+   * reads them. Optional as a whole, but an identifier add or reveal without
+   * them answers `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (no plaintext
+   * fallback). Pair rules live in `identifierProtectionKeyProblems`; the secrets
+   * are web-only (central `WEB_ONLY`: no job holds them in release N).
+   */
+  environment: {
+    rules: [
+      {
+        name: "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+        type: "string",
+        secret: true
+      },
+      {
+        name: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+        type: "string",
+        secret: true
+      }
+    ]
+  },
   permissions: [
     {
       activityCode: "suppliers",
@@ -532,8 +555,16 @@ export const procurementModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       // The values are SENSITIVE; the plaintext and its derived lookup key must
-      // never ride out in any export of this table.
-      redactedColumns: ["normalized_value", "value_hash", "masked_value"],
+      // never ride out in any export of this table. `value_encrypted` and
+      // `value_hash_keyed` (ADR-0182, release N) are the ciphertext and keyed
+      // lookup key of the same value: redacted for the same reason.
+      redactedColumns: [
+        "normalized_value",
+        "value_hash",
+        "masked_value",
+        "value_encrypted",
+        "value_hash_keyed"
+      ],
       rationale:
         "A supplier's tax/business registration and payment/contact references, classified sensitive and masked in every response. They belong to the SUPPLIER, reachable only through the supplier row, not through the user who typed them; the tenant must keep them with the purchase documents (financial_tax retention). Only the actor stamp is a subject column."
     }

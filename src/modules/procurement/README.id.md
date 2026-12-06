@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6b1d39e4c412d82d5c2ceaf7408f1fdeb2424dabd114cd7c31c6c71edbfe972f -->
+<!-- i18n-source-hash: sha256:967021feb252beb74ebccf006e4726436e0d0d1deac7e79f66cbd4c172d90375 -->
 
 # `procurement`
 
@@ -46,3 +46,18 @@ persetujuan, laporan, dan rekonsiliasi. Menyunting draf di tempat
 (`documents.update`) tidak ada di layar: batalkan lalu masukkan ulang.
 
 **Ambang persetujuan:** berbasis biaya; hanya mencakup `receive` dan `supplier_return` (keduanya wajib `unitCost` per baris). `requisition` dan `transfer` tidak dibatasi biaya (gerbang berbasis mode/kuantitas adalah tindak lanjut tercatat).
+
+## Pengenal saat disimpan (ADR-0182, Issue #1704, rilis N dari 4)
+
+**Setiap** tipe pengenal pemasok (`tax_id`, `business_id`, `payment_ref`, `contact_ref`, `other`) **dilindungi**, sehingga tabel punya satu bentuk penyimpanan dan reveal ber-audit satu jalur baca (keputusan pemilik 1; lebih luas dari kata NIK/NPWP yang semula dipakai pemilik). Tiap baris membawa `value_encrypted` (amplop `v2` AES-256-GCM) dan `value_hash_keyed` (`keyId:HMAC-SHA256`) di samping mask.
+
+**Rilis N adalah expand + dual-write.** `sql/691` menambah dua kolom nullable, `CHECK` format dan pasangan, serta indeks unik parsial pada `(tenant_id, supplier_id, identifier_type, value_hash_keyed)`. Pengenal baru ditulis ke **kedua** bentuk (`normalized_value` plaintext dan `value_hash` tanpa kunci seperti sebelumnya, ditambah ciphertext dan hash berkunci); daftar menampilkan mask dan reveal **masih membaca kolom lama** (peralihan baca = rilis N+2). Tidak ada backfill, scrub atau kolom yang dihapus di sini: baris dari sebelum rilis ini dilindungi oleh backfill rilis N+1.
+
+- **Dua cincin, tidak pernah satu**, terpisah dari pasangan `profile_identity`: `PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS` dan `PROCUREMENT_IDENTIFIER_HASH_KEYS`, dideklarasikan di `environment.rules` modul sebagai rahasia, divalidasi `config:validate` (berpasangan, masing-masing 32 byte, tidak berbagi kunci dalam pasangan, dengan pasangan dataset lain atau cincin lain mana pun), hanya untuk web (tidak ada job yang menerimanya di rilis N). Kode: `domain/procurement-identifier-protection.ts`, dengan helper bersama `src/lib/security/identifier-protection.ts`.
+- **Pengikatan.** AAD `{ purpose, tenantId, rowId }` dengan `purpose = procurement.supplier_identifier.<type>`; hash berkunci dihitung atas `{ purpose, tenantId }`. Id baris dibuat sebelum insert.
+- **Tanpa cincin, tanpa tambah, tanpa reveal.** Tanpa kedua cincin, tambah **dan** reveal dijawab `503 IDENTIFIER_PROTECTION_UNCONFIGURED`, seragam, diputuskan sebelum pemasok atau pengenal dibaca (tanpa oracle keberadaan) dan tanpa fallback plaintext. Penolakan reveal di rilis N lebih ketat dari yang sebenarnya perlu (ia masih membaca plaintext); itu postur yang dibutuhkan peralihan baca, dan operator yang belum menyediakan cincin akan melihatnya begitu rilis N dideploy (`config:validate` memperingatkan di produksi).
+- **Duplikat lintas dua bentuk hash**, sebagai pengecekan yang dijaga advisory lock (`supplierIdentifierExists`: hash lama **atau** kandidat berkunci mana pun, satu pernyataan) diikuti `INSERT … ON CONFLICT DO NOTHING` tanpa target konflik, sehingga tabrakan pada indeks unik mana pun adalah no-op senyap yang sama. Duplikat tetap berupa pengakuan `201` seragam yang sama, tanpa baris kedua dan tanpa baris audit.
+- **Data subjek.** Pengenal pemasok tetap `exportable: false` dan `retain_under_obligation`; kedua kolom baru masuk `redactedColumns`.
+- **Tidak pernah di log, baris audit, event atau respons**: atribut audit hanya memuat id pengenal, tipe dan klasifikasi.
+
+Tes: `tests/identifier-protection.test.ts` dan `tests/integration/identifier-protection.integration.test.ts`; permukaan HTTP (`procurement-api.integration.test.ts`) berjalan dengan cincin terpasang.

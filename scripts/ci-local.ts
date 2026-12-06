@@ -1222,6 +1222,21 @@ const e2eServerStep: NativeStep = {
       ).toString("base64")}`,
       CRM_LEADS_HASH_KEYS: `h1:${Buffer.from(
         crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      // ADR-0182 (Issue #1704): four DISTINCT identifier-protection keys, also
+      // run-time only. The procurement write spec adds a supplier identifier,
+      // which is refused (503) without them.
+      PROFILE_IDENTIFIER_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROFILE_IDENTIFIER_HASH_KEYS: `h1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROCUREMENT_IDENTIFIER_HASH_KEYS: `h1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
       ).toString("base64")}`
     };
     const bun = Bun.which("bun") ?? process.execPath;

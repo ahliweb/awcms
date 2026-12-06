@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:567b63468424bbcdd2f498b35ed6d4cf4dade84c09d123a09fb61e6f6bd251d1 -->
+<!-- i18n-source-hash: sha256:934bf11eeebe9d240016a516168a65efff289b989111e748db401a93b09b1b33 -->
 
 # Profile Identity
 
@@ -9,7 +9,7 @@ Profil person/organization sebagai identitas kanonik lintas modul.
 ## Schema
 
 - `awcms_profiles` — `profile_type` (person/organization), `status`, `verification_status`, `risk_level`, `merged_into_profile_id`. Soft delete standar.
-- `awcms_profile_identifiers` — identifier bertipe (email/phone/whatsapp/national_id/tax_id/external_code/other), disimpan sebagai `normalized_value` (bukan raw), `value_hash` (SHA-256, untuk dedup & resolve), `masked_value` (untuk ditampilkan). Unique per `(tenant_id, identifier_type, value_hash)` selama belum soft-deleted.
+- `awcms_profile_identifiers` — identifier bertipe (email/phone/whatsapp/national_id/tax_id/external_code/other), disimpan sebagai `normalized_value` (bukan raw), `value_hash` (SHA-256, untuk dedup & resolve), `masked_value` (untuk ditampilkan); ditambah, untuk `national_id`/`tax_id` sejak ADR-0182 rilis N, `value_encrypted` dan `value_hash_keyed` (di bawah). Unique per `(tenant_id, identifier_type, value_hash)` selama belum soft-deleted.
 - `awcms_profile_entity_links` — pemetaan generik profile -> entitas modul lain (`module_key`, `entity_type`, `entity_id`), diisi oleh modul lain (mis. HR/vendor) lewat kode, bukan endpoint publik di sini.
 
 Skema: `sql/003_awcms_central_profile_schema.sql`.
@@ -18,11 +18,26 @@ Skema: `sql/003_awcms_central_profile_schema.sql`.
 
 `maskIdentifierValue` (`domain/identifier.ts`) punya dua bentuk: nilai berbentuk email (ada `@` dengan local part tidak kosong) menyisakan domain + huruf pertama local part (`b***********@example.com`) supaya admin masih bisa membedakan baris di email outbox/suppression list; sisanya (phone/NIK/tax id/...) hanya menyisakan 4 karakter terakhir, dan tidak menyisakan apa pun bila nilainya <= 4 karakter. Cabang email dideteksi dari nilainya sendiri, bukan argumen tipe — modul email memakai fungsi ini untuk alamat yang tidak pernah jadi profile identifier dan tidak punya `IdentifierType` untuk dioper.
 
+### Pengenal nasional dan pajak saat disimpan (ADR-0182, Issue #1704, rilis N dari 4)
+
+`national_id` (NIK) dan `tax_id` (NPWP) **dilindungi**: disimpan sebagai amplop AES-256-GCM (`value_encrypted`, format `v2` dengan id kunci di dalamnya) ditambah hash berkunci (`value_hash_keyed`, `keyId:HMAC-SHA256`) di samping mask. `email`, `phone` dan `whatsapp` tetap seperti semula (ADR-0179 mengurus penerima pengiriman; enqueue WhatsApp membaca nomor telepon polos); `external_code` dan `other` tetap plaintext, risiko sisa yang disebut ADR.
+
+**Apa yang dilakukan rilis N, dan yang tidak.** Rilis ini _expand + dual-write_: migrasi (`sql/690`) menambah dua kolom nullable, `CHECK` bentuk/pasangan/tipe-nya, dan indeks unik parsial pada hash berkunci; tipe terlindungi ditulis ke **kedua** bentuk (plaintext dan `value_hash` lama tanpa kunci seperti sebelumnya, ditambah ciphertext dan hash berkunci). **Pembacaan tetap memakai kolom lama** (peralihan baca = rilis N+2). Tidak ada backfill, scrub, atau kolom yang dihapus: baris yang ditulis sebelum rilis ini tetap seperti semula sampai job backfill rilis N+1.
+
+- **Pengikatan.** Authenticated data ciphertext adalah `{ purpose, tenantId, rowId }` dengan `purpose = profile_identity.identifier.<type>`; ciphertext yang disalin ke baris, tenant atau tipe lain gagal terautentikasi. Id baris dibuat aplikasi sebelum insert. Hash berkunci dihitung atas `{ purpose, tenantId }`, sehingga NIK yang sama di dua tenant, atau sebagai `national_id` dan `tax_id`, menghasilkan hash yang tak berhubungan. `src/lib/security/identifier-protection.ts` adalah satu-satunya helper yang dipakai kedua dataset.
+- **Dua cincin, tidak pernah satu** (ADR-0137 bagian 3): `PROFILE_IDENTIFIER_ENCRYPTION_KEYS` dan `PROFILE_IDENTIFIER_HASH_KEYS` (`keyId:base64`, kunci pertama menulis, semua membaca, masing-masing tepat 32 byte). Keduanya tidak boleh berbagi kunci (diperiksa saat runtime di `domain/identifier-protection.ts` dan oleh `config:validate`, yang juga melarang berbagi dengan pasangan procurement atau cincin lain mana pun). Dipegang `awcms_app` saja; tidak ada job yang menerimanya di rilis N.
+- **Tanpa cincin, tanpa tulis.** Tipe terlindungi tanpa kedua cincin dijawab `503 IDENTIFIER_PROTECTION_UNCONFIGURED`, seragam (badan yang sama untuk setiap profil, tipe dan sebab), diputuskan **sebelum** profil dibaca, **tanpa fallback plaintext**. Tipe lain tidak pernah butuh cincin.
+- **Duplikat lintas dua bentuk hash.** Kedua indeks unik tidak saling melihat bentuk lawannya (baris dari sebelum rilis N hanya punya hash lama; baris yang diberi kunci oleh kunci yang sudah dirotasi tidak cocok dengan kunci baru mana pun), jadi penulis mengambil advisory lock per tenant dan memeriksa hash lama **dan** satu kandidat berkunci per kunci cincin dalam satu pernyataan (`liveProfileIdentifierExists`) sebelum menyisipkan. Duplikat tetap `409 IDENTIFIER_ALREADY_EXISTS`.
+- **Ekspor dan penghapusan.** Kedua kolom baru masuk `redactedColumns` dan `anonymizedColumns` deskriptor subject-data; `CHECK` format menerima sentinel eksekutor `[erased]` / `[erased]:<uuid>` sehingga penghapusan dapat menimpanya. Ekspor subjek di rilis N masih belum membawa nilai polos (proyeksi ekspor adalah rilis berikutnya).
+- **Tidak pernah di log, baris audit, event atau respons.** Atribut audit hanya memuat tipe; setiap respons memuat mask.
+
+Tes: `tests/identifier-protection.test.ts` (murni) dan `tests/integration/identifier-protection.integration.test.ts` (database).
+
 ## Endpoint
 
 - `GET/POST /api/v1/profiles`, `GET/PATCH/DELETE /api/v1/profiles/{id}` — guard `profile_identity.profile_management.{read,create,update,delete}`.
 - `GET /api/v1/profiles/resolve?type=&value=` — resolve profile dari identifier (mis. email/NPWP), guard `read`.
-- `POST /api/v1/profiles/{id}/identifiers` — tempel identifier baru ke profile, guard `create`. `409 IDENTIFIER_ALREADY_EXISTS` bila identifier (tipe + nilai) sudah ada di tenant ini — unique index-nya (`23505`) diterjemahkan jadi `DuplicateIdentifierError` di `application/identifier-directory.ts`, lalu dipetakan ke 409 **di dalam** `withTenant` (kalau lolos ke luar, error itu bukan `PostgresError` sehingga ikut menghitung circuit breaker database).
+- `POST /api/v1/profiles/{id}/identifiers` — tempel identifier baru ke profile, guard `create`. `503 IDENTIFIER_PROTECTION_UNCONFIGURED` untuk `national_id`/`tax_id` pada deployment tanpa cincin kunci (lihat di atas). `409 IDENTIFIER_ALREADY_EXISTS` bila identifier (tipe + nilai) sudah ada di tenant ini — ditemukan oleh pengecekan dua-bentuk di atas atau, sebagai cadangan, unique index-nya (`23505`) diterjemahkan jadi `DuplicateIdentifierError` di `application/identifier-directory.ts`, lalu dipetakan ke 409 **di dalam** `withTenant` (kalau lolos ke luar, error itu bukan `PostgresError` sehingga ikut menghitung circuit breaker database).
 - `POST /api/v1/profiles/{id}/restore` — pasangan `DELETE` di atas, guard `restore`, `Idempotency-Key` wajib ([ADR-0058](../../../docs/adr/0058-unenforced-permissions-disposition.md) §A). Membersihkan `deleted_at`/`deleted_by` dan menstempel `restored_at`/`restored_by`; **`delete_reason` dipertahankan** — alasan penghapusan tetap benar setelah dipulihkan, dan `restored_at` yang menyatakan penghapusan itu tak lagi berlaku. Prasyaratnya ada di `WHERE … deleted_at IS NOT NULL`, bukan pada baca-lalu-tulis: dua restore bersamaan yang sama-sama membaca dulu akan sama-sama lanjut dan menulis dua baris audit untuk satu pemulihan. Profil yang tidak ada dan profil yang tidak terhapus menjawab **404 yang sama** — jawaban yang bisa dibedakan membuat rute ini jadi oracle id profil.
 - `GET /api/v1/profiles/{id}/links` — baca entity link (kosong sampai modul lain menulis lewat kode).
 

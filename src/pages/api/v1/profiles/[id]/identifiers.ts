@@ -14,7 +14,8 @@ import {
 } from "../../../../../modules/identity-access/application/access-guard";
 import {
   addIdentifierToProfile,
-  DuplicateIdentifierError
+  DuplicateIdentifierError,
+  IdentifierProtectionUnconfiguredError
 } from "../../../../../modules/profile-identity/application/identifier-directory";
 import { validateAddIdentifierInput } from "../../../../../modules/profile-identity/domain/identifier-validation";
 
@@ -85,6 +86,13 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // transaction is still valid (Issue #1099); we only translate and return.
       if (error instanceof DuplicateIdentifierError) {
         return fail(409, "IDENTIFIER_ALREADY_EXISTS", error.message);
+      }
+
+      // ADR-0182: a NIK or NPWP is refused, never stored in clear, when the
+      // protection key rings are not configured. Thrown before any statement,
+      // so the transaction is still valid. One uniform body, no ring or type.
+      if (error instanceof IdentifierProtectionUnconfiguredError) {
+        return fail(503, "IDENTIFIER_PROTECTION_UNCONFIGURED", error.message);
       }
 
       throw error;

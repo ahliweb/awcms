@@ -3046,6 +3046,8 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 - **operationId**: `addProfileIdentifier`
 - **Security**: bearerAuth + tenantHeader
 
+`national_id` (NIK) and `tax_id` (NPWP) are PROTECTED at rest (ADR-0182, Issue #1704, release N): stored as AES-256-GCM ciphertext plus a keyed hash beside the mask (and, during the four-release migration, still beside the plaintext and the legacy hash). The response is the MASKED value only, for every type. A protected type needs the `profile_identity` key rings (`PROFILE_IDENTIFIER_ENCRYPTION_KEYS` and `PROFILE_IDENTIFIER_HASH_KEYS`); without them the write is refused with `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (uniform: the same body for every profile, type and cause, answered before the profile is read, with no plaintext fallback). `email`, `phone`, `whatsapp`, `external_code` and `other` need no ring.
+
 **Parameters**
 
 | Name | In   | Required | Type          | Description |
@@ -3056,14 +3058,15 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                                                                    | Schema                                 |
-| ------ | ------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Identifier attached (masked value returned).                                   | object                                 |
-| 400    | Validation error.                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | An identifier of this type with the same value already exists for this tenant. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                             | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Identifier attached (masked value returned).                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | An identifier of this type with the same value already exists for this tenant.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}/links` — List cross-module entity links for a profile (e.g. employee, vendor, customer).
 
@@ -11948,7 +11951,7 @@ Gated by `procurement.suppliers.read`. Tax/business identifiers and payment/cont
 - **operationId**: `procurementSupplierIdentifierAdd`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash and a masked display value; the response carries the MASKED value only. `classification` is derived (`sensitive` for tax/business identifiers, `confidential` otherwise). The add is IDEMPOTENT, so re-adding a value the supplier already holds returns the same `201` uniform acknowledgement (type, label, maskedValue, classification; no id, no timestamp) as a fresh add (and audits nothing), so a caller without `suppliers.reveal` cannot use this operation as a value-equality oracle. Audited with the identifier type and classification, never the value.
+Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash and a masked display value; the response carries the MASKED value only. `classification` is derived (`sensitive` for tax/business identifiers, `confidential` otherwise). The add is IDEMPOTENT, so re-adding a value the supplier already holds returns the same `201` uniform acknowledgement (type, label, maskedValue, classification; no id, no timestamp) as a fresh add (and audits nothing), so a caller without `suppliers.reveal` cannot use this operation as a value-equality oracle. Audited with the identifier type and classification, never the value. EVERY identifier type is PROTECTED at rest (ADR-0182, release N of the four-release migration), stored as AES-256-GCM ciphertext plus a keyed hash beside the mask (and, during the migration, still beside the plaintext and the legacy hash). It needs the procurement key rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS` and `PROCUREMENT_IDENTIFIER_HASH_KEYS`); without them the add is refused with `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (answered before the supplier is read, so the same for every supplier, type and value, with no plaintext fallback).
 
 **Parameters**
 
@@ -11961,14 +11964,15 @@ Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash an
 
 **Responses**
 
-| Status | Description                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Uniform acknowledgement, identical for a fresh and an already-held value. | object                                 |
-| 400    | Validation error.                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | SUPPLIER_DELETED.                                                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                          | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 201    | Uniform acknowledgement, identical for a fresh and an already-held value.                                                            | object                                 |
+| 400    | Validation error.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | SUPPLIER_DELETED.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/procurement/suppliers/{id}/identifiers/{identifierId}` — Remove a supplier identifier or reference
 
@@ -12000,7 +12004,7 @@ Gated by `procurement.suppliers.update`. Audited at warning severity (identifier
 - **operationId**: `procurementSupplierIdentifierReveal`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `suppliers.read` or `.update`. The ONLY operation that returns an identifier value. Writes a warning-severity audit row naming the identifier (never the value) in the same transaction, and the response is `Cache-Control: no-store`. POST so no cache or proxy treats it as a replayable read.
+Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `suppliers.read` or `.update`. The ONLY operation that returns an identifier value. Writes a warning-severity audit row naming the identifier (never the value) in the same transaction, and the response is `Cache-Control: no-store`. POST so no cache or proxy treats it as a replayable read. Without the procurement key rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS`, `PROCUREMENT_IDENTIFIER_HASH_KEYS`) it answers `503 IDENTIFIER_PROTECTION_UNCONFIGURED` before any lookup (ADR-0182, Issue #1704): the same answer for a supplier or identifier that does not exist, and never a plaintext fallback. Release N still reads the value from the legacy column; the read switch to the ciphertext is release N+2.
 
 **Parameters**
 
@@ -12012,13 +12016,14 @@ Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `supplier
 
 **Responses**
 
-| Status | Description                         | Schema                                 |
-| ------ | ----------------------------------- | -------------------------------------- |
-| 200    | The identifier including its value. | object                                 |
-| 400    | Validation error.                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.         | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                      | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The identifier including its value.                                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is disclosed and no reveal is audited. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/procurement/suppliers/{id}/restore` — Restore a soft-deleted supplier
 

@@ -7588,6 +7588,13 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   // oracle for a low-entropy identifier, so treated as credential material.
   "awcms_profile_identifiers.value_hash",
   "awcms_procurement_supplier_identifiers.value_hash",
+  // ADR-0182 (Issue #1704, sql/690 and sql/691): the envelope ciphertext of a
+  // national or tax identifier (or any supplier identifier) and its keyed
+  // lookup hash. Credential material for every role but awcms_app.
+  "awcms_profile_identifiers.value_encrypted",
+  "awcms_profile_identifiers.value_hash_keyed",
+  "awcms_procurement_supplier_identifiers.value_encrypted",
+  "awcms_procurement_supplier_identifiers.value_hash_keyed",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -7621,13 +7628,13 @@ export const WORKER_CREDENTIAL_COLUMN_EXCEPTIONS: Readonly<
 
 /**
  * Column names that look like a credential to a name-based scan. Deliberately
- * WIDE (any `_hash`, ciphertext, encrypted value, verifier, OTP, seed, salt or
- * nonce): a new column of that shape is not assumed harmless, it forces a
+ * WIDE (any `_hash` or `_hash_keyed` (ADR-0182), ciphertext, encrypted value,
+ * verifier, OTP, seed, salt or nonce): a new column of that shape is not assumed harmless, it forces a
  * decision, either `CREDENTIAL_COLUMNS` or `NON_CREDENTIAL_LOOKALIKES` with a
  * reason.
  */
 export const CREDENTIAL_LOOKING_COLUMN_PATTERN =
-  /(password_hash|secret_hash|secret_ciphertext|client_secret|token_hash|code_hash|pin_hash|challenge_hash|auth_secret|secret_ref|recovery_code|_hash$|ciphertext|_encrypted|verifier|otp|seed|salt|nonce)/;
+  /(password_hash|secret_hash|secret_ciphertext|client_secret|token_hash|code_hash|pin_hash|challenge_hash|auth_secret|secret_ref|recovery_code|_hash$|_hash_keyed$|ciphertext|_encrypted|verifier|otp|seed|salt|nonce)/;
 
 /**
  * Columns the pattern above matches that are NOT credentials, each with the
