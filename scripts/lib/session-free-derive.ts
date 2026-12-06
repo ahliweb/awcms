@@ -201,6 +201,16 @@ export function deriveSessionFreeEndpoints(
   const approvals = options.approvals ?? SESSION_FREE_APPROVED_OPERATIONS;
   const fragmentAllowList = options.fragmentAllowList ?? SESSION_FREE_FRAGMENTS;
   const routes = options.routeTemplates ?? [];
+
+  // Fail closed (Issue #1750): a PROVIDED but empty route list means route
+  // discovery found nothing (routes moved, wrong extension or directory); the
+  // own-route and swallow guards below would silently approve everything.
+  // `routeTemplates` left out entirely is the pure-unit path with no route tree.
+  if (options.routeTemplates !== undefined && routes.length === 0) {
+    throw new Error(
+      "route discovery returned no route templates; refusing to derive session-free endpoints (the own-route and swallow guards need the real route tree)."
+    );
+  }
   const entries: SessionFreeDerived[] = [];
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -298,7 +308,7 @@ export function deriveSessionFreeEndpoints(
           (route) => templatesOverlap(pattern, route) && !own.includes(route)
         );
 
-        if (routes.length > 0 && own.length === 0) {
+        if (options.routeTemplates !== undefined && own.length === 0) {
           fail("has no route file of its own.");
           continue;
         }
