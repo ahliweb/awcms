@@ -272,7 +272,7 @@ suite("site_search module (integration, ADR-0040)", () => {
     expect(result.items[0]!.title).toBe("Alpha bright fox");
     // The public URL is path-tenant-scoped (ADR-0009) with a server-resolved
     // tenant_code, not the awcms-micro host-resolved /news/:slug.
-    expect(result.items[0]!.url).toBe("/blog/tenant-a/alpha");
+    expect(result.items[0]!.url).toBe("/en/blog/tenant-a/alpha");
   });
 
   test("a draft body's distinctive word is unreachable through search", async () => {
@@ -423,7 +423,7 @@ suite("site_search module (integration, ADR-0040)", () => {
       })
     );
     expect(aResult.items).toHaveLength(1);
-    expect(aResult.items[0]!.url).toBe("/blog/tenant-a/a");
+    expect(aResult.items[0]!.url).toBe("/en/blog/tenant-a/a");
 
     // RLS also blocks a RAW cross-tenant read of the index table — the query
     // below has no tenant predicate at all.
@@ -1081,7 +1081,7 @@ suite("site_search module (integration, ADR-0040)", () => {
       );
 
       expect(filtered.items.map((i) => i.url)).toEqual([
-        "/blog/tenant-a/anggaran"
+        "/en/blog/tenant-a/anggaran"
       ]);
     });
 
@@ -1101,7 +1101,7 @@ suite("site_search module (integration, ADR-0040)", () => {
       // an OR, this would return two — and a reader narrowing twice would watch
       // the list grow.
       expect(both.items).toHaveLength(1);
-      expect(both.items[0]!.url).toBe("/blog/tenant-a/banjir-1");
+      expect(both.items[0]!.url).toBe("/en/blog/tenant-a/banjir-1");
     });
 
     test("a soft-deleted term disappears from the facet on the next reconcile", async () => {

@@ -180,7 +180,7 @@ suite("public search cross-origin policy (integration)", () => {
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
 
     expect(body.data.items).toHaveLength(1);
-    expect(body.data.items[0]?.url).toBe("/blog/search-a/artikel-a");
+    expect(body.data.items[0]?.url).toBe("/id/blog/search-a/artikel-a");
   });
 
   test("the granted tenant is the ORIGIN's, not the deployment default's", async () => {
@@ -280,6 +280,6 @@ suite("public search cross-origin policy (integration)", () => {
 
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
     expect(body.data.items).toHaveLength(1);
-    expect(body.data.items[0]?.url).toBe("/blog/search-b/artikel-b");
+    expect(body.data.items[0]?.url).toBe("/id/blog/search-b/artikel-b");
   });
 });
