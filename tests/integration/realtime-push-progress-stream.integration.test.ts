@@ -181,20 +181,27 @@ const SECRET_TITLE = "SECRET-TITLE-do-not-stream";
 const SECRET_BODY = "SECRET-BODY-do-not-stream";
 
 /** A device row (an FCM token) and one queued push message to it, with recognisable secrets so a leak is detectable. */
+/**
+ * Either the pooled admin client or a transaction on it, so a helper can run
+ * inside one `begin` and its rows commit together.
+ */
+type SqlRunner = Bun.SQL | Bun.TransactionSQL;
+
 async function pushMessage(
   tenant: string,
   tenantUserId: string,
-  status = "queued"
+  status = "queued",
+  db: SqlRunner = admin()
 ): Promise<string> {
   counter += 1;
-  const sub = (await admin()`
+  const sub = (await db`
     INSERT INTO awcms_push_subscriptions
       (tenant_id, tenant_user_id, transport, endpoint, endpoint_hash, endpoint_masked)
     VALUES (${tenant}, ${tenantUserId}, 'fcm', ${`${SECRET_ENDPOINT}-${counter}`},
             ${`k1:hash-${counter}-${tenant}`}, 'fcm-t****')
     RETURNING id
   `) as { id: string }[];
-  const rows = (await admin()`
+  const rows = (await db`
     INSERT INTO awcms_push_messages
       (tenant_id, category, subscription_id, recipient_tenant_user_id, status,
        title, body, target_path, provider_name, provider_message_id, last_error)
@@ -690,9 +697,13 @@ suite("realtime progress stream: push.delivery.progress (#1597)", () => {
     );
 
     await stream.waitFor((e) => e.event === "progress");
-    for (let i = 0; i < 4; i += 1) {
-      await pushMessage(tenantId, ownerTenantUserId);
-    }
+    // ONE transaction: the wake hint fires per row but is only delivered at
+    // COMMIT, so a tick can never see a partial set and split it across frames.
+    await admin().begin(async (tx) => {
+      for (let i = 0; i < 4; i += 1) {
+        await pushMessage(tenantId, ownerTenantUserId, "queued", tx);
+      }
+    });
 
     const required = await stream.waitFor(
       (e) => e.event === "snapshot-required"
