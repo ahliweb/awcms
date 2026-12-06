@@ -221,7 +221,7 @@ export const METRIC_DEFINITIONS = {
     name: "provider_call_http_class_total",
     type: "counter",
     description:
-      "Count of provider HTTP responses by provider family and a closed status class (Issue #1412): 429 (rate limited), 5xx (provider fault), 4xx (other client error), other. Complements provider_call_total, which only knows success/failure; this is the provider-outage versus our-own-fault signal. Only emitted by call sites that actually see an HTTP status (telegram, cloudflare dns today).",
+      "Count of provider HTTP responses by provider family and a closed status class (Issue #1412): 429 (rate limited), 5xx (provider fault), 4xx (other client error), other. Complements provider_call_total, which only knows success/failure; this is the provider-outage versus our-own-fault signal. Only emitted by call sites that actually see an HTTP status (telegram, cloudflare dns, object storage, SSO/OIDC, turnstile today).",
     allowedLabelKeys: ["provider", "statusClass"],
     approxCardinality:
       "At most ~10 provider families x 4 code-defined status classes (429, 5xx, 4xx, other) = ~40 series bound; 2xx/3xx are deliberately NOT emitted (provider_call_total covers success).",

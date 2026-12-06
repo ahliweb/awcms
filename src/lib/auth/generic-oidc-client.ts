@@ -29,6 +29,7 @@
  * it can never block a legitimate login to a healthy provider.
  */
 import { getProviderCircuitBreaker } from "../database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../observability/provider-http-class";
 import { ssrfSafeFetch } from "./ssrf-guard";
 import {
   resolveSsoDiscoveryTimeoutMs,
@@ -130,6 +131,9 @@ export async function discoverOidcConfiguration(
 
   const response = result.response;
 
+  // Observability only (#1412): tenant-free family literal.
+  recordProviderHttpStatusClass("sso-oidc-discovery", response.status);
+
   if (response.status < 200 || response.status >= 300) {
     breaker.recordFailure(attemptedAt);
     discoveryFailureCache.set(key, now);
@@ -209,6 +213,8 @@ export async function fetchProviderJwks(
   }
 
   const response = result.response;
+
+  recordProviderHttpStatusClass("sso-oidc-jwks", response.status);
 
   if (response.status < 200 || response.status >= 300) {
     breaker.recordFailure(attemptedAt);
@@ -291,6 +297,9 @@ export async function exchangeAuthorizationCode(
   }
 
   const response = result.response;
+
+  recordProviderHttpStatusClass("sso-oidc-token", response.status);
+
   const rawBody = await response.text().catch(() => "");
   let parsed: { id_token?: string } | undefined;
 

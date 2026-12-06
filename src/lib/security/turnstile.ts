@@ -30,6 +30,7 @@
  * database", "sebelum password verification mahal").
  */
 import { getProviderCircuitBreaker } from "../database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../observability/provider-http-class";
 import { log } from "../logging/logger";
 import { isFullOnlineSecurityActive } from "../auth/online-security-config";
 
@@ -322,6 +323,10 @@ export async function verifyTurnstileToken(
       body: formData.toString(),
       signal: controller.signal
     });
+
+    // Observability only (#1412): closed status class, never throws, no
+    // effect on the verdict below.
+    recordProviderHttpStatusClass(PROVIDER_KEY, response.status);
 
     const rawBody = await readCappedText(response, maxBytes);
     let body: SiteverifyResponse | undefined;
