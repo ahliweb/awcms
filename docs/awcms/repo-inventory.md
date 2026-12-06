@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 327   |
+| Migrations                          | 328   |
 | `awcms_*` tables                    | 286   |
 | Tables with `FORCE` RLS             | 265   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1028  |
+| Test files                          | 1029  |
 | Route files                         | 720   |
 | ADR                                 | 362   |
 
@@ -392,6 +392,7 @@
 | 325 | `sql/550_awcms_passkey_s3_prerequisites.sql`                           |
 | 326 | `sql/551_awcms_principal_webauthn_user_handle.sql`                     |
 | 327 | `sql/570_awcms_social_dispatch_telegram_channel.sql`                   |
+| 328 | `sql/580_awcms_end_everywhere_idle_check.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -688,7 +689,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 746        |
+| `(root)`      | 747        |
 | `e2e`         | 34         |
 | `integration` | 246        |
 | `unit`        | 2          |
