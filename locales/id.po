@@ -11049,8 +11049,11 @@ msgstr "Pindahkan ke"
 msgid "Move lead"
 msgstr "Pindahkan prospek"
 
-msgid "Not available yet: there is no list of the people eligible to own a lead. They can assign the lead to themselves."
-msgstr "Belum tersedia: belum ada daftar orang yang berhak memiliki prospek. Mereka dapat menugaskan prospek ke diri sendiri."
+msgid "Loading the people who can own this lead…"
+msgstr "Memuat orang yang dapat memiliki prospek ini…"
+
+msgid "Nobody else is eligible to own this lead."
+msgstr "Tidak ada orang lain yang berhak memiliki prospek ini."
 
 msgid "Stage history"
 msgstr "Riwayat tahap"
