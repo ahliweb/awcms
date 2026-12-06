@@ -1,0 +1,173 @@
+---
+/**
+ * CheckboxChoiceList — a "pick any number of these" control, replacing
+ * `<select multiple>` (Issue #1724).
+ *
+ * A multi-select list box needs Ctrl/Cmd-click to choose a second item, which
+ * most people never discover, and it is poor on touch screens and with a screen
+ * reader. This renders a `<fieldset>` + `<legend>` with one real checkbox per
+ * option instead, so the form still submits the SAME shape: repeated
+ * `name=<value>` entries, read with `FormData.getAll(name)` as an array of ids.
+ * The API does not change.
+ *
+ * ## Contract
+ *
+ * - `options` (flat) or `groups` (each rendered as a nested fieldset with its
+ *   own legend); give exactly one.
+ * - A filter field appears once the list holds more than `searchThreshold`
+ *   options (default 8). It only HIDES rows: a hidden row that is ticked is
+ *   still ticked and still submitted, and the status line says how many rows
+ *   are shown.
+ * - `required` means "at least one" and is enforced by the page script through
+ *   `requireChoice()` (a checkbox group has no native `required`). The message
+ *   is rendered here, already translated, into `data-required-message`.
+ *
+ * ## Behaviour
+ *
+ * The filter and the requirement live in `src/lib/ui/checkbox-choice-list-client.ts`;
+ * a page calls `initChoiceLists()` once from a script that imports it (CSP:
+ * only an imported, bundled script is allowed to run, see `awcms-ui-screen`).
+ * Without the script the list still works: every row is visible and the boxes
+ * submit normally.
+ */
+import { getTranslatorFor } from "../lib/i18n";
+
+export type ChoiceOption = {
+  value: string;
+  label: string;
+  description?: string;
+  /** Extra text the filter should match (not shown). */
+  searchText?: string;
+};
+
+export type ChoiceGroup = { label: string; options: ChoiceOption[] };
+
+type Props = {
+  /** Form field name every checkbox is submitted under. */
+  name: string;
+  /** Unique id prefix for this list (used for the legend and filter ids). */
+  idPrefix: string;
+  legend: string;
+  options?: ChoiceOption[];
+  groups?: ChoiceGroup[];
+  required?: boolean;
+  /** Already-translated message for `requireChoice()` when `required`. */
+  requiredMessage?: string;
+  searchThreshold?: number;
+};
+
+const {
+  name,
+  idPrefix,
+  legend,
+  options,
+  groups,
+  required = false,
+  requiredMessage = "",
+  searchThreshold = 8
+} = Astro.props;
+
+const { t } = getTranslatorFor(Astro.locals.locale);
+
+const groupList: { label: string | null; options: ChoiceOption[] }[] = groups
+  ? groups.map((group: ChoiceGroup) => ({
+      label: group.label,
+      options: group.options
+    }))
+  : [{ label: null, options: options ?? [] }];
+const total = groupList.reduce((sum, group) => sum + group.options.length, 0);
+const searchable = total > searchThreshold;
+
+let counter = 0;
+---
+
+<fieldset
+  class="admin-choice-list"
+  id={`${idPrefix}-list`}
+  data-choice-list
+  data-choice-name={name}
+  data-required-message={required ? requiredMessage : undefined}
+  data-status-template={t("{shown} of {total} shown")}
+>
+  <legend>{legend}</legend>
+
+  {searchable && (
+    <div class="admin-choice-list-search">
+      <input
+        type="search"
+        id={`${idPrefix}-filter`}
+        data-choice-filter
+        autocomplete="off"
+        aria-label={t("Filter the list")}
+        aria-controls={`${idPrefix}-items`}
+      />
+      <p
+        class="admin-choice-list-status"
+        role="status"
+        aria-live="polite"
+        data-choice-status
+      />
+    </div>
+  )}
+
+  <div class="admin-choice-list-items" id={`${idPrefix}-items`}>
+    {groupList.map((group) =>
+      group.label === null ? (
+        group.options.map((option) => {
+          counter += 1;
+          return (
+            <label
+              class="admin-checkbox admin-choice-list-item"
+              data-choice-item
+              data-search={`${option.label} ${option.searchText ?? ""}`.toLowerCase()}
+            >
+              <input
+                type="checkbox"
+                name={name}
+                value={option.value}
+                id={`${idPrefix}-${counter}`}
+              />
+              <span>
+                {option.label}
+                {option.description && (
+                  <span class="admin-choice-list-hint">
+                    {option.description}
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })
+      ) : (
+        <fieldset class="admin-choice-list-group" data-choice-group>
+          <legend>{group.label}</legend>
+          {group.options.map((option) => {
+            counter += 1;
+            return (
+              <label
+                class="admin-checkbox admin-choice-list-item"
+                data-choice-item
+                data-search={`${group.label} ${option.label} ${option.searchText ?? ""}`.toLowerCase()}
+              >
+                <input
+                  type="checkbox"
+                  name={name}
+                  value={option.value}
+                  id={`${idPrefix}-${counter}`}
+                />
+                <span>
+                  {option.label}
+                  {option.description && (
+                    <span class="admin-choice-list-hint">
+                      {option.description}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      )
+    )}
+  </div>
+</fieldset>

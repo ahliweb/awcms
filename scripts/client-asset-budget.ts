@@ -1598,8 +1598,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 424,639 B, so this branch's own raise
  * (+-7,356 B, written against 406,995 B) is stacked on it, giving
  * 417,283 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1724** (multi-selects become checkbox lists): +1,679 B
+ * (417,283 -> 418,962). CI measured the APP surface at 427,572 B against an
+ * effective budget of 426,033 B (central + module allowances), 1,539 B over;
+ * the cost is the shared `CheckboxChoiceList` component (fieldset, one labelled
+ * checkbox per option, a filter box past eight options) and its client
+ * behaviour `src/lib/ui/checkbox-choice-list-client.ts`, used by the
+ * invitations and machine-credentials screens. It is a core admin component,
+ * not a module screen, so the raise lands here rather than on a descriptor's
+ * `clientAssetAllowance`. Margin 140 B, as above.
  */
-export const APP_BUDGET_BYTES = 417_283;
+export const APP_BUDGET_BYTES = 418_962;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

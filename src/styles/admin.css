@@ -1714,6 +1714,76 @@
   flex: 0 0 auto;
 }
 
+/*
+ * Choice list (Issue #1724): a fieldset of checkbox rows that replaces
+ * `<select multiple>`. Rows reuse `.admin-checkbox` (scoped above so they sit
+ * beside their text inside `.admin-form`). The item area scrolls once the list
+ * is long, and every row is still a real checkbox, so the scroll region is
+ * keyboard reachable through its own controls.
+ */
+.admin-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-choice-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.admin-choice-list-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-choice-list-group > legend {
+  padding: 0;
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--color-text-muted);
+}
+
+.admin-choice-list-item {
+  word-break: break-word;
+}
+
+.admin-choice-list-hint {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+}
+
+.admin-choice-list-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.admin-choice-list-status {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+}
+
 .admin-actions {
   display: flex;
   flex-wrap: wrap;
