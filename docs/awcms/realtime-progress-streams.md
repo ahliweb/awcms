@@ -10,7 +10,7 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
 - **Transport:** Server-Sent Events from the existing Bun process
   (`bun ./dist/standalone-entry.mjs`). No second listener, no second port, no
   WebSocket, no Socket.IO, no Node process.
-- **Three admitted topics.** `whatsapp.sender.progress` is first; `inbox.status.progress` and `push.delivery.progress` follow it. ADR-0178: per-message delivery status is one topic per channel, each a projection of that channel's own outbox; email and Telegram follow in their own changes.
+- **Five admitted topics.** `whatsapp.sender.progress` is first; `inbox.status.progress`, `push.delivery.progress`, `telegram.delivery.progress` and `email.delivery.progress` follow it. ADR-0178: per-message delivery status is one topic per channel, each a projection of that channel's own outbox.
 - **Topic `whatsapp.sender.progress`:** — the delivery progress of
   one tenant-owned WhatsApp sender, projected from `awcms_whatsapp_messages`.
   - Stream: `GET /api/v1/whatsapp/senders/{id}/progress/stream`
@@ -80,6 +80,27 @@ Issue [#1171](https://github.com/ahliweb/awcms/issues/1171), decided by
     through a binding), so there is no row filter: every holder sees the
     tenant's whole queue, as `messages.read` already does, and nothing of
     another tenant. A wake-hint fires on INSERT and on a STATUS change only.
+  - No admin screen consumes it yet.
+- **Topic `email.delivery.progress`:** the tenant's email delivery progress,
+  projected from `awcms_email_messages` (Issue #1597, ADR-0178: one topic per
+  channel). Counts per status over messages created in the last seven days, each
+  capped at 10,000 (a counter equal to the cap means "at least"; the cost of a
+  tick is bounded by the cap, not by the queue); per changed message only its id,
+  status and time. Never the recipient address (raw, masked or hashed), subject,
+  template key or variable, sender, business scope, provider name or message id,
+  category, correlation id or error text.
+  - Stream: `GET /api/v1/email/progress/stream`
+  - Snapshot and polling fallback: `GET /api/v1/email/progress`
+  - Permission: `email.progress.read` (seeded by `sql/590`, which also adds the
+    keyset and counting-window indexes and the two wake-hint triggers on
+    `awcms_email_messages`), separate from `email.message.read`
+  - One resource per tenant, no path id. A message may carry a business scope
+    (`sql/346`), but `email.message.read` does not confine rows by it and this
+    topic shows strictly less (counts, id, status, time), so there is no row
+    filter: a holder sees the tenant's whole queue as counts, and nothing of
+    another tenant. Confining rows to a caller's business scopes, as
+    `whatsapp.sender.progress` does, is an open decision (module README). A
+    wake-hint fires on INSERT and on a STATUS change only.
   - No admin screen consumes it yet.
 - **Cross-instance wake-up hint (built, `sql/418`):** see
   [Cross-instance wake-up](#cross-instance-wake-up) below. It shortens the wait
