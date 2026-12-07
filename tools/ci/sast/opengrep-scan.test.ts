@@ -1,5 +1,14 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   assertNoAdditions,
   buildFindings,
@@ -10,13 +19,30 @@ import {
   normalizeLine,
   normalizePath,
   normalizeRuleId,
+  main,
+  normalkanAkhirBaris,
+  masalahJumlahManifest,
   parseArgs,
   parseBaseline,
   tidyBaseline,
   type Baseline,
+  type EngineError,
   type RawResult,
   isRuleFile,
-  RULES_DIRS
+  bangkitkanManifest,
+  masalahSumber,
+  MANIFEST_PATH,
+  muatManifest,
+  parseManifest,
+  renderManifest,
+  verifikasiAturanUpstream,
+  type ManifestAturan,
+  RULES_COMMIT,
+  RULES_DIRS,
+  RULES_UPSTREAM_FILES,
+  RULES_UPSTREAM_JSTS,
+  RULES_UPSTREAM_GHA,
+  punyaWorkflowGithub
 } from "./opengrep-scan.ts";
 
 const raw = (
@@ -215,6 +241,8 @@ describe("parseArgs", () => {
 });
 
 describe("galat mesin", () => {
+  const dalam = { root: "/repo", aturan: "/repo/tools/ci/sast/rules" };
+
   test("hanya galat aturan yang fatal", () => {
     expect(
       fatalEngineErrors([{ type: "PartialParsing" }, { type: "Lexical error" }])
@@ -222,6 +250,578 @@ describe("galat mesin", () => {
     expect(
       fatalEngineErrors([{ type: "InvalidRuleSchemaError" }])
     ).toHaveLength(1);
+  });
+
+  test("galat pemuatan aturan atau pola menggagalkan (bentuk teramati dari OpenGrep v2.1.0)", () => {
+    const bentuk: EngineError[] = [
+      {
+        type: "Rule parse error",
+        level: "error",
+        rule_id: "r.x",
+        message: "Invalid pattern for JavaScript"
+      },
+      { type: "Pattern parse error", level: "error", message: "x" },
+      {
+        type: "InvalidRuleSchemaError",
+        level: "error",
+        rule_id: "r.y",
+        path: "r/bad.yaml"
+      },
+      { type: "Invalid YAML", level: "error", path: "r/bad.yaml" },
+      { type: ["PatternParseError", ["javascript"]], level: "error" }
+    ];
+    for (const e of bentuk)
+      expect(fatalEngineErrors([e], dalam)).toHaveLength(1);
+  });
+
+  test("galat parse berkas sumber tetap catatan", () => {
+    const sumber: EngineError[] = [
+      { type: "Syntax error", level: "warn", path: "src/a.ts", message: "x" },
+      { type: "Lexical error", level: "warn", path: "src/a.js" },
+      { type: "Other syntax error", level: "warn", path: "src/a.py" },
+      {
+        type: ["PartialParsing", [{ path: "src/a.ts" }]],
+        level: "warn",
+        path: "src/a.ts"
+      },
+      {
+        type: "Internal matching error",
+        level: "warn",
+        rule_id: "r.x",
+        path: "src/a.ts"
+      }
+    ];
+    expect(fatalEngineErrors(sumber, dalam)).toHaveLength(0);
+  });
+
+  test("galat dengan path di direktori aturan fatal walau jenisnya tak dikenal", () => {
+    expect(
+      fatalEngineErrors(
+        [
+          {
+            type: "Aneh",
+            level: "warn",
+            path: "tools/ci/sast/rules/lokal/x.yaml"
+          }
+        ],
+        dalam
+      )
+    ).toHaveLength(1);
+    expect(
+      fatalEngineErrors(
+        [
+          {
+            type: "Aneh",
+            level: "warn",
+            path: "/repo/tools/ci/sast/rules/javascript/x.yaml"
+          }
+        ],
+        dalam
+      )
+    ).toHaveLength(1);
+    // direktori bersaudara bernama mirip bukan direktori aturan
+    expect(
+      fatalEngineErrors(
+        [
+          {
+            type: "Syntax error",
+            level: "warn",
+            path: "tools/ci/sast/rules-lain/x.js"
+          }
+        ],
+        dalam
+      )
+    ).toHaveLength(0);
+  });
+
+  test("level error dengan rule_id tanpa path (tingkat aturan) fatal; tanpa rule_id tidak", () => {
+    expect(
+      fatalEngineErrors(
+        [{ type: "Aneh", level: "error", rule_id: "r.x" }],
+        dalam
+      )
+    ).toHaveLength(1);
+    expect(
+      fatalEngineErrors([{ type: "Aneh", level: "error" }], dalam)
+    ).toHaveLength(0);
+  });
+});
+
+describe("manifest aturan upstream: verifikasi isi (gagal tertutup)", () => {
+  const dir: string[] = [];
+  afterAll(() => {
+    for (const d of dir) rmSync(d, { recursive: true, force: true });
+  });
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+  /** Manifest sintetis kecil (tanpa jaringan): 2 JS, 1 TS, 2 GHA, dan LICENSE. */
+  const ISI: Record<string, string> = {
+    "javascript/a/satu.yaml": "rules: [a]\n",
+    "javascript/b/dua.yml": "rules: [b]\n",
+    "typescript/c/tiga.yaml": "rules: [c]\n",
+    "yaml/github-actions/g1.yaml": "rules: [g1]\n",
+    "yaml/github-actions/g2.yaml": "rules: [g2]\n"
+  };
+  const manifest: ManifestAturan = {
+    versi: 1,
+    commit: RULES_COMMIT,
+    license: sha("lisensi\n"),
+    berkas: Object.entries(ISI).map(([path, isi]) => ({
+      path,
+      sha256: sha(isi)
+    }))
+  };
+
+  /** Salinan sintetis sesuai manifest; `ubah` dijalankan setelahnya untuk merusaknya. */
+  function salinan(
+    opsi: {
+      tanpaGha?: boolean;
+      lokal?: boolean;
+      ubah?: (d: string) => void;
+    } = {}
+  ): string {
+    const d = mkdtempSync(join(tmpdir(), "og-manifest-"));
+    dir.push(d);
+    for (const [p, isi] of Object.entries(ISI)) {
+      if (opsi.tanpaGha && p.startsWith("yaml/")) continue;
+      mkdirSync(dirname(join(d, p)), { recursive: true });
+      writeFileSync(join(d, p), isi);
+    }
+    writeFileSync(join(d, "LICENSE"), "lisensi\n");
+    writeFileSync(join(d, "SUMBER.md"), `- Commit: \`${RULES_COMMIT}\`\n`);
+    if (opsi.lokal) {
+      mkdirSync(join(d, "lokal"), { recursive: true });
+      writeFileSync(join(d, "lokal", "larang-eval.yaml"), "rules: [x]\n");
+    }
+    opsi.ubah?.(d);
+    return d;
+  }
+
+  test("salinan yang cocok lolos, dengan atau tanpa workflow", () => {
+    expect(verifikasiAturanUpstream(salinan(), manifest)).toEqual([]);
+    expect(
+      verifikasiAturanUpstream(salinan(), manifest, { punyaWorkflow: false })
+    ).toEqual([]);
+    expect(
+      verifikasiAturanUpstream(salinan(), manifest, { punyaWorkflow: true })
+    ).toEqual([]);
+  });
+
+  test("satu berkas diubah isinya ditolak dan disebut pathnya", () => {
+    const d = salinan({
+      ubah: (x) =>
+        writeFileSync(join(x, "javascript/a/satu.yaml"), "rules: []\n")
+    });
+    const m = verifikasiAturanUpstream(d, manifest);
+    expect(m).toHaveLength(1);
+    expect(m[0]).toContain("berubah: javascript/a/satu.yaml");
+    expect(m[0]).toContain("berubah 1");
+  });
+
+  test("perubahan satu byte pun terdeteksi (aturan dilemahkan diam-diam)", () => {
+    const d = salinan({
+      ubah: (x) =>
+        writeFileSync(join(x, "typescript/c/tiga.yaml"), "rules: [c]\n\n")
+    });
+    expect(verifikasiAturanUpstream(d, manifest).join(" ")).toContain(
+      "berubah: typescript/c/tiga.yaml"
+    );
+  });
+
+  test("satu berkas hilang ditolak", () => {
+    const d = salinan({ ubah: (x) => rmSync(join(x, "javascript/b/dua.yml")) });
+    const m = verifikasiAturanUpstream(d, manifest);
+    expect(m).toHaveLength(1);
+    expect(m[0]).toContain("hilang: javascript/b/dua.yml");
+  });
+
+  test("berkas asing di direktori upstream ditolak, di semua direktori wajib", () => {
+    const d = salinan({
+      ubah: (x) => {
+        writeFileSync(join(x, "javascript/asing.yaml"), "rules: [evil]\n");
+        mkdirSync(join(x, "typescript/baru"), { recursive: true });
+        writeFileSync(join(x, "typescript/baru/lain.yml"), "rules: [evil]\n");
+        writeFileSync(
+          join(x, "yaml/github-actions/palsu.yaml"),
+          "rules: [evil]\n"
+        );
+      }
+    });
+    const m = verifikasiAturanUpstream(d, manifest).join(" ");
+    expect(m).toContain("asing 3");
+    expect(m).toContain("asing: javascript/asing.yaml");
+    expect(m).toContain("asing: typescript/baru/lain.yml");
+    expect(m).toContain("asing: yaml/github-actions/palsu.yaml");
+  });
+
+  test("fixture uji atau berkas non-aturan di direktori upstream juga asing (tidak disalin sinkron)", () => {
+    const d = salinan({
+      ubah: (x) => writeFileSync(join(x, "javascript/a/satu.test.yaml"), "x\n")
+    });
+    expect(verifikasiAturanUpstream(d, manifest).join(" ")).toContain(
+      "asing: javascript/a/satu.test.yaml"
+    );
+  });
+
+  test("symlink di direktori upstream ditolak, baik sebagai pengganti berkas manifest maupun tambahan", () => {
+    const luar = mkdtempSync(join(tmpdir(), "og-luar-"));
+    dir.push(luar);
+    writeFileSync(join(luar, "isi.yaml"), ISI["javascript/a/satu.yaml"]!);
+    const pengganti = salinan({
+      ubah: (x) => {
+        rmSync(join(x, "javascript/a/satu.yaml"));
+        symlinkSync(join(luar, "isi.yaml"), join(x, "javascript/a/satu.yaml"));
+      }
+    });
+    expect(verifikasiAturanUpstream(pengganti, manifest).join(" ")).toContain(
+      "berubah: javascript/a/satu.yaml"
+    );
+    const tambahan = salinan({
+      ubah: (x) =>
+        symlinkSync(join(luar, "isi.yaml"), join(x, "javascript/tautan.yaml"))
+    });
+    expect(verifikasiAturanUpstream(tambahan, manifest).join(" ")).toContain(
+      "asing: javascript/tautan.yaml"
+    );
+  });
+
+  test("berkas di lokal/ diabaikan", () => {
+    expect(
+      verifikasiAturanUpstream(salinan({ lokal: true }), manifest)
+    ).toEqual([]);
+    const d = salinan({
+      lokal: true,
+      ubah: (x) => {
+        writeFileSync(join(x, "lokal", "lain.yaml"), "rules: [y]\n");
+        writeFileSync(join(x, "lokal", "larang-eval.yaml"), "rules: []\n");
+      }
+    });
+    expect(verifikasiAturanUpstream(d, manifest)).toEqual([]);
+  });
+
+  test("LICENSE berubah atau hilang ditolak", () => {
+    expect(
+      verifikasiAturanUpstream(
+        salinan({
+          ubah: (x) => writeFileSync(join(x, "LICENSE"), "lisensi lain\n")
+        }),
+        manifest
+      ).join(" ")
+    ).toContain("LICENSE berubah");
+    expect(
+      verifikasiAturanUpstream(
+        salinan({ ubah: (x) => rmSync(join(x, "LICENSE")) }),
+        manifest
+      ).join(" ")
+    ).toContain("LICENSE tidak ada");
+  });
+
+  test("repo tanpa workflow dan tanpa yaml/github-actions lolos", () => {
+    const d = salinan({ tanpaGha: true });
+    expect(
+      verifikasiAturanUpstream(d, manifest, { punyaWorkflow: false })
+    ).toEqual([]);
+  });
+
+  test("repo dengan workflow tanpa direktori yaml/github-actions ditolak (hilang)", () => {
+    const d = salinan({ tanpaGha: true });
+    const m = verifikasiAturanUpstream(d, manifest, { punyaWorkflow: true });
+    expect(m.join(" ")).toContain("hilang: yaml/github-actions/g1.yaml");
+    expect(m.join(" ")).toContain("hilang 2");
+    // bawaan konservatif: dianggap punya workflow
+    expect(verifikasiAturanUpstream(d, manifest).length).toBeGreaterThan(0);
+  });
+
+  test("direktori yaml/github-actions ada tetapi tidak utuh ditolak walau tanpa workflow", () => {
+    const d = salinan({
+      ubah: (x) => rmSync(join(x, "yaml/github-actions/g2.yaml"))
+    });
+    expect(
+      verifikasiAturanUpstream(d, manifest, { punyaWorkflow: false }).join(" ")
+    ).toContain("hilang: yaml/github-actions/g2.yaml");
+  });
+
+  test("hanya aturan lokal tidak pernah cukup; direktori tidak ada ditolak", () => {
+    const d = mkdtempSync(join(tmpdir(), "og-manifest-"));
+    dir.push(d);
+    mkdirSync(join(d, "lokal"), { recursive: true });
+    writeFileSync(join(d, "lokal", "larang-eval.yaml"), "rules: []\n");
+    const m = verifikasiAturanUpstream(d, manifest, {
+      punyaWorkflow: false
+    }).join(" ");
+    expect(m).toContain("LICENSE tidak ada");
+    expect(m).toContain("hilang 3");
+    expect(
+      verifikasiAturanUpstream(join(tmpdir(), "og-tidak-ada-xyz"), manifest)
+        .length
+    ).toBeGreaterThan(0);
+  });
+
+  test("pesan memuat paling banyak 10 contoh plus jumlah total", () => {
+    const d = salinan({
+      ubah: (x) => {
+        for (let i = 0; i < 25; i++)
+          writeFileSync(join(x, "javascript", `asing${i}.yaml`), "x\n");
+      }
+    });
+    const m = verifikasiAturanUpstream(d, manifest);
+    expect(m).toHaveLength(1);
+    expect(m[0]).toContain("25 berkas aturan upstream tidak sesuai manifest");
+    expect(m[0]!.match(/asing: /g)).toHaveLength(10);
+    expect(m[0]).toContain("dan 15 lainnya");
+  });
+
+  test("SUMBER.md hilang atau commit tidak cocok ditolak", () => {
+    expect(masalahSumber(salinan())).toEqual([]);
+    expect(
+      masalahSumber(
+        salinan({ ubah: (x) => rmSync(join(x, "SUMBER.md")) })
+      ).join(" ")
+    ).toContain("SUMBER.md tidak ada");
+    expect(
+      masalahSumber(
+        salinan({
+          ubah: (x) =>
+            writeFileSync(join(x, "SUMBER.md"), "- Commit: `0000000`\n")
+        })
+      ).join(" ")
+    ).toContain("tidak menyebut commit terpin");
+  });
+
+  test("bangkitkanManifest dan renderManifest menghasilkan manifest yang lolos verifikasi dirinya sendiri", () => {
+    const d = salinan({
+      ubah: (x) => {
+        writeFileSync(join(x, "javascript/a/satu.test.yaml"), "fixture\n");
+        writeFileSync(join(x, "javascript/a/satu.fixed.yaml"), "fixture\n");
+      }
+    });
+    const m = bangkitkanManifest(d, RULES_COMMIT);
+    expect(m.berkas.map((e) => e.path)).toEqual(Object.keys(ISI).sort());
+    expect(m.license).toBe(manifest.license);
+    expect(JSON.parse(renderManifest(m))).toEqual(m);
+    // fixture bukan aturan: tidak masuk manifest, jadi dianggap asing bila ada di salinan
+    expect(verifikasiAturanUpstream(d, m).join(" ")).toContain(
+      "asing: javascript/a/satu.test.yaml"
+    );
+  });
+
+  /** Manifest sintetis utuh (203 JS/TS + 9 GHA) beserta isi berkasnya. */
+  function penuh(jsts = RULES_UPSTREAM_JSTS, gha = RULES_UPSTREAM_GHA) {
+    const isi: Record<string, string> = {};
+    for (let i = 0; i < jsts; i++)
+      isi[`${i % 2 ? "typescript" : "javascript"}/g${i % 7}/r${i}.yaml`] =
+        `rules: [r${i}]\n`;
+    for (let i = 0; i < gha; i++)
+      isi[`yaml/github-actions/w${i}.yaml`] = `rules: [w${i}]\n`;
+    const m = {
+      versi: 1,
+      commit: RULES_COMMIT,
+      license: sha("l"),
+      berkas: Object.entries(isi).map(([path, t]) => ({ path, sha256: sha(t) }))
+    };
+    return { isi, m };
+  }
+  function tulisSalinan(isi: Record<string, string>): string {
+    const d = mkdtempSync(join(tmpdir(), "og-manifest-"));
+    dir.push(d);
+    for (const [p, t] of Object.entries(isi)) {
+      mkdirSync(dirname(join(d, p)), { recursive: true });
+      writeFileSync(join(d, p), t);
+    }
+    writeFileSync(join(d, "LICENSE"), "l");
+    writeFileSync(join(d, "SUMBER.md"), `- Commit: \`${RULES_COMMIT}\`\n`);
+    return d;
+  }
+
+  test("parseManifest menolak bentuk rusak, path berbahaya, dan entri ganda", () => {
+    const { m: sah } = penuh();
+    expect(parseManifest(sah).berkas).toHaveLength(RULES_UPSTREAM_FILES);
+    expect(() => parseManifest(null)).toThrow();
+    expect(() => parseManifest({ ...sah, versi: 2 })).toThrow();
+    expect(() => parseManifest({ ...sah, commit: "abc" })).toThrow();
+    expect(() => parseManifest({ ...sah, license: "x" })).toThrow();
+    const ganti = (e: { path: string; sha256: string }) => ({
+      ...sah,
+      berkas: [e, ...sah.berkas.slice(1)]
+    });
+    expect(() =>
+      parseManifest(ganti({ path: "javascript/x.yaml", sha256: "x" }))
+    ).toThrow(/tidak sah/);
+    expect(() =>
+      parseManifest(ganti({ path: "../x.yaml", sha256: sha("x") }))
+    ).toThrow(/path tidak sah/);
+    expect(() =>
+      parseManifest(
+        ganti({ path: "javascript/../../x.yaml", sha256: sha("x") })
+      )
+    ).toThrow(/path tidak sah/);
+    expect(() =>
+      parseManifest(ganti({ path: "/javascript/x.yaml", sha256: sha("x") }))
+    ).toThrow(/path tidak sah/);
+    expect(() =>
+      parseManifest(ganti({ path: "lokal/x.yaml", sha256: sha("x") }))
+    ).toThrow(/path tidak sah/);
+    expect(() =>
+      parseManifest({ ...sah, berkas: [...sah.berkas, sah.berkas[0]] })
+    ).toThrow(/path ganda/);
+  });
+
+  test("parseManifest menolak manifest parsial: 202 JS/TS atau 8 GHA", () => {
+    expect(() => parseManifest(penuh(RULES_UPSTREAM_JSTS - 1).m)).toThrow(
+      /jumlah entri tidak utuh/
+    );
+    expect(() =>
+      parseManifest(penuh(RULES_UPSTREAM_JSTS, RULES_UPSTREAM_GHA - 1).m)
+    ).toThrow(/jumlah entri tidak utuh/);
+    expect(() => parseManifest(penuh(RULES_UPSTREAM_JSTS + 1).m)).toThrow(
+      /jumlah entri tidak utuh/
+    );
+    expect(() => parseManifest(penuh(RULES_UPSTREAM_JSTS, 0).m)).toThrow(
+      /jumlah entri tidak utuh/
+    );
+    expect(masalahJumlahManifest(penuh().m.berkas)).toBeNull();
+  });
+
+  test("muatManifest menolak berkas hilang, commit beda, dan manifest parsial", () => {
+    const d = mkdtempSync(join(tmpdir(), "og-manifest-"));
+    dir.push(d);
+    const { m } = penuh();
+    expect(() => muatManifest(join(d, "tidak-ada.json"))).toThrow(/tidak ada/);
+    const lain = join(d, "lain.json");
+    writeFileSync(lain, JSON.stringify({ ...m, commit: "0".repeat(40) }));
+    expect(() => muatManifest(lain)).toThrow(/naikkan keduanya bersama/);
+    const parsial = join(d, "parsial.json");
+    writeFileSync(parsial, JSON.stringify(penuh(RULES_UPSTREAM_JSTS - 1).m));
+    expect(() => muatManifest(parsial)).toThrow(/jumlah entri tidak utuh/);
+    const sah = join(d, "sah.json");
+    writeFileSync(sah, JSON.stringify(m));
+    expect(muatManifest(sah).commit).toBe(RULES_COMMIT);
+  });
+
+  test("--manifest parsial dan salinan subset yang sama ditolak dengan kode 2 sebelum mesin jalan", async () => {
+    const { isi, m } = penuh(RULES_UPSTREAM_JSTS - 1);
+    const salin = tulisSalinan(isi);
+    const mf = join(salin, "parsial.manifest.json");
+    writeFileSync(mf, JSON.stringify(m));
+    // salinan subset itu sendiri lolos terhadap manifest parsial (itulah celahnya) ...
+    expect(verifikasiAturanUpstream(salin, m as ManifestAturan)).toEqual([]);
+    // ... tetapi jalur nyata menolaknya
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await main(["--root", salin, "--aturan", salin, "--manifest", mf])
+      ).toBe(2);
+      expect(err.mock.calls.flat().join(" ")).toContain(
+        "jumlah entri tidak utuh"
+      );
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  test("normalkanAkhirBaris: CRLF menjadi LF, \\r tunggal tetap, berkas LF tidak berubah", () => {
+    const b = (t: string) => Buffer.from(t, "latin1");
+    expect(normalkanAkhirBaris(b("a\r\nb\r\n")).toString("latin1")).toBe(
+      "a\nb\n"
+    );
+    expect(normalkanAkhirBaris(b("a\rb\n")).toString("latin1")).toBe("a\rb\n");
+    expect(normalkanAkhirBaris(b("a\r\r\nb")).toString("latin1")).toBe(
+      "a\r\nb"
+    );
+    expect(normalkanAkhirBaris(b("a\nb\n")).toString("latin1")).toBe("a\nb\n");
+    expect(normalkanAkhirBaris(b("")).length).toBe(0);
+  });
+
+  test("salinan berakhir baris CRLF lolos terhadap manifest LF; perubahan isi dan \\r tunggal tetap ditolak", () => {
+    const crlf = salinan({
+      ubah: (x) => {
+        for (const [p, t] of Object.entries(ISI))
+          writeFileSync(join(x, p), t.replace(/\n/g, "\r\n"));
+        writeFileSync(join(x, "LICENSE"), "lisensi\r\n");
+      }
+    });
+    expect(verifikasiAturanUpstream(crlf, manifest)).toEqual([]);
+    const isiLain = salinan({
+      ubah: (x) =>
+        writeFileSync(join(x, "javascript/a/satu.yaml"), "rules: [z]\r\n")
+    });
+    expect(verifikasiAturanUpstream(isiLain, manifest).join(" ")).toContain(
+      "berubah: javascript/a/satu.yaml"
+    );
+    const cr = salinan({
+      ubah: (x) =>
+        writeFileSync(join(x, "javascript/a/satu.yaml"), "rules: [a]\r")
+    });
+    expect(verifikasiAturanUpstream(cr, manifest).join(" ")).toContain(
+      "berubah: javascript/a/satu.yaml"
+    );
+    // bangkitkan dari checkout CRLF menghasilkan hash yang sama dengan checkout LF
+    const m = bangkitkanManifest(crlf, RULES_COMMIT);
+    expect(m.berkas).toEqual(
+      manifest.berkas.map((e) => e).sort((a, b) => (a.path < b.path ? -1 : 1))
+    );
+    expect(m.license).toBe(manifest.license);
+  });
+
+  test("manifest template sungguhan: 212 entri (203 JS/TS + 9 GHA), commit sama dengan RULES_COMMIT", () => {
+    const m = muatManifest();
+    expect(m.commit).toBe(RULES_COMMIT);
+    expect(m.berkas).toHaveLength(RULES_UPSTREAM_FILES);
+    expect(
+      m.berkas.filter((e) => /^(javascript|typescript)\//.test(e.path))
+    ).toHaveLength(RULES_UPSTREAM_JSTS);
+    expect(
+      m.berkas.filter((e) => e.path.startsWith("yaml/github-actions/"))
+    ).toHaveLength(RULES_UPSTREAM_GHA);
+    expect(RULES_UPSTREAM_JSTS + RULES_UPSTREAM_GHA).toBe(RULES_UPSTREAM_FILES);
+    expect(m.berkas.every((e) => isRuleFile(e.path.split("/").pop()!))).toBe(
+      true
+    );
+    expect(m.berkas.map((e) => e.path)).toEqual(
+      [...m.berkas.map((e) => e.path)].sort()
+    );
+  });
+
+  test("manifest sungguhan mencakup berkas .yml di typescript/aws-cdk (5 berkas)", () => {
+    expect(
+      muatManifest().berkas.filter(
+        (e) =>
+          e.path.startsWith("typescript/aws-cdk/") && e.path.endsWith(".yml")
+      )
+    ).toHaveLength(5);
+  });
+});
+
+describe("parseArgs: manifest", () => {
+  test("subperintah manifest, --tulis, dan --manifest", () => {
+    const o = parseArgs(["manifest", "--tulis", "--manifest", "m.json"], "/c");
+    expect(o.command).toBe("manifest");
+    expect(o.tulis).toBe(true);
+    expect(o.manifest).toBe("/c/m.json");
+    const b = parseArgs([], "/c");
+    expect(b.tulis).toBe(false);
+    expect(b.manifest).toBe(MANIFEST_PATH);
+  });
+});
+
+describe("deteksi workflow GitHub Actions", () => {
+  const dir: string[] = [];
+  afterAll(() => {
+    for (const d of dir) rmSync(d, { recursive: true, force: true });
+  });
+
+  test("deteksi workflow GitHub Actions", () => {
+    const r = mkdtempSync(join(tmpdir(), "og-root-"));
+    dir.push(r);
+    expect(punyaWorkflowGithub(r)).toBe(false);
+    mkdirSync(join(r, ".github", "workflows"), { recursive: true });
+    expect(punyaWorkflowGithub(r)).toBe(false);
+    writeFileSync(join(r, ".github", "workflows", "README.md"), "x\n");
+    expect(punyaWorkflowGithub(r)).toBe(false);
+    writeFileSync(
+      join(r, ".github", "workflows", "keamanan.yml"),
+      "on: push\n"
+    );
+    expect(punyaWorkflowGithub(r)).toBe(true);
   });
 });
 
