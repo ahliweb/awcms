@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 347   |
-| `awcms_*` tables                    | 290   |
-| Tables with `FORCE` RLS             | 269   |
+| Migrations                          | 349   |
+| `awcms_*` tables                    | 292   |
+| Tables with `FORCE` RLS             | 271   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1093  |
-| Route files                         | 735   |
+| Test files                          | 1096  |
+| Route files                         | 738   |
 | ADR                                 | 370   |
 
 ### Modules
@@ -410,8 +410,10 @@
 | 343 | `sql/791_awcms_crm_lead_notes_permissions.sql`                         |
 | 344 | `sql/800_awcms_crm_milestones.sql`                                     |
 | 345 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
-| 346 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
-| 347 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 346 | `sql/810_awcms_crm_extensions.sql`                                     |
+| 347 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
+| 348 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 349 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
 
 ### Tables & Row-Level Security
 
@@ -476,6 +478,7 @@
 | `awcms_comments_settings`                      | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_comments_threads`                       | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_contact_link_evidence`                  | `sql/464_awcms_contact_link_evidence_schema.sql`           | yes | yes   |
+| `awcms_crm_extension_fields`                   | `sql/810_awcms_crm_extensions.sql`                         | yes | yes   |
 | `awcms_crm_follow_up_notifications`            | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_follow_up_rule_revisions`           | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_follow_up_rules`                    | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
@@ -486,6 +489,7 @@
 | `awcms_crm_lead_assignments`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_contact_points`                | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_conversions`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
+| `awcms_crm_lead_extensions`                    | `sql/810_awcms_crm_extensions.sql`                         | yes | yes   |
 | `awcms_crm_lead_merges`                        | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_milestones`                    | `sql/800_awcms_crm_milestones.sql`                         | yes | yes   |
 | `awcms_crm_lead_notes`                         | `sql/790_awcms_crm_lead_notes.sql`                         | yes | yes   |
@@ -712,16 +716,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 788        |
+| `(root)`      | 789        |
 | `e2e`         | 35         |
-| `integration` | 268        |
+| `integration` | 270        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 595   |
+| `/api/v1/**`    | 598   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 
