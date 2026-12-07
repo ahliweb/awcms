@@ -22,6 +22,11 @@ import {
   getProviderCircuitBreaker,
   resetProviderCircuitBreakersForTests
 } from "../src/lib/database/circuit-breaker";
+import { createInMemoryMetricsPort } from "../src/lib/observability/in-memory-metrics-port";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../src/lib/observability/metrics-port";
 import { PUSH_CIRCUIT_BREAKER_KEY } from "../src/modules/push-delivery/domain/push-config";
 import { parseVapidConfig } from "../src/modules/push-delivery/domain/vapid-config";
 import {
@@ -558,5 +563,44 @@ describe("half-open: the adapter reserves the single probe per send (Issue #1409
       await provider.send(TARGET, { title: "t", body: "b" })
     ).toMatchObject({ ok: true });
     expect(calls).toBe(2);
+  });
+});
+
+describe("provider_call_http_class_total (Issue #1412)", () => {
+  afterEach(() => resetMetricsPortForTests());
+
+  async function counters(
+    response:
+      { ok: true; status: number; body: string } | { ok: false; reason: string }
+  ): Promise<Record<string, number>> {
+    const port = createInMemoryMetricsPort();
+
+    setMetricsPort(port);
+    await createWebPushProvider({
+      vapid: VAPID,
+      timeoutMs: 5000,
+      http: scriptedHttp(response)
+    }).send(TARGET, { title: "t", body: "b" });
+
+    return Object.fromEntries(
+      Object.entries(port.getSnapshot().counters).filter(([k]) =>
+        k.startsWith("provider_call_http_class_total")
+      )
+    );
+  }
+
+  test.each([
+    [429, "429"],
+    [503, "5xx"],
+    [400, "4xx"]
+  ])("HTTP %d counts class %s under push-delivery", async (status, cls) => {
+    expect(await counters({ ok: true, status, body: "" })).toEqual({
+      [`provider_call_http_class_total{provider=push-delivery,statusClass=${cls}}`]: 1
+    });
+  });
+
+  test("201 and a network failure emit nothing", async () => {
+    expect(await counters({ ok: true, status: 201, body: "" })).toEqual({});
+    expect(await counters({ ok: false, reason: "network" })).toEqual({});
   });
 });

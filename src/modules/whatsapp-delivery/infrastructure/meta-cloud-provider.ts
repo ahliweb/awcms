@@ -12,6 +12,7 @@
  * not as provider ill-health.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { WHATSAPP_CIRCUIT_BREAKER_KEY } from "../domain/whatsapp-config";
 import type {
   WhatsappHealthResult,
@@ -72,9 +73,8 @@ export function createMetaCloudWhatsappProvider(
 ): WhatsappProvider {
   const http = options.http ?? defaultWhatsappHttpClient;
   const now = options.now ?? (() => new Date());
-  const breaker = getProviderCircuitBreaker(
-    options.breakerKey ?? WHATSAPP_CIRCUIT_BREAKER_KEY
-  );
+  const breakerKey = options.breakerKey ?? WHATSAPP_CIRCUIT_BREAKER_KEY;
+  const breaker = getProviderCircuitBreaker(breakerKey);
   const url = `https://graph.facebook.com/${options.apiVersion}/${options.phoneNumberId}/messages`;
 
   return {
@@ -160,6 +160,8 @@ export function createMetaCloudWhatsappProvider(
             failureCode: "network_error"
           };
         }
+
+        recordProviderHttpStatusClass(breakerKey, response.status);
 
         if (response.status >= 200 && response.status < 300) {
           breaker.recordSuccess(attemptedAt);

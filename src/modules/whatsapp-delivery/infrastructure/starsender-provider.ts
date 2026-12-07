@@ -34,6 +34,7 @@
  * `channel_accounts` is operator-attested (`attest-device`).
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { WHATSAPP_CIRCUIT_BREAKER_KEY } from "../domain/whatsapp-config";
 import type {
   WhatsappHealthResult,
@@ -118,6 +119,13 @@ export function createStarsenderWhatsappProvider(
           timeoutMs: options.timeoutMs,
           maxRedirects: 0
         });
+
+        if (response.ok) {
+          recordProviderHttpStatusClass(
+            options.breakerKey ?? WHATSAPP_CIRCUIT_BREAKER_KEY,
+            response.status
+          );
+        }
 
         const result: WhatsappSendResult = response.ok
           ? classifyStarsenderResponse(response.status, response.body)

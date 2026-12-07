@@ -23,6 +23,7 @@
  * `uncertain` and the dispatcher never blindly retries it (ADR-0152 TG10).
  */
 import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import {
   buildBotApiUrl,
   parseBotApiEnvelope,
@@ -36,6 +37,9 @@ export { TELEGRAM_API_HOST } from "../../_shared/telegram-bot-api";
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
 export const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Closed provider-family label of the status-class counter (Issue #1412); a literal, never tenant or token derived. */
+export const TELEGRAM_ENGAGEMENT_PROVIDER_FAMILY = "telegram-engagement";
 
 export type BotApiOutcome =
   | { kind: "ok"; result: unknown }
@@ -76,45 +80,53 @@ function parseEnvelope(
   return error;
 }
 
-export const defaultBotApiTransport: BotApiTransport = async (
-  token,
-  method,
-  body,
-  timeoutMs
-) => {
-  // The token goes into a URL PATH: anything but its exact shape could re-point
-  // the request, so it is refused before a URL exists (the shared builder).
-  const url = buildBotApiUrl(token, method);
+export type BotApiFetcher = typeof ssrfSafeFetch;
 
-  if (url === null) {
-    return { kind: "not_sent", reason: "INVALID_CREDENTIAL_SHAPE" };
-  }
+/** The transport over an injectable fetcher, so a test drives the real status-class wiring without the network. */
+export function createBotApiTransport(fetcher: BotApiFetcher): BotApiTransport {
+  return async (token, method, body, timeoutMs) => {
+    // The token goes into a URL PATH: anything but its exact shape could re-point
+    // the request, so it is refused before a URL exists (the shared builder).
+    const url = buildBotApiUrl(token, method);
 
-  const result = await ssrfSafeFetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    timeoutMs,
-    maxResponseBytes: MAX_RESPONSE_BYTES,
-    maxRedirects: 0
-  });
+    if (url === null) {
+      return { kind: "not_sent", reason: "INVALID_CREDENTIAL_SHAPE" };
+    }
 
-  if (!result.ok) {
-    // `request_failed` covers a timeout and a dropped connection, either of
-    // which can follow a request Telegram already accepted.
-    // A response too large to read was still a response to a sent request.
-    return result.reason === "request_failed" ||
-      result.reason === "response_too_large"
-      ? { kind: "uncertain", reason: "REQUEST_FAILED" }
-      : { kind: "not_sent", reason: "OUTBOUND_REFUSED" };
-  }
+    const result = await fetcher(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      timeoutMs,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      maxRedirects: 0
+    });
 
-  return parseEnvelope(
-    result.response.status,
-    await result.response.text(),
-    token
-  );
-};
+    if (!result.ok) {
+      // `request_failed` covers a timeout and a dropped connection, either of
+      // which can follow a request Telegram already accepted.
+      // A response too large to read was still a response to a sent request.
+      return result.reason === "request_failed" ||
+        result.reason === "response_too_large"
+        ? { kind: "uncertain", reason: "REQUEST_FAILED" }
+        : { kind: "not_sent", reason: "OUTBOUND_REFUSED" };
+    }
+
+    recordProviderHttpStatusClass(
+      TELEGRAM_ENGAGEMENT_PROVIDER_FAMILY,
+      result.response.status
+    );
+
+    return parseEnvelope(
+      result.response.status,
+      await result.response.text(),
+      token
+    );
+  };
+}
+
+export const defaultBotApiTransport: BotApiTransport =
+  createBotApiTransport(ssrfSafeFetch);
 
 /** For tests: builds an outcome exactly as the default transport would. */
 export function parseBotApiResponseForTests(

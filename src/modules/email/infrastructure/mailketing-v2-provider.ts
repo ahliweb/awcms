@@ -31,6 +31,7 @@
  *   per-connection keys are #1160.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
 import type {
   EmailDeliveryResult,
@@ -222,6 +223,11 @@ export function createMailketingV2Provider(
     if (!result.ok) {
       return { ok: false, reason: result.reason };
     }
+
+    recordProviderHttpStatusClass(
+      config.breakerKey ?? PROVIDER_KEY,
+      result.status
+    );
 
     return {
       ok: true,
