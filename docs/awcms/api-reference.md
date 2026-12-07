@@ -17558,7 +17558,7 @@ Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without i
 - **operationId**: `anonymizeCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Erases the display name, every contact point and every free-text reason and note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
+Erases the display name, every contact point, every free-text reason and note and the text of every staff note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
 
 **Parameters**
 
@@ -17753,6 +17753,88 @@ Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VER
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `TRANSITION_NOT_ALLOWED`, `GUARD_NOT_MET`, `CONVERSION_REQUIRED`, `REVERSAL_REQUIRED`. | [`ApiError`](#standard-error-envelope) |
 | 422    | `STAGE_NOT_FOUND`.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                              | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/leads/{id}/notes` — The live staff notes of a lead
+
+- **operationId**: `listCrmLeadNotes`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. The ONE response that carries the free text staff wrote about a prospect: `GET /leads/{id}` and every write answer without it, and no event, audit row or log ever holds it. Newest first, at most `limit` (200) live notes, so there is no cursor; an erased note (deleted by staff, or erased with the lead) is not listed. Requires `crm_leads.notes.read`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Business scope, the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The live notes of the lead.                                                 | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/notes` — Add a staff note to a lead
+
+- **operationId**: `addCrmLeadNote`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. Free text, trimmed, 1 to 2000 characters. The answer carries ids and the time only, never the text, so the stored replay body holds none of it; the audit row carries ids only. `409 LEAD_NOTES_LIMIT_REACHED` once the lead holds 200 live notes. Needs an open lead (`409 LEAD_NOT_OPEN` otherwise) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.notes.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The note was added.                                                                 | object                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `LEAD_NOTES_LIMIT_REACHED`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).         | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/crm-leads/leads/{id}/notes/{noteId}` — Erase a staff note
+
+- **operationId**: `eraseCrmLeadNote`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. The text is removed for good (there is no restore) and a tombstone stays. A note that is unknown, another lead's, or already erased is one `404`. Needs the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). High-risk, audited at warning with ids only. Requires `crm_leads.notes.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `noteId`           | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The note was erased.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`.                                      | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/restore` — Restore a soft-deleted lead
 

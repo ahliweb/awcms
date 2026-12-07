@@ -837,6 +837,16 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/notes/[noteId].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/notes/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/restore.ts",
       "workClass": "interactive",
       "source": "factory"

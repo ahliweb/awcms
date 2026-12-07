@@ -13213,3 +13213,22 @@ msgstr "Libatkan mitra"
 
 msgid "Approve delegated access"
 msgstr "Setujui akses terdelegasi"
+
+msgid "This lead already has the most notes it can hold. Erase one first."
+msgstr "Prospek ini sudah memiliki catatan sebanyak yang dapat ditampung. Hapus salah satu terlebih dahulu."
+
+msgid "Erase this note? Its text is removed for good and cannot be restored."
+msgstr "Hapus catatan ini? Teksnya dihapus untuk selamanya dan tidak dapat dipulihkan."
+
+msgid "Staff notes are internal free text. They are erased for good when the lead is anonymised."
+msgstr "Catatan staf adalah teks bebas internal. Catatan dihapus untuk selamanya saat prospek dianonimkan."
+
+msgid "Add a note"
+msgstr "Tambahkan catatan"
+
+msgid "Erase note"
+msgstr "Hapus catatan"
+
+msgid "{count} note"
+msgid_plural "{count} notes"
+msgstr[0] "{count} catatan"

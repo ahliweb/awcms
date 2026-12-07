@@ -83,6 +83,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
           message: "Lead anonymised (erasure).",
           attributes: {
             erasedContactPoints: result.erasedContactPoints,
+            erasedNotes: result.erasedNotes,
             survivorOfLeadCount: result.survivorOfLeadIds.length
           }
         });
@@ -93,6 +94,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
             id,
             anonymized: true,
             erasedContactPoints: result.erasedContactPoints,
+            erasedNotes: result.erasedNotes,
             survivorOfLeadIds: result.survivorOfLeadIds
           }
         };

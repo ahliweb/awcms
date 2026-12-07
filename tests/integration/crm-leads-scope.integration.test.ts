@@ -90,6 +90,11 @@ import { POST as restoreLead } from "../../src/pages/api/v1/crm-leads/leads/[id]
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 import { POST as addTouch } from "../../src/pages/api/v1/crm-leads/leads/[id]/touches";
 import { POST as moveLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/move";
+import {
+  GET as listNotes,
+  POST as addNote
+} from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/index";
+import { DELETE as eraseNote } from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/[noteId]";
 import { POST as assignLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/assign";
 import { GET as eligibleOwners } from "../../src/pages/api/v1/crm-leads/leads/[id]/eligible-owners";
 import { GET as getCandidates } from "../../src/pages/api/v1/crm-leads/leads/[id]/candidates";
@@ -682,6 +687,50 @@ const idRoutes = (): IdRoute[] => [
         },
         token
       })
+  },
+  {
+    // Issue #1677: the staff notes are three more id-addressed routes of a lead.
+    name: "notes GET",
+    run: (token, id) =>
+      call(listNotes, {
+        path: `${BASE}/leads/${id}/notes`,
+        params: { id },
+        token
+      })
+  },
+  {
+    name: "notes POST",
+    run: (token, id) =>
+      call(addNote, {
+        method: "POST",
+        path: `${BASE}/leads/${id}/notes`,
+        params: { id },
+        body: { body: "a note" },
+        token
+      })
+  },
+  {
+    name: "notes DELETE",
+    // A real note to erase (the owner writes it where the lead exists), so the
+    // only thing that can refuse the call is the lead's business scope.
+    run: async (token, id) => {
+      const made = await call(addNote, {
+        method: "POST",
+        path: `${BASE}/leads/${id}/notes`,
+        params: { id },
+        body: { body: "to erase" },
+        token: world.owner.token
+      });
+      const noteId =
+        made.status === 201 ? made.body.data.noteId : crypto.randomUUID();
+
+      return call(eraseNote, {
+        method: "DELETE",
+        path: `${BASE}/leads/${id}/notes/${noteId}`,
+        params: { id, noteId },
+        token
+      });
+    }
   },
   {
     name: "manual-conversions",

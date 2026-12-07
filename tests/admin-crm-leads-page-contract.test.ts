@@ -61,6 +61,11 @@ describe("the screens gate on keys that really exist", () => {
     expect(literalGuard(detail, "READ_GUARD")).toEqual(G.readLeads);
     expect(literalGuard(detail, "MOVE_GUARD")).toEqual(G.moveLeads);
     expect(literalGuard(detail, "ASSIGN_GUARD")).toEqual(G.assignLeads);
+    // The staff notes section (Issue #1677): each control's guard is the one of
+    // the endpoint behind it.
+    expect(literalGuard(detail, "NOTES_READ_GUARD")).toEqual(G.readNotes);
+    expect(literalGuard(detail, "NOTES_CREATE_GUARD")).toEqual(G.createNotes);
+    expect(literalGuard(detail, "NOTES_DELETE_GUARD")).toEqual(G.deleteNotes);
     expect(literalGuard(settings, "CONFIGURE_GUARD")).toEqual(
       G.configurePipelines
     );
@@ -76,7 +81,8 @@ describe("the screens gate on keys that really exist", () => {
     );
     const seed =
       read("sql/343_awcms_crm_leads_permissions.sql") +
-      read("sql/465_awcms_contact_link_evidence_permissions.sql");
+      read("sql/465_awcms_contact_link_evidence_permissions.sql") +
+      read("sql/791_awcms_crm_lead_notes_permissions.sql");
 
     for (const guard of Object.values(G)) {
       expect(
@@ -94,6 +100,9 @@ describe("the screens gate on keys that really exist", () => {
       [`${base}/leads/[id]/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/leads/[id]/move.ts`, "CRM_LEADS_GUARDS.moveLeads"],
       [`${base}/leads/[id]/assign.ts`, "CRM_LEADS_GUARDS.assignLeads"],
+      [`${base}/leads/[id]/notes/index.ts`, "CRM_LEADS_GUARDS.readNotes"],
+      [`${base}/leads/[id]/notes/index.ts`, "CRM_LEADS_GUARDS.createNotes"],
+      [`${base}/leads/[id]/notes/[noteId].ts`, "CRM_LEADS_GUARDS.deleteNotes"],
       [`${base}/pipelines/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/pipelines/[id]/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/settings.ts`, "CRM_LEADS_GUARDS.configurePipelines"]
@@ -136,6 +145,9 @@ describe("the screens gate on keys that really exist", () => {
   test("a control is shown only when the chokepoint allows its permission", () => {
     expect(detail).toContain("moveGuard: MOVE_GUARD");
     expect(detail).toContain("assignGuard: ASSIGN_GUARD");
+    expect(detail).toContain("read: NOTES_READ_GUARD");
+    expect(detail).toContain("create: NOTES_CREATE_GUARD");
+    expect(detail).toContain("delete: NOTES_DELETE_GUARD");
     expect(list).toContain("configureGuard: CONFIGURE_GUARD");
     expect(loaders).toContain("await can(input.moveGuard)");
     expect(loaders).toContain("await can(input.assignGuard)");

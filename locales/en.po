@@ -13278,3 +13278,23 @@ msgstr ""
 
 msgid "Approve delegated access"
 msgstr ""
+
+msgid "This lead already has the most notes it can hold. Erase one first."
+msgstr ""
+
+msgid "Erase this note? Its text is removed for good and cannot be restored."
+msgstr ""
+
+msgid "Staff notes are internal free text. They are erased for good when the lead is anonymised."
+msgstr ""
+
+msgid "Add a note"
+msgstr ""
+
+msgid "Erase note"
+msgstr ""
+
+msgid "{count} note"
+msgid_plural "{count} notes"
+msgstr[0] ""
+msgstr[1] ""

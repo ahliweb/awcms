@@ -43,6 +43,7 @@ import {
   type LeadHistory,
   type LeadView
 } from "./lead-directory";
+import { listLeadNotes, type LeadNoteView } from "./lead-notes";
 import {
   fetchPipeline,
   listPipelines,
@@ -292,6 +293,15 @@ export type LeadDetailData =
       canEdit: boolean;
       canMerge: boolean;
       canConvert: boolean;
+      /**
+       * The live staff notes (Issue #1677), or `null` when the viewer may not
+       * read them: the text is read only behind `notes.read` AND the lead's
+       * business scope, never as part of the lead.
+       */
+      notes: LeadNoteView[] | null;
+      /** Whether the add-note form and the erase buttons are offered (the endpoints stay the authority). */
+      canAddNote: boolean;
+      canDeleteNote: boolean;
     };
 
 export async function loadLeadDetail(input: {
@@ -306,9 +316,15 @@ export async function loadLeadDetail(input: {
     approve: AccessRequest;
     manual: AccessRequest;
   };
+  /** The three guards of the staff notes section (Issue #1677). */
+  noteGuards?: {
+    read: AccessRequest;
+    create: AccessRequest;
+    delete: AccessRequest;
+  };
   can: CrmLeadsCan;
 }): Promise<LeadDetailData> {
-  const { context, leadId, can, writeGuards } = input;
+  const { context, leadId, can, writeGuards, noteGuards } = input;
   const { tx, tenantId, me } = context;
 
   if (!isCrmLeadsEnabled()) return { enabled: false };
@@ -334,6 +350,14 @@ export async function loadLeadDetail(input: {
   const { currentRevision, ...pipelineView } = pipeline;
   // No screen shows the downstream customer reference; do not hand it over.
   const { externalCustomerRef: _omitted, ...leadView } = lead;
+  // An affordance of the notes section is offered only when the chokepoint
+  // allows its permission AND the endpoint behind it would accept this lead's
+  // scope too (ADR-0181); the text is read only behind `notes.read`.
+  const mayNote = async (guard: AccessRequest): Promise<boolean> =>
+    (await can(guard)) && (await screenLeadVisible(context, guard, leadId));
+  const canReadNotes = noteGuards ? await mayNote(noteGuards.read) : false;
+  const canAddNote = noteGuards ? await mayNote(noteGuards.create) : false;
+  const canDeleteNote = noteGuards ? await mayNote(noteGuards.delete) : false;
 
   return {
     enabled: true,
@@ -365,7 +389,10 @@ export async function loadLeadDetail(input: {
           (await screenLeadVisible(context, writeGuards.approve, leadId))) ||
         ((await can(writeGuards.manual)) &&
           (await screenLeadVisible(context, writeGuards.manual, leadId)))
-      : false
+      : false,
+    notes: canReadNotes ? await listLeadNotes(tx, tenantId, leadId) : null,
+    canAddNote,
+    canDeleteNote
   };
 }
 
