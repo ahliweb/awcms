@@ -23,6 +23,7 @@
  * they are reachable for restore.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -301,27 +302,36 @@ const showActions = canUpdate || canDelete;
                 </td>
                 {showActions && (
                   <td data-label={t("Actions")} class="stacked-block">
-                    <div class="row-actions">
-                      {canUpdate && (
-                        <button
-                          type="button"
-                          class="module-toggle office-save-btn"
-                          data-office-id={office.id}
-                        >
-                          {t("Save")}
-                        </button>
-                      )}
+                    <RowActions
+                      menuId={`office-menu-${office.id}`}
+                      label={t("More actions for {name}", {
+                        name: office.officeCode
+                      })}
+                      menu={canDelete}
+                    >
+                      <Fragment slot="primary">
+                        {canUpdate && (
+                          <button
+                            type="button"
+                            class="btn-secondary admin-row-primary office-save-btn"
+                            data-office-id={office.id}
+                          >
+                            {t("Save")}
+                          </button>
+                        )}
+                      </Fragment>
                       {canDelete && (
                         <button
                           type="button"
-                          class="module-toggle office-delete-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger office-delete-btn"
                           data-office-id={office.id}
                           data-office-code={office.officeCode}
                         >
                           {t("Delete")}
                         </button>
                       )}
-                    </div>
+                    </RowActions>
                   </td>
                 )}
               </tr>
@@ -410,6 +420,9 @@ const showActions = canUpdate || canDelete;
     sendJson
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const createError = messageBox("office-create-error");
 
