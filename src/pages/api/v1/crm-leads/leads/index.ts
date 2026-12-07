@@ -11,7 +11,8 @@ import {
   fetchPipelineScope,
   leadScopeActorFor,
   leadVisible,
-  pipelineVisible
+  pipelineVisible,
+  type LeadScopeGuard
 } from "../../../../../modules/crm-leads/application/lead-scope";
 import {
   auditCrmLeads,
@@ -64,8 +65,7 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
     // leads. Each candidate is decided by the chokepoint and logged. The key
     // that opened the door ALSO decides the caller's scope below (Issue #1820
     // L5): `restore` first, the key the deleted-leads screen uses.
-    let scopeGuard: typeof CRM_LEADS_GUARDS.readLeads =
-      CRM_LEADS_GUARDS.readLeads;
+    let scopeGuard: LeadScopeGuard = CRM_LEADS_GUARDS.readLeads;
 
     if (context.prepared.includeDeleted) {
       const restore = await authorizeInTransaction(
