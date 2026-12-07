@@ -93,6 +93,7 @@ import { listModules } from "../modules";
 import { THEME_INIT_SCRIPT_BODY } from "../lib/security/theme-init-script";
 import { resolveAdminIcon, ADMIN_ICON_PATHS } from "../lib/ui/admin-icons";
 import AdminSidebarGroup from "../components/admin/AdminSidebarGroup.astro";
+import { composeTopbarIndicators } from "../modules/module-management/domain/topbar-indicators";
 import {
   APPLE_TOUCH_ICON_PATH,
   WEB_APP_MANIFEST_PATH,
@@ -311,6 +312,19 @@ const navSections = applySidebarTypeOverrides(
 );
 
 /**
+ * Issue #1782 — the topbar indicators modules declared, for THIS viewer only.
+ *
+ * Drawn for a holder of the indicator's `requiredPermission` and for modules the
+ * tenant has not switched off; an empty permission set draws nothing. That is
+ * visibility, not authorization: the count endpoint behind `countPath`
+ * authorizes its own caller, and the poller stops on 401/403/404.
+ */
+const topbarIndicators = composeTopbarIndicators(listModules(), {
+  grantedPermissionKeys: ssr.permissions,
+  tenantDisabledModuleKeys: disabledModuleKeys
+});
+
+/**
  * ADR-0120 — the breadcrumb's middle segment, derived rather than declared.
  *
  * `composeSidebarSections` already knows which section the current path sits
@@ -518,6 +532,36 @@ const accountInitials =
         <div class="admin-topbar-spacer"></div>
 
         <div class="admin-topbar-right">
+          {topbarIndicators.map((indicator) => (
+            <a
+              class="admin-topbar-indicator"
+              href={indicator.href}
+              aria-label={t(indicator.label)}
+              data-topbar-indicator={indicator.id}
+              data-count-path={indicator.countPath}
+              data-label={t(indicator.label)}
+            >
+              <svg
+                class="admin-topbar-indicator-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d={resolveAdminIcon(indicator.icon)} />
+              </svg>
+              <span
+                class="admin-topbar-indicator-count"
+                data-topbar-indicator-count
+                aria-hidden="true"
+                hidden
+              />
+            </a>
+          ))}
           <TenantBadge tenantName={tenantName} ariaLabel={t("Active tenant")} />
           <SyncIndicator
             active={syncActive}
@@ -930,9 +974,13 @@ const accountInitials =
       import { initAdminCommandPalette } from "../lib/ui/admin-command-palette";
       // Issue #1780 (amends ADR-0120). Same cross-chunk reasoning as above.
       import { initAdminSidebarTools } from "../lib/ui/admin-sidebar-tools";
+      // Issue #1782. The one generic poller behind the declared topbar
+      // indicators; a no-op when the page drew none.
+      import { initAdminTopbarIndicators } from "../lib/ui/admin-topbar-indicators";
 
       initAdminCommandPalette();
       initAdminSidebarTools();
+      initAdminTopbarIndicators();
 
       const logoutButton = document.getElementById(
         "admin-logout"

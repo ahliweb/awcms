@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:add3b07938b6f13311bdcc85b54eb4b915928357821bd2496e07c934dae02ba3 -->
+<!-- i18n-source-hash: sha256:43271dcb61f781cb5271f15a75444c60a249db9e318d9f1d2344ef0d19e37920 -->
 
 # Module Management
 
@@ -187,6 +187,7 @@ appMay, reason }]` untuk tabel tenant-scoped (FORCE RLS) miliknya yang hak
 
 - **Seksi sidebar** (`ModuleNavigationEntry.sectionLabelKey` / `sectionLabel` / `sectionScope`, kontrak `4.20.0`, Issue #1779) — modul menamai lipatan berlabel tempat tiap entri berada; entri satu modul yang menyebut satu seksi dirender sebagai satu lipatan, dan `sectionScope: "shared"` menghimpun entri beberapa modul pada satu tipe menu menjadi satu. Hanya presentasi (izin, rute, guard tidak berubah); `tests/sidebar-sections.test.ts` membuktikan path yang terlihat identik sebelum dan sesudah pengelompokan.
 - **Menu platform ("Sistem")** (Issue #1781) — `tenant_admin`, `tenant_domain`, `idn_admin_regions`, `identity_access`, `profile_identity`, `logging`, `domain_event_runtime`, `reporting`, `data_lifecycle`, `form_drafts`, `module_management`, `sync_storage`, `workflow` dan `email` mendeklarasikan entrinya ke enam seksi bersama yang tetap (`_shared/platform-sidebar-sections.ts`: Tenant & organisasi, Pengguna & akses, Log & audit, Data & privasi, Modul, menu & sinkronisasi, Email) dan berada di tipe menu `system`; shell menempatkan keenamnya tepat setelah Dasbor sistem / Akun saya. `tests/sidebar-system-sections.test.ts` mengunci judul, urutan, penempatan tiap path, dan bahwa pengelompokan tidak mengubah path yang terlihat untuk setiap himpunan izin.
+- **Indikator topbar** (`ModuleDescriptor.topbarIndicators`, kontrak `4.21.0`, Issue #1782) — modul mendeklarasikan ikon topbar berhitungan (`key`, `labelKey`/`label`, `icon`, `href`, `countPath`, `requiredPermission`, `order`); shell menggambarnya hanya untuk pemegang izin dan satu poller generik membaca `data.count` dari `countPath`. Visibilitas, bukan otorisasi: endpoint hitungan wajib mengotorisasi sendiri pemanggilnya (default-deny). `domain/topbar-indicators.ts` memuat aturan bentuk (dijalankan `modules:compose:check` sebagai `invalid_topbar_indicator`) dan komposernya. Belum ada modul base yang mendeklarasikannya.
 - **Preset modul** (`domain/module-presets.ts`, `application/module-presets.ts`)
   — profil bernama (`minimal`, `website`, `news_portal`, `back_office`) yang
   sebuah tenant bisa dibawa KE sana dalam satu aksi. Sebuah preset MENGAKTIFKAN

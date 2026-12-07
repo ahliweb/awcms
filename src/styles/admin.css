@@ -361,6 +361,51 @@
   min-width: 0;
 }
 
+/* Issue #1782 — a module-declared topbar indicator: an icon link with a count
+   badge. The count is also in the link's accessible name (`label: n`), so the
+   badge is decoration (`aria-hidden`) and the state is never colour-only. */
+.admin-topbar-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.admin-topbar-indicator:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+
+.admin-topbar-indicator-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.admin-topbar-indicator-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  border: 1px solid var(--color-danger-on-soft);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .admin-user-menu {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:f1b9c7931b944fe936609a62c775ff9551e1b6310fe170c41ad7b97bb01e9547 -->
+<!-- i18n-source-hash: sha256:36dae8878283b4eaf222574829bb90a8945ad655dfaaf840ba2679078b6e62f3 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -331,9 +331,11 @@ dapat dilipat, dan seksi sidebar yang dideklarasikan deskriptor
 dan menu System tampil dalam enam seksi tetap yang dideklarasikan modul platform
 ([#1781](https://github.com/ahliweb/awcms/issues/1781), di bawah), dengan alat
 sidebar (saring menu, tampilkan semua, ciutkan semua, lipatan tertutup diingat,
-[#1780](https://github.com/ahliweb/awcms/issues/1780), di bawah)
-(lihat _Admin shell_ di bawah). **Target:** slot indikator topbar
-([#1782](https://github.com/ahliweb/awcms/issues/1782)).
+[#1780](https://github.com/ahliweb/awcms/issues/1780), di bawah), dan slot
+indikator topbar yang dideklarasikan deskriptor modul (`topbarIndicators`,
+kontrak modul `4.21.0`, [#1782](https://github.com/ahliweb/awcms/issues/1782),
+di bawah) (lihat _Admin shell_ di bawah). Belum ada modul yang mendeklarasikan
+indikator.
 
 ### Seksi sidebar yang dideklarasikan modul (Issue #1779)
 
@@ -344,6 +346,12 @@ Pengelompokan hanya presentasi. Ia tidak mengubah `requiredPermission`, rute, gu
 **Menu platform ("Sistem") (Issue #1781).** Profil owner/platform adalah menu Sistem, tampil dalam enam seksi tetap di setiap deployment: **Tenant & organisasi**, **Pengguna & akses**, **Log & audit**, **Data & privasi**, **Modul, menu & sinkronisasi** dan **Email**, dalam urutan itu, dengan **Dasbor sistem** dan **Akun saya** di atasnya. Modul platform mendeklarasikan sendiri entrinya ke seksi-seksi ini (`sectionLabelKey` dari `src/modules/_shared/platform-sidebar-sections.ts` dengan `sectionScope: "shared"`), sehingga tidak ada deployment yang perlu peta path-ke-seksi; modul platform berada di tipe menu `system`, dan keenam seksi berperingkat tepat setelah grup inti, tetap alih-alih diturunkan dari `order` tiap entri. Label unik pada satu rail, jadi entri platform yang akan sama labelnya dengan entri produk diberi kualifikasi: "System dashboard" (entri `/admin`) dan "Subject requests (platform)".
 
 **Alat sidebar dan lipatan yang diingat (Issue #1780, mengamandemen ADR-0120).** Di atas rail, dengan skrip: penyaring menu, "Tampilkan semua" dan "Tutup semua"; setiap seksi adalah lipatan. Penyaring membuka setiap lipatan yang memuat kecocokan dan memberi tahu bila tidak ada yang cocok; ia hanya menyembunyikan tautan yang sudah dirender untuk penampil, jadi tak pernah menampilkan lebih dari menu. Lipatan yang **ditutup** pengguna diingat per browser di `localStorage` (kunci `awcms:admin-sidebar:closed:v1`, hanya kunci tertutup, tak pernah dikirim ke server, tanpa data pribadi); lipatan yang memuat halaman aktif selalu terbuka, dan selama penyaring berisi teks tidak ada yang disimpan. Alat dikirim `hidden` dan setiap akses storage dijaga, jadi tanpa skrip atau storage menu tetap menu `<details>` terbuka-semua. Lipatan seksi dan tipe membawa `data-sidebar-key`.
+
+### Indikator topbar yang dideklarasikan modul (Issue #1782)
+
+Modul dapat menaruh ikon berhitungan di topbar dengan mendeklarasikan `topbarIndicators` pada deskriptornya (kontrak modul `4.21.0`): `key`, `labelKey` (+ `label`, teks Inggris), `icon`, `href` (path admin), `countPath` (path GET `/api/v1/...` satu-origin tanpa query string), `requiredPermission` (izin yang dideklarasikan modul) dan `order` opsional. Shell menggambar tautan ikon berlencana hitungan untuk setiap indikator yang izinnya dipegang penampil (himpunan izin kosong tidak menggambar apa pun), dan SATU poller generik (`src/lib/ui/admin-topbar-indicators.ts`) menanyakan satu angka ke tiap `countPath`: sekali semenit, tidak pernah saat tab tersembunyi, satu penyegaran saat tab terlihat lagi, back-off eksponensial setelah kegagalan, dan berhenti untuk indikator yang endpoint-nya menjawab 401/403/404.
+
+Ikon yang tergambar adalah visibilitas, bukan otorisasi. Endpoint `countPath` WAJIB mengotorisasi sendiri pemanggilnya (default-deny, konteks tenant, `authorizeInTransaction`) dan menjawab persis `{ "success": true, "data": { "count": <bilangan bulat tak-negatif> } }`; poller tidak membaca yang lain dan mengabaikan body yang bukan hitungan bersih. Nama aksesibel tautan adalah `label` pada nol dan `label: n` selain itu, sehingga status tidak pernah hanya warna; lencana tidak menampilkan apa pun pada nol dan `99+` di atas 99. `modules:compose:check` menolak deklarasi yang salah (`invalid_topbar_indicator`), dan `tests/topbar-indicators.test.ts` mengunci aturannya. Belum ada modul base yang mendeklarasikan indikator; slot dikirim sebagai kontrak, poller, dan tes.
 
 ### Enam templat halaman
 

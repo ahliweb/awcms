@@ -358,6 +358,49 @@ export type ModuleNavigationEntry = {
   sectionScope?: "shared";
 };
 
+/**
+ * A small indicator a module draws in the admin TOPBAR (`4.21.0`, Issue #1782):
+ * an icon that links to a screen and carries a count — unread messages, items
+ * waiting for review.
+ *
+ * Declared data, not shell code: the shell draws every indicator the viewer may
+ * see and runs ONE generic poller (`src/lib/ui/admin-topbar-indicators.ts`) for
+ * all of them, so a module adds a count without touching `AdminLayout.astro`.
+ *
+ * **Visibility is not authorization.** `requiredPermission` decides only
+ * whether the icon is DRAWN for this viewer; it is required (an indicator with
+ * no permission would be drawn for everyone, so the contract has no such shape)
+ * and must be a permission this module declares. The thing that matters is the
+ * endpoint: `countPath` MUST authorize its own caller (default-deny, tenant
+ * context, `authorizeInTransaction`) and answer
+ * `{ success: true, data: { count: <non-negative integer> } }` and nothing
+ * else. The shell never trusts the drawn icon as a gate, and the poller stops
+ * for an indicator whose endpoint answers 401/403/404.
+ *
+ * Shape rules are enforced by `modules:compose:check`
+ * (`module-management/domain/topbar-indicators.ts`): same-origin paths only
+ * (`href` under `/admin`, `countPath` under `/api/v1/`), no scheme, no
+ * traversal, no query string.
+ */
+export type ModuleTopbarIndicator = {
+  /** Lower snake case, unique across the registry (it is the DOM identity). */
+  key: string;
+  /** Catalogue key of the accessible label, like `ModuleNavigationEntry.labelKey`. */
+  labelKey: string;
+  /** The ENGLISH text of `labelKey` (also its gettext msgid); the central sidebar table wins when it has the key. */
+  label?: string;
+  /** A glyph `ADMIN_ICON_PATHS` has; an unknown name draws a neutral dot. Defaults to `bell`. */
+  icon?: string;
+  /** Where the indicator links: an admin screen path. */
+  href: string;
+  /** The same-origin API path that returns the number. GET only, no query string. */
+  countPath: string;
+  /** A permission of the declaring module; the icon is drawn only for a holder. */
+  requiredPermission: string;
+  /** Position among the indicators (ascending); ties by module then key. */
+  order?: number;
+};
+
 export type ModuleSettingsContract = {
   schemaVersion?: number;
   defaults?: Record<string, unknown>;
@@ -572,6 +615,8 @@ export type ModuleDescriptor = {
   isCore?: boolean;
   permissions?: ModulePermissionDescriptor[];
   navigation?: ModuleNavigationEntry[];
+  /** Topbar indicators this module draws (`4.21.0`, Issue #1782). See `ModuleTopbarIndicator`. */
+  topbarIndicators?: ModuleTopbarIndicator[];
   /**
    * Permissions of this module with no admin screen yet (`4.13.0`, Issue #1463).
    * Read by `admin:screen-coverage:check` together with the central
@@ -1796,6 +1841,13 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.21.0` (Issue #1782) — added the optional `ModuleDescriptor.topbarIndicators`
+ * (`ModuleTopbarIndicator`: `key`, `labelKey`, `label`, `icon`, `href`,
+ * `countPath`, `requiredPermission`, `order`), so a module declares a topbar
+ * count and the shell draws it for a permitted viewer through one generic
+ * poller. MINOR: purely additive; omitting it means "no indicator", which every
+ * existing descriptor meant. No base module declares one yet.
+ *
  * `4.20.0` (Issue #1779) — added the optional `ModuleNavigationEntry.sectionLabelKey`,
  * `sectionLabel` and `sectionScope`, so a module declares the labelled sidebar
  * sub-group of each entry and the shell renders one fold per section. MINOR:
@@ -1895,7 +1947,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.20.0";
+export const MODULE_CONTRACT_VERSION = "4.21.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
