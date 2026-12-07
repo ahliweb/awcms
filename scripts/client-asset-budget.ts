@@ -1683,8 +1683,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * stacked on the #1726 raise, 429,655 -> 430,228. Estimated, not re-measured
  * on the rebased tree (the local build is over the 60 s CI limit); CI
  * re-measures the combined bundle.
+ *
+ * **Raised for Issue #1780** (sidebar tools: filter, show all, collapse all,
+ * remembered closed folds): +3,661 B, stacked on the #1779 raise
+ * (430,228 -> 433,889). The cost is the one browser module
+ * `src/lib/ui/admin-sidebar-tools.ts` (loaded by the layout's existing script,
+ * so no new request) plus the `.admin-sidebar-tools*` rules in the shared
+ * stylesheet; the branch measured 3,521 B over its effective budget, plus the
+ * usual 140 B margin. The delta was measured against the pre-rebase base, so
+ * on the stacked tree this is an estimate and CI re-measures the combined
+ * bundle.
  */
-export const APP_BUDGET_BYTES = 430_228;
+export const APP_BUDGET_BYTES = 433_889;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
@@ -1774,6 +1784,11 @@ export const PER_FILE_BUDGET_BYTES = 27_000;
  * `.admin-sidebar-subgroup*` rules add about 0.6 KB to the shared stylesheet,
  * and the 64,000 B ceiling above still leaves about 5.8 KB over the 58,177 B
  * measured for #1726. Estimate; CI measures the rebased tree.
+ *
+ * **Issue #1780 (sidebar tools rules) needs no raise either**: the branch
+ * measured 783 B over its own previous ceiling, and #1779 plus #1780 together
+ * add about 1.5 KB, so the stacked stylesheet is about 59.7 KB, under the
+ * 64,000 B ceiling. Estimate; CI measures the rebased tree.
  */
 export const PER_FILE_CSS_BUDGET_BYTES = 64_000;
 

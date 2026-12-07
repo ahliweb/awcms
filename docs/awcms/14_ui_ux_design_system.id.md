@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:3de8d3f4ad54a9f04aa79fcba2bbf0c19c9432b4fc79212ea48d9a0aa6038666 -->
+<!-- i18n-source-hash: sha256:f1b9c7931b944fe936609a62c775ff9551e1b6310fe170c41ad7b97bb01e9547 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -329,10 +329,10 @@ dapat dilipat, dan seksi sidebar yang dideklarasikan deskriptor
 (`sectionLabelKey`, `sectionLabel`, `sectionScope`, kontrak modul `4.20.0`,
 [#1779](https://github.com/ahliweb/awcms/issues/1779), di bawah) sudah ada,
 dan menu System tampil dalam enam seksi tetap yang dideklarasikan modul platform
-([#1781](https://github.com/ahliweb/awcms/issues/1781), di bawah)
-(lihat _Admin shell_ di bawah). **Target:** alat
-sidebar (saring menu, tampilkan semua, ciutkan semua, lipatan diingat,
-[#1780](https://github.com/ahliweb/awcms/issues/1780)); slot indikator topbar
+([#1781](https://github.com/ahliweb/awcms/issues/1781), di bawah), dengan alat
+sidebar (saring menu, tampilkan semua, ciutkan semua, lipatan tertutup diingat,
+[#1780](https://github.com/ahliweb/awcms/issues/1780), di bawah)
+(lihat _Admin shell_ di bawah). **Target:** slot indikator topbar
 ([#1782](https://github.com/ahliweb/awcms/issues/1782)).
 
 ### Seksi sidebar yang dideklarasikan modul (Issue #1779)
@@ -342,6 +342,8 @@ Modul mengelompokkan entri sidebar-nya ke dalam lipatan berlabel dengan mendekla
 Pengelompokan hanya presentasi. Ia tidak mengubah `requiredPermission`, rute, guard, atau filter modul-tenant, dan `tests/sidebar-sections.test.ts` membuktikan, untuk sebaran himpunan izin, bahwa himpunan path yang terlihat identik sebelum dan sesudah pengelompokan. Lipatan yang semua entrinya tersaring dibuang, tidak pernah tampil sebagai judul kosong.
 
 **Menu platform ("Sistem") (Issue #1781).** Profil owner/platform adalah menu Sistem, tampil dalam enam seksi tetap di setiap deployment: **Tenant & organisasi**, **Pengguna & akses**, **Log & audit**, **Data & privasi**, **Modul, menu & sinkronisasi** dan **Email**, dalam urutan itu, dengan **Dasbor sistem** dan **Akun saya** di atasnya. Modul platform mendeklarasikan sendiri entrinya ke seksi-seksi ini (`sectionLabelKey` dari `src/modules/_shared/platform-sidebar-sections.ts` dengan `sectionScope: "shared"`), sehingga tidak ada deployment yang perlu peta path-ke-seksi; modul platform berada di tipe menu `system`, dan keenam seksi berperingkat tepat setelah grup inti, tetap alih-alih diturunkan dari `order` tiap entri. Label unik pada satu rail, jadi entri platform yang akan sama labelnya dengan entri produk diberi kualifikasi: "System dashboard" (entri `/admin`) dan "Subject requests (platform)".
+
+**Alat sidebar dan lipatan yang diingat (Issue #1780, mengamandemen ADR-0120).** Di atas rail, dengan skrip: penyaring menu, "Tampilkan semua" dan "Tutup semua"; setiap seksi adalah lipatan. Penyaring membuka setiap lipatan yang memuat kecocokan dan memberi tahu bila tidak ada yang cocok; ia hanya menyembunyikan tautan yang sudah dirender untuk penampil, jadi tak pernah menampilkan lebih dari menu. Lipatan yang **ditutup** pengguna diingat per browser di `localStorage` (kunci `awcms:admin-sidebar:closed:v1`, hanya kunci tertutup, tak pernah dikirim ke server, tanpa data pribadi); lipatan yang memuat halaman aktif selalu terbuka, dan selama penyaring berisi teks tidak ada yang disimpan. Alat dikirim `hidden` dan setiap akses storage dijaga, jadi tanpa skrip atau storage menu tetap menu `<details>` terbuka-semua. Lipatan seksi dan tipe membawa `data-sidebar-key`.
 
 ### Enam templat halaman
 
@@ -423,7 +425,6 @@ belum benar di semua layar:**
 | 5 petunjuk melekat pada isian  | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                |
 | 6 pencarian dan paging         | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, daftar System) |
 | 8 aksi baris                   | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                |
-| Alat menu                      | [#1780](https://github.com/ahliweb/awcms/issues/1780)                     |
 
 Aturan 9, 10, 11, dan 13 hari ini ditegakkan layar demi layar lewat tinjauan;
 belum ada gerbang yang mengukurnya, dan tidak ada yang diklaim.

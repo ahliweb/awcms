@@ -1,12 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0120-the-admin-redesign-splits-one-hue-into-three-roles.md)
 
-<!-- i18n-source-hash: sha256:18d9d0960581f3a08d3e0b1524cd1e5c99200d6a7746058271e0632a0932db23 -->
+<!-- i18n-source-hash: sha256:c69cc14065d6a5135e421ff777970a30cad92af211e76501b9c7c851b71a7796 -->
 
 # ADR-0120 — redesign admin membelah satu hue menjadi tiga peran, dan menggerbangi pembelahannya
 
 - **Status:** Accepted
 - **Tanggal:** 2026-09-02
 - **Pengambil keputusan:** ahliweb
+- **Diamandemen oleh:** §Amandemen ADR ini sendiri (2026-12-07, Issue #1780): lipatan sidebar yang ditutup pengguna kini diingat per browser. Selebihnya tetap berlaku.
 - **Men-supersede:** tidak ada. Ia MENGUBAH nilai token di [`docs/awcms/14_ui_ux_design_system.md`](../awcms/14_ui_ux_design_system.md) §Design tokens, dan itu perubahan standar sehingga wajib ber-ADR (AGENTS.md §"Aturan wajib").
 - **Terkait:** `src/styles/tokens.css`; `src/styles/admin.css`; `src/styles/admin-screens.css`; `src/styles/auth.css`; `src/layouts/AdminLayout.astro`; `src/lib/ui/admin-icons.ts`; `src/lib/ui/admin-command-palette.ts`; `src/modules/module-management/domain/sidebar-menu.ts`; `scripts/design-token-contrast-check.ts`; `scripts/client-asset-budget.ts`; Issue #434 dan PR #720 (dua kemunculan sebelumnya dari cacat yang digerbangi ini)
 
@@ -198,11 +199,12 @@ dipatahkan oleh stylesheet admin.
   58.264 B di antaranya tak bersyarat. Locale yang butuh skrip lain harus
   menambah subsetnya, dan `FONT_BUDGET_BYTES` adalah tempat keputusan itu
   terlihat.
-- **Lipatan seksi sidebar tidak diingat.** `<details open>` di setiap seksi,
-  tanpa apa pun yang mempersistenkan togglenya — dipilih di atas skrip karena
-  kontrol CSS-saja jelas lebih baik di bawah CSP ini, dan karena seksi yang
-  diingat-terlipat menyembunyikan layar dari orang yang tidak tahu ia bisa
-  dilipat.
+- ~~**Lipatan seksi sidebar tidak diingat.**~~ **(Diamandemen 2026-12-07,
+  Issue #1780 — lihat §Amandemen di bawah: lipatan yang DITUTUP pengguna diingat
+  per browser.)** `<details open>` di setiap seksi dipilih ketimbang skrip karena
+  kontrol CSS-saja lebih baik di bawah CSP ini, dan karena seksi yang diingat
+  tertutup menyembunyikan layar dari orang yang tidak tahu ia melipat. Bawaannya
+  tetap menu penuh, dan tanpa skrip tidak ada yang disimpan.
 
 ### Sengaja TIDAK diadopsi dari kanvas
 
@@ -215,3 +217,11 @@ dipatahkan oleh stylesheet admin.
   `SsrContext` tidak membawa keduanya, dan query ketiga per render `/admin/*`
   untuk chrome tidak sepadan. Satu baris — daftar peran — yang memang selalu
   ditampilkan topbar ini.
+
+## Amandemen (2026-12-07, Issue #1780) — sidebar mengingat lipatan yang ditutup pengguna
+
+- **Pengambil keputusan:** ahliweb, 7 Desember 2026 (disetujui di #1780: "Setujui, ingat di localStorage"). Bagian dari epik profil admin berbasis peran (#1786), tempat UI/UX admin menjadi bawaan setiap backend admin keluarga AWCMS.
+- **Yang berubah.** Konsekuensi "Lipatan seksi sidebar tidak diingat" dicabut. Sidebar mendapat penyaring menu, "Tampilkan semua" dan "Tutup semua", setiap seksi adalah lipatan, dan lipatan yang **ditutup** pengguna disimpan di `localStorage` browser ini (satu kunci berversi, `awcms:admin-sidebar:closed:v1`) lalu ditutup lagi pada halaman berikutnya. `src/lib/ui/admin-sidebar-tools.ts` membawanya; alat itu dikirim `hidden` dan skrip menampakkannya, sehingga tanpa skrip menu tetap menu `<details>` terbuka-semua yang dijelaskan ADR ini.
+- **Mengapa kekhawatiran awal tetap terpenuhi.** Kekhawatirannya: seksi yang diingat tertutup menyembunyikan layar dari orang yang tidak tahu ia melipat. Terpenuhi empat cara, masing-masing dikunci tes (`tests/admin-sidebar-tools.test.ts`, `tests/e2e/admin-sidebar-tools.e2e.ts`): (1) hanya lipatan **tertutup** yang disimpan, jadi seksi yang muncul belakangan, atau yang tak pernah ditutup, dimulai terbuka; (2) lipatan yang memuat **halaman aktif selalu terbuka**, apa pun yang tersimpan, dan "Tutup semua" tidak pernah menutupnya; (3) selama penyaring berisi teks semua lipatan terbuka dan tidak ada yang disimpan, sehingga pencarian tak pernah menjadi preferensi; (4) penyaring hanya menyembunyikan tautan yang sudah dirender untuk pemanggil, jadi ia tak pernah menampilkan lebih dari menu — tautan mana yang ada tetap diputuskan di server dari izin pemanggil.
+- **Yang disimpan dan yang tidak.** Hanya kunci lipatan menu (`type:<tipeMenu>` dan `section:<seksi>`), sebagai daftar JSON berbatas 200 string pendek. Tidak ada hal tentang orangnya, tenant, atau sesi; tidak ada yang dikirim ke server; bukan state bersama antarorang atau antarperangkat. Nilai yang bukan daftar string pendek dibaca sebagai "tidak ada yang tertutup". Setiap baca dan tulis berada dalam `try/catch`, sehingga storage yang diblokir atau tak ada (jendela privat, data situs diblokir) hanya mengorbankan ingatannya: halaman dirender dan bekerja sama.
+- **Tidak berubah.** Lipatan seksi tetap `<details>` asli (`aria-expanded` implisit, operasi keyboard, tanpa skrip inline di bawah `default-src 'self'`); kontrak deskriptor, izin, dan rute tidak tersentuh. `APP_BUDGET_BYTES` dan `PER_FILE_CSS_BUDGET_BYTES` dinaikkan dengan pengukurannya di `scripts/client-asset-budget.ts`.

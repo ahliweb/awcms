@@ -662,6 +662,14 @@ export type ComposedModuleGroup = {
    * as a fold of its own instead of a plain module sub-label.
    */
   isSection: boolean;
+  /**
+   * Stable identity of a section fold (`null` for a plain module block): the
+   * section key itself when it is shared, `<module>:<section>` otherwise. The
+   * shell writes it on the fold (`data-sidebar-key`) so the folds a person
+   * closed can be remembered per browser (Issue #1780). It is a menu key, never
+   * anything about the person.
+   */
+  sectionKey: string | null;
   entries: ComposedEntry[];
 };
 
@@ -850,6 +858,12 @@ export function composeSidebarSections(
               ? null
               : (first?.moduleName ?? null),
           isSection,
+          sectionKey:
+            isSection && first?.sectionLabelKey !== undefined
+              ? first.sectionScope === "shared"
+                ? first.sectionLabelKey
+                : `${moduleKey}:${first.sectionLabelKey}`
+              : null,
           entries: sorted.map((entry) => ({
             path: entry.path,
             label: resolveSidebarLabel(entry.labelKey, entry.label),

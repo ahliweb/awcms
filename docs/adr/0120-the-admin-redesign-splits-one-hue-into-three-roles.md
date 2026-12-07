@@ -5,6 +5,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-02
 - **Decision maker:** ahliweb
+- **Amended by:** this ADR's own §Amendment (2026-12-07, Issue #1780): the sidebar folds a person closed are now remembered per browser. Everything else here stands.
 - **Supersedes:** nothing. It CHANGES the token values in [`docs/awcms/14_ui_ux_design_system.md`](../awcms/14_ui_ux_design_system.md) §Design tokens, which is a standards change and therefore needs an ADR (AGENTS.md §"Aturan wajib").
 - **Related:** `src/styles/tokens.css`; `src/styles/admin.css`; `src/styles/admin-screens.css`; `src/styles/auth.css`; `src/layouts/AdminLayout.astro`; `src/lib/ui/admin-icons.ts`; `src/lib/ui/admin-command-palette.ts`; `src/modules/module-management/domain/sidebar-menu.ts`; `scripts/design-token-contrast-check.ts`; `scripts/client-asset-budget.ts`; Issue #434 and PR #720 (the two earlier occurrences of the defect this gates)
 
@@ -188,11 +189,13 @@ about scripts, and it has now been broken twice by the admin stylesheet.
 - **The admin now ships 104 KB of fonts.** Latin only, `unicode-range`-gated so
   58,264 B of it is unconditional. A locale needing another script must add its
   subsets, and `FONT_BUDGET_BYTES` is where that becomes visible.
-- **Sidebar section collapse is not remembered.** `<details open>` on every
-  section, with nothing persisting the toggle — chosen over script because a
-  CSS-only control is strictly better under this CSP, and because a
+- ~~**Sidebar section collapse is not remembered.**~~ **(Amended 2026-12-07,
+  Issue #1780 — see §Amendment below: the folds a person CLOSED are remembered
+  per browser.)** `<details open>` on every section was chosen over script
+  because a CSS-only control is strictly better under this CSP, and because a
   remembered-collapsed section hides screens from someone who does not know it
-  collapses.
+  collapses. The default is still the full menu, and without script nothing is
+  persisted.
 
 ### Deliberately not adopted from the canvas
 
@@ -205,3 +208,11 @@ about scripts, and it has now been broken twice by the admin stylesheet.
   `SsrContext` carries neither, and a third query per `/admin/*` render for
   chrome is not worth it. One line — the role list — which is what this topbar
   has always shown.
+
+## Amendment (2026-12-07, Issue #1780) — the sidebar remembers the folds a person closed
+
+- **Decision maker:** ahliweb, 7 December 2026 (approved on #1780: "Setujui, ingat di localStorage"). Part of the epic on role-based admin profiles (#1786), where the admin UI/UX becomes the default of every AWCMS family admin backend.
+- **What changes.** The consequence "Sidebar section collapse is not remembered" is withdrawn. The sidebar gains a menu filter, "Show all" and "Collapse all", every section is a fold, and the folds a person **closed** are kept in this browser's `localStorage` (one versioned key, `awcms:admin-sidebar:closed:v1`) and closed again on the next page. `src/lib/ui/admin-sidebar-tools.ts` carries it; the tools ship `hidden` and the script reveals them, so without script the menu is the all-open `<details>` menu this ADR describes.
+- **Why the original concern is still met.** The concern was a remembered-collapsed section hiding a screen from someone who does not know it folds. It is met four ways, each pinned by a test (`tests/admin-sidebar-tools.test.ts`, `tests/e2e/admin-sidebar-tools.e2e.ts`): (1) only **closed** folds are stored, so a section that appears later, or one never closed, starts open; (2) the fold holding the **current page always opens**, whatever was stored, and "Collapse all" never closes it; (3) while the filter has text every fold is open and nothing is stored, so a search never becomes a preference; (4) the filter only hides links already rendered for the caller, so it can never show more than the menu does — which links exist is still decided on the server from the caller's permissions.
+- **What is stored, and what is not.** Menu fold keys only (`type:<menuType>` and `section:<section>`), as a JSON list capped at 200 short strings. Nothing about the person, the tenant or the session; nothing is sent to the server; it is not shared state between people or devices. A value that is not a list of short strings reads as "nothing closed". Every read and write sits in a `try/catch`, so a blocked or absent storage (private window, blocked site data) costs only the memory: the page renders and works the same.
+- **Not changed.** Section folds remain native `<details>` (implicit `aria-expanded`, keyboard operation, no inline script under `default-src 'self'`); the descriptor contract, permissions and routes are untouched. `APP_BUDGET_BYTES` and `PER_FILE_CSS_BUDGET_BYTES` were raised with their measurements in `scripts/client-asset-budget.ts`.
