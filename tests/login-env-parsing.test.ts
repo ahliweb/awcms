@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   DEFAULT_MAX_FAILED_ATTEMPTS,
   DEFAULT_SESSION_TTL_MIN,
+  MAX_SESSION_TTL_MIN,
   parsePositiveIntEnv,
   resetLoginPolicyEnvWarningsForTests,
   resolveLoginDenyResponse,
@@ -151,6 +152,31 @@ describe("resolveLoginPolicyConfig (Issue #147 §4)", () => {
 
     expect(Number.isNaN(expiresAt.getTime())).toBe(false);
     expect(expiresAt.toISOString()).toBe("2026-07-17T02:00:00.000Z");
+  });
+
+  test("AUTH_SESSION_TTL_MIN has a 7-day ceiling (#1837 F2): the maximum is honored, one more falls back with a warning", () => {
+    expect(MAX_SESSION_TTL_MIN).toBe(10_080);
+
+    process.env.AUTH_SESSION_TTL_MIN = String(MAX_SESSION_TTL_MIN);
+    expect(resolveLoginPolicyConfig().sessionTtlMin).toBe(MAX_SESSION_TTL_MIN);
+
+    process.env.AUTH_SESSION_TTL_MIN = String(MAX_SESSION_TTL_MIN + 1);
+    expect(resolveLoginPolicyConfig().sessionTtlMin).toBe(
+      DEFAULT_SESSION_TTL_MIN
+    );
+
+    // The pathological value the audit named: a session that would outlive the
+    // 30-day purge window by years.
+    process.env.AUTH_SESSION_TTL_MIN = "525600000";
+    expect(resolveLoginPolicyConfig().sessionTtlMin).toBe(
+      DEFAULT_SESSION_TTL_MIN
+    );
+  });
+
+  test("the ceiling is opt-in per call: other thresholds stay uncapped", () => {
+    process.env.AWCMS_TEST_THRESHOLD = "999999";
+    expect(parsePositiveIntEnv("AWCMS_TEST_THRESHOLD", 5)).toBe(999999);
+    expect(parsePositiveIntEnv("AWCMS_TEST_THRESHOLD", 5, 100)).toBe(5);
   });
 
   test("valid env values are honored", () => {

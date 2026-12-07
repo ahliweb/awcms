@@ -471,6 +471,28 @@ describe("the real repository", () => {
     ).toEqual([]);
   });
 
+  test("#1837 F4: the tooling excused on the four temporary-credential tables is scripts/security-readiness.ts and no other", async () => {
+    // Same reading as the identity-table pin above: the gate excuses by OWNER,
+    // so a reason that says "confined to the readiness probe" is enforced only
+    // here. A new script writing a session table would not redden the gate.
+    const writes = await collectTableWrites();
+    const files = writes
+      .filter(
+        (write) =>
+          [
+            "awcms_sessions",
+            "awcms_mfa_challenges",
+            "awcms_session_handoff_codes",
+            "awcms_oidc_auth_requests"
+          ].includes(write.table) && write.owner === "(scripts tooling)"
+      )
+      .map((write) => write.file);
+
+    expect([...new Set(files)].sort()).toEqual([
+      "scripts/security-readiness.ts"
+    ]);
+  }, 60000);
+
   test("is wired into `bun run check`", async () => {
     const manifest = (await Bun.file("package.json").json()) as {
       scripts: Record<string, string>;

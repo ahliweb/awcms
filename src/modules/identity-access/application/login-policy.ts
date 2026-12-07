@@ -28,7 +28,11 @@ import type { LoginDenyReason } from "../domain/login-policy";
  * `maxFailedAttempts` of `0` would lock every account on its first attempt,
  * and a TTL of `0` mints already-expired sessions.
  */
-export function parsePositiveIntEnv(name: string, fallback: number): number {
+export function parsePositiveIntEnv(
+  name: string,
+  fallback: number,
+  max?: number
+): number {
   const raw = process.env[name];
 
   if (raw === undefined || raw.trim() === "") {
@@ -37,8 +41,13 @@ export function parsePositiveIntEnv(name: string, fallback: number): number {
 
   const parsed = Number(raw);
 
-  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed <= 0) {
-    warnOnce(name, raw, fallback);
+  if (
+    !Number.isFinite(parsed) ||
+    !Number.isInteger(parsed) ||
+    parsed <= 0 ||
+    (max !== undefined && parsed > max)
+  ) {
+    warnOnce(name, raw, fallback, max);
     return fallback;
   }
 
@@ -53,7 +62,12 @@ export function parsePositiveIntEnv(name: string, fallback: number): number {
  */
 const warnedEnvValues = new Set<string>();
 
-function warnOnce(name: string, raw: string, fallback: number): void {
+function warnOnce(
+  name: string,
+  raw: string,
+  fallback: number,
+  max?: number
+): void {
   const dedupeKey = `${name}=${raw}`;
 
   if (warnedEnvValues.has(dedupeKey)) {
@@ -69,7 +83,10 @@ function warnOnce(name: string, raw: string, fallback: number): void {
     envVar: name,
     value: raw,
     fallback,
-    reason: "not a positive integer — falling back to the default"
+    reason:
+      max === undefined
+        ? "not a positive integer — falling back to the default"
+        : `not a positive integer <= ${max} — falling back to the default`
   });
 }
 
@@ -81,6 +98,18 @@ export function resetLoginPolicyEnvWarningsForTests(): void {
 export const DEFAULT_MAX_FAILED_ATTEMPTS = 5;
 export const DEFAULT_LOCKOUT_MINUTES = 15;
 export const DEFAULT_SESSION_TTL_MIN = 120;
+/**
+ * Ceiling of `AUTH_SESSION_TTL_MIN`: 7 days (#1837 F2). The 30-day purge of a
+ * session row counts from `expires_at` (#1833), so the longest a revoked
+ * session's token hash, pseudonymised IP and browser label can stay stored is
+ * this ceiling plus 30 days. Without a ceiling an operator could set a value
+ * that makes that figure unbounded, or pushes `expires_at` so far out that
+ * the row is never purged. `bun run config:validate` refuses a larger value
+ * at start-up (`scripts/lib/env-rules.ts`, pinned to this constant by a
+ * test); at runtime a larger value falls back to the default with a warning,
+ * the same reading as the idle-timeout variables.
+ */
+export const MAX_SESSION_TTL_MIN = 7 * 24 * 60;
 export const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS = 20;
 export const DEFAULT_RATE_LIMIT_WINDOW_SEC = 60;
 
@@ -106,7 +135,8 @@ export function resolveLoginPolicyConfig(): LoginPolicyConfig {
     lockoutMinutes: DEFAULT_LOCKOUT_MINUTES,
     sessionTtlMin: parsePositiveIntEnv(
       "AUTH_SESSION_TTL_MIN",
-      DEFAULT_SESSION_TTL_MIN
+      DEFAULT_SESSION_TTL_MIN,
+      MAX_SESSION_TTL_MIN
     ),
     rateLimitMaxAttempts: parsePositiveIntEnv(
       "AUTH_LOGIN_RATE_LIMIT_MAX",

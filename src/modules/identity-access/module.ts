@@ -2021,7 +2021,7 @@ export const identityAccessModule = defineModule({
       cursorColumn: "expires_at",
       retentionClass: "operational_queue",
       retentionMinDays: 30,
-      retentionMaxDays: 90,
+      retentionMaxDays: 30,
       defaultRetentionDays: 30,
       partition: {
         eligible: false,
@@ -2062,7 +2062,7 @@ export const identityAccessModule = defineModule({
       cursorColumn: "expires_at",
       retentionClass: "operational_queue",
       retentionMinDays: 30,
-      retentionMaxDays: 90,
+      retentionMaxDays: 30,
       defaultRetentionDays: 30,
       partition: {
         eligible: false,
@@ -2103,7 +2103,7 @@ export const identityAccessModule = defineModule({
       cursorColumn: "expires_at",
       retentionClass: "operational_queue",
       retentionMinDays: 30,
-      retentionMaxDays: 90,
+      retentionMaxDays: 30,
       defaultRetentionDays: 30,
       partition: {
         eligible: false,
@@ -2144,7 +2144,7 @@ export const identityAccessModule = defineModule({
       cursorColumn: "expires_at",
       retentionClass: "operational_queue",
       retentionMinDays: 30,
-      retentionMaxDays: 90,
+      retentionMaxDays: 30,
       defaultRetentionDays: 30,
       partition: {
         eligible: false,

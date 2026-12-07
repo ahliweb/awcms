@@ -62,7 +62,17 @@ export const RULES: readonly Rule[] = [
   { name: "WORKER_DATABASE_URL", required: false, type: "url-postgres" },
   { name: "SETUP_DATABASE_URL", required: false, type: "url-postgres" },
 
-  { name: "AUTH_SESSION_TTL_MIN", required: false, type: "int", min: 1 },
+  // #1837 F2 — plafon 7 hari = `MAX_SESSION_TTL_MIN` di `login-policy.ts`
+  // (dipin tes). Tinggal di sini karena `max` bukan bagian dari
+  // `ModuleEnvironmentRule`; jaminan retensi 30 hari sejak `expires_at` (#1833)
+  // bergantung pada batas ini.
+  {
+    name: "AUTH_SESSION_TTL_MIN",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 10080
+  },
   // #1642 — batas inaktivitas sesi per assurance level. Batasnya SAMA dengan
   // `SESSION_IDLE_BOUNDS_MIN` di `session-idle-policy.ts` (dipin tes): plafon
   // aal2 = 60 menit (NIST SP 800-63B-4), lantai 5 menit. Tinggal di sini (bukan

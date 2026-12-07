@@ -6,6 +6,7 @@ import {
   emailRecipientKeyProblems,
   validateEnv
 } from "../scripts/validate-env";
+import { MAX_SESSION_TTL_MIN } from "../src/modules/identity-access/application/login-policy";
 
 const base = {
   APP_ENV: "development",
@@ -34,6 +35,21 @@ describe("validateEnv", () => {
       validateEnv({ ...base, AUTH_SESSION_TTL_MIN: "0" }).some((p) =>
         p.includes(">= 1")
       )
+    ).toBe(true);
+  });
+
+  test("AUTH_SESSION_TTL_MIN: 7-day ceiling enforced at start-up, pinned to the runtime constant (#1837 F2)", () => {
+    expect(
+      validateEnv({
+        ...base,
+        AUTH_SESSION_TTL_MIN: String(MAX_SESSION_TTL_MIN)
+      })
+    ).toEqual([]);
+    expect(
+      validateEnv({
+        ...base,
+        AUTH_SESSION_TTL_MIN: String(MAX_SESSION_TTL_MIN + 1)
+      }).some((p) => p.startsWith("AUTH_SESSION_TTL_MIN"))
     ).toBe(true);
   });
 
