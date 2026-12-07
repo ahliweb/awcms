@@ -51,13 +51,18 @@ export function isAgentDocPath(relPath) {
   return !relPath.startsWith(".claude/worktrees/");
 }
 
-/** Split a table row into its cells, honouring `\|` escapes. */
+/**
+ * Split a table row into its cells, honouring `\|` escapes.
+ *
+ * @param {string} row
+ * @returns {string[]}
+ */
 function cellsOf(row) {
   return row
     .trim()
     .split(/(?<!\\)\|/)
     .slice(1, -1)
-    .map((c) => c.trim());
+    .map((/** @type {string} */ c) => c.trim());
 }
 
 /**
@@ -68,14 +73,16 @@ function cellsOf(row) {
 export function checkAgentDocTables(file, text) {
   /** @type {Problem[]} */
   const problems = [];
+  /** @type {string | null} */
   let fence = null;
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
+    const raw = lines[i] ?? "";
     const fenceMatch = /^\s*(?:>\s*)*(`{3,}|~{3,})/.exec(raw);
     if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1][0];
-      else if (fenceMatch[1][0] === fence) fence = null;
+      const marker = (fenceMatch[1] ?? "").charAt(0);
+      if (fence === null) fence = marker;
+      else if (marker === fence) fence = null;
       continue;
     }
     if (fence !== null) continue;
@@ -83,7 +90,10 @@ export function checkAgentDocTables(file, text) {
     const row = raw.replace(/^\s*(?:>\s?)*/, "");
     if (!row.startsWith("|")) continue;
 
-    const longestCell = Math.max(0, ...cellsOf(row).map((c) => c.length));
+    const longestCell = Math.max(
+      0,
+      ...cellsOf(row).map((/** @type {string} */ c) => c.length)
+    );
     if (longestCell > MAX_CELL_LENGTH) {
       problems.push({
         file,

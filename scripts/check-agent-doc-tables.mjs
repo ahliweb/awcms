@@ -15,7 +15,9 @@ const ROOT = resolve(import.meta.dirname, "..");
 
 /** @returns {string[]} POSIX paths relative to ROOT */
 function agentDocs() {
+  /** @type {string[]} */
   const out = [];
+  /** @param {string} dir */
   const walk = (dir) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const abs = join(dir, e.name);

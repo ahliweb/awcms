@@ -9,6 +9,7 @@ import {
 } from "../scripts/lib/agent-doc-table-checks.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
+/** @param {number} long */
 const padded = (long) =>
   [
     "| A | B |",
