@@ -5,7 +5,7 @@ description: Pilih dan jalankan profil deployment AWCMS (development/production/
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:bcdfc46abcbd3a2fb5d93d27d7ff5d9dbb727aff52b89342c4e8e397c5c6052f -->
+<!-- i18n-source-hash: sha256:1e64b5c31006faed14eaca33b29c413edf6b00f1aa469ed167a03fbceb73de6e -->
 
 # AWCMS — Deployment Profile & Execution
 
@@ -105,8 +105,12 @@ bun run db:pool:health    # pool sehat terhadap DB target
 > di `scripts/README.md` §Ditunda — jalankan langkah-langkahnya sendiri
 > (perintah di atas, plus `bun run check` yang sudah memuat test + build).
 
-> **Image runtime TIDAK BISA menjalankan job apa pun — rebuild image job tiap
-> deploy.** `Dockerfile.production`'s stage `runtime` hanya menyalin `dist/`,
+> **Image runtime distroless (tanpa shell) dan TIDAK BISA menjalankan job apa
+> pun — rebuild image job tiap deploy.** `ops/run-job.sh` membaca env container
+> app dengan `docker inspect --format`, tidak pernah `docker exec`; deploy
+> produksi pertama image distroless membutuhkan gladi operator di
+> `docs/awcms/deploy-coolify.md` §Image runtime distroless (Issue #1785).
+> `Dockerfile.production`'s stage `runtime` hanya menyalin `dist/`,
 > `node_modules/`, `package.json`. Ke-29 job yang didaftarkan modul berbentuk
 > `bun run <target>` dan **semuanya** keluar `error: Script not found` di sana;
 > tidak ada penjadwal in-process sebagai jalur kedua. Deployment yang berjalan

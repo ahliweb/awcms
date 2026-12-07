@@ -127,6 +127,29 @@ describe("pinned images", () => {
     expect(refs[0]).toMatchObject({ image: "oven/bun", tag: "1.4.4" });
   });
 
+  test("Dockerfile: `image:tag@sha256:<digest>` is still an image (tag kept, digest not in the ref), never silently dropped (Issue #1785)", () => {
+    const digest = "a".repeat(64);
+    const refs = parseDockerfileImages(
+      [
+        "FROM oven/bun:1.4.5 AS base",
+        `FROM oven/bun:1.4.5-distroless@sha256:${digest} AS runtime`,
+        // not a 64-hex digest: not a pin, and not an image token either
+        "FROM oven/bun:1.4.5-distroless@sha256:abc AS broken"
+      ].join("\n")
+    );
+
+    expect(refs.map((r) => r.ref)).toEqual([
+      "oven/bun:1.4.5",
+      "oven/bun:1.4.5-distroless"
+    ]);
+    expect(refs[1]).toMatchObject({
+      image: "oven/bun",
+      tag: "1.4.5-distroless",
+      pinnedDigest: digest
+    });
+    expect(refs[0]?.pinnedDigest).toBeUndefined();
+  });
+
   test("crontab: the image argument of docker run, not mounts, networks or comments", () => {
     const refs = parseCrontabImages(
       [

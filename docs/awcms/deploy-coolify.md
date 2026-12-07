@@ -61,7 +61,7 @@ Coolify clones the repo and runs `docker build -f Dockerfile.production` itself 
 1. Coolify → **New Resource** → **Application** → **Public/Private Repository** (GitHub) → pick the `ahliweb/awcms` repo (or a fork/derived repo).
 2. **Build Pack**: pick **Dockerfile**, point it at `Dockerfile.production` (not the default `Dockerfile` — this repo has no `Dockerfile` at the root, only `Dockerfile.production`).
 3. **Port**: `4321` (the image does `EXPOSE 4321`, `ENV PORT=4321`).
-4. **Health Check Path**: `/api/v1/health` (see §Health check below).
+4. **Health Check Path**: `/api/v1/health` (see §Health check below). Do **not** configure a Coolify health check _command_ (`curl`, `wget`, `sh -c ...`): the image has none of those binaries (§Distroless runtime image). The path check and the image's own exec-form `HEALTHCHECK` are what work.
 5. Set the environment variables (§Minimum environment variables below) before the first deploy.
 6. Run the one-shot migration (§One-shot migration below) **before** the first app container deploy against a new database.
 7. Deploy. Coolify builds the image, runs the container, checks the health check path.
@@ -295,7 +295,7 @@ Backup storage/R2 (when used) follows the per-application R2 bucket/prefix scope
 
 `bun run email:dispatch` and similar dispatchers (sync objects, transaction posting/external integrations — see [`deployment-profiles.md`](deployment-profiles.md) §Scheduled dispatchers for the full detail) are CLIs, not endpoints.
 
-**Not `docker exec` into the app container.** `Dockerfile.production` produces a **runtime-only** image: the `runtime` stage copies only `node_modules`, `dist/`, and `package.json` — `scripts/` is not included. So `docker exec <container-app> bun run email:dispatch` fails with `Module not found "scripts/email-dispatch.ts"`; it sends not a single email while looking "scheduled". This image shape is deliberate and does not need changing — it is exactly the same problem and pattern as migrations, see [`environments.md`](environments.md) §Running migrations: a one-shot container, not `docker exec`.
+**Not `docker exec` into the app container.** `Dockerfile.production` produces a **runtime-only** image: the `runtime` stage copies only `node_modules`, `dist/`, and `package.json` — `scripts/` is not included. So `docker exec <container-app> bun run email:dispatch` fails with `Module not found "scripts/email-dispatch.ts"`; it sends not a single email while looking "scheduled". Since Issue #1785 the image also has **no shell at all** (distroless, §Distroless runtime image below), so there is nothing to `docker exec` even for a one-off command. This image shape is deliberate and does not need changing — it is exactly the same problem and pattern as migrations, see [`environments.md`](environments.md) §Running migrations: a one-shot container, not `docker exec`.
 
 Run it as a **one-shot container** from a repo checkout at the **release tag currently deployed**, sharing the DB container's network namespace so the DSN is `127.0.0.1`:
 
@@ -418,6 +418,46 @@ Do this before the image that carries the change becomes the one cron pulls (a C
 
 **Trade-offs.** Operational cost: a release that changes `run-job.sh` or an env file now needs a host copy before its image is used, where before a stale host copy ran silently. Rollback: pinning `AWCMS_JOBS_IMAGE` to an older image works only if the host files are that image's too; use step 2 with the pinned image's tag, which restores the matching files. Reading the env files from the image on every tick was rejected for the env files' sake alone: `run-job.sh` itself would still have to be compared (it is the thing doing the reading), and the host files are the reviewed, auditable copy an operator can diff. The bootstrap is a one-time manual copy: a host runner older than this change does not compare anything.
 
+## Distroless runtime image and the mandatory deploy rehearsal (Issue #1785)
+
+Owner decision of 2026-12-07: the application image (`Dockerfile.production`, stage `runtime`, the one a bare `docker build` and `release.yml` produce) starts from `oven/bun:<pin>-distroless@sha256:<index digest>` instead of the full Debian `oven/bun:<pin>`. The proposal reports (OSV-Scanner v2.7.1, measured downstream on this stage, not re-measured here) 694 MB to 476 MB, critical/high OS findings 2/71 to 1/6, and findings with a fixed version 0/54 to 0/3: the 54 that disappear have fixes only in newer Debian releases, so `apt-get upgrade` could never close them. The `jobs` image keeps the full base.
+
+What is different for an operator:
+
+| Before                                                            | Now                                                                                                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker exec <app> sh`, `docker exec <app> printenv`              | Neither exists, nor any other binary. See §Debugging a container without a shell.                                                                                          |
+| `ops/run-job.sh` read the env with `docker exec <app> printenv`   | It reads `docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}'`: same names and values (`printenv` added only `HOME`, `HOSTNAME`).                          |
+| user `bun` (uid 1000)                                             | `USER 1000:1000`, numeric: same uid, so a volume that was writable stays writable. `/home/bun/app` itself is root-owned: the process reads there, it does not write there. |
+| `CMD ["bun", ...]` behind the base image's `docker-entrypoint.sh` | `ENTRYPOINT []` plus the same `CMD`; the base's entrypoint is `/usr/local/bin/bun`, which would otherwise turn the command into `bun bun ./dist/...`.                      |
+| `HEALTHCHECK CMD bun -e "..."` (shell form)                       | The same probe, exec form (`CMD ["bun", "-e", "..."]`).                                                                                                                    |
+| `apt-get upgrade` closed fixable Debian CVEs on every rebuild     | There is no apt in the image; the way to pick up a base fix is a new pin (below).                                                                                          |
+
+The pin is a **digest of the multi-arch index**, with the tag kept in the reference. To move it: `docker buildx imagetools inspect oven/bun:<pin>-distroless` prints the `Digest:`; edit the tag and the digest together; run the rehearsal below. `bun run deps:freshness` still compares the tag with the newest one and now reports a digest that no longer matches the tag. `tests/runtime-image-distroless.test.ts` fails on a tag without a digest, a version other than `packageManager`, a `RUN` in the stage, a shell-form `CMD`/`HEALTHCHECK`, a missing `ENTRYPOINT []`, or a non-numeric/root `USER`.
+
+### Deploy rehearsal (mandatory before the FIRST production deploy of this image)
+
+The tests above are static: nothing in CI starts this image. The owner's condition for the adoption is therefore a rehearsal by the **operator**, on a non-production host (not the production Coolify application), before the first production deploy; the issue stays open until the evidence below is recorded. Rehearse with the production-shaped environment variables and a throwaway database, never the production one.
+
+1. **Image shape.** Build (`docker build -f Dockerfile.production --target runtime -t awcms-rehearsal .`) or pull the release image, then `docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{.Config.User}}' <image>` must print `[] ["bun","./dist/standalone-entry.mjs"] 1000:1000`.
+2. **Start and health.** Start it with the rehearsal environment. It must still be running after the `HEALTHCHECK` start period (10 s), `docker inspect --format '{{.State.Health.Status}}' <container>` must reach `healthy` (this proves `bun` resolves on `PATH` in exec form and the probe works without a shell), and `/api/v1/health` must answer 200 through the same proxy path Coolify will use.
+3. **Real work, not just liveness.** `/api/v1/database/pool/health` reports `databaseReachable`; one authenticated admin page loads; `/api/v1/modules/<moduleKey>/health` shows `migrations_applied`/`openapi_documented` passing (these read `sql/`, `openapi/`, `asyncapi/` from the working directory); if OMES is enabled, `/admin/omes/arsitektur` loads its vendored contracts. `docker logs <container>` has no `EACCES`, `ENOENT` or `Module not found`.
+4. **Volumes.** If a volume is mounted at `/home/bun/app/var` (report export downloads), confirm uid 1000 can read it from inside the container (a download of an existing export succeeds).
+5. **Jobs through `ops/run-job.sh`, against THIS container.** Install the image's copies of `run-job.sh` and both env files (§The jobs image carries the runner), then run one job that is safe to repeat (`ops/run-job.sh logs:audit:purge --dry-run`) and one that needs a scoped or dedicated-role secret if production uses it (for example `social-publishing:token-exchange`). The log must show `copied N environment variables from <app>`, the job container must start and exit 0, the run must need no `docker exec` at all, and the job log must contain **no secret value**.
+6. **Coolify specifics.** The application has no custom health check command; the Coolify web terminal for this container will not open (there is no shell); a Coolify redeploy replaces the container and the next `run-job.sh` tick finds the new one by name.
+7. **Rollback rehearsal.** Redeploy the previous (Debian-based) release image on the same rehearsal host, confirm it starts and is `healthy`, and that `ops/run-job.sh` still runs a job against it (`docker inspect` works on the old image too, which is what makes the rollback safe).
+8. **Record the evidence in Issue #1785:** the image reference with its digest (`docker image inspect --format '{{index .RepoDigests 0}}' <image>`), the date, the operator, and the result of each of the eight steps. A failed step is a finding, not a retry: report it before any production deploy.
+
+**Rollback in production** is the ordinary Coolify one (§Rollback): redeploy the previous image tag. Nothing in the database or the job host files changes with this image, so there is no data step. `ops/run-job.sh` from this release works against both the old and the new application image.
+
+### Debugging a container without a shell
+
+- Logs and state: `docker logs --tail 200 <container>`, `docker top <container>`, `docker stats --no-stream <container>`, `docker inspect --format '{{.State.Health.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' <container>`.
+- **Never run `docker inspect <container>` bare**: its `.Config.Env` is every secret the app holds. Always pass `--format` selecting only what you need. `ops/run-job.sh` does the same and writes the values only to a mode-0600 temporary file.
+- Files: `docker cp <container>:/home/bun/app/dist - | tar -t | head` lists the shipped build without running anything inside it.
+- A shell next to it, when logs are not enough: `docker run --rm -it --user 1000:1000 --pid container:<container> --network container:<container> --entrypoint sh oven/bun:<pin>` shares its process and network namespaces (`ps`, `bun -e "fetch('http://localhost:4321/api/v1/health')..."`, and `ls /proc/1/root/home/bun/app` for its filesystem; that image has no `curl`). The same-uid requirement for `/proc/1/root` is expected from kernel rules but **confirm it during the rehearsal** rather than discover it during an incident.
+- Migrations and every CLI keep their own one-shot container (§One-shot migration, §Scheduled dispatchers); nothing was ever supposed to be run inside the app container.
+
 ## Telegram webhook: do not log response bodies
 
 If `TELEGRAM_ENABLED=true`, the verification PIN (Issue #1008) is returned **in the HTTP response body** of `POST /api/v1/telegram/webhook` (the Bot API's webhook-reply form). A reverse proxy, WAF, API gateway or APM agent in front of the app must therefore **not log or capture response bodies for `/api/v1/telegram/webhook`** (nor request bodies, which carry chat ids). The app itself never logs them. The PIN is short-lived (10 minutes), hashed at rest and limited to five wrong answers, but a body log would hand it to whoever reads the log.
@@ -427,6 +467,7 @@ If `TELEGRAM_ENABLED=true`, the verification PIN (Issue #1008) is returned **in 
 - **Registry image (Pattern 2)**: rollback = redeploy the previous image tag in Coolify. Because `Dockerfile.production` is immutable per build, a pure application rollback is a fast operation.
 - **Migration caution**: an image rollback does **not** automatically undo schema migrations already applied. If the new deploy included a breaking migration, rolling the image back to the old version can leave the old app running against an incompatible new schema. Test that migrations are backward-compatible (expand-first) before deploying, and make sure a restore from backup really is available as the schema rollback path (§Backup — that is exactly why its verify-only drill is mandatory, not ceremonial) — for financial/payroll modules, test extra carefully, because a botched rollback can trigger transaction data inconsistencies.
 - **Build-from-repo (Pattern 1)**: rollback = redeploy the previous Git commit/tag in Coolify.
+- **Distroless runtime (Issue #1785)**: the same operation. A release before the distroless change is a Debian-based image; `ops/run-job.sh` works against it and against the distroless one. Rehearse the rollback once (§Deploy rehearsal, step 7) before the first production deploy.
 
 ## Security — single VPS and multiple applications
 

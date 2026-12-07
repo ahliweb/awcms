@@ -31,8 +31,9 @@
    `deps:audit:check` documents for itself.
 5. **Pinned means deterministic.** Production versions are pinned: the Bun
    version in `packageManager`, the `setup-bun` steps and the images
-   (`oven/bun:<x.y.z>`, with the index digest recorded beside it in
-   `Dockerfile.production`); `bun install --frozen-lockfile` everywhere. There
+   (`oven/bun:<x.y.z>`; the `runtime` stage is `oven/bun:<x.y.z>-distroless`
+   pinned by index digest on its `FROM` line, the others record the digest in a
+   comment — `Dockerfile.production`); `bun install --frozen-lockfile` everywhere. There
    is no floating `latest` anywhere in the path to production.
 
 ## What is audited, by what
@@ -116,8 +117,10 @@ used for the Bun image: a Dockerfile-only bump would leave the other pins behind
   `bun.lock` together; CI re-verifies with `bun install --frozen-lockfile`.
   Because each PR holds one upgrade, the revert removes exactly that change.
 - **Bun runtime / base image:** revert the pin PR. For an already-deployed image,
-  redeploy the previous `oven/bun:<x.y.z>` tag; tags are pinned, never
-  `latest`, and the previous index digest is in the Dockerfile's history.
+  redeploy the previous image tag; tags are pinned, never `latest`, and the
+  previous index digest is in the Dockerfile's history. The application image's
+  digest is part of the `FROM` line itself: move tag and digest together
+  (`docs/awcms/deploy-coolify.md` §Distroless runtime image).
 - **Never** restore a lock by hand-editing it, and never `git checkout` a single
   file out of an upgrade PR — `package.json` and `bun.lock` are one unit.
 - If a revert is needed because an upgrade turned out unsafe, add a held-back

@@ -64,7 +64,7 @@ Coolify meng-clone repo dan menjalankan `docker build -f Dockerfile.production` 
 1. Coolify → **New Resource** → **Application** → **Public/Private Repository** (GitHub) → pilih repo `ahliweb/awcms` (atau fork/repo turunan).
 2. **Build Pack**: pilih **Dockerfile**, arahkan ke `Dockerfile.production` (bukan `Dockerfile` default — repo ini tidak punya `Dockerfile` di root, hanya `Dockerfile.production`).
 3. **Port**: `4321` (image `EXPOSE 4321`, `ENV PORT=4321`).
-4. **Health Check Path**: `/api/v1/health` (lihat §Health check di bawah).
+4. **Health Check Path**: `/api/v1/health` (lihat §Health check di bawah). **Jangan** mengatur _perintah_ health check Coolify (`curl`, `wget`, `sh -c ...`): image tidak punya satu pun biner itu (§Image runtime distroless). Yang bekerja adalah pengecekan path dan `HEALTHCHECK` bentuk-exec milik image sendiri.
 5. Set environment variable (§Environment variable minimal di bawah) sebelum deploy pertama.
 6. Jalankan migration one-shot (§Migration one-shot di bawah) **sebelum** deploy pertama container app terhadap database baru.
 7. Deploy. Coolify build image, jalankan container, cek health check path.
@@ -299,7 +299,7 @@ Backup storage/R2 (bila dipakai) mengikuti scope R2 bucket/prefix per aplikasi y
 
 `bun run email:dispatch` dan dispatcher sejenis (sync objects, posting transaksi/integrasi eksternal — lihat [`deployment-profiles.md`](deployment-profiles.md) §Dispatcher terjadwal untuk detail lengkap) adalah CLI, bukan endpoint.
 
-**Bukan `docker exec` ke container app.** `Dockerfile.production` menghasilkan image **runtime saja**: stage `runtime` hanya menyalin `node_modules`, `dist/`, dan `package.json` — `scripts/` tidak ikut. Jadi `docker exec <container-app> bun run email:dispatch` gagal dengan `Module not found "scripts/email-dispatch.ts"`; ia tidak mengirim satu email pun sambil terlihat "terjadwal". Ini bentuk image yang disengaja dan tidak perlu diubah — masalah dan pola yang sama persis dengan migrasi, lihat [`environments.md`](environments.md) §Menjalankan migrasi: container one-shot, bukan `docker exec`.
+**Bukan `docker exec` ke container app.** `Dockerfile.production` menghasilkan image **runtime saja**: stage `runtime` hanya menyalin `node_modules`, `dist/`, dan `package.json` — `scripts/` tidak ikut. Jadi `docker exec <container-app> bun run email:dispatch` gagal dengan `Module not found "scripts/email-dispatch.ts"`; ia tidak mengirim satu email pun sambil terlihat "terjadwal". Sejak Issue #1785 image ini juga **tidak punya shell sama sekali** (distroless, §Image runtime distroless di bawah), jadi tidak ada yang bisa di-`docker exec` bahkan untuk perintah sekali pakai. Ini bentuk image yang disengaja dan tidak perlu diubah — masalah dan pola yang sama persis dengan migrasi, lihat [`environments.md`](environments.md) §Menjalankan migrasi: container one-shot, bukan `docker exec`.
 
 Jalankan sebagai **container one-shot** dari checkout repo pada **tag rilis yang sedang di-deploy**, berbagi network namespace container DB supaya DSN-nya `127.0.0.1`:
 
@@ -420,6 +420,46 @@ Lakukan ini sebelum image yang membawa perubahan menjadi image yang ditarik cron
 
 **Trade-off.** Biaya operasional: rilis yang mengubah `run-job.sh` atau berkas env kini membutuhkan salinan host sebelum image-nya dipakai, padahal sebelumnya salinan host yang basi berjalan tanpa suara. Rollback: mem-pin `AWCMS_JOBS_IMAGE` ke image lama hanya berhasil bila berkas host juga milik image itu; ulangi langkah 2 dengan tag image yang di-pin untuk memulihkan berkas yang cocok. Membaca berkas env dari image pada setiap tick ditolak: `run-job.sh` sendiri tetap harus dibandingkan (ialah yang melakukan pembacaan), dan berkas host adalah salinan yang ditinjau dan dapat di-diff operator. Bootstrap-nya adalah satu kali salin manual: runner host yang lebih tua dari perubahan ini tidak membandingkan apa pun.
 
+## Image runtime distroless dan gladi deploy wajib (Issue #1785)
+
+Keputusan pemilik 2026-12-07: image aplikasi (`Dockerfile.production`, stage `runtime`, yang dihasilkan `docker build` polos dan `release.yml`) dimulai dari `oven/bun:<pin>-distroless@sha256:<digest index>`, bukan `oven/bun:<pin>` Debian penuh. Usulannya melaporkan (OSV-Scanner v2.7.1, diukur di hilir pada stage ini, tidak diukur ulang di repo ini) 694 MB menjadi 476 MB, temuan OS critical/high 2/71 menjadi 1/6, dan temuan yang punya versi perbaikan 0/54 menjadi 0/3: 54 temuan yang hilang itu hanya punya perbaikan di rilis Debian yang lebih baru, sehingga `apt-get upgrade` tidak pernah bisa menutupnya. Image `jobs` tetap memakai base penuh.
+
+Yang berbeda bagi operator:
+
+| Sebelum                                                                | Sekarang                                                                                                                                                                              |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker exec <app> sh`, `docker exec <app> printenv`                   | Keduanya tidak ada, begitu pula biner lain. Lihat §Debug container tanpa shell.                                                                                                       |
+| `ops/run-job.sh` membaca env dengan `docker exec <app> printenv`       | Ia membaca `docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}'`: nama dan nilai sama (`printenv` hanya menambah `HOME`, `HOSTNAME`).                                 |
+| user `bun` (uid 1000)                                                  | `USER 1000:1000`, numerik: uid sama, sehingga volume yang dulu bisa ditulis tetap bisa ditulis. `/home/bun/app` sendiri dimiliki root: proses membaca di sana, tidak menulis di sana. |
+| `CMD ["bun", ...]` di belakang `docker-entrypoint.sh` base             | `ENTRYPOINT []` ditambah `CMD` yang sama; entrypoint base adalah `/usr/local/bin/bun`, yang bila dibiarkan mengubah perintah menjadi `bun bun ./dist/...`.                            |
+| `HEALTHCHECK CMD bun -e "..."` (bentuk shell)                          | Probe yang sama, bentuk exec (`CMD ["bun", "-e", "..."]`).                                                                                                                            |
+| `apt-get upgrade` menutup CVE Debian yang punya perbaikan tiap rebuild | Tidak ada apt di image; cara mengambil perbaikan base adalah pin baru (di bawah).                                                                                                     |
+
+Pin-nya adalah **digest index multi-arch**, dengan tag tetap ada di referensi. Untuk memindahkannya: `docker buildx imagetools inspect oven/bun:<pin>-distroless` mencetak `Digest:`; ubah tag dan digest bersamaan; jalankan gladi di bawah. `bun run deps:freshness` tetap membandingkan tag dengan yang terbaru dan kini melaporkan digest yang tidak lagi cocok dengan tag. `tests/runtime-image-distroless.test.ts` gagal pada tag tanpa digest, versi selain `packageManager`, `RUN` di stage itu, `CMD`/`HEALTHCHECK` bentuk shell, `ENTRYPOINT []` yang hilang, atau `USER` non-numerik/root.
+
+### Gladi deploy (WAJIB sebelum deploy produksi PERTAMA image ini)
+
+Tes di atas bersifat statis: tidak ada di CI yang menjalankan image ini. Syarat pemilik untuk adopsinya karena itu adalah gladi oleh **operator**, di host non-produksi (bukan aplikasi Coolify produksi), sebelum deploy produksi pertama; isu tetap terbuka sampai bukti di bawah dicatat. Gladi memakai environment variable berbentuk produksi dan database sekali pakai, tidak pernah yang produksi.
+
+1. **Bentuk image.** Build (`docker build -f Dockerfile.production --target runtime -t awcms-rehearsal .`) atau tarik image rilis, lalu `docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{.Config.User}}' <image>` harus mencetak `[] ["bun","./dist/standalone-entry.mjs"] 1000:1000`.
+2. **Start dan health.** Jalankan dengan environment gladi. Container harus masih berjalan setelah periode awal `HEALTHCHECK` (10 dtk), `docker inspect --format '{{.State.Health.Status}}' <container>` harus mencapai `healthy` (ini membuktikan `bun` ditemukan lewat `PATH` pada bentuk exec dan probe bekerja tanpa shell), dan `/api/v1/health` harus menjawab 200 lewat jalur proxy yang sama dengan yang akan dipakai Coolify.
+3. **Kerja nyata, bukan hanya liveness.** `/api/v1/database/pool/health` melaporkan `databaseReachable`; satu halaman admin terautentikasi termuat; `/api/v1/modules/<moduleKey>/health` menunjukkan `migrations_applied`/`openapi_documented` lolos (keduanya membaca `sql/`, `openapi/`, `asyncapi/` dari working directory); bila OMES aktif, `/admin/omes/arsitektur` memuat kontrak vendored-nya. `docker logs <container>` tidak berisi `EACCES`, `ENOENT`, atau `Module not found`.
+4. **Volume.** Bila ada volume yang di-mount di `/home/bun/app/var` (unduhan ekspor laporan), pastikan uid 1000 dapat membacanya dari dalam container (unduhan ekspor yang sudah ada berhasil).
+5. **Job lewat `ops/run-job.sh`, terhadap container INI.** Pasang salinan image untuk `run-job.sh` dan kedua berkas env (§Image jobs membawa runner), lalu jalankan satu job yang aman diulang (`ops/run-job.sh logs:audit:purge --dry-run`) dan satu yang butuh rahasia ber-scope atau role khusus bila produksi memakainya (misalnya `social-publishing:token-exchange`). Log harus menampilkan `copied N environment variables from <app>`, container job harus start dan keluar 0, proses ini tidak boleh membutuhkan `docker exec` sama sekali, dan log job **tidak boleh memuat nilai rahasia**.
+6. **Khusus Coolify.** Aplikasi tidak punya perintah health check kustom; terminal web Coolify untuk container ini tidak akan terbuka (tidak ada shell); redeploy Coolify mengganti container dan tick `run-job.sh` berikutnya menemukan yang baru lewat namanya.
+7. **Gladi rollback.** Deploy ulang image rilis sebelumnya (berbasis Debian) di host gladi yang sama, pastikan ia start dan `healthy`, dan `ops/run-job.sh` masih menjalankan job terhadapnya (`docker inspect` berfungsi pada image lama juga, itulah yang membuat rollback aman).
+8. **Catat bukti di Issue #1785:** referensi image beserta digest-nya (`docker image inspect --format '{{index .RepoDigests 0}}' <image>`), tanggal, operator, dan hasil tiap dari delapan langkah. Langkah yang gagal adalah temuan, bukan untuk diulang diam-diam: laporkan sebelum deploy produksi apa pun.
+
+**Rollback di produksi** adalah rollback Coolify biasa (§Rollback): deploy ulang tag image sebelumnya. Tidak ada yang berubah pada database atau berkas host job bersama image ini, jadi tidak ada langkah data. `ops/run-job.sh` dari rilis ini bekerja terhadap image aplikasi lama maupun baru.
+
+### Debug container tanpa shell
+
+- Log dan status: `docker logs --tail 200 <container>`, `docker top <container>`, `docker stats --no-stream <container>`, `docker inspect --format '{{.State.Health.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' <container>`.
+- **Jangan pernah menjalankan `docker inspect <container>` polos**: `.Config.Env`-nya adalah seluruh rahasia yang dipegang aplikasi. Selalu beri `--format` yang hanya memilih yang dibutuhkan. `ops/run-job.sh` melakukan hal yang sama dan menulis nilainya hanya ke berkas sementara mode 0600.
+- Berkas: `docker cp <container>:/home/bun/app/dist - | tar -t | head` mendaftar build yang dikirim tanpa menjalankan apa pun di dalamnya.
+- Shell di sampingnya, bila log tidak cukup: `docker run --rm -it --user 1000:1000 --pid container:<container> --network container:<container> --entrypoint sh oven/bun:<pin>` berbagi namespace proses dan jaringannya (`ps`, `bun -e "fetch('http://localhost:4321/api/v1/health')..."`, dan `ls /proc/1/root/home/bun/app` untuk filesystem-nya; image itu tidak punya `curl`). Syarat uid sama untuk `/proc/1/root` diharapkan dari aturan kernel tetapi **konfirmasikan saat gladi** alih-alih menemukannya saat insiden.
+- Migrasi dan setiap CLI punya container one-shot sendiri (§Migration one-shot, §Dispatcher terjadwal); tidak pernah ada yang seharusnya dijalankan di dalam container app.
+
 ## Webhook Telegram: jangan mencatat body respons
 
 Bila `TELEGRAM_ENABLED=true`, PIN verifikasi (Issue #1008) dikembalikan **di body respons HTTP** `POST /api/v1/telegram/webhook` (bentuk webhook-reply Bot API). Reverse proxy, WAF, API gateway, atau agen APM di depan aplikasi karena itu **tidak boleh mencatat atau menangkap body respons untuk `/api/v1/telegram/webhook`** (juga body request, yang membawa chat id). Aplikasi sendiri tidak pernah mencatatnya. PIN berumur pendek (10 menit), di-hash saat disimpan, dan dibatasi lima jawaban salah, tetapi log body akan menyerahkannya kepada siapa pun yang membaca log.
@@ -429,6 +469,7 @@ Bila `TELEGRAM_ENABLED=true`, PIN verifikasi (Issue #1008) dikembalikan **di bod
 - **Image registry (Pola 2)**: rollback = deploy ulang tag image sebelumnya di Coolify. Karena `Dockerfile.production` immutable per build, rollback aplikasi murni adalah operasi cepat.
 - **Migration caution**: rollback image **tidak** otomatis membatalkan migrasi skema yang sudah diterapkan. Bila deploy baru menyertakan migrasi yang breaking, rollback image ke versi lama bisa membuat app lama berjalan melawan skema baru yang tidak kompatibel. Uji migrasi bersifat backward-compatible (expand-first) sebelum deploy, dan pastikan restore dari backup benar-benar tersedia sebagai jalur rollback skema (§Backup — itulah kenapa drill verify-only-nya wajib, bukan seremonial) — untuk modul finansial/payroll, uji ekstra hati-hati karena rollback yang salah bisa memicu ketidaksesuaian data transaksi.
 - **Build-dari-repo (Pola 1)**: rollback = redeploy commit/tag Git sebelumnya di Coolify.
+- **Runtime distroless (Issue #1785)**: operasinya sama. Rilis sebelum perubahan distroless adalah image berbasis Debian; `ops/run-job.sh` bekerja terhadapnya maupun terhadap yang distroless. Gladi-kan rollback sekali (§Gladi deploy, langkah 7) sebelum deploy produksi pertama.
 
 ## Keamanan — single VPS dan multi aplikasi
 
