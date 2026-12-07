@@ -70,6 +70,19 @@
 -- in code; revocation sets `revoked_at`).
 --
 -- No explicit BEGIN/COMMIT: the migration runner wraps each file.
+--
+-- ## Deploy note: the session index build blocks writers
+--
+-- The three CREATE INDEX statements cannot be CONCURRENTLY (the runner wraps
+-- the file in one transaction, as sql/143 explains), so each takes a SHARE lock:
+-- reads continue, but a login INSERT or a `last_seen_at`/`revoked_at` UPDATE on
+-- `awcms_sessions` waits for the build. `awcms_sessions` has never been purged
+-- before this migration, so it holds every session ever issued. Measured on a
+-- local PostgreSQL 18: 400,000 rows in 190 ms; larger tables grow roughly
+-- linearly (an extrapolation, not a measurement). Before deploying, run
+-- `SELECT count(*) FROM awcms_sessions`; above about 10 million rows, deploy in
+-- a quiet window. The runner's `lock_timeout` (5 s) makes the migration fail
+-- fast, leaving the site up, when a long writer holds the table; re-run it.
 
 -- 1. The engine's cursor path (WHERE tenant_id = ? AND expires_at < ?, oldest
 --    first). `awcms_session_handoff_codes_expiry_idx` (sql/088) is already

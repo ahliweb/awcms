@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:51a375de7fcacf0c1e2a08da3bce366b97b55c869ac3117d7a62fb769e22a854 -->
+<!-- i18n-source-hash: sha256:1a52da3ef11df967d8bb31794b3832c2f4c42e88147195352129fccc134133a4 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
