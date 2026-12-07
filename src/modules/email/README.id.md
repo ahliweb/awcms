@@ -864,7 +864,15 @@ menyusut.
   (`sql/490`), sehingga penulisan ulang adalah DELETE dan INSERT baris yang sama,
   aman dibalap (DELETE menyebut nilai lama yang persis, INSERT adalah `ON CONFLICT
 DO NOTHING`). Baris yang tak pernah disentuh tetap selemah semula, tidak lebih
-  lemah.
+  lemah. Upgrade mengambil kunci advisory per-tenant yang sama dengan tambah dan
+  hapus (`email_test_recipients:<tenant>`, ditahan sampai akhir transaksi),
+  sehingga hapus yang berjalan bersamaan menunggu lalu menghapus baris yang sudah
+  ditulis ulang, bukan menjawab 404 sementara baris tetap ada.
+- **Upgrade tidak diaudit.** Ia juga berjalan dari pengiriman uji (tanpa baris
+  audit sendiri: pengiriman itu diaudit sebagai pengiriman). Ia hanya mengubah
+  REPRESENTASI PENYIMPANAN hash; baris, id, bentuk tersamar, penulis dan waktu
+  pembuatannya sama, dan tidak ada yang berubah tentang siapa yang boleh menerima
+  email uji. Tambah dan hapus tetap diaudit dengan alamat tersamar saja.
 - **Gagal tertutup.** Tanpa cincin yang dapat dipakai: menambah adalah satu
   `503 KEY_RING_UNAVAILABLE` seragam (sesudah otorisasi dan validasi, sebelum
   penulisan apa pun, tidak dicatat di bawah `Idempotency-Key`); pencarian daftar
