@@ -10737,6 +10737,8 @@ Gated by omes_control.servers.delete. Soft delete — flips status to decommissi
 
 Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
 
+The request signature scheme the redeeming worker is pinned to (ADR-0177 option C) defaults to omes-worker-sig-v2. The OPTIONAL body lets the authorised operator name another scheme (omes-worker-sig-v1, omes-worker-legacy); the choice is audited (action omes_control.enrollments.manage, attributes signatureScheme and signatureSchemeSource), is part of the idempotency request hash, and is immutable on the enrollment afterwards. It never comes from the worker. The legacy scheme is still accepted while the producer worker lacks v2 support (its sunset follows the producer worker release, ADR-0177); an enrollment that already exists never changes scheme.
+
 **Parameters**
 
 | Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
@@ -10744,6 +10746,8 @@ Gated by omes_control.enrollments.manage. The raw challenge is returned exactly 
 | `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
 | `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 | `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (optional): object
 
 **Responses**
 
