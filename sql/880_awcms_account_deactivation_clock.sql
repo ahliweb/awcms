@@ -63,11 +63,28 @@ ALTER TABLE awcms_tenant_users
   ADD COLUMN IF NOT EXISTS deactivated_at timestamptz;
 
 -- Rows deactivated before the clock existed start counting NOW (see header).
--- The migration role is a superuser (an invariant of this repo), so FORCE RLS
--- does not hide rows from this statement; the trigger below does not exist yet.
+--
+-- ## DML on a FORCE RLS table
+--
+-- `awcms_tenant_users` is `FORCE ROW LEVEL SECURITY` (sql/018 explains the
+-- failure), so the owner is subject to the tenant policy too, and this backfill
+-- is deliberately tenant-wide: there is no single `app.current_tenant_id` to SET,
+-- and leaving it unset aborts with `unrecognized configuration parameter`. That
+-- failure appears only where rows exist, so it would pass on an empty CI
+-- database and break on a populated one, for any migration role that is not a
+-- superuser (a superuser bypasses RLS and would never have noticed). Dropping
+-- FORCE for the one statement is the honest way to say "this is deliberately
+-- tenant-wide" (the pattern of sql/018, sql/103 and sql/112-114); the runner
+-- wraps each migration in ONE transaction and ALTER TABLE takes ACCESS
+-- EXCLUSIVE, so no concurrent session can observe the table while FORCE is off.
+-- The trigger below does not exist yet, so the UPDATE does not fire it.
+ALTER TABLE awcms_tenant_users NO FORCE ROW LEVEL SECURITY;
+
 UPDATE awcms_tenant_users
 SET deactivated_at = now()
 WHERE status = 'inactive' AND deactivated_at IS NULL;
+
+ALTER TABLE awcms_tenant_users FORCE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION awcms_tenant_users_deactivation_clock()
 RETURNS trigger

@@ -41,6 +41,12 @@ import {
   listSubjectRequests,
   type SubjectRequestRow
 } from "../../modules/data-lifecycle/application/subject-request-service";
+import { listModules } from "../../modules";
+import { collectSubjectDataDescriptors } from "../../modules/data-lifecycle/domain/subject-data-registry";
+import {
+  erasurePreviewForScope,
+  type ErasurePreviewRow
+} from "../../modules/data-lifecycle/domain/subject-request-scope";
 
 type SubjectRequestType = SubjectRequestRow["requestType"];
 type SubjectRequestStatus = SubjectRequestRow["status"];
@@ -142,6 +148,22 @@ const canDecide = screen.state === "allowed" && screen.data.canDecide;
 const pending = requests.filter(
   (request) => request.status === "pending_approval"
 );
+
+/**
+ * What approving each pending request would WRITE, so the checker is not deciding
+ * blind (Issue #1834). Computed once per scope, from the same descriptors the
+ * executor receives; it depends on the scope, not on the person.
+ */
+const subjectDescriptors = collectSubjectDataDescriptors(listModules());
+const previewByScope: Record<"full" | "account_class", ErasurePreviewRow[]> = {
+  full: erasurePreviewForScope(subjectDescriptors, "full"),
+  account_class: erasurePreviewForScope(subjectDescriptors, "account_class")
+};
+const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
+  anonymize: t("anonymise"),
+  hard_delete: t("delete"),
+  status_transition_then_purge: t("revoke")
+};
 ---
 
 <AdminLayout title={t("Subject requests")}>
@@ -299,6 +321,7 @@ const pending = requests.filter(
                 <th scope="col">{t("Requested by")}</th>
                 <th scope="col">{t("Requested at")}</th>
                 <th scope="col">{t("Ground")}</th>
+                <th scope="col">{t("What approving writes")}</th>
                 {canDecide && <th scope="col">{t("Decision")}</th>}
               </tr>
             </thead>
@@ -313,6 +336,26 @@ const pending = requests.filter(
                   </td>
                   <td data-label={t("Requested at")}>{request.requestedAt}</td>
                   <td data-label={t("Ground")}>{request.reason}</td>
+                  <td data-label={t("What approving writes")}>
+                    <details>
+                      <summary>
+                        {previewByScope[request.scope].length} {t("table(s)")}
+                      </summary>
+                      <p class="admin-card-hint">
+                        {t(
+                          "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+                        )}
+                      </p>
+                      <ul>
+                        {previewByScope[request.scope].map((row) => (
+                          <li>
+                            <code>{row.tableName}</code> —{" "}
+                            {ERASURE_VERB[row.erasure]}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
                   {canDecide && (
                     <td>
                       <button

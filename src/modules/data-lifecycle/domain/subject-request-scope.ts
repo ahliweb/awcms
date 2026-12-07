@@ -20,6 +20,7 @@
  * Pure, so the choice is testable without a database.
  */
 import type { SubjectDataDescriptor } from "../../_shared/module-contract";
+import { buildSubjectPlan, erasureTargets } from "./subject-data-plan";
 
 export const SUBJECT_REQUEST_SCOPES = ["full", "account_class"] as const;
 export type SubjectRequestScopeKey = (typeof SUBJECT_REQUEST_SCOPES)[number];
@@ -49,4 +50,41 @@ export function descriptorsForScope(
   return descriptors.filter((descriptor) =>
     ACCOUNT_CLASS_OWNER_MODULES.includes(descriptor.ownerModuleKey)
   );
+}
+
+export type ErasurePreviewRow = {
+  key: string;
+  tableName: string;
+  erasure: "anonymize" | "hard_delete" | "status_transition_then_purge";
+};
+
+/**
+ * The tables an approved request of this scope would WRITE, for the checker's
+ * screen (Issue #1834, review round 1): a checker who approves a retention
+ * proposal should see what the approval will touch, the way the requester of a
+ * person's erasure is shown `wouldWrite`.
+ *
+ * The answer does not depend on WHO the subject is (the plan's targets come from
+ * the descriptors, and the ids only fill in the predicate), so placeholder ids
+ * are enough and no database is read. The real run is
+ * `buildSubjectPlan` + `erasureTargets` over the same descriptors, so the preview
+ * cannot describe a different set than the executor receives.
+ */
+export function erasurePreviewForScope(
+  descriptors: readonly SubjectDataDescriptor[],
+  scope: SubjectRequestScopeKey
+): ErasurePreviewRow[] {
+  const placeholder = "00000000-0000-0000-0000-000000000000";
+  const plan = buildSubjectPlan(descriptorsForScope(descriptors, scope), {
+    tenantId: placeholder,
+    tenantUserId: placeholder,
+    identityId: placeholder,
+    profileId: placeholder
+  });
+
+  return erasureTargets(plan).map((entry) => ({
+    key: entry.key,
+    tableName: entry.tableName,
+    erasure: entry.erasure as ErasurePreviewRow["erasure"]
+  }));
 }

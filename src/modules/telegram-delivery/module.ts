@@ -236,8 +236,8 @@ export const telegramDeliveryModule = defineModule({
       tableName: "awcms_telegram_bindings",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
       subjectColumns: [
-        { column: "principal_id", references: "tenant_user" },
-        { column: "revoked_by", references: "tenant_user" }
+        { column: "principal_id", references: "tenant_user", kind: "subject" },
+        { column: "revoked_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "anonymize",
@@ -262,7 +262,9 @@ export const telegramDeliveryModule = defineModule({
       key: "telegram_delivery.telegram_link_codes",
       tableName: "awcms_telegram_link_codes",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
-      subjectColumns: [{ column: "principal_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "principal_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -273,7 +275,9 @@ export const telegramDeliveryModule = defineModule({
       key: "telegram_delivery.telegram_messages",
       tableName: "awcms_telegram_messages",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
-      subjectColumns: [{ column: "principal_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "principal_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:

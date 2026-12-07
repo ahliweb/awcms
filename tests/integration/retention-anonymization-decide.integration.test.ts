@@ -289,6 +289,108 @@ function decide(
   });
 }
 
+type Stamped = {
+  supplierProfileId: string;
+  invitationId: string;
+  acceptedInvitationId: string;
+  registrationId: string;
+  emailId: string;
+};
+
+/**
+ * Rows that merely carry the subject's id as an ACTOR stamp, which belong to
+ * other people and must survive the subject's erasure intact (Issue #1834):
+ * a supplier profile the subject created and last edited (with an identifier the
+ * subject soft-deleted), an invitation the subject SENT to a new colleague, a
+ * registration request the subject REVIEWED, and a message the subject sent. Plus
+ * ONE invitation the subject ACCEPTED, the positive control that the erasure
+ * still reaches rows that really are the subject's.
+ */
+async function seedStamped(
+  tenantId: string,
+  subject: Subject
+): Promise<Stamped> {
+  const admin = getHandlerAdminSql();
+  const supplier = (await admin`
+    INSERT INTO awcms_profiles
+      (tenant_id, profile_type, display_name, legal_name, created_by, updated_by)
+    VALUES (${tenantId}, 'organization', 'Supplier Inc', 'Supplier Incorporated',
+            ${subject.tenantUserId}, ${subject.tenantUserId})
+    RETURNING id
+  `) as { id: string }[];
+
+  await admin`
+    INSERT INTO awcms_profile_identifiers
+      (tenant_id, profile_id, identifier_type, normalized_value, value_hash, masked_value,
+       deleted_at, deleted_by)
+    VALUES (${tenantId}, ${supplier[0]!.id}, 'email', 'sales@supplier.test',
+            'hash-supplier-email', 's***@s***', now(), ${subject.tenantUserId})
+  `;
+
+  const invitation = (await admin`
+    INSERT INTO awcms_invitations
+      (tenant_id, login_identifier, display_name, token_hash, invited_by_tenant_user_id, expires_at)
+    VALUES (${tenantId}, 'colleague@example.test', 'New Colleague', 'invite-token-colleague',
+            ${subject.tenantUserId}, now() + interval '7 days')
+    RETURNING id
+  `) as { id: string }[];
+
+  const accepted = (await admin`
+    INSERT INTO awcms_invitations
+      (tenant_id, login_identifier, display_name, token_hash, invited_by_tenant_user_id,
+       expires_at, status, accepted_at, accepted_tenant_user_id)
+    VALUES (${tenantId}, ${subject.loginIdentifier}, ${subject.displayName}, 'invite-token-own',
+            ${subject.tenantUserId}, now() + interval '7 days', 'accepted', now(),
+            ${subject.tenantUserId})
+    RETURNING id
+  `) as { id: string }[];
+
+  const registration = (await admin`
+    INSERT INTO awcms_registration_requests
+      (tenant_id, login_identifier, display_name, reviewed_by_tenant_user_id)
+    VALUES (${tenantId}, 'applicant@example.test', 'An Applicant', ${subject.tenantUserId})
+    RETURNING id
+  `) as { id: string }[];
+
+  const email = (await admin`
+    INSERT INTO awcms_email_messages
+      (tenant_id, category, to_address, to_address_hash, to_address_masked, subject, created_by)
+    VALUES (${tenantId}, 'system.notice', 'recipient@example.test', 'hash-recipient',
+            'r***@e***', 'Hello', ${subject.tenantUserId})
+    RETURNING id
+  `) as { id: string }[];
+
+  return {
+    supplierProfileId: supplier[0]!.id,
+    invitationId: invitation[0]!.id,
+    acceptedInvitationId: accepted[0]!.id,
+    registrationId: registration[0]!.id,
+    emailId: email[0]!.id
+  };
+}
+
+async function stampedSnapshot(stamped: Stamped): Promise<unknown> {
+  const admin = getHandlerAdminSql();
+  const rows = await Promise.all([
+    admin`SELECT display_name, legal_name FROM awcms_profiles WHERE id = ${stamped.supplierProfileId}`,
+    admin`SELECT normalized_value, value_hash, masked_value, value_encrypted, value_hash_keyed
+          FROM awcms_profile_identifiers WHERE profile_id = ${stamped.supplierProfileId}`,
+    admin`SELECT login_identifier, display_name, token_hash FROM awcms_invitations WHERE id = ${stamped.invitationId}`,
+    admin`SELECT login_identifier, display_name FROM awcms_registration_requests WHERE id = ${stamped.registrationId}`,
+    admin`SELECT to_address, to_address_hash, variables FROM awcms_email_messages WHERE id = ${stamped.emailId}`
+  ]);
+
+  return rows.map((row) => [...row]);
+}
+
+async function acceptedInvitationLogin(stamped: Stamped): Promise<string> {
+  const rows = (await getHandlerAdminSql()`
+    SELECT login_identifier FROM awcms_invitations WHERE id = ${stamped.acceptedInvitationId}
+  `) as { login_identifier: string }[];
+
+  return rows[0]!.login_identifier;
+}
+
 type Snapshot = {
   loginIdentifier: string;
   passwordHash: string;
@@ -451,6 +553,32 @@ suite("approving a retention-sweep proposal (#1834)", () => {
     expect(after.commentAuthor).toBe(subject.displayName);
 
     expect(await requestStatus(requestId)).toBe("completed");
+
+    // The audit row says what KIND of request this was and what the approval
+    // touched: a sweep proposal has no maker, so without these it would not say.
+    const audit = (await getHandlerAdminSql()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE tenant_id = ${owner.tenantId} AND action = 'subject_erasure.approved'
+    `) as {
+      attributes: {
+        origin: string;
+        scope: string;
+        requestedBy: string | null;
+        erasedTables: { tableName: string; rowsAffected: number }[];
+      };
+    }[];
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.attributes.origin).toBe("retention_sweep");
+    expect(audit[0]!.attributes.scope).toBe("account_class");
+    expect(audit[0]!.attributes.requestedBy).toBeNull();
+    expect(
+      audit[0]!.attributes.erasedTables.map((table) => table.tableName)
+    ).toContain("awcms_identities");
+    // The audit names tables and counts, never a value of any row.
+    expect(JSON.stringify(audit[0]!.attributes)).not.toContain(
+      subject.loginIdentifier
+    );
   });
 
   test("a person's OWN request is still full scope: the same approval also detaches the comment", async () => {
@@ -605,5 +733,66 @@ suite("approving a retention-sweep proposal (#1834)", () => {
     const second = await decide(checker, requestId, "approve");
     expect(second.status).toBe(409);
     expect(second.body.error!.code).toBe("REQUEST_NOT_PENDING");
+  });
+
+  test("rows that merely carry the subject's id as an ACTOR stamp belong to other people and survive an account_class approval intact", async () => {
+    if (skipUnlessHandlerReady()) return;
+
+    const owner = await bootstrap();
+    const checker = await seedChecker(owner.tenantId);
+    const subject = await seedSubject(owner.tenantId, "staff", 120);
+    const stamped = await seedStamped(owner.tenantId, subject);
+    const requestId = await openProposal(owner.tenantId, subject);
+
+    const before = await stampedSnapshot(stamped);
+    // NON-VACUOUS: the fixture really holds the other people's data.
+    expect(JSON.stringify(before)).toContain("Supplier Inc");
+    expect(JSON.stringify(before)).toContain("colleague@example.test");
+
+    const result = await decide(checker, requestId, "approve");
+    expect(result.status).toBe(200);
+
+    // Intact: the supplier (and its identifier), the colleague's invitation, the
+    // applicant's request, the recipient's address.
+    expect(await stampedSnapshot(stamped)).toEqual(before);
+
+    // The positive control: the invitation the subject ACCEPTED is theirs.
+    expect(
+      (await acceptedInvitationLogin(stamped)).startsWith(ANONYMIZED_TEXT)
+    ).toBe(true);
+    expect(
+      (await snapshot(subject)).loginIdentifier.startsWith(ANONYMIZED_TEXT)
+    ).toBe(true);
+  });
+
+  test("the same holds for a person's own FULL-scope erasure (the executor bug was not specific to the sweep)", async () => {
+    if (skipUnlessHandlerReady()) return;
+
+    const owner = await bootstrap();
+    const checker = await seedChecker(owner.tenantId);
+    const subject = await seedSubject(owner.tenantId, "leaver", 5);
+    const maker = await seedSubject(owner.tenantId, "asker", 5);
+    const stamped = await seedStamped(owner.tenantId, subject);
+
+    const rows = (await getHandlerAdminSql()`
+      INSERT INTO awcms_subject_requests
+        (tenant_id, subject_tenant_user_id, request_type, status, reason, requested_by)
+      VALUES (${owner.tenantId}, ${subject.tenantUserId}, 'erasure', 'pending_approval',
+              'asked to be forgotten', ${maker.tenantUserId})
+      RETURNING id
+    `) as { id: string }[];
+
+    const before = await stampedSnapshot(stamped);
+    const result = await decide(checker, rows[0]!.id, "approve");
+
+    expect(result.status).toBe(200);
+    expect(await stampedSnapshot(stamped)).toEqual(before);
+    expect(
+      (await acceptedInvitationLogin(stamped)).startsWith(ANONYMIZED_TEXT)
+    ).toBe(true);
+    // The subject's own rows were still erased, in full scope too.
+    expect(
+      (await snapshot(subject)).loginIdentifier.startsWith(ANONYMIZED_TEXT)
+    ).toBe(true);
   });
 });

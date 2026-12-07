@@ -251,8 +251,12 @@ export const channelAccountsModule = defineModule({
       tableName: "awcms_channel_account_assignments",
       ownerModuleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "created_by", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "created_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "hard_delete",

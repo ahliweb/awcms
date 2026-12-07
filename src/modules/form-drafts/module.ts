@@ -118,10 +118,10 @@ export const formDraftsModule = defineModule({
       tableName: "awcms_form_drafts",
       ownerModuleKey: "form_drafts",
       subjectColumns: [
-        { column: "created_by", references: "tenant_user" },
-        { column: "updated_by", references: "tenant_user" },
-        { column: "submitted_by", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" }
+        { column: "created_by", references: "tenant_user", kind: "subject" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
+        { column: "submitted_by", references: "tenant_user", kind: "actor" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // The one table here whose whole content is the subject's own keystrokes

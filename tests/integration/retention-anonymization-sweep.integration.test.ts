@@ -50,9 +50,12 @@ import {
   test
 } from "bun:test";
 
+import { readFileSync } from "node:fs";
+
 import {
   assertRejected,
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
@@ -1055,6 +1058,139 @@ suite("90-day anonymisation sweep: clock and proposer (#1834)", () => {
 
       await grantOwner(T1, user.tenantUserId);
       expect(await recheck(T1, user.tenantUserId)).toBe(false);
+    });
+  });
+
+  describe("migration safety and ledger shape (review round 1)", () => {
+    test("sql/880 backfills a POPULATED table for a NON-superuser owner (FORCE RLS no longer aborts it)", async () => {
+      const admin = getAdminSql();
+      const inTenantOne = await person(T1, "pre-one", {
+        inactiveHours: 24 * 5
+      });
+      const inTenantTwo = await person(T2, "pre-two", {
+        inactiveHours: 24 * 5
+      });
+
+      // The state BEFORE sql/880: inactive rows with no clock, no trigger, no CHECK. Only a superuser
+      // can put the table there (the trigger and the CHECK would refuse it).
+      await admin.begin(async (tx) => {
+        await tx.unsafe(
+          "ALTER TABLE awcms_tenant_users DROP CONSTRAINT awcms_tenant_users_deactivation_clock_check"
+        );
+        await tx.unsafe(
+          "DROP TRIGGER awcms_tenant_users_deactivation_clock ON awcms_tenant_users"
+        );
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          UPDATE awcms_tenant_users SET deactivated_at = NULL
+          WHERE id IN (${inTenantOne.tenantUserId}, ${inTenantTwo.tenantUserId})
+        `;
+      });
+
+      const owner = getOwnerSql();
+      const role = (await owner`
+        SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user
+      `) as { rolsuper: boolean; rolbypassrls: boolean }[];
+
+      // NON-VACUOUS: the connection that runs the migration really is subject to
+      // FORCE RLS, which is the whole condition under which the bug exists.
+      expect(role[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+
+      const migration = readFileSync(
+        "sql/880_awcms_account_deactivation_clock.sql",
+        "utf8"
+      );
+
+      await owner.begin(async (tx) => {
+        await tx.unsafe(migration);
+      });
+
+      const rows = (await admin`
+        SELECT id, deactivated_at IS NOT NULL AS stamped
+        FROM awcms_tenant_users
+        WHERE id IN (${inTenantOne.tenantUserId}, ${inTenantTwo.tenantUserId})
+      `) as { id: string; stamped: boolean }[];
+
+      // Both tenants' rows were reached, which an unscoped statement under FORCE
+      // RLS cannot do.
+      expect(rows.every((row) => row.stamped)).toBe(true);
+
+      const force = (await admin`
+        SELECT relforcerowsecurity FROM pg_class WHERE relname = 'awcms_tenant_users'
+      `) as { relforcerowsecurity: boolean }[];
+
+      expect(force[0]!.relforcerowsecurity).toBe(true);
+    });
+
+    test("a sweep request cannot be completed or rejected without naming a checker, nor decided by the person it is about", async () => {
+      const subject = await person(T1, "decided", { inactiveHours: 24 * 120 });
+      const admin = getAdminSql();
+
+      await admin`
+        INSERT INTO awcms_subject_requests
+          (tenant_id, subject_tenant_user_id, request_type, status, reason, origin, scope)
+        VALUES (${T1}, ${subject.tenantUserId}, 'erasure', 'pending_approval', 'r',
+                'retention_sweep', 'account_class')
+      `;
+
+      for (const status of ["completed", "rejected"]) {
+        const error = await assertRejected(
+          admin`
+            UPDATE awcms_subject_requests SET status = ${status}
+            WHERE subject_tenant_user_id = ${subject.tenantUserId}
+          `,
+          `a sweep request moved to ${status} with no checker`
+        );
+        expect(error.message).toContain("sweep_decision_check");
+      }
+
+      const error = await assertRejected(
+        admin`
+          UPDATE awcms_subject_requests
+          SET status = 'completed', decided_by = ${subject.tenantUserId}, decided_at = now()
+          WHERE subject_tenant_user_id = ${subject.tenantUserId}
+        `,
+        "a sweep request decided by the person it is about"
+      );
+      expect(error.message).toContain("sweep_decision_check");
+
+      const checker = await person(T1, "decider");
+      await admin`
+        UPDATE awcms_subject_requests
+        SET status = 'completed', decided_by = ${checker.tenantUserId}, decided_at = now()
+        WHERE subject_tenant_user_id = ${subject.tenantUserId}
+      `;
+    });
+
+    test("two approvals in flight at once serialise on the membership row: no deadlock, both finish", async () => {
+      if (!workerRoleActivated) return;
+
+      const subject = await person(T1, "race", { inactiveHours: 24 * 120 });
+      expect(await proposeAsWorker(T1)).toBe(1);
+
+      // The shape of the decide route: lock + re-check, then the erasure's own
+      // UPDATE of that row. With a SHARE lock both transactions hold the lock
+      // and each waits for the other's to go: 40P01.
+      const approve = () =>
+        withTenantOrThrow(getRuntimeSql(), T1, async (tx) => {
+          const due = await isStillDueForRetentionAnonymization(
+            tx,
+            T1,
+            subject.tenantUserId
+          );
+
+          await tx`SELECT pg_sleep(0.4)`;
+          await tx`
+            UPDATE awcms_tenant_users SET public_byline_name = '[erased]'
+            WHERE id = ${subject.tenantUserId}
+          `;
+
+          return due;
+        });
+
+      const results = await Promise.all([approve(), approve()]);
+
+      expect(results).toEqual([true, true]);
     });
   });
 });

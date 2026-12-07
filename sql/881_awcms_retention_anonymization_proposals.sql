@@ -24,8 +24,12 @@
 --     `origin = 'retention_sweep'` (a CHECK ties the two together): the sweep has
 --     no person to name, and inventing one (a service account posing as a
 --     tenant user) would put a fiction in the one table whose purpose is to say
---     who asked. A NULL maker also makes "checker is not maker" trivially true
---     for a sweep request, which is the intent: the sweep is not a checker.
+--     who asked. A NULL maker makes the rule "checker is not maker" (which compares
+--     decided_by with requested_by) vacuous for a sweep request: approval of a
+--     proposal needs exactly ONE human, and that is the intent (ADR-0184). What
+--     replaces it is the CHECK `awcms_subject_requests_sweep_decision_check`:
+--     a sweep request is pending until a decision NAMES a checker, and the
+--     checker is never the person the request is about.
 --   * `origin` says which kind of request a row is: `manual` (the existing
 --     person-initiated kind, the default) or `retention_sweep`.
 --   * `scope` says how much an approval executes: `full` (the whole ADR-0094
@@ -117,9 +121,9 @@ BEGIN
       CHECK (origin IN ('manual', 'retention_sweep')),
       ADD CONSTRAINT awcms_subject_requests_scope_check
       CHECK (scope IN ('full', 'account_class')),
-      -- A person-initiated request names its maker; a sweep request names none,
-      -- is always an erasure of the account class, and never starts anywhere but
-      -- pending. The two shapes are the whole table: nothing else is allowed.
+      -- A person-initiated request names its maker; a sweep request names none
+      -- and is always an erasure of the account class. The two shapes are the
+      -- whole table: nothing else is allowed.
       ADD CONSTRAINT awcms_subject_requests_origin_shape_check
       CHECK (
         (origin = 'manual' AND requested_by IS NOT NULL)
@@ -128,6 +132,21 @@ BEGIN
           AND requested_by IS NULL
           AND request_type = 'erasure'
           AND scope = 'account_class'
+        )
+      ),
+      -- A sweep request is only ever OPENED pending, and it leaves that state
+      -- only through a decision that names a HUMAN checker: it cannot be
+      -- completed or rejected by an UPDATE that names nobody. A sweep request
+      -- has no maker, so "checker is not maker" cannot guard it; what stands in
+      -- its place is "somebody decided it" and "not the person it is about".
+      -- (A deactivated account cannot sign in, so the second is defence in
+      -- depth: it also stops a request being decided by a row written for it.)
+      ADD CONSTRAINT awcms_subject_requests_sweep_decision_check
+      CHECK (
+        origin <> 'retention_sweep'
+        OR (
+          (status = 'pending_approval' OR decided_by IS NOT NULL)
+          AND decided_by IS DISTINCT FROM subject_tenant_user_id
         )
       );
   END IF;

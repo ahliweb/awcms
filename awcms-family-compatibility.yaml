@@ -52,6 +52,11 @@ family:
 # FAMILY_OWNED_CONTRACT_VERSIONS in src/modules/_shared/family-contract.ts and
 # given teeth by a SEMANTIC contract test that goes RED if the control drifts.
 contracts:
+  # 4.22.0 sejak Issue #1834: field opsional `SubjectDataColumn.kind`
+  # (`subject` | `actor`) DITAMBAHKAN (penambahan murni, jadi MINOR). Deskriptor
+  # yang MENULIS (anonymize/hard_delete/status_transition_then_purge) wajib
+  # mengklasifikasikan tiap kolom subjeknya; penghapusan hanya menulis baris
+  # yang cocok lewat kolom `subject`, tidak lewat stempel aktor.
   # 4.21.0 sejak Issue #1782: field opsional `ModuleDescriptor.topbarIndicators`
   # (`ModuleTopbarIndicator`) DITAMBAHKAN (penambahan murni, jadi MINOR). Modul
   # menyatakan indikator topbar (ikon, tautan, jalur hitungan, izin); shell
@@ -206,7 +211,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.21.0"
+  moduleDescriptorContractVersion: "4.22.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base

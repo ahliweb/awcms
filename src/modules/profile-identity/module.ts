@@ -95,12 +95,12 @@ export const profileIdentityModule = defineModule({
       {
         table: "awcms_profiles",
         reason:
-          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per person or organisation a tenant records, created only through person-profile.ts (an account needs one, awcms_identities.profile_id) and party-directory.ts (a module registering a customer, supplier or other party), never as a side effect of a page view: the ceiling follows accounts and registered parties. Basis: operational, the profile is the record the rest of the tenant's data refers to. Policy: kept while the account is active; display_name and legal_name are anonymised 90 days after the owning account is deactivated (ADR-0094). Automated since Issue #1834 for the profile of an ACCOUNT: the 90-day proposal of the account (identity_access, sql/880 and sql/881) is approved by a human checker and the same erasure overwrites the profile's names and identifiers. NOT automated, and an open owner decision: a profile with no account (a registered customer, supplier or other party) that is soft-deleted (deleted_at, restorable) for 90 days, because the ADR-0094 request ledger is keyed on a tenant user and has no request for a party; risk_level and verification_status stay, they are CHECK-constrained enums that identify nobody once the name is gone."
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per person or organisation a tenant records, created only through person-profile.ts (an account needs one, awcms_identities.profile_id) and party-directory.ts (a module registering a customer, supplier or other party), never as a side effect of a page view: the ceiling follows accounts and registered parties. Basis: operational, the profile is the record the rest of the tenant's data refers to. Policy: kept while the account is active; display_name and legal_name are anonymised 90 days after the owning account is deactivated (ADR-0094). Automated since Issue #1834 for the profile of an ACCOUNT: the 90-day proposal of the account (identity_access, sql/880 and sql/881) is approved by a human checker and the same erasure overwrites the profile's names and identifiers. NOT automated here (a separate sub-issue of #1397, decided by the owner on 2026-12-07): a profile with no account (a registered customer, supplier or other party) that is soft-deleted (deleted_at, restorable) for 90 days, because the ADR-0094 request ledger is keyed on a tenant user and has no request for a party; risk_level and verification_status stay, they are CHECK-constrained enums that identify nobody once the name is gone."
       },
       {
         table: "awcms_profile_identifiers",
         reason:
-          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per identifier of a profile (email, phone, national or tax id, a partner code), written only by identifier-directory.ts (the profile API and the modules registering a party), and at most one live row per value by the unique indexes, so the ceiling is profiles times the identifiers a person has, not traffic. Basis: operational, the identifier is how a person is found and contacted. Policy: kept while the profile is; a soft delete (deleted_at) starts the clock and the row is to be anonymised 90 days later (ADR-0094). Anything that anonymises it MUST overwrite every column that can hold the value, which after ADR-0182 release N are five: normalized_value, value_hash, masked_value, value_encrypted and value_hash_keyed, exactly the list the subject-data descriptor anonymises; clearing only the plaintext would leave the ciphertext beside it. The approved 90-day anonymisation of an account (Issue #1834) runs that same erasure for every identifier of the account's profile, all five columns (proved in tests/integration/retention-anonymization-decide.integration.test.ts). NOT automated, and an open owner decision: an identifier of a profile with no account, or one soft-deleted on its own (deleted_at) while the person stays. The release that drops the plaintext for national_id and tax_id (ADR-0182 contract release) does not change this policy."
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per identifier of a profile (email, phone, national or tax id, a partner code), written only by identifier-directory.ts (the profile API and the modules registering a party), and at most one live row per value by the unique indexes, so the ceiling is profiles times the identifiers a person has, not traffic. Basis: operational, the identifier is how a person is found and contacted. Policy: kept while the profile is; a soft delete (deleted_at) starts the clock and the row is to be anonymised 90 days later (ADR-0094). Anything that anonymises it MUST overwrite every column that can hold the value, which after ADR-0182 release N are five: normalized_value, value_hash, masked_value, value_encrypted and value_hash_keyed, exactly the list the subject-data descriptor anonymises; clearing only the plaintext would leave the ciphertext beside it. The approved 90-day anonymisation of an account (Issue #1834) runs that same erasure for every identifier of the account's profile, all five columns (proved in tests/integration/retention-anonymization-decide.integration.test.ts). NOT automated here (the same separate sub-issue): an identifier of a profile with no account, or one soft-deleted on its own (deleted_at) while the person stays. The release that drops the plaintext for national_id and tax_id (ADR-0182 contract release) does not change this policy."
       }
     ]
   },
@@ -119,11 +119,11 @@ export const profileIdentityModule = defineModule({
       tableName: "awcms_profiles",
       ownerModuleKey: "profile_identity",
       subjectColumns: [
-        { column: "id", references: "profile" },
-        { column: "created_by", references: "tenant_user" },
-        { column: "updated_by", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        { column: "id", references: "profile", kind: "subject" },
+        { column: "created_by", references: "tenant_user", kind: "actor" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // NOT severed with the identity row, and this is the table that shows why
@@ -151,9 +151,9 @@ export const profileIdentityModule = defineModule({
       tableName: "awcms_profile_identifiers",
       ownerModuleKey: "profile_identity",
       subjectColumns: [
-        { column: "profile_id", references: "profile" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "anonymize",
@@ -196,7 +196,9 @@ export const profileIdentityModule = defineModule({
       key: "profile_identity.profile_entity_links",
       tableName: "awcms_profile_entity_links",
       ownerModuleKey: "profile_identity",
-      subjectColumns: [{ column: "profile_id", references: "profile" }],
+      subjectColumns: [
+        { column: "profile_id", references: "profile", kind: "subject" }
+      ],
       exportable: true,
       erasure: "hard_delete",
       rationale:

@@ -307,13 +307,13 @@ export const whatsappDeliveryModule = defineModule({
       tableName: "awcms_whatsapp_messages",
       ownerModuleKey: WHATSAPP_MODULE_KEY,
       subjectColumns: [
-        { column: "profile_id", references: "profile" },
-        { column: "created_by", references: "tenant_user" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "created_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "WhatsApp messages addressed to this person's profile or queued by them, with the recipient number, rendered body and merge variables. A message to a bare number (a guest) is reached only where that number is theirs; the number, hash, body and variables are cleared on erasure because they are a copy no severance reaches.",
+        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number (a guest) is reached only where that number is theirs; the number, hash, body and variables are cleared on erasure because they are a copy no severance reaches.",
       redactedColumns: [
         "recipient",
         "recipient_hash",
@@ -333,28 +333,37 @@ export const whatsappDeliveryModule = defineModule({
       key: "whatsapp_delivery.whatsapp_consents",
       tableName: "awcms_whatsapp_consents",
       ownerModuleKey: WHATSAPP_MODULE_KEY,
+      // Both columns are ACTOR stamps (Issue #1834, contract 4.20.0): the
+      // operator who recorded the opt-in or opt-out. The row is the RECIPIENT's
+      // consent, keyed by a hash of their number. Erasing the operator must not
+      // clear that hash: a consent or an opt-out that no longer matches its
+      // number is a consent the sender can no longer honour or prove. The
+      // stamps sever when the identity row is anonymised.
       subjectColumns: [
-        { column: "created_by", references: "tenant_user" },
-        { column: "withdrawn_by", references: "tenant_user" }
+        { column: "created_by", references: "tenant_user", kind: "actor" },
+        { column: "withdrawn_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
-      erasure: "anonymize",
+      erasure: "severed_with_subject_row",
       rationale:
-        "Recorded WhatsApp marketing opt-ins and opt-outs, and who recorded them. Keyed by a hash of the number, so it is reached by the operator's stamp; the hash and masked number are cleared on erasure, which can only remove a consent (never create one), so the safe direction.",
-      redactedColumns: ["recipient_hash"],
-      anonymizedColumns: ["recipient_hash", "recipient_masked"]
+        "Recorded WhatsApp marketing opt-ins and opt-outs, and who recorded them. Keyed by a hash of the number, so it is reached by the operator's stamp; it is NOT erased with the operator, because the hash and masked number are the recipient's consent record and the operator's stamp severs when the identity is anonymised.",
+      redactedColumns: ["recipient_hash"]
     },
     {
       key: "whatsapp_delivery.whatsapp_suppressions",
       tableName: "awcms_whatsapp_suppressions",
       ownerModuleKey: WHATSAPP_MODULE_KEY,
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      // `created_by` is an ACTOR stamp (Issue #1834): the operator who recorded
+      // the suppression. The row is the recipient's opt-out; clearing its hash
+      // would let the next campaign reach a number that asked to stop.
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "actor" }
+      ],
       exportable: true,
-      erasure: "anonymize",
+      erasure: "severed_with_subject_row",
       rationale:
-        "Numbers that stopped receiving WhatsApp, why, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure with the actor detached; the hash and masked number are cleared.",
-      redactedColumns: ["recipient_hash"],
-      anonymizedColumns: ["recipient_hash", "recipient_masked"]
+        "Numbers that stopped receiving WhatsApp, why, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure of the operator who recorded it, with the actor stamp severed; clearing it would let a campaign reach a number that opted out.",
+      redactedColumns: ["recipient_hash"]
     },
     {
       key: "whatsapp_delivery.whatsapp_sender_policies",

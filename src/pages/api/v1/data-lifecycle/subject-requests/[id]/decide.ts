@@ -319,8 +319,21 @@ export const POST = defineTenantRoute<Prepared>({
       attributes: {
         subjectTenantUserId: claim.request.subjectTenantUserId,
         requestedBy: claim.request.requestedBy,
+        // Issue #1834: what KIND of request this was and how much the approval
+        // executed. A retention proposal has no maker, so without these the
+        // audit row would not say that an erasure of the account class was
+        // decided by a person on a sweep's proposal.
+        origin: claim.request.origin,
+        scope: claim.request.scope,
         reason: prepared.reason,
         rowsAffected,
+        // Which tables were written and how many rows each (no value of any
+        // row): the evidence of WHAT the approval touched, kept in the audit
+        // trail rather than only in a response body that is not stored.
+        erasedTables: erasedTables.map((table) => ({
+          tableName: table.tableName,
+          rowsAffected: table.rowsAffected
+        })),
         // Carried into the audit row, not just the response: a column the
         // engine could not write is the one thing a compliance reviewer would
         // most want to find later, and the response body is not kept.

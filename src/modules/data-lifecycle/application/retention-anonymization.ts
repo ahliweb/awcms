@@ -27,7 +27,7 @@
  * A proposal can sit for days. In that time the account can be reactivated, a
  * legal hold can be placed, the last other administrator can be deactivated. The
  * approval therefore asks the same function again, for that one account, on the
- * checker's own transaction, after taking a SHARE lock on the membership row so
+ * checker's own transaction, after taking a NO KEY UPDATE lock on the membership row so
  * a concurrent reactivation waits for the erasure's transaction instead of
  * racing it. A proposal that is no longer due is refused, not executed.
  */
@@ -75,9 +75,17 @@ export async function listPendingRetentionProposals(
 
 /**
  * The checker's re-check for ONE account, immediately before an erasure of
- * scope `account_class` runs. Locks the membership row FOR SHARE first, so an
- * administrator reactivating the account in a concurrent transaction waits until
- * this one finishes instead of slipping in between the check and the erasure.
+ * scope `account_class` runs. Locks the membership row FOR NO KEY UPDATE first,
+ * so an administrator reactivating the account in a concurrent transaction waits
+ * until this one finishes instead of slipping in between the check and the
+ * erasure.
+ *
+ * NO KEY UPDATE, not SHARE: the erasure that follows UPDATEs this very row
+ * (`public_byline_name`), and two checkers approving at once would each hold a
+ * SHARE lock and then each wait for the other's to be released, a deadlock
+ * (40P01, a 500). NO KEY UPDATE conflicts with itself, so the second approval
+ * simply waits, then finds the request already decided and answers 409; and it
+ * still conflicts with the status UPDATE of a reactivation, which is the point.
  *
  * `unhandled_only` is false here: the request being approved is itself the
  * pending request the sweep opened, and must not make its own subject look
@@ -91,7 +99,7 @@ export async function isStillDueForRetentionAnonymization(
   const locked = (await tx`
     SELECT id FROM awcms_tenant_users
     WHERE tenant_id = ${tenantId} AND id = ${tenantUserId}
-    FOR SHARE
+    FOR NO KEY UPDATE
   `) as { id: string }[];
 
   if (locked.length === 0) {

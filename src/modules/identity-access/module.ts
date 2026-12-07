@@ -747,7 +747,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.tenant_users",
       tableName: "awcms_tenant_users",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       // NOT `hard_delete`, and this is the row that makes the default the
       // default: this id is the foreign key target of audit events, decision
@@ -774,7 +776,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identities",
       tableName: "awcms_identities",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "id", references: "identity" }],
+      subjectColumns: [
+        { column: "id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
@@ -806,7 +810,9 @@ export const identityAccessModule = defineModule({
       // descriptor's two `references` values exist for. A planner that assumed
       // tenant-user everywhere would bind the wrong value here and return
       // nothing, silently.
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // Nothing references a session as evidence — the audit trail records what
       // was DONE, not which cookie carried it — and a live session is exactly
@@ -832,7 +838,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.external_identities",
       tableName: "awcms_external_identities",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // The row's entire content is "this person at that IdP is this person
       // here". Nothing cites it as evidence — the audit trail records the
@@ -953,9 +961,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_machine_credentials",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "created_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "created_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // ADR-0092. The one table here whose erasure is an ACT rather than a
@@ -974,9 +994,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_invitations",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "accepted_tenant_user_id", references: "tenant_user" },
-        { column: "invited_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "accepted_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "invited_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // `login_identifier` and `display_name` are the invitee's own contact
@@ -999,8 +1031,16 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_registration_requests",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "created_identity_id", references: "identity" },
-        { column: "reviewed_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "created_identity_id",
+          references: "identity",
+          kind: "subject"
+        },
+        {
+          column: "reviewed_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // Same reason as invitations: `login_identifier`/`display_name` are a
@@ -1017,7 +1057,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.mfa_challenges",
       tableName: "awcms_mfa_challenges",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       // A challenge is a few minutes of protocol state, superseded on the next
       // attempt. There is nothing in it a subject could act on, and handing
       // back live challenge material would be a credential-disclosure channel
@@ -1052,7 +1094,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.oidc_auth_requests",
       tableName: "awcms_oidc_auth_requests",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1063,7 +1107,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.session_handoff_codes",
       tableName: "awcms_session_handoff_codes",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1074,7 +1120,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.password_reset_tokens",
       tableName: "awcms_password_reset_tokens",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1100,7 +1148,7 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_tenant_auth_policies",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "updated_by", references: "tenant_user" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
         // The reason `jsonb_array_contains` exists. This column is a jsonb
         // LIST of the identities exempt from SSO, and holding a break-glass
         // exemption is a fact about a person that appears nowhere else. Named
@@ -1109,7 +1157,8 @@ export const identityAccessModule = defineModule({
         {
           column: "break_glass_identity_ids",
           references: "identity",
-          match: "jsonb_array_contains"
+          match: "jsonb_array_contains",
+          kind: "subject"
         }
       ],
       exportable: true,
@@ -1434,7 +1483,7 @@ export const identityAccessModule = defineModule({
       {
         table: "awcms_identities",
         reason:
-          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per login identifier per tenant (unique index) and created only by an invitation, a self-registration, an SSO first sign-in or a bootstrap, never by a sign-in itself: the ceiling is the number of accounts, not traffic. Basis: operational and contractual, the account exists as long as the person uses it. Policy: kept while the account is active; after the account is deactivated (status inactive, there is no deleted_at) the row is anonymised 90 days later through ADR-0094 (login_identifier and password_hash overwritten, the id kept because audit events and decision logs point at it). Automation since Issue #1834: the clock is awcms_tenant_users.deactivated_at (sql/880, stamped by a trigger from status, so no statement can back-date or reset it; rows already inactive at that release started counting at the migration), and the scheduled data-lifecycle:retention-anonymization:propose job (sql/881) opens a pending_approval erasure request for each account due, never for an active account, the last administrator, an account under a legal hold that reaches the class, or a person already erased. The job ERASES NOTHING: a human checker approves through the ordinary decide endpoint, which re-checks that the account is still due and executes only the identity_access and profile_identity descriptors. Waiving the checker for this class is an owner decision that has not been taken."
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per login identifier per tenant (unique index) and created only by an invitation, a self-registration, an SSO first sign-in or a bootstrap, never by a sign-in itself: the ceiling is the number of accounts, not traffic. Basis: operational and contractual, the account exists as long as the person uses it. Policy: kept while the account is active; after the account is deactivated (status inactive, there is no deleted_at) the row is anonymised 90 days later through ADR-0094 (login_identifier and password_hash overwritten, the id kept because audit events and decision logs point at it). Automation since Issue #1834: the clock is awcms_tenant_users.deactivated_at (sql/880, stamped by a trigger from status, so no statement can back-date or reset it; rows already inactive at that release started counting at the migration), and the scheduled data-lifecycle:retention-anonymization:propose job (sql/881) opens a pending_approval erasure request for each account due, never for an active account, the last administrator, an account under a legal hold that reaches the class, or a person already erased. The job ERASES NOTHING: a human checker approves through the ordinary decide endpoint, which re-checks that the account is still due and executes only the identity_access and profile_identity descriptors. The owner decided on 2026-12-07 NOT to waive the checker (ADR-0184): approval is ONE human, because a sweep proposal has no maker."
       },
       {
         table: "awcms_tenant_users",

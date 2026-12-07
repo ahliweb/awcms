@@ -284,14 +284,16 @@ Verbatim match to `domain/data-lifecycle-permissions.ts`'s
 Real archive/purge execution is deliberately **not** exposed over HTTP — an
 unattended maintenance operation, not a user action.
 
-## 90-day account anonymisation proposals (Issue #1834, ADR-0184 Proposed)
+## 90-day account anonymisation proposals (Issue #1834, ADR-0184 Accepted)
 
 The "Identitas & akun" class of epic #1397 (owner decision of 6 December 2026) is anonymised 90 days after an account is deactivated, through ADR-0094. This module owns the ledger that carries it and the job that feeds it.
 
 - **`bun run data-lifecycle:retention-anonymization:propose`** (daily, `awcms_worker`) calls `awcms_propose_retention_anonymizations` (`sql/881`, a narrow SECURITY DEFINER function) which opens one `pending_approval` erasure request per account that is due, oldest first, bounded per pass. **It erases nothing.** The request has `origin = 'retention_sweep'`, `scope = 'account_class'` and no maker (`requested_by` is NULL, allowed by a CHECK for this origin only), and at most one is pending per account (partial unique index).
-- **A human decides it** through `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Before the claim writes anything, the endpoint asks `awcms_retention_anonymization_eligible` again for that account (after a SHARE lock on the membership row) and refuses a proposal that is no longer due with `409 SUBJECT_NOT_DUE`: the account was reactivated, became the last administrator, is under a legal hold that reaches the class, or was already erased. An approved `account_class` request hands the executor only the `identity_access` and `profile_identity` descriptors; a person's own `full` request is unchanged.
+- **A human decides it** through `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Before the claim writes anything, the endpoint asks `awcms_retention_anonymization_eligible` again for that account (after a NO KEY UPDATE lock on the membership row) and refuses a proposal that is no longer due with `409 SUBJECT_NOT_DUE`: the account was reactivated, became the last administrator, is under a legal hold that reaches the class, or was already erased. An approved `account_class` request hands the executor only the `identity_access` and `profile_identity` descriptors; a person's own `full` request is unchanged.
 - **`--dry-run`** lists how many accounts a real run would propose for, per tenant, and opens nothing.
-- **Open owner decisions** are in ADR-0184: waiving the checker for this class (recommendation: no), profiles and identifiers with no account (recommendation: a separate sub-issue), accounts inactive before the release, legal-hold granularity.
+- **Owner decisions of 2026-12-07** (ADR-0184): the checker is not waived, and approval of a proposal is ONE human (no maker, so maker-is-not-checker is not involved; a CHECK keeps a sweep request pending until a decision names a checker other than the person it is about); profiles and identifiers with no account are a separate sub-issue; accounts inactive before the release start at the migration time; legal holds are per descriptor and fail closed.
+- **The checker is shown what approving writes** (the tables and whether each is anonymised, deleted or revoked) on `/admin/subject-requests`, and the approval's audit row records `origin`, `scope` and the tables written with their row counts.
+- **An erasure writes only rows that ARE the person's.** Every column of a descriptor that writes is classified `kind: "subject"` or `"actor"` (contract 4.20.0, ADR-0184 Decision 6); the executor writes through subject columns only, for the sweep and for a person's own `full` request alike, and `subject-data:registry:check` fails on an unclassified column. Before this, erasing the person who last edited a supplier overwrote the supplier's name.
 
 ## Configuration
 

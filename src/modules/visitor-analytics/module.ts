@@ -214,7 +214,9 @@ export const visitorAnalyticsModule = defineModule({
       key: "visitor_analytics.visitor_sessions",
       tableName: "awcms_visitor_sessions",
       ownerModuleKey: "visitor_analytics",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
@@ -244,7 +246,9 @@ export const visitorAnalyticsModule = defineModule({
       key: "visitor_analytics.visit_events",
       tableName: "awcms_visit_events",
       ownerModuleKey: "visitor_analytics",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
