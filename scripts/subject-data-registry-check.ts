@@ -617,7 +617,7 @@ export function findSubjectRegistryProblems(
       );
     }
 
-    // Issue #1834 (contract 4.20.0): a descriptor that WRITES must say which of
+    // Issue #1834 (contract 4.22.0): a descriptor that WRITES must say which of
     // its columns make a row the PERSON's and which merely stamp them. The
     // executor used to OR every column, so erasing the person who last edited a
     // supplier overwrote the SUPPLIER's name, and erasing whoever invited a

@@ -111,15 +111,18 @@ async function bootstrap(): Promise<Bootstrap> {
  * Not the setup owner, who holds both halves of the maker/checker pair and is
  * refused by the SoD rule (`SOD_CONFLICT`), which is the point of the pair.
  */
-async function seedChecker(tenantId: string): Promise<Bootstrap> {
+async function seedChecker(
+  tenantId: string,
+  label = "checker"
+): Promise<Bootstrap> {
   const sql = getHandlerAdminSql();
   const profile = (await sql`
     INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
-    VALUES (${tenantId}, 'person', 'Checker') RETURNING id
+    VALUES (${tenantId}, 'person', ${label}) RETURNING id
   `) as { id: string }[];
   const identity = (await sql`
     INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
-    VALUES (${tenantId}, ${profile[0]!.id}, 'checker@example.com', 'x') RETURNING id
+    VALUES (${tenantId}, ${profile[0]!.id}, ${`${label}@example.com`}, 'x') RETURNING id
   `) as { id: string }[];
   const user = (await sql`
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
@@ -134,7 +137,7 @@ async function seedChecker(tenantId: string): Promise<Bootstrap> {
 
   const role = (await sql`
     INSERT INTO awcms_roles (tenant_id, role_code, role_name)
-    VALUES (${tenantId}, 'retention-checker', 'Retention checker') RETURNING id
+    VALUES (${tenantId}, ${`retention-${label}`}, 'Retention checker') RETURNING id
   `) as { id: string }[];
   const permission = (await sql`
     SELECT id FROM awcms_permissions
@@ -794,5 +797,34 @@ suite("approving a retention-sweep proposal (#1834)", () => {
     expect(
       (await snapshot(subject)).loginIdentifier.startsWith(ANONYMIZED_TEXT)
     ).toBe(true);
+  });
+
+  test("the person a sweep proposal is ABOUT cannot decide it (approve or reject): 409 SOD_SUBJECT_IS_CHECKER, nothing written, still pending", async () => {
+    if (skipUnlessHandlerReady()) return;
+
+    const owner = await bootstrap();
+    const checker = await seedChecker(owner.tenantId);
+    const rows = (await getHandlerAdminSql()`
+      INSERT INTO awcms_subject_requests
+        (tenant_id, subject_tenant_user_id, request_type, status, reason, origin, scope)
+      VALUES (${owner.tenantId}, ${checker.tenantUserId}, 'erasure', 'pending_approval',
+              'Retention policy proposal', 'retention_sweep', 'account_class')
+      RETURNING id
+    `) as { id: string }[];
+
+    for (const decision of ["approve", "reject"] as const) {
+      const result = await decide(checker, rows[0]!.id, decision);
+
+      expect(result.status).toBe(409);
+      expect(result.body.error!.code).toBe("SOD_SUBJECT_IS_CHECKER");
+      expect(await requestStatus(rows[0]!.id)).toBe("pending_approval");
+    }
+
+    // Somebody ELSE can still decide it (here: reject, which writes nothing).
+    const other = await seedChecker(owner.tenantId, "checker-two");
+    const decided = await decide(other, rows[0]!.id, "reject");
+
+    expect(decided.status).toBe(200);
+    expect(await requestStatus(rows[0]!.id)).toBe("rejected");
   });
 });

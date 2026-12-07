@@ -644,7 +644,7 @@ describe("against the real schema and the real registry", () => {
   });
 });
 
-describe("a descriptor that WRITES must classify its columns (Issue #1834, contract 4.20.0)", () => {
+describe("a descriptor that WRITES must classify its columns (Issue #1834, contract 4.22.0)", () => {
   // The executor used to OR every column, so erasing the person who last edited
   // a supplier overwrote the SUPPLIER's name and erasing whoever invited a
   // colleague destroyed the colleague's login and token.

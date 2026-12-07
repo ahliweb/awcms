@@ -1,5 +1,5 @@
 /**
- * What an approved erasure may write — Issue #1834 (epic #1397), contract 4.20.0.
+ * What an approved erasure may write — Issue #1834 (epic #1397), contract 4.22.0.
  *
  * Two controls, both pinned here because both fail silently:
  *
@@ -113,6 +113,65 @@ const ACCOUNT_CLASS_TARGETS = [
   "profile_identity.profiles|anonymize|id"
 ];
 
+/** What an approved `full` erasure writes, and through which column: the whole ADR-0094 plan, pinned exactly (review round 2, F-2). */
+const FULL_TARGETS = [
+  "channel_accounts.assignments|hard_delete|tenant_user_id",
+  "comments.comments|anonymize|author_user_id",
+  "form_drafts.form_drafts|hard_delete|created_by",
+  "identity_access.external_identities|hard_delete|identity_id",
+  "identity_access.identities|anonymize|id",
+  "identity_access.invitations|anonymize|accepted_tenant_user_id",
+  "identity_access.machine_credentials|status_transition_then_purge|tenant_user_id",
+  "identity_access.mfa_challenges|hard_delete|identity_id",
+  "identity_access.oidc_auth_requests|hard_delete|identity_id",
+  "identity_access.password_reset_tokens|hard_delete|identity_id",
+  "identity_access.registration_requests|anonymize|created_identity_id",
+  "identity_access.session_handoff_codes|hard_delete|identity_id",
+  "identity_access.sessions|hard_delete|identity_id",
+  "identity_access.tenant_auth_policies|anonymize|break_glass_identity_ids",
+  "identity_access.tenant_users|anonymize|id",
+  "profile_identity.profile_entity_links|hard_delete|profile_id",
+  "profile_identity.profile_identifiers|anonymize|profile_id",
+  "profile_identity.profiles|anonymize|id",
+  "push_delivery.push_subscriptions|hard_delete|tenant_user_id",
+  "telegram_delivery.telegram_bindings|anonymize|principal_id",
+  "telegram_delivery.telegram_link_codes|hard_delete|principal_id",
+  "telegram_delivery.telegram_messages|anonymize|principal_id",
+  "theming.theming_preview_sessions|hard_delete|created_by",
+  "visitor_analytics.visit_events|anonymize|identity_id",
+  "visitor_analytics.visitor_sessions|anonymize|identity_id",
+  "whatsapp_delivery.whatsapp_messages|anonymize|profile_id"
+];
+
+/**
+ * The ACTOR-stamp columns of every descriptor that writes (review round 2, F-2).
+ * Pinned so that flipping one to `subject`, which would widen an erasure to rows
+ * somebody else owns, is a red test and not a one-word diff that stays green.
+ */
+const ACTOR_COLUMNS_OF_WRITERS: Record<string, string[]> = {
+  "channel_accounts.assignments": ["created_by"],
+  "form_drafts.form_drafts": ["updated_by", "submitted_by", "deleted_by"],
+  "identity_access.invitations": [
+    "invited_by_tenant_user_id",
+    "revoked_by_tenant_user_id"
+  ],
+  "identity_access.machine_credentials": [
+    "created_by_tenant_user_id",
+    "revoked_by_tenant_user_id"
+  ],
+  "identity_access.registration_requests": ["reviewed_by_tenant_user_id"],
+  "identity_access.tenant_auth_policies": ["updated_by"],
+  "profile_identity.profile_identifiers": ["deleted_by", "restored_by"],
+  "profile_identity.profiles": [
+    "created_by",
+    "updated_by",
+    "deleted_by",
+    "restored_by"
+  ],
+  "telegram_delivery.telegram_bindings": ["revoked_by"],
+  "whatsapp_delivery.whatsapp_messages": ["created_by"]
+};
+
 describe("the account_class scope", () => {
   test("is exactly the descriptors of identity_access and profile_identity", () => {
     expect(descriptorsForScope(ALL, "account_class").map((d) => d.key)).toEqual(
@@ -139,17 +198,74 @@ describe("the account_class scope", () => {
   });
 });
 
-describe("an erasure writes through SUBJECT columns only (the actor stamps are left alone)", () => {
-  test("no erasure target, in ANY scope, is reachable through an actor stamp", () => {
-    for (const scope of ["full", "account_class"] as const) {
-      const plan = buildSubjectPlan(descriptorsForScope(ALL, scope), SUBJECT);
+describe("the full scope (a person's own erasure request)", () => {
+  test("what an approved `full` erasure WRITES, and through which column, is pinned exactly", () => {
+    const plan = buildSubjectPlan(descriptorsForScope(ALL, "full"), SUBJECT);
 
-      for (const entry of erasureTargets(plan)) {
-        expect(entry.erasureMatches.length).toBeGreaterThan(0);
-        expect(
-          entry.erasureMatches.every((match) => match.kind === "subject")
-        ).toBe(true);
+    expect(
+      erasureTargets(plan).map(
+        (entry) =>
+          `${entry.key}|${entry.erasure}|${entry.erasureMatches.map((m) => m.column).join("+")}`
+      )
+    ).toEqual(FULL_TARGETS);
+  });
+
+  test("the actor columns of every writing descriptor are exactly the pinned ones, and none of them is written through", () => {
+    const actual: Record<string, string[]> = {};
+
+    for (const descriptor of ALL) {
+      if (
+        !["anonymize", "hard_delete", "status_transition_then_purge"].includes(
+          descriptor.erasure
+        )
+      ) {
+        continue;
       }
+
+      const actors = descriptor.subjectColumns
+        .filter((column) => column.kind === "actor")
+        .map((column) => column.column);
+
+      if (actors.length > 0) actual[descriptor.key] = actors;
+    }
+
+    expect(actual).toEqual(ACTOR_COLUMNS_OF_WRITERS);
+
+    const plan = buildSubjectPlan(ALL, SUBJECT);
+
+    for (const entry of erasureTargets(plan)) {
+      const written = new Set(entry.erasureMatches.map((m) => m.column));
+
+      for (const column of ACTOR_COLUMNS_OF_WRITERS[entry.key] ?? []) {
+        expect(written.has(column)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("an erasure writes through SUBJECT columns only (the actor stamps are left alone)", () => {
+  test("every writing descriptor classifies EVERY column, and has at least one subject column", () => {
+    // Not derived from the plan (whose `erasureMatches` is subject-only by
+    // construction, so asserting that of it can never fail): read from the
+    // descriptors themselves, the thing a one-word edit changes.
+    for (const descriptor of ALL) {
+      if (
+        !["anonymize", "hard_delete", "status_transition_then_purge"].includes(
+          descriptor.erasure
+        ) ||
+        descriptor.subjectVia
+      ) {
+        continue;
+      }
+
+      expect(
+        descriptor.subjectColumns
+          .filter((column) => column.kind === undefined)
+          .map((column) => `${descriptor.key}.${column.column}`)
+      ).toEqual([]);
+      expect(
+        descriptor.subjectColumns.some((column) => column.kind === "subject")
+      ).toBe(true);
     }
   });
 
@@ -160,7 +276,13 @@ describe("an erasure writes through SUBJECT columns only (the actor stamps are l
     )!;
 
     expect(profiles.erasureMatches.map((m) => m.column)).toEqual(["id"]);
-    // The export still reports what the person did to other profiles.
+    // The export still reports what the person did to other profiles. NOTE:
+    // for the EXPORT this means `awcms_profiles.matches` includes the actor
+    // stamps, so a subject-access export of a staff member discloses the
+    // supplier and customer profiles they created or edited (third parties'
+    // data). That is a known DEBT tracked by a separate issue (the export of
+    // third-party data), NOT a decision; this assertion records today's
+    // behaviour and should change with that issue.
     expect(profiles.matches.map((m) => m.column).sort()).toEqual(
       ["created_by", "deleted_by", "id", "restored_by", "updated_by"].sort()
     );

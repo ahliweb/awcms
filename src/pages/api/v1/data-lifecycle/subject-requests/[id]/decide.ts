@@ -167,6 +167,24 @@ export const POST = defineTenantRoute<Prepared>({
     );
     let resolution: SubjectResolution | null = null;
 
+    // Issue #1834 (review round 2, F-3): a sweep proposal has no maker, so the
+    // "checker is not maker" rule cannot stop the person it is about from
+    // deciding it. The ledger's CHECK (`awcms_subject_requests_sweep_decision_check`)
+    // forbids that at the database, and without this guard the refusal would
+    // surface as a 23514 and a 500 (approve AND reject). Refused here, as the
+    // 409 the operator can read, before the claim writes anything.
+    if (
+      pending &&
+      pending.origin === "retention_sweep" &&
+      pending.subjectTenantUserId === auth.context.tenantUserId
+    ) {
+      return fail(
+        409,
+        "SOD_SUBJECT_IS_CHECKER",
+        "A retention proposal about you must be decided by somebody else."
+      );
+    }
+
     if (pending && prepared.decision === "approve") {
       resolution = await resolveSubject(
         tx,

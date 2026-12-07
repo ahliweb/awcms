@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e097cda143904c068189c4dc5c8da18a406361cb3e011b5a37ba736a93716a6e -->
+<!-- i18n-source-hash: sha256:a65ad2bcf638fc9a83201bffa0bb8889a5c43b4fb19d1aa0c3780039e481a91e -->
 
 # Data Lifecycle
 
@@ -313,7 +313,7 @@ Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dia
 - **`--dry-run`** mendaftar berapa akun yang akan diusulkan run sungguhan, per tenant, dan tidak membuka apa pun.
 - **Keputusan pemilik 2026-12-07** (ADR-0184): checker tidak dihapus, dan persetujuan usulan adalah SATU manusia (tanpa maker, sehingga maker-bukan-checker tidak terlibat; sebuah CHECK menjaga permintaan sapuan tetap pending sampai sebuah keputusan menamai checker selain orang yang dituju); profil dan pengenal tanpa akun adalah sub-isu terpisah; akun nonaktif sebelum rilis mulai dari waktu migrasi; legal hold per deskriptor dan fail-closed.
 - **Checker diperlihatkan apa yang ditulis persetujuan** (tabelnya dan apakah masing-masing dianonimkan, dihapus, atau dicabut) di `/admin/subject-requests`, dan baris audit persetujuan mencatat `origin`, `scope`, dan tabel yang ditulis beserta jumlah barisnya.
-- **Penghapusan hanya menulis baris yang MILIK orang itu.** Setiap kolom deskriptor yang menulis diklasifikasikan `kind: "subject"` atau `"actor"` (kontrak 4.20.0, ADR-0184 Keputusan 6); eksekutor menulis lewat kolom subjek saja, baik untuk sapuan maupun permintaan `full` milik seseorang, dan `subject-data:registry:check` gagal pada kolom tak terklasifikasi. Sebelumnya, menghapus orang yang terakhir menyunting seorang pemasok menimpa nama pemasok itu.
+- **Penghapusan hanya menulis baris yang MILIK orang itu.** Setiap kolom deskriptor yang menulis diklasifikasikan `kind: "subject"` atau `"actor"` (kontrak 4.22.0, ADR-0184 Keputusan 6); eksekutor menulis lewat kolom subjek saja, baik untuk sapuan maupun permintaan `full` milik seseorang, dan `subject-data:registry:check` gagal pada kolom tak terklasifikasi. Sebelumnya, menghapus orang yang terakhir menyunting seorang pemasok menimpa nama pemasok itu.
 
 ## Konfigurasi
 

@@ -15978,7 +15978,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:

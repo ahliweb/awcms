@@ -1521,7 +1521,7 @@ export type SubjectDataColumn = {
   match?: "equals" | "jsonb_array_contains";
   /**
    * Is a row that matches through this column ABOUT the person, or merely
-   * STAMPED by them (`4.20.0`, Issue #1834)?
+   * STAMPED by them (`4.22.0`, Issue #1834)?
    *
    * - `"subject"`: the row IS the person's (`awcms_profiles.id`, a session's
    *   `identity_id`, `awcms_invitations.accepted_tenant_user_id`, the id in a

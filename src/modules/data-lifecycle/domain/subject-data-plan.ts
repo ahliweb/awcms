@@ -71,7 +71,7 @@ export type SubjectPlanEntry = {
   matches: readonly SubjectPlanMatch[];
   /**
    * The subset of `matches` an ERASURE may write through: the columns that say
-   * the row IS the person's, never an actor stamp (Issue #1834, contract 4.20.0).
+   * the row IS the person's, never an actor stamp (Issue #1834, contract 4.22.0).
    * The export still uses all of `matches`. Empty for a descriptor that does not
    * write and for a `via` entry.
    */

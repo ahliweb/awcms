@@ -333,7 +333,7 @@ export const whatsappDeliveryModule = defineModule({
       key: "whatsapp_delivery.whatsapp_consents",
       tableName: "awcms_whatsapp_consents",
       ownerModuleKey: WHATSAPP_MODULE_KEY,
-      // Both columns are ACTOR stamps (Issue #1834, contract 4.20.0): the
+      // Both columns are ACTOR stamps (Issue #1834, contract 4.22.0): the
       // operator who recorded the opt-in or opt-out. The row is the RECIPIENT's
       // consent, keyed by a hash of their number. Erasing the operator must not
       // clear that hash: a consent or an opt-out that no longer matches its

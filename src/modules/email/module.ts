@@ -430,7 +430,7 @@ export const emailModule = defineModule({
       key: "email.email_messages",
       tableName: "awcms_email_messages",
       ownerModuleKey: "email",
-      // `created_by` is an ACTOR stamp (Issue #1834, contract 4.20.0): the
+      // `created_by` is an ACTOR stamp (Issue #1834, contract 4.22.0): the
       // person composed or triggered the message. The recipient columns belong
       // to the RECIPIENT, who is somebody else, so erasing the sender must not
       // overwrite them: before this classification the erasure cleared the
