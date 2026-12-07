@@ -17411,6 +17411,86 @@ The conversion record is stamped once with the reversal facts and the lead retur
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `ALREADY_REVERSED`, `EVIDENCE_REUSED`.                         | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/extension-fields` — The tenant's typed extension declarations
+
+- **operationId**: `listCrmExtensionFields`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. The declarations of extra typed lead fields, active and archived, by key (at most `limit` = 50, so no cursor). Configuration like the pipeline catalogue: it holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business scope (ADR-0181 section 8).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declarations.                                                           | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/extension-fields` — Declare a typed extension field
+
+- **operationId**: `createCrmExtensionField`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. NON-PII ONLY in this version (ADR-0153 O9, undecided: fail-closed). The declaration must state `pii: false`; `pii: true`, or a key that names personal data (national or tax identifier, contact detail, birth date, address, pay, bank: a heuristic for careless declarations, not a classifier), is `422 PII_EXTENSION_NOT_ALLOWED` with a `reason` (`declared_pii` or `likely_pii_key`), answered before the idempotent runner so a refusal is never stored, and refused by the database as well. A text field needs `maxLength` (1 to 200), an enum field needs `enumValues` (1 to 20 distinct codes). The key is unique per tenant (`409 EXTENSION_FIELD_KEY_TAKEN`) and, with the type, the cap and the enum values, fixed once made. At most 50 per tenant (`409 EXTENSION_FIELD_LIMIT_REACHED`, archived ones count). High-risk (`crm_leads.extensions.configure`): `Idempotency-Key`, audited at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The field was declared.                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `EXTENSION_FIELD_KEY_TAKEN`, `EXTENSION_FIELD_LIMIT_REACHED`.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 422    | `PII_EXTENSION_NOT_ALLOWED`: the declaration says it holds personal data, or its key names personal data. `details.reason` is `declared_pii` or `likely_pii_key`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                                                       | [`ApiError`](#standard-error-envelope) |
+
+### `PATCH /api/v1/crm-leads/extension-fields/{id}` — Relabel, archive or reactivate a typed extension field
+
+- **operationId**: `updateCrmExtensionField`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. Only the label and the status change: the key, type, cap, enum values and `pii` flag are not fields of the request (refused, not ignored) and the database fixes them for every role, because the values already stored were validated against them. A field is archived, never deleted; an archived field keeps its old values and takes no new one. `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk (`crm_leads.extensions.configure`), audited at warning with the names of the fields that changed; a request that changes nothing writes nothing and audits nothing. A signed-in person only.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declaration.                                                            | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
@@ -17558,7 +17638,7 @@ Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without i
 - **operationId**: `anonymizeCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Erases the display name, every contact point, every free-text reason and note and the text of every staff note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
+Erases the display name, every contact point, every free-text reason and note, the text of every staff note and every typed extension value irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
 
 **Parameters**
 
@@ -17692,6 +17772,61 @@ Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSI
 | 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope)                         |
 | 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope)                         |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                         |
+
+### `GET /api/v1/crm-leads/leads/{id}/extensions` — The typed extension values set on a lead
+
+- **operationId**: `listCrmLeadExtensions`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. By key; a cleared value is absent; at most one per declaration (50). Requires `crm_leads.leads.read`. A lead outside the caller's business scope is the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead's extension values.                                                | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/crm-leads/leads/{id}/extensions` — Set or clear typed extension values on a lead
+
+- **operationId**: `setCrmLeadExtensions`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. Values by field key, all or nothing; `null` clears. Every key must name an ACTIVE declaration (`422 EXTENSION_FIELD_NOT_FOUND`) and every value must fit it (`422 EXTENSION_VALUE_INVALID`; `details` names the key and a closed reason: `wrong_type`, `too_long`, `not_in_enum`, `out_of_range`, `invalid_date`; never the value). A text value is trimmed; a date is `YYYY-MM-DD`. Needs an open lead (`409 LEAD_NOT_OPEN`) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer and the audit row carry field keys and a count, never a value. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The values were set.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`.                     | [`ApiError`](#standard-error-envelope) |
+| 422    | `EXTENSION_FIELD_NOT_FOUND` or `EXTENSION_VALUE_INVALID`.                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/manual-conversions` — Record a manual (unconfirmed) conversion
 

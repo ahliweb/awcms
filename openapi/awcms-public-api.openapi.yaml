@@ -13340,6 +13340,207 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmReverseConversionRequest"
+  /api/v1/crm-leads/extension-fields:
+    get:
+      operationId: listCrmExtensionFields
+      tags:
+        - CRM Leads
+      summary: The tenant's typed extension declarations
+      description: "Issue #1679. The declarations of extra typed lead fields, active and archived, by key (at most `limit` = 50, so no cursor). Configuration like the pipeline catalogue: it holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business scope (ADR-0181 section 8)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The declarations.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmExtensionFieldList"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: createCrmExtensionField
+      tags:
+        - CRM Leads
+      summary: Declare a typed extension field
+      description: "Issue #1679. NON-PII ONLY in this version (ADR-0153 O9, undecided: fail-closed). The declaration must state `pii: false`; `pii: true`, or a key that names personal data (national or tax identifier, contact detail, birth date, address, pay, bank: a heuristic for careless declarations, not a classifier), is `422 PII_EXTENSION_NOT_ALLOWED` with a `reason` (`declared_pii` or `likely_pii_key`), answered before the idempotent runner so a refusal is never stored, and refused by the database as well. A text field needs `maxLength` (1 to 200), an enum field needs `enumValues` (1 to 20 distinct codes). The key is unique per tenant (`409 EXTENSION_FIELD_KEY_TAKEN`) and, with the type, the cap and the enum values, fixed once made. At most 50 per tenant (`409 EXTENSION_FIELD_LIMIT_REACHED`, archived ones count). High-risk (`crm_leads.extensions.configure`): `Idempotency-Key`, audited at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: The field was declared.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmExtensionField"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "Conflict: `EXTENSION_FIELD_KEY_TAKEN`, `EXTENSION_FIELD_LIMIT_REACHED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`PII_EXTENSION_NOT_ALLOWED`: the declaration says it holds personal data, or its key names personal data. `details.reason` is `declared_pii` or `likely_pii_key`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - key
+                - label
+                - type
+                - pii
+              properties:
+                key:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_]{1,39}$
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                type:
+                  $ref: "#/components/schemas/CrmExtensionFieldType"
+                maxLength:
+                  type: integer
+                  minimum: 1
+                  maximum: 200
+                  description: Text fields only, and required for them.
+                enumValues:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  items:
+                    type: string
+                    pattern: ^[a-z0-9_-]{1,40}$
+                  description: Enum fields only, and required for them.
+                pii:
+                  type: boolean
+                  enum:
+                    - false
+                  description: The declaration's own statement. Only `false` is accepted in this version (O9).
+  /api/v1/crm-leads/extension-fields/{id}:
+    patch:
+      operationId: updateCrmExtensionField
+      tags:
+        - CRM Leads
+      summary: Relabel, archive or reactivate a typed extension field
+      description: "Issue #1679. Only the label and the status change: the key, type, cap, enum values and `pii` flag are not fields of the request (refused, not ignored) and the database fixes them for every role, because the values already stored were validated against them. A field is archived, never deleted; an archived field keeps its old values and takes no new one. `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk (`crm_leads.extensions.configure`), audited at warning with the names of the fields that changed; a request that changes nothing writes nothing and audits nothing. A signed-in person only."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The declaration.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmExtensionField"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `VERSION_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - expectedVersion
+              properties:
+                expectedVersion:
+                  type: integer
+                  minimum: 1
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                status:
+                  type: string
+                  enum:
+                    - active
+                    - archived
   /api/v1/crm-leads/leads:
     get:
       operationId: listCrmLeads
@@ -13680,7 +13881,7 @@ paths:
       tags:
         - CRM Leads
       summary: Anonymising erasure of a lead
-      description: Erases the display name, every contact point, every free-text reason and note and the text of every staff note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
+      description: Erases the display name, every contact point, every free-text reason and note, the text of every staff note and every typed extension value irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13712,6 +13913,9 @@ paths:
                         type: boolean
                       erasedContactPoints:
                         type: integer
+                      erasedExtensionValues:
+                        type: integer
+                        description: "How many typed extension values were cleared with the lead (Issue #1679)."
                       erasedNotes:
                         type: integer
                         description: "How many staff notes had their text erased with the lead (Issue #1677)."
@@ -13986,6 +14190,129 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/extensions:
+    get:
+      operationId: listCrmLeadExtensions
+      tags:
+        - CRM Leads
+      summary: The typed extension values set on a lead
+      description: "Issue #1679. By key; a cleared value is absent; at most one per declaration (50). Requires `crm_leads.leads.read`. A lead outside the caller's business scope is the same uniform `404` as a lead that does not exist (ADR-0181)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The lead's extension values.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadExtensionList"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    put:
+      operationId: setCrmLeadExtensions
+      tags:
+        - CRM Leads
+      summary: Set or clear typed extension values on a lead
+      description: "Issue #1679. Values by field key, all or nothing; `null` clears. Every key must name an ACTIVE declaration (`422 EXTENSION_FIELD_NOT_FOUND`) and every value must fit it (`422 EXTENSION_VALUE_INVALID`; `details` names the key and a closed reason: `wrong_type`, `too_long`, `not_in_enum`, `out_of_range`, `invalid_date`; never the value). A text value is trimmed; a date is `YYYY-MM-DD`. Needs an open lead (`409 LEAD_NOT_OPEN`) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer and the audit row carry field keys and a count, never a value. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The values were set.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadExtensionsResult"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`EXTENSION_FIELD_NOT_FOUND` or `EXTENSION_VALUE_INVALID`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - values
+              properties:
+                values:
+                  type: object
+                  minProperties: 1
+                  maxProperties: 50
+                  description: Field key to value; `null` clears.
+                  additionalProperties:
+                    oneOf:
+                      - type: string
+                        nullable: true
+                      - type: number
+                      - type: boolean
   /api/v1/crm-leads/leads/{id}/manual-conversions:
     post:
       operationId: recordCrmLeadManualConversion
@@ -43951,6 +44278,62 @@ components:
         expectedVersion:
           type: integer
           minimum: 1
+    CrmExtensionField:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+        label:
+          type: string
+        type:
+          $ref: "#/components/schemas/CrmExtensionFieldType"
+        maxLength:
+          type: integer
+          nullable: true
+        enumValues:
+          type: array
+          nullable: true
+          items:
+            type: string
+        pii:
+          type: boolean
+          enum:
+            - false
+          description: "Always false in this version (O9): the database refuses anything else."
+        status:
+          type: string
+          enum:
+            - active
+            - archived
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CrmExtensionFieldList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CrmExtensionField"
+        limit:
+          type: integer
+    CrmExtensionFieldType:
+      type: string
+      enum:
+        - text
+        - number
+        - date
+        - boolean
+        - enum
     CrmFollowUpDefinition:
       type: object
       additionalProperties: false
@@ -44713,6 +45096,48 @@ components:
             - nextCursor
         meta:
           type: object
+    CrmLeadExtension:
+      type: object
+      properties:
+        fieldId:
+          type: string
+          format: uuid
+        key:
+          type: string
+        label:
+          type: string
+        type:
+          $ref: "#/components/schemas/CrmExtensionFieldType"
+        archived:
+          type: boolean
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    CrmLeadExtensionList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CrmLeadExtension"
+    CrmLeadExtensionsResult:
+      type: object
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        keys:
+          type: array
+          items:
+            type: string
+        cleared:
+          type: integer
     CrmLeadMilestone:
       type: object
       properties:

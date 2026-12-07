@@ -94,6 +94,12 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "creates a pipeline (`pipelines.configure`), which holds no lead yet. It refuses a scope the hierarchy port cannot resolve.",
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
+  "extension-fields/index.ts#GET":
+    "the tenant's typed-extension declarations (key, label, type, bounds): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1679, like the pipeline catalogue, ADR-0181 section 8).",
+  "extension-fields/index.ts#POST":
+    "declares a typed extension field (`extensions.configure`, non-PII only), which holds no lead and carries no scope; tenant configuration like `pipelines.configure`. A confined holder of the key is not narrowed here (README open decision).",
+  "extension-fields/[id].ts#PATCH":
+    "relabels or archives an extension declaration (`extensions.configure`): tenant configuration, no lead, no scope. A value belongs to a lead and is decided through the lead's scope on `leads/[id]/extensions.ts`.",
   "milestone-types/index.ts#GET":
     "the tenant's milestone-type catalogue (codes and labels): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1680, like the pipeline catalogue, ADR-0181 section 8).",
   "milestone-types/index.ts#POST":

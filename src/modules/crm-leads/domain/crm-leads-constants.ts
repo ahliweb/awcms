@@ -20,6 +20,7 @@ export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
 export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
+export const EXTENSIONS_ACTIVITY_CODE = "extensions";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -109,6 +110,11 @@ export const CRM_LEADS_GUARDS = {
   configureMilestones: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: MILESTONES_ACTIVITY_CODE,
+    action: "configure" as const
+  },
+  configureExtensions: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: EXTENSIONS_ACTIVITY_CODE,
     action: "configure" as const
   },
   readNotes: {
@@ -236,6 +242,61 @@ export const MAX_MILESTONE_TYPES_PER_TENANT = 200;
 export const MAX_MILESTONES_PER_LEAD = 100;
 export const MILESTONE_TYPE_STATUSES = ["active", "archived"] as const;
 export type MilestoneTypeStatus = (typeof MILESTONE_TYPE_STATUSES)[number];
+/**
+ * Typed extensions (Issue #1679, ADR-0153 section 3, O9). NON-PII only in v1.
+ * The types are the ADR's closed list; the bounds are repeated as CHECKs in
+ * `sql/810`.
+ */
+export const EXTENSION_FIELD_TYPES = [
+  "text",
+  "number",
+  "date",
+  "boolean",
+  "enum"
+] as const;
+export type ExtensionFieldType = (typeof EXTENSION_FIELD_TYPES)[number];
+export const EXTENSION_FIELD_STATUSES = ["active", "archived"] as const;
+export type ExtensionFieldStatus = (typeof EXTENSION_FIELD_STATUSES)[number];
+/** Declarations per tenant: authored by a holder of `extensions.configure`, so a ceiling. */
+export const MAX_EXTENSION_FIELDS_PER_TENANT = 50;
+/** The longest a `text` value may be, whatever the declaration's own cap. */
+export const MAX_EXTENSION_TEXT_LENGTH = 200;
+export const MAX_EXTENSION_ENUM_VALUES = 20;
+/** Values set in one request. */
+export const MAX_EXTENSION_VALUES_PER_REQUEST = 50;
+/** The most a number's magnitude may be (`sql/810` CHECK). */
+export const MAX_EXTENSION_NUMBER = 1_000_000_000_000;
+/**
+ * Words of a field KEY that mark personal data (national or tax identifier,
+ * contact detail, birth date, address, pay, bank). A declaration whose key
+ * contains one is refused as a PII extension (fail-closed, O9). This is a
+ * heuristic that catches the careless declaration; it is NOT a classifier, and
+ * the explicit `pii` flag (which must be `false`) remains the declaration.
+ */
+export const PII_KEY_TOKENS: readonly string[] = [
+  "nik",
+  "ktp",
+  "npwp",
+  "nid",
+  "ssn",
+  "passport",
+  "paspor",
+  "dob",
+  "birth",
+  "birthdate",
+  "birthday",
+  "lahir",
+  "email",
+  "phone",
+  "telepon",
+  "whatsapp",
+  "address",
+  "alamat",
+  "salary",
+  "gaji",
+  "iban",
+  "rekening"
+];
 /** A staff note on a lead (Issue #1677): free text, so bounded; `sql/790` repeats the limit as a CHECK. */
 export const MAX_LEAD_NOTE_LENGTH = 2000;
 /** Live notes per lead (Issue #1677): the bound of the list, enforced under the lead's row lock. */

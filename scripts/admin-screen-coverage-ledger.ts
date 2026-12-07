@@ -292,6 +292,11 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // pipeline catalogue on `/admin/crm-leads/settings`) is the recorded follow-up.
   // SYSTEM admin, built here.
   "crm_leads.milestones.configure",
+  // crm_leads.extensions.configure (1) — Issue #1679. API-first: the typed
+  // extension declarations are made through `/api/v1/crm-leads/extension-fields`
+  // (non-PII only, O9); a screen for them is the recorded follow-up. SYSTEM
+  // admin, built here.
+  "crm_leads.extensions.configure",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

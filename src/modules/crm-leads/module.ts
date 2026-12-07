@@ -8,6 +8,7 @@ import {
   CONVERSIONS_ACTIVITY_CODE,
   CRM_LEADS_EVENT_TYPES,
   CRM_LEADS_MODULE_KEY,
+  EXTENSIONS_ACTIVITY_CODE,
   LEADS_ACTIVITY_CODE,
   MANUAL_CONVERSIONS_ACTIVITY_CODE,
   MERGES_ACTIVITY_CODE,
@@ -207,6 +208,12 @@ export const crmLeadsModule = defineModule({
         "Revoke a contact link; the evidence row is kept (high-risk, audited at warning)"
     },
     {
+      activityCode: EXTENSIONS_ACTIVITY_CODE,
+      action: "configure",
+      description:
+        "Declare, relabel and archive the tenant's typed lead extension fields (non-PII only; high-risk, audited at warning)"
+    },
+    {
       activityCode: MILESTONES_ACTIVITY_CODE,
       action: "configure",
       description:
@@ -322,6 +329,18 @@ export const crmLeadsModule = defineModule({
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
     {
+      table: "awcms_crm_extension_fields",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/810 (Issue #1679). A typed extension declaration is archived, never deleted: DELETE is removed. UPDATE stays (label, archive); a trigger fixes the key, type, cap, enum values and the pii flag for every role, and a CHECK refuses pii = true (O9, fail-closed)."
+    },
+    {
+      table: "awcms_crm_lead_extensions",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/810 (Issue #1679). A value is cleared in place (NULL), never deleted: DELETE is removed and a trigger binds the owner as well. UPDATE stays (set, clear, erase with the lead); a trigger checks every value against its declaration."
+    },
+    {
       table: "awcms_crm_milestone_types",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason:
@@ -363,6 +382,16 @@ export const crmLeadsModule = defineModule({
         table: "awcms_crm_pipeline_stages",
         reason:
           "ADR-0153 / Issue #1166. At most 50 rows per revision (validator and CHECK), written only in the transaction that publishes the revision; bounded by revisions times 50. Immutable by trigger."
+      },
+      {
+        table: "awcms_crm_extension_fields",
+        reason:
+          "Issue #1679. AUTHORED by a holder of `extensions.configure` and capped at 50 per tenant (counted under an advisory lock); never deleted, archived. The catalogue is the definition of a process, not traffic."
+      },
+      {
+        table: "awcms_crm_lead_extensions",
+        reason:
+          "Issue #1679. One row per (lead, declared field) (unique key), so bounded by leads times at most 50 fields; a value is cleared in place and every value is erased with the lead's anonymisation. Retention is the lead's: not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
       },
       {
         table: "awcms_crm_milestone_types",
@@ -477,6 +506,25 @@ export const crmLeadsModule = defineModule({
       columns: ["merged_by", "reverted_by"],
       rationale: `A merge record for undo, with a non-personal snapshot (ids, stage, version). The tenant-user columns are the reviewer stamps; the free-text note is erased on the prospect's erasure. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["note"]
+    }),
+    stamps({
+      key: "extension_fields",
+      tableName: "awcms_crm_extension_fields",
+      columns: ["created_by", "updated_by"],
+      rationale:
+        "A tenant's declaration of a typed lead field (key, label, type, bounds; never PII in v1). It describes a process, not a person; its only person-shaped columns are administrator stamps."
+    }),
+    stamps({
+      key: "lead_extensions",
+      tableName: "awcms_crm_lead_extensions",
+      columns: ["updated_by"],
+      rationale: `The value of a typed extension on a lead. The only tenant-user column is the stamp of who last set it; every value is cleared on the prospect's erasure (a text value is whatever the staff typed, although the field is declared non-PII). ${LEAD_PERSON_NOTE}`,
+      redactedColumns: [
+        "value_text",
+        "value_number",
+        "value_date",
+        "value_boolean"
+      ]
     }),
     stamps({
       key: "milestone_types",
