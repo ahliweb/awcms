@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "bd7fcdfdb4a0855cdcab1253b816387dd6fff12179aac8a1b84244c0da514765",
-  "contentSha256": "42a5356371a50b8fe7195bb92dcf93f73073210847afb8e93d081a03b868f3b4",
+  "contractSha256": "4ef3e09b106b2cc009f4bd6457e31255bd028d793a98c0292b615bba957b1df6",
+  "contentSha256": "5b4c88c4e26e1e809b0a8b92dfc11f4662a7b08679a3216901ff1b29baa0836d",
   "summary": {
-    "operations": 778,
-    "fixtures": 1893,
+    "operations": 779,
+    "fixtures": 1895,
     "declared": 21,
-    "generated": 1872,
+    "generated": 1874,
     "skipped": 7
   },
   "sharedResponses": {
@@ -16304,6 +16304,79 @@
           "note": "example"
         }
       }
+    },
+    "GET /api/v1/crm-leads/leads/stage-counts": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "total": 1,
+              "byCategory": [
+                {
+                  "category": "new",
+                  "count": 1
+                },
+                {
+                  "category": "new",
+                  "count": 1
+                },
+                {
+                  "category": "new",
+                  "count": 1
+                },
+                {
+                  "category": "new",
+                  "count": 1
+                },
+                {
+                  "category": "new",
+                  "count": 1
+                },
+                {
+                  "category": "new",
+                  "count": 1
+                }
+              ],
+              "byStage": [
+                {
+                  "stageKey": "example",
+                  "stageCategory": "new",
+                  "count": 1
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "countCrmLeadsByStage"
     },
     "GET /api/v1/crm-leads/leads/{id}": {
       "responses": {
