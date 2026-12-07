@@ -263,7 +263,7 @@ const deployment = describeTelegramDeployment();
         <h2 class="admin-section-title" id="telegram-status-title">
           {t("Delivery status")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Telegram carries operational and staff alerts only. It is off unless the deployment, this tenant and the person have each turned it on."
           )}
@@ -291,7 +291,7 @@ const deployment = describeTelegramDeployment();
           </p>
         )}
 
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Tenant setting:")}{" "}
           <strong id="telegram-setting-state">
             {data.settingEnabled ? t("On") : t("Off")}
@@ -308,7 +308,7 @@ const deployment = describeTelegramDeployment();
                 ? t("Turn Telegram off for this tenant")
                 : t("Turn Telegram on for this tenant")}
             </button>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Turning it off unlinks every staff member's chat and erases the stored chat ids. Staff must link again if it is turned back on."
               )}
@@ -329,7 +329,7 @@ const deployment = describeTelegramDeployment();
 
           {!own && (
             <>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "You have no Telegram chat linked. Request a link, open it in Telegram on your phone, and press Start. You will then confirm here that the chat is yours."
                 )}
@@ -342,7 +342,7 @@ const deployment = describeTelegramDeployment();
                 {t("Link my Telegram")}
               </button>
               <div id="telegram-link-result" hidden>
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Open this link in Telegram within 10 minutes. It works once and is shown only now."
                   )}
@@ -362,7 +362,7 @@ const deployment = describeTelegramDeployment();
 
           {own && own.status === "pending_confirmation" && (
             <div id="telegram-confirm-panel">
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "A Telegram chat used your link code. Is this you? Only confirm if you recognise it."
                 )}
@@ -416,11 +416,11 @@ const deployment = describeTelegramDeployment();
 
           {own && own.status === "active" && (
             <div id="telegram-active-panel">
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t("Your Telegram chat is linked and receives your alerts:")}{" "}
                 <code>{own.chatMasked}</code>
               </p>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t("Confirmed:")} {formatTimestamp(own.confirmedAt)}
               </p>
               <button
@@ -444,7 +444,7 @@ const deployment = describeTelegramDeployment();
             {t("Linked chats")}
             <span class="count-pill">{bindings.length}</span>
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Each staff member can link one private chat. The chat is shown masked only; groups and channels cannot be linked."
             )}
@@ -561,7 +561,7 @@ const deployment = describeTelegramDeployment();
               </div>
             ))}
           </div>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t("Oldest still waiting:")}{" "}
             <strong>{formatTimestamp(summary.oldestPendingAt)}</strong>
           </p>
@@ -641,7 +641,7 @@ const deployment = describeTelegramDeployment();
             </table>
           </div>
           {data.hasMoreMessages && (
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Newest 50 shown; older messages are removed by retention, not browsed."
               )}
@@ -723,7 +723,7 @@ const deployment = describeTelegramDeployment();
             {t("Registered templates")}
             <span class="count-pill">{templates.length}</span>
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Modules register their templates in code. Every template is an operational alert for staff; variables are typed and cannot carry names, contact details or free text, and anything not on the list is dropped before sending."
             )}

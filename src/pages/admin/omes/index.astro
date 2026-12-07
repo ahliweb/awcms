@@ -276,7 +276,7 @@ function toBreakdown(counts: Record<string, number>): BreakdownEntry[] {
         aria-label={t("OMES operation lifecycle")}
       >
         <h2 class="admin-section-title">{t("Lifecycle")}</h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Every OMES change moves through the same sequence of allowlisted, auditable steps — never a shortcut around one of them."
           )}
@@ -309,7 +309,7 @@ function toBreakdown(counts: Record<string, number>): BreakdownEntry[] {
     {canSeeAnything && !loadError && (
       <section class="admin-section fade-in-up" aria-label="OMES screens">
         <h2 class="admin-section-title">{t("Screens")}</h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Desired and observed state are always shown separately on these screens — an observed value is never presented as the desired one, and stale or missing evidence is shown explicitly rather than as healthy."
           )}

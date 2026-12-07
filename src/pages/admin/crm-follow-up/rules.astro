@@ -234,7 +234,7 @@ function durationText(totalMinutes: number): string {
     "The rules that turn lead events into follow-up tasks, their immutable revisions, and the organisation's follow-up switch."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the worklist")}</a>
   </p>
 
@@ -285,7 +285,7 @@ function durationText(totalMinutes: number): string {
             {data.settings.enabled ? t("On") : t("Off")}
           </span>
         </p>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {data.settings.enabled
             ? t(
                 "Rules create tasks, due tasks are escalated and staff are notified."
@@ -318,7 +318,7 @@ function durationText(totalMinutes: number): string {
         <h2 class="admin-section-title" id="crm-follow-up-rules-title">
           {t("Rules")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "A rule's published revisions never change: changing a rule publishes a new revision, and tasks already created keep the revision that created them."
           )}
@@ -591,7 +591,7 @@ function durationText(totalMinutes: number): string {
               ? t("Create a rule")
               : t("Try a rule draft")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {editorMode === "revise"
             ? t(
                 "The form starts from the current revision of {name}. Publishing appends revision {number}; earlier revisions stay as they are.",

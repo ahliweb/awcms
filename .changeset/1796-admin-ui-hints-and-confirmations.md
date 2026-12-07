@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(admin-ui): intro text on the System screens is `.admin-card-hint`, and destructive row actions ask first (Issue #1796). About 190 `.page-description` paragraphs on `/admin/*` screens (and the two the tax editor builds) moved to `.admin-card-hint`; `.page-description` is the shell's page-header class and had no style of its own on a screen. A new `confirmButtonAction()` in `admin-form-client` asks the button's own server-rendered `data-confirm` question through the existing confirm dialog and answers no when there is none. It now gates: revoke invitation, reject registration, revoke machine credential, sever partnership, revoke delegated access, re-allow a suppressed email address or WhatsApp number, sign a user out everywhere, deactivate a user, remove a role from a user, remove a group member, reset the sidebar, remove a channel-account person, and on the account page disconnect a sign-in provider, sign a device out and sign out everywhere else. The endpoints still authorise; the dialog is a courtesy. No API change.

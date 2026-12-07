@@ -245,6 +245,9 @@ const maxExpiry = new Date(
                         <button
                           type="button"
                           class="js-sever-engagement btn-inline btn-inline--danger"
+                          data-confirm={t(
+                            "Sever this partnership? The partner loses the access this engagement gave it."
+                          )}
                           data-engagement-id={entry.id}
                         >
                           {t("Sever")}
@@ -386,6 +389,9 @@ const maxExpiry = new Date(
                           <button
                             type="button"
                             class="js-revoke-grant btn-inline btn-inline--danger"
+                            data-confirm={t(
+                              "Revoke this access? The delegated actor loses it at their next request."
+                            )}
                             data-grant-id={grant.id}
                           >
                             {t("Revoke")}
@@ -411,6 +417,7 @@ const maxExpiry = new Date(
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it.
   import {
+    confirmButtonAction,
     field,
     lockElement,
     messageBox,
@@ -487,6 +494,7 @@ const maxExpiry = new Date(
   onAction(".js-sever-engagement", async (button) => {
     const engagementId = button.dataset.engagementId;
     if (!engagementId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     await mutateAndReload(
       button,
@@ -503,6 +511,7 @@ const maxExpiry = new Date(
   onAction(".js-revoke-grant", async (button) => {
     const grantId = button.dataset.grantId;
     if (!grantId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     await mutateAndReload(
       button,

@@ -24,6 +24,7 @@
  * `ThemeToggle` uses for its three mode labels.
  */
 import {
+  confirmButtonAction,
   field,
   holdForNavigation,
   mutateAndReload,
@@ -448,6 +449,7 @@ onAction("#account-mfa-codes", async (button) => {
 onAction(".account-session-revoke", async (button) => {
   const sessionId = button.dataset.sessionId;
   if (!sessionId) return;
+  if (!(await confirmButtonAction(button))) return;
 
   await mutateAndReload(
     button,
@@ -466,6 +468,7 @@ onAction(".account-session-revoke", async (button) => {
 });
 
 onAction("#account-sessions-revoke-all", async (button) => {
+  if (!(await confirmButtonAction(button))) return;
   await mutateAndReload(
     button,
     sessionsError,
@@ -516,6 +519,7 @@ onAction(".account-sso-link", async (button) => {
 onAction(".account-sso-unlink", async (button) => {
   const providerKey = button.dataset.providerKey;
   if (!providerKey) return;
+  if (!(await confirmButtonAction(button))) return;
 
   await mutateAndReload(
     button,

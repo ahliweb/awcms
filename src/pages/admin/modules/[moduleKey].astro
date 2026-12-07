@@ -138,7 +138,7 @@ function pretty(value: Record<string, unknown>): string {
         aria-labelledby="module-settings-effective-heading"
       >
         <h2 id="module-settings-effective-heading">{t("In force now")}</h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Schema version")} {view.schemaVersion}.{" "}
           {view.updatedAt
             ? `This tenant last changed it on ${view.updatedAt.slice(0, 10)}.`

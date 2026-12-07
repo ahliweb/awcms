@@ -258,10 +258,10 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
             hidden
           >
             <h3>{t("Export result")}</h3>
-            <p id="subject-export-summary" class="page-description" />
+            <p id="subject-export-summary" class="admin-card-hint" />
             <div id="subject-export-tables" />
             <h4>{t("Not covered by this answer")}</h4>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Tables this report deliberately does not reach, and why. A report that omitted them silently would look complete."
               )}
@@ -387,7 +387,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         )}
 
         {!canDecide && pending.length > 0 && (
-          <p class="page-description" id="subject-requests-cannot-decide">
+          <p class="admin-card-hint" id="subject-requests-cannot-decide">
             {t(
               "You can see what is pending but not decide it. That separation is deliberate."
             )}
@@ -540,7 +540,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
 
         if (table.redactedColumns.length > 0) {
           const note = document.createElement("p");
-          note.className = "page-description";
+          note.className = "admin-card-hint";
           note.textContent = `${result.dataset.columnsWithheld ?? "Withheld columns:"} ${table.redactedColumns.join(", ")}`;
           section.append(note);
         }

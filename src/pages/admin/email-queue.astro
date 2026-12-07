@@ -289,7 +289,7 @@ function shortError(value: string | null): string {
             <a href={filterHref(status)}>{t("Back to the newest")}</a>
           )}
         </nav>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Newest {count} per page. Sent means the provider accepted the message, not that it was delivered; delivery reports are on the Email webhooks screen.",
             { count: EMAIL_MESSAGE_LIST_LIMIT }

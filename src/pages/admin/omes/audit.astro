@@ -163,7 +163,7 @@ function severityVariant(severity: string): string {
           {t("Control-plane actor/action events")}
           <span class="count-pill">{controlPlaneEvents.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Source: awcms_audit_events, the same canonical control-plane log rendered on the Audit trail screen, narrowed to the omes_control module."
           )}{" "}
@@ -298,7 +298,7 @@ function severityVariant(severity: string): string {
         </div>
 
         {controlPlanePossiblyTruncated && (
-          <p class="page-description" id="omes-audit-control-plane-truncated">
+          <p class="admin-card-hint" id="omes-audit-control-plane-truncated">
             {t(
               "Showing the {shown} most recent matching events. This view is capped at {max} rows and cannot page further back — older events exist and are retained according to the audit retention policy.",
               {
@@ -322,7 +322,7 @@ function severityVariant(severity: string): string {
           {t("Remote OMES execution & reconciliation evidence")}
           <span class="count-pill">{projections.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Source: awcms_omes_audit_projections — omes-host evidence reported through the pull worker bridge, a SEPARATE feed from the control-plane events above. Never merged into one list."
           )}

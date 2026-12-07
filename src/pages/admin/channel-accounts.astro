@@ -592,7 +592,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
           <h2 class="admin-section-title" id="channel-register-title">
             {t("Register a token or device account")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
             )}
@@ -688,7 +688,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
         <h2 class="admin-section-title" id="channel-connections-title">
           {t("Provider connections")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "An authorisation the tenant granted a provider. Tokens, authorisation codes and their references are never shown."
           )}
@@ -802,7 +802,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
         <h2 class="admin-section-title" id="channel-providers-title">
           {t("What can be connected")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so there is no Connect button.",
             { version: PROVIDER_MATRIX_VERSION }

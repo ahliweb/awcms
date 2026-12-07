@@ -71,6 +71,7 @@
  *   `tests/single-flight-source-contract.test.ts` fails when a page script
  *   binds `submit` or a mutating `click` outside these helpers.
  */
+import { confirmAction } from "./confirm-dialog-client";
 
 /**
  * The ONE place a control is disabled for a request. Keyed by the control so
@@ -757,6 +758,30 @@ export function onSubmit(
     event.preventDefault();
     void singleFlight.run(form, () => handler(submitContext(form)));
   });
+}
+
+/**
+ * Asks the operator to confirm a destructive row action (Issue #1796). Call it
+ * first in the `onAction` handler of every button that revokes, rejects,
+ * removes or signs someone out: `if (!(await confirmButtonAction(button))) return;`
+ *
+ * The question is the button's own server-rendered, translated `data-confirm`
+ * text. With no text there is nothing translated to ask, so this answers
+ * `false`: the action is not taken. That is the fail-closed direction, the same
+ * one `confirmAction()` itself takes when its dialog is missing. A page that
+ * forgets the attribute therefore loses the action (a test catches it) rather
+ * than silently gaining an unconfirmed destructive click.
+ *
+ * `ask` is a parameter only so a test can answer without a DOM. This is a
+ * client-side courtesy, not an authorisation: the endpoint still decides.
+ */
+export async function confirmButtonAction(
+  button: { dataset: DOMStringMap },
+  ask: (message: string) => Promise<boolean> = confirmAction
+): Promise<boolean> {
+  const message = button.dataset.confirm;
+  if (!message) return false;
+  return ask(message);
 }
 
 /**
