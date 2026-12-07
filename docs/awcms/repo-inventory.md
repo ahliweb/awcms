@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 357   |
+| Migrations                          | 358   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1112  |
+| Test files                          | 1116  |
 | Route files                         | 739   |
 | ADR                                 | 376   |
 
@@ -417,11 +417,12 @@
 | 350 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
 | 351 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
 | 352 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
-| 353 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
-| 354 | `sql/870_awcms_media_registry_retention.sql`                           |
-| 355 | `sql/880_awcms_account_deactivation_clock.sql`                         |
-| 356 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
-| 357 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
+| 353 | `sql/840_awcms_email_provider_events_keyed_recipient_hash.sql`         |
+| 354 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
+| 355 | `sql/870_awcms_media_registry_retention.sql`                           |
+| 356 | `sql/880_awcms_account_deactivation_clock.sql`                         |
+| 357 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
+| 358 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -725,9 +726,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 797        |
+| `(root)`      | 800        |
 | `e2e`         | 35         |
-| `integration` | 278        |
+| `integration` | 279        |
 | `unit`        | 2          |
 
 ### Routes
