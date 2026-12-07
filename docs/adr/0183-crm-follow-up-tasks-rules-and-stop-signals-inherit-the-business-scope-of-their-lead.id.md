@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md)
 
-<!-- i18n-source-hash: sha256:70223220418963b94d132350f504eb3e411531c3356dbb952d1c14d4778a4af2 -->
+<!-- i18n-source-hash: sha256:053f4859df4801862db6f964b2b999ed837a9cd43eb465197caa825a96e3a442 -->
 
 # ADR-0183 — Tugas, aturan, dan sinyal berhenti tindak lanjut CRM mewarisi business scope lead-nya
 
-- **Status:** Diusulkan
-- **Tinjauan:** menjadi Diterima setelah pemilik menjawab pertanyaan terbuka di bawah (masing-masing punya rekomendasi). Sampai saat itu ia adalah rekomendasi; tidak ada yang diimplementasikan.
+- **Status:** Diterima
+- **Tinjauan:** diterima pemilik pada 2026-12-07 dengan rekomendasi pada setiap pertanyaan terbuka; jawabannya ada di bagian Keputusan pemilik. Implementasi mengikuti di slice berikutnya, dan perubahan ADR ini sendiri tanpa kode dan tanpa migrasi.
 - **Tanggal:** 2026-12-07
-- **Pengambil keputusan:** ahliweb (pemilik), menunggu. _Arah_-nya sudah diputuskan: keputusan pemilik 2 pada ADR-0181 (2026-12-07, dicatat di Issue #1739) menyatakan "tugas atau aturan tindak lanjut mewarisi scope lead untuk siapa yang boleh melihatnya, diputuskan dalam ADR sendiri". Ini ADR itu. Tanpa kode dan tanpa migrasi dalam perubahan ini.
+- **Pengambil keputusan:** ahliweb (pemilik), diterima pada 2026-12-07. _Arah_-nya sudah diputuskan: keputusan pemilik 2 pada ADR-0181 (2026-12-07, dicatat di Issue #1739) menyatakan "tugas atau aturan tindak lanjut mewarisi scope lead untuk siapa yang boleh melihatnya, diputuskan dalam ADR sendiri". Ini ADR itu.
 - **Terkait:** Issue [#1813](https://github.com/ahliweb/awcms/issues/1813) (keputusan ini), Issue #1739 dan [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.id.md) (pembatasan lead; diimplementasikan di PR #1814, belum di-merge saat ini ditulis), Issue #1820 (tindak lanjut audit #1814: MEDIUM-2 biaya daftar terkurung, L6 domain events), [ADR-0159](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.id.md) (modulnya; pertanyaan terbukanya O5, hanya-tugas-sendiri, tetap terbuka dan ortogonal), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) (lead milik satu pipeline), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.id.md), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md), [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.id.md).
 
 ## Konteks
@@ -78,7 +78,7 @@ Untuk setiap rute beralamat id yang menyiratkan lead atau tugas (`GET /tasks/{id
 
 `GET /api/v1/domain-events/events`, `.../events/{id}`, dan daftar deliveries membuka event semua modul beserta id (lead, pipeline, stage, pemilik), lintas brand. Kebocorannya **generik** (event modul mana pun membawa id agregat), tidak khusus `crm_leads`, dan kebanyakan tipe event tidak menyebut pipeline sama sekali, sehingga pembatasan per event butuh proyeksi scope untuk masing-masing.
 
-Keputusan (Diusulkan): ketiga rute ini adalah **permukaan operator seluruh-tenant**. Setelah pemeriksaan `domain_event_runtime.events.read` yang sudah ada, pemanggil **terkurung** (definisi ADR-0181: assignment non-tenant aktif apa pun, termasuk yang belum mulai) ditolak dengan `403 SCOPE_CONFINED` dan satu baris decision log; pemegang seluruh-tenant tidak berubah. Orang terkurung yang harus memeriksa outbox diberi grant seluruh-tenant atas key itu atau meminta pemegang seluruh-tenant. Payload event dan redaksinya **tidak berubah** (ADR-0181 bagian 8), konsumen membaca baris mentah seperti semula, dan `403` bukan oracle di sini karena rutenya sendiri tidak beralamat id lead atau tugas. Ini **satu guard bersama**, sehingga mencakup setiap modul sekarang dan nanti, dan dikirim dalam slice sendiri karena mengubah perilaku bagi pemanggil terkurung **modul lain** juga (Pertanyaan terbuka Q4).
+Keputusan: ketiga rute ini adalah **permukaan operator seluruh-tenant**. Setelah pemeriksaan `domain_event_runtime.events.read` yang sudah ada, pemanggil **terkurung** (definisi ADR-0181: assignment non-tenant aktif apa pun, termasuk yang belum mulai) ditolak dengan `403 SCOPE_CONFINED` dan satu baris decision log; pemegang seluruh-tenant tidak berubah. Orang terkurung yang harus memeriksa outbox diberi grant seluruh-tenant atas key itu atau meminta pemegang seluruh-tenant. Payload event dan redaksinya **tidak berubah** (ADR-0181 bagian 8), konsumen membaca baris mentah seperti semula, dan `403` bukan oracle di sini karena rutenya sendiri tidak beralamat id lead atau tugas. Ini **satu guard bersama**, sehingga mencakup setiap modul sekarang dan nanti, dan dikirim dalam slice sendiri karena mengubah perilaku bagi pemanggil terkurung **modul lain** juga (Pertanyaan terbuka Q4).
 
 ### 6. Anggaran query dan indeks
 
@@ -93,7 +93,7 @@ Keputusan (Diusulkan): ketiga rute ini adalah **permukaan operator seluruh-tenan
 - **Backfill:** dalam migrasi yang sama, `pipeline_id` diisi dari `awcms_crm_leads.pipeline_id` menurut `lead_id` (preseden sql/466 untuk backfill sekali jalan yang konservatif: RLS `FORCE` diangkat untuk satu statement itu lalu langsung dipulihkan, guard update mati lalu hidup lagi). Baris yang leadnya sudah tiada tetap `NULL` (tak terlihat oleh terkurung). Migrasi melaporkan hitungannya (terisi, tetap `NULL`) dan tidak gagal karenanya.
 - **Tanpa perubahan izin.** Peran, grant, dan assignment yang ada tidak disentuh; setiap key `crm_follow_up` hari ini seluruh-tenant, sehingga pemanggil seluruh-tenant yang tak terkurung melihat persis apa yang dilihatnya sekarang.
 - **Perubahan perilaku hanya untuk pemanggil terkurung**, yang hari ini melihat antrean seluruh tenant: **laporan dampak baca-saja** (`bun run crm-follow-up:scope-impact:report`, hanya dry-run) mendaftar, per tenant, pemanggil terkurung pemegang key `crm_follow_up.*` dan berapa tugas terbuka, aturan, dan sinyal berhenti yang tak lagi mereka lihat (pipeline seluruh-tenant, pipeline tak tercakup, `NULL`); PR dan catatan rilis menyebut perubahannya.
-- **Saklar rollback.** Tanpa saklar kedua (Pertanyaan terbuka Q3, direkomendasikan): penegakan di sini diatur oleh `CRM_LEADS_SCOPE_ENFORCED` yang **sama** dengan yang mengatur lead, sehingga "lead terkurung" punya satu definisi dan satu hal untuk dinyalakan kembali, dan ia dihapus bersamanya. Bila slice tindak lanjut dikirim setelah saklar itu dihapus, ia dikirim tanpa saklar. Saat OFF ia fail-open, dilaporkan `security:readiness` dan dilog saat start, persis seperti ADR-0181 bagian 7.
+- **Saklar rollback.** Tanpa saklar kedua (Keputusan pemilik 3): penegakan di sini diatur oleh `CRM_LEADS_SCOPE_ENFORCED` yang **sama** dengan yang mengatur lead, sehingga "lead terkurung" punya satu definisi dan satu hal untuk dinyalakan kembali, dan ia dihapus bersamanya. Bila slice tindak lanjut dikirim setelah saklar itu dihapus, ia dikirim tanpa saklar. Saat OFF ia fail-open, dilaporkan `security:readiness` dan dilog saat start, persis seperti ADR-0181 bagian 7.
 - **Dokumentasi yang harus berubah bersama slice** (ia salah begitu slice mendarat): kalimat README `crm_follow_up` "tidak ada dimensi business scope untuk dibatasi" dan tabel layarnya (en dan id), komentar rute stop-signals ("id lead tak dikenal menjawab daftar kosong"), deskripsi OpenAPI operasi yang terdampak, dan baris README `crm_leads` yang menyebut konsumen seluruh-tenant.
 
 ### 8. Rencana tes (dengan mutasi)
@@ -140,7 +140,7 @@ Ditambah: tes properti atas fungsi cakupan murni (tidak ada input yang menjadika
 
 **H. Membatasi event tiap modul pada daftar domain-events dengan memproyeksikan scope dari payload.** Butuh proyeksi scope per tipe event di semua modul, dan kebanyakan event tidak menyebut pipeline. Ditolak demi penolakan satu-guard generik pada bagian 5.
 
-**I. Membiarkan assignee tugas saat ini tetap melihatnya setelah kehilangan scope.** Orang akan membaca, menyelesaikan, atau membatalkan tugas yang leadnya tak lagi dapat dibukanya; kebocoran yang justru ditutup. Ditolak (Q6).
+**I. Membiarkan assignee tugas saat ini tetap melihatnya setelah kehilangan scope.** Orang akan membaca, menyelesaikan, atau membatalkan tugas yang leadnya tak lagi dapat dibukanya; kebocoran yang justru ditutup. Ditolak (Keputusan pemilik 6).
 
 ## Konsekuensi
 
@@ -157,13 +157,15 @@ Ditambah: tes properti atas fungsi cakupan murni (tidak ada input yang menjadika
 - **Urutan ketergantungan.** Slice menunggu #1814 di-merge dan perbaikan MEDIUM-2 #1820; mengirimnya lebih dulu akan menyalin cacat biaya yang diketahui.
 - **Sinyal residu.** `422` pada penulisan aturan tidak menyatakan apa pun selain "pipeline itu tak tersedia bagimu"; pipeline tak tercakup dan yang tidak ada dijawab sama, jadi ia bukan oracle keberadaan.
 
-## Pertanyaan terbuka untuk pemilik (masing-masing dengan rekomendasi)
+## Keputusan pemilik (2026-12-07)
 
-1. **Q1. Menyimpan `pipeline_id` set-once pada tugas dan sinyal berhenti, atau menurunkan ulang pada setiap baca?** Rekomendasi **simpan** (bagian 1; opsi A memakan N+1 atau melanggar batas modul).
-2. **Q2. Bolehkah pemanggil terkurung menulis aturan?** Rekomendasi **ya, hanya aturan pipeline atas pipeline tercakup**; aturan seluruh-tenant tetap hanya untuk pemanggil seluruh-tenant (bagian 2). Alternatif: hanya pemanggil seluruh-tenant yang menulis aturan sama sekali (lebih sederhana, tetapi manajer brand terkurung tak lagi dapat menyetel kadensnya sendiri).
-3. **Q3. Saklar rollback terpisah untuk tindak lanjut, atau berbagi `CRM_LEADS_SCOPE_ENFORCED`?** Rekomendasi **berbagi, tanpa saklar kedua**; satu definisi "lead terkurung", dihapus bersama.
-4. **Q4. Rute baca domain-events: tolak pemanggil terkurung (bagian 5), atau batasi per tipe event?** Rekomendasi **tolak pemanggil terkurung**, dalam slice sendiri, karena generik dan murah; pembatasan per event ditolak sebagai opsi H. Ini mengubah perilaku pemanggil terkurung modul lain pada permukaan itu, maka keputusan pemilik.
-5. **Q5. `GET stop-signals` untuk pemanggil terkurung pada lead tak tercakup atau tak ada: `404` atau `200 []`?** Rekomendasi **`404`** (seragam dengan ADR-0181 bagian 4); `200 []` adalah cadangan nol-perubahan-kontrak (opsi G).
-6. **Q6. Tugas yang assignee-nya kehilangan cakupan: disembunyikan dari mereka dan notifikasinya disuppress, atau tetap terlihat oleh assignee?** Rekomendasi **disembunyikan dan disuppress** (fail-closed; opsi I ditolak).
-7. **Q7. `pipeline-options` hanya menampilkan pipeline tercakup kepada pemanggil terkurung.** Rekomendasi **ya**. Terkait dan **tidak diputuskan di sini**: apakah daftar katalog pipeline `crm_leads` sendiri terkurung (tidak tercakup ADR-0181; masuk tindak lanjut #1820).
-8. **Q8. Haruskah melihat tugas juga mensyaratkan key `crm_leads`?** Rekomendasi **tidak**: tugas hanya membuka id lead opak, key tetap terpisah, dan keputusan pemilik 3 ADR-0181 mempertahankan key yang ada tanpa backfill.
+Pemilik menerima ADR ini pada 2026-12-07 dengan rekomendasi pada setiap pertanyaan terbuka (dicatat di Issue #1813):
+
+1. **Keputusan pemilik 1 (Q1).** Simpan `pipeline_id` set-once pada tugas dan sinyal berhenti; jangan diturunkan ulang pada setiap baca (bagian 1).
+2. **Keputusan pemilik 2 (Q2).** Pemanggil terkurung boleh menulis aturan, tetapi hanya aturan pipeline atas pipeline tercakup; aturan seluruh-tenant tetap untuk pemanggil seluruh-tenant (bagian 2).
+3. **Keputusan pemilik 3 (Q3).** Tanpa saklar rollback kedua. Tindak lanjut berbagi `CRM_LEADS_SCOPE_ENFORCED` dengan lead (bagian 7).
+4. **Keputusan pemilik 4 (Q4).** Rute baca domain-events menolak pemanggil terkurung dengan `403 SCOPE_CONFINED` dan baris decision-log, dalam slice tersendiri (bagian 5).
+5. **Keputusan pemilik 5 (Q5).** `GET stop-signals` untuk pemanggil terkurung pada lead tak tercakup atau tak ada menjawab `404`, sama seperti lead yang tidak ada (bagian 4).
+6. **Keputusan pemilik 6 (Q6).** Tugas yang assignee-nya kehilangan cakupan disembunyikan dari assignee tersebut dan notifikasinya disuppress dengan `scope_lost` (bagian 2 dan aturan dispatch di bagian 2).
+7. **Keputusan pemilik 7 (Q7).** `pipeline-options` hanya menampilkan pipeline tercakup kepada pemanggil terkurung. Apakah daftar katalog pipeline `crm_leads` sendiri ikut terkurung tidak diputuskan di sini dan termasuk tindak lanjut #1820.
+8. **Keputusan pemilik 8 (Q8).** Melihat tugas tidak mensyaratkan key `crm_leads`. Key tetap terpisah, tanpa backfill (keputusan pemilik 3 ADR-0181).

@@ -2,10 +2,10 @@
 
 # ADR-0183 — CRM follow-up tasks, rules and stop signals inherit the business scope of their lead
 
-- **Status:** Proposed
-- **Review:** becomes Accepted when the owner answers the open questions below (each has a recommendation). Until then it is a recommendation; nothing here is implemented.
+- **Status:** Accepted
+- **Review:** accepted by the owner on 2026-12-07 with the recommendation on each open question; the answers are in the Owner decisions section. Implementation follows in later slices, and this ADR change itself has no code and no migration.
 - **Date:** 2026-12-07
-- **Decision maker:** ahliweb (owner), pending. The _direction_ is already decided: ADR-0181 Owner decision 2 (2026-12-07, recorded on Issue #1739) says "a follow-up task or rule inherits the lead's scope for who may see it, decided in its own ADR". This is that ADR. No code and no migration in this change.
+- **Decision maker:** ahliweb (owner), accepted on 2026-12-07. The _direction_ was already decided: ADR-0181 Owner decision 2 (2026-12-07, recorded on Issue #1739) says "a follow-up task or rule inherits the lead's scope for who may see it, decided in its own ADR". This is that ADR. No code and no migration in this change.
 - **Related:** Issue [#1813](https://github.com/ahliweb/awcms/issues/1813) (this decision), Issue #1739 and [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md) (lead confinement; implemented in PR #1814, not merged when this was written), Issue #1820 (audit follow-ups of #1814: MEDIUM-2 confined-list cost, L6 domain events), [ADR-0159](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md) (the module; its open question O5, own-tasks-only, stays open and is orthogonal), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (a lead belongs to one pipeline), [ADR-0060](0060-business-scope-hierarchy-provided-by-tenant-admin.md), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md), [ADR-0078](0078-a-grant-carries-its-own-scope.md), [ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.md).
 
 ## Context
@@ -76,7 +76,7 @@ For every route addressed by an id that implies a lead or a task (`GET /tasks/{i
 
 `GET /api/v1/domain-events/events`, `.../events/{id}` and the deliveries listing expose every module's events with ids (lead, pipeline, stage, owner), across brands. The leak is **generic** (any module's event carries aggregate ids), not specific to `crm_leads`, and most event types name no pipeline at all, so per-event confinement would need a scope projection for each of them.
 
-Decision (Proposed): these three routes are a **tenant-wide operator surface**. After their existing `domain_event_runtime.events.read` check, a **confined** caller (ADR-0181 definition: any active non-tenant assignment, including a not-yet-started one) is refused with `403 SCOPE_CONFINED` and a decision-log row; a tenant-wide holder is unchanged. A confined person who must inspect the outbox is given a tenant-wide grant of that key or asks a tenant-wide holder. The event payloads and the redaction are **unchanged** (ADR-0181 section 8), consumers read raw rows as before, and `403` is not an oracle here because the route itself is not addressed by a lead or task id. This is **one shared guard**, so it covers every current and future module, and it ships in its own slice because it changes behaviour for confined callers of **other** modules too (Open question Q4).
+Decision: these three routes are a **tenant-wide operator surface**. After their existing `domain_event_runtime.events.read` check, a **confined** caller (ADR-0181 definition: any active non-tenant assignment, including a not-yet-started one) is refused with `403 SCOPE_CONFINED` and a decision-log row; a tenant-wide holder is unchanged. A confined person who must inspect the outbox is given a tenant-wide grant of that key or asks a tenant-wide holder. The event payloads and the redaction are **unchanged** (ADR-0181 section 8), consumers read raw rows as before, and `403` is not an oracle here because the route itself is not addressed by a lead or task id. This is **one shared guard**, so it covers every current and future module, and it ships in its own slice because it changes behaviour for confined callers of **other** modules too (Open question Q4).
 
 ### 6. Query budget and index
 
@@ -91,7 +91,7 @@ Decision (Proposed): these three routes are a **tenant-wide operator surface**. 
 - **Backfill:** in the same migration, `pipeline_id` is filled from `awcms_crm_leads.pipeline_id` by `lead_id` (the sql/466 precedent for a conservative one-off backfill: `FORCE` RLS lifted for that one statement and restored at once, the update guard off and back on). Rows whose lead no longer exists stay `NULL` (confined-invisible). The migration reports the counts (filled, left `NULL`) and does not fail on them.
 - **No permission change.** Existing roles, grants and assignments are untouched; every `crm_follow_up` key is tenant-wide today, so a tenant-wide caller who is not confined sees exactly what they see now.
 - **The behaviour change is for confined callers**, who see the whole tenant's queue today: a **read-only impact report** (`bun run crm-follow-up:scope-impact:report`, dry-run only) lists, per tenant, the confined callers holding `crm_follow_up.*` keys and how many open tasks, rules and stop signals they would stop seeing (tenant-wide pipelines, uncovered pipelines, `NULL`); the PR and release notes name the change.
-- **Rollback switch.** No second switch (Open question Q3, recommended): enforcement here is governed by the **same** `CRM_LEADS_SCOPE_ENFORCED` that governs leads, so "leads are confined" has one definition and one thing to turn back on, and it is deleted with it. If the follow-up slice ships after that switch was removed, it ships without one. While OFF it is fail-open, reported by `security:readiness` and logged at start, exactly as ADR-0181 section 7.
+- **Rollback switch.** No second switch (Owner decision 3): enforcement here is governed by the **same** `CRM_LEADS_SCOPE_ENFORCED` that governs leads, so "leads are confined" has one definition and one thing to turn back on, and it is deleted with it. If the follow-up slice ships after that switch was removed, it ships without one. While OFF it is fail-open, reported by `security:readiness` and logged at start, exactly as ADR-0181 section 7.
 - **Documentation that must change with the slice** (it is false the moment the slice lands): the `crm_follow_up` README "no business-scope dimension to confine on" sentence and its screens table (en and id), the stop-signals route comment ("an unknown lead id answers an empty list"), the OpenAPI descriptions of the affected operations, and the `crm_leads` README line that says the consumer is tenant-wide.
 
 ### 8. Test plan (by mutation)
@@ -138,7 +138,7 @@ Plus: a property test over the pure coverage function (no input turns an uncover
 
 **H. Confine each module's events in the domain-events listing by projecting a scope out of the payload.** Needs a scope projection per event type across all modules, and most events name no pipeline. Rejected for the generic one-guard refusal of section 5.
 
-**I. Let a task's current assignee keep seeing it after losing the scope.** A person would read, complete or cancel a task whose lead they can no longer open; the very leak being closed. Rejected (Q6).
+**I. Let a task's current assignee keep seeing it after losing the scope.** A person would read, complete or cancel a task whose lead they can no longer open; the very leak being closed. Rejected (Owner decision 6).
 
 ## Consequences
 
@@ -155,13 +155,15 @@ Plus: a property test over the pure coverage function (no input turns an uncover
 - **Dependency order.** The slice waits for #1814 to merge and for the #1820 MEDIUM-2 fix; shipping it first would copy a known cost defect.
 - **Residual signal.** A `422` on rule authoring tells nothing beyond "that pipeline is not available to you"; an uncovered and a nonexistent pipeline answer alike, so it is not an existence oracle.
 
-## Open questions for the owner (each with a recommendation)
+## Owner decisions (2026-12-07)
 
-1. **Q1. Store a set-once `pipeline_id` on tasks and stop signals, or re-derive on every read?** Recommend **store** (section 1; option A costs an N+1 or breaks the module boundary).
-2. **Q2. May a confined caller author rules?** Recommend **yes, only pipeline rules over covered pipelines**; tenant-wide rules stay tenant-wide-caller-only (section 2). Alternative: only tenant-wide callers author rules at all (simpler, but confined brand managers can no longer tune their own cadence).
-3. **Q3. A separate rollback switch for follow-up, or share `CRM_LEADS_SCOPE_ENFORCED`?** Recommend **share it, no second switch**; one definition of "leads are confined", deleted together.
-4. **Q4. Domain-events read routes: refuse confined callers (section 5), or confine per event type?** Recommend **refuse confined callers**, in its own slice, because it is generic and cheap; per-event confinement is rejected as option H. This changes behaviour for confined callers of other modules on that surface, hence the owner's call.
-5. **Q5. `GET stop-signals` for a confined caller on an uncovered or missing lead: `404` or `200 []`?** Recommend **`404`** (uniform with ADR-0181 section 4); `200 []` is the zero-contract-change fallback (option G).
-6. **Q6. A task whose assignee lost coverage: hidden from them and its notices suppressed, or kept visible to the assignee?** Recommend **hidden and suppressed** (fail-closed; option I rejected).
-7. **Q7. `pipeline-options` shows a confined caller only covered pipelines.** Recommend **yes**. Related and **not decided here**: whether `crm_leads`' own pipeline catalogue listing is confined (not covered by ADR-0181; belongs to the #1820 follow-ups).
-8. **Q8. Must seeing a task also require a `crm_leads` key?** Recommend **no**: a task exposes an opaque lead id only, the keys stay separate, and ADR-0181 Owner decision 3 keeps the existing keys without a backfill.
+The owner accepted this ADR on 2026-12-07 with the recommendation on each open question (recorded on Issue #1813):
+
+1. **Owner decision 1 (Q1).** Store a set-once `pipeline_id` on tasks and stop signals; do not re-derive it on every read (section 1).
+2. **Owner decision 2 (Q2).** A confined caller may author rules, but only pipeline rules over covered pipelines; tenant-wide rules stay with tenant-wide callers (section 2).
+3. **Owner decision 3 (Q3).** No second rollback switch. Follow-up shares `CRM_LEADS_SCOPE_ENFORCED` with leads (section 7).
+4. **Owner decision 4 (Q4).** The domain-events read routes refuse confined callers with `403 SCOPE_CONFINED` and a decision-log row, in their own slice (section 5).
+5. **Owner decision 5 (Q5).** `GET stop-signals` for a confined caller on an uncovered or missing lead answers `404`, the same as a missing lead (section 4).
+6. **Owner decision 6 (Q6).** A task whose assignee lost coverage is hidden from that assignee and its notices are suppressed with `scope_lost` (section 2 and the dispatch rule in section 2).
+7. **Owner decision 7 (Q7).** `pipeline-options` shows a confined caller only covered pipelines. Whether `crm_leads`' own pipeline catalogue listing is confined is still not decided here and belongs to the #1820 follow-ups.
+8. **Owner decision 8 (Q8).** Seeing a task does not require a `crm_leads` key. The keys stay separate, with no backfill (ADR-0181 Owner decision 3).
