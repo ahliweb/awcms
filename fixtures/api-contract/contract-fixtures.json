@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "3fd1629f2b08d72b944725951d059f542ce0bce4cf06a263710e80ae71045ca7",
-  "contentSha256": "171fda144de828f8c28360953b5ff072445f67ec8640e29a068839215e9fc9ac",
+  "contractSha256": "bd7fcdfdb4a0855cdcab1253b816387dd6fff12179aac8a1b84244c0da514765",
+  "contentSha256": "42a5356371a50b8fe7195bb92dcf93f73073210847afb8e93d081a03b868f3b4",
   "summary": {
-    "operations": 773,
-    "fixtures": 1875,
+    "operations": 778,
+    "fixtures": 1893,
     "declared": 21,
-    "generated": 1854,
+    "generated": 1872,
     "skipped": 7
   },
   "sharedResponses": {
@@ -15735,6 +15735,238 @@
         }
       }
     },
+    "GET /api/v1/crm-leads/extension-fields": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "key": "example",
+                  "label": "example",
+                  "type": "text",
+                  "maxLength": 1,
+                  "enumValues": [
+                    "example"
+                  ],
+                  "pii": false,
+                  "status": "active",
+                  "version": 1,
+                  "createdAt": "2026-01-01T00:00:00Z",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "limit": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "listCrmExtensionFields"
+    },
+    "POST /api/v1/crm-leads/extension-fields": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "key": "example",
+              "label": "example",
+              "type": "text",
+              "maxLength": 1,
+              "enumValues": [
+                "example"
+              ],
+              "pii": false,
+              "status": "active",
+              "version": 1,
+              "createdAt": "2026-01-01T00:00:00Z",
+              "updatedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "createCrmExtensionField",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "key": "example",
+          "label": "example",
+          "type": "text",
+          "maxLength": 1,
+          "enumValues": [
+            "example"
+          ],
+          "pii": false
+        }
+      }
+    },
+    "PATCH /api/v1/crm-leads/extension-fields/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "key": "example",
+              "label": "example",
+              "type": "text",
+              "maxLength": 1,
+              "enumValues": [
+                "example"
+              ],
+              "pii": false,
+              "status": "active",
+              "version": 1,
+              "createdAt": "2026-01-01T00:00:00Z",
+              "updatedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "updateCrmExtensionField",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "expectedVersion": 1,
+          "label": "example",
+          "status": "active"
+        }
+      }
+    },
     "GET /api/v1/crm-leads/leads": {
       "responses": {
         "200": {
@@ -16365,6 +16597,7 @@
               "id": "00000000-0000-4000-8000-000000000000",
               "anonymized": true,
               "erasedContactPoints": 1,
+              "erasedExtensionValues": 1,
               "erasedNotes": 1,
               "survivorOfLeadIds": [
                 "00000000-0000-4000-8000-000000000000"
@@ -16787,6 +17020,145 @@
         }
       },
       "operationId": "listCrmLeadEligibleOwners"
+    },
+    "GET /api/v1/crm-leads/leads/{id}/extensions": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "fieldId": "00000000-0000-4000-8000-000000000000",
+                  "key": "example",
+                  "label": "example",
+                  "type": "text",
+                  "archived": true,
+                  "value": "example",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "listCrmLeadExtensions"
+    },
+    "PUT /api/v1/crm-leads/leads/{id}/extensions": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "leadId": "00000000-0000-4000-8000-000000000000",
+              "keys": [
+                "example"
+              ],
+              "cleared": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "setCrmLeadExtensions",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "values": {
+            "key1": "example"
+          }
+        }
+      }
     },
     "POST /api/v1/crm-leads/leads/{id}/manual-conversions": {
       "responses": {
