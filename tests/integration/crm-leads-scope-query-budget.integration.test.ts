@@ -336,8 +336,14 @@ suite(
       // means no predicate and the page is full.
       expect(wide.ids).toBeNull();
       expect(wide.items).toBe(100);
-      // Probe, grant check, page query, contact-point read: a handful.
-      expect(wide.queries).toBeLessThanOrEqual(6);
+      // Probe, grant check, page query, contact-point read: a handful. The
+      // counting proxy also counts every `tx\`...\`` the page statement is
+      // COMPOSED of, so the ceiling moved from 6 to 10 when Issue #1673 made the
+      // deleted, open-only, owner and first-source predicates fragments (four
+      // more, measured: 10) so a partial index can see them as literals. It is
+      // still a ceiling that depends on the code and not on the 100 rows of the
+      // page: an N+1 would blow through it.
+      expect(wide.queries).toBeLessThanOrEqual(10);
     });
 
     test("the real page statement does not scan the table and reads few index entries although the covered leads are the oldest", async () => {

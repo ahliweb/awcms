@@ -33,15 +33,19 @@ import type { AccessRequest } from "../../identity-access/domain/access-control"
 import {
   CRM_LEADS_GUARDS,
   isCrmLeadsEnabled,
+  SOURCE_KINDS,
   STAGE_CATEGORIES,
+  type SourceKind,
   type StageCategory
 } from "../domain/crm-leads-constants";
 import {
+  countLeadsByStage,
   fetchLeadHistory,
   fetchLeadView,
   listLeads,
   type LeadHistory,
-  type LeadView
+  type LeadView,
+  type StageCounts
 } from "./lead-directory";
 import { listLeadNotes, type LeadNoteView } from "./lead-notes";
 import {
@@ -151,6 +155,16 @@ export function categoryOrNull(
     : null;
 }
 
+/** The URL's first-source kind as the API's closed list; an unknown value is dropped. */
+export function sourceKindOrNull(
+  value: string | null | undefined
+): SourceKind | null {
+  return typeof value === "string" &&
+    (SOURCE_KINDS as readonly string[]).includes(value)
+    ? (value as SourceKind)
+    : null;
+}
+
 export type LeadListRow = LeadView & {
   /** The kind of the FIRST source touch (immutable), or `null` if none is recorded. */
   sourceKind: string | null;
@@ -167,6 +181,18 @@ export type LeadListData = {
   /** Links only: the pages behind them gate themselves. `false` when no guard was given. */
   canCreate: boolean;
   canRestore: boolean;
+  /**
+   * Open, live leads per stage category under the SAME filters as the list
+   * minus the stage category (Issue #1673), counted in SQL over the covered
+   * pipelines of a confined viewer only (ADR-0181 section 5).
+   */
+  stageCounts: StageCounts;
+};
+
+const NO_STAGE_COUNTS: StageCounts = {
+  total: 0,
+  byCategory: STAGE_CATEGORIES.map((category) => ({ category, count: 0 })),
+  byStage: null
 };
 
 /** The first source touch's kind per lead: one query for the whole page, never one per row. */
@@ -215,13 +241,17 @@ export async function loadLeadList(input: {
       me,
       canConfigure: false,
       canCreate: false,
-      canRestore: false
+      canRestore: false,
+      stageCounts: NO_STAGE_COUNTS
     };
   }
 
   const pipelineId = uuidOrNull(filters.pipeline);
   const stageCategory = categoryOrNull(filters.category);
   const ownerTenantUserId = filters.owner === "me" ? me : null;
+  // Issue #1673: both are decided in SQL, not over the rows loaded.
+  const unassigned = filters.owner === "unassigned";
+  const sourceKind = sourceKindOrNull(filters.source);
   // A confined viewer lists the covered pipelines' leads only, in the page
   // query itself (ADR-0181 section 5); a tenant-wide viewer has no predicate.
   const pipelineIds = await screenCoveredPipelineIds(
@@ -238,6 +268,8 @@ export async function loadLeadList(input: {
       pipelineId,
       stageCategory,
       ownerTenantUserId,
+      unassigned,
+      sourceKind,
       includeDeleted: false,
       openOnly: true,
       pipelineIds,
@@ -271,7 +303,16 @@ export async function loadLeadList(input: {
     me,
     canConfigure: await can(input.configureGuard),
     canCreate: input.writeGuards ? await can(input.writeGuards.create) : false,
-    canRestore: input.writeGuards ? await can(input.writeGuards.restore) : false
+    canRestore: input.writeGuards
+      ? await can(input.writeGuards.restore)
+      : false,
+    stageCounts: await countLeadsByStage(tx, tenantId, {
+      pipelineId,
+      ownerTenantUserId,
+      unassigned,
+      sourceKind,
+      pipelineIds
+    })
   };
 }
 

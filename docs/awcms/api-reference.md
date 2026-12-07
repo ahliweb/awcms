@@ -17496,19 +17496,21 @@ Issue #1679. Only the label and the status change: the key, type, cap, enum valu
 - **operationId**: `listCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`. Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
 
 **Parameters**
 
-| Name                | In     | Required | Type                                           | Description |
-| ------------------- | ------ | -------- | ---------------------------------------------- | ----------- |
-| `X-Correlation-ID`  | header | no       | string                                         |             |
-| `pipelineId`        | query  | no       | string (uuid)                                  |             |
-| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |             |
-| `ownerTenantUserId` | query  | no       | string (uuid)                                  |             |
-| `includeDeleted`    | query  | no       | boolean                                        |             |
-| `cursor`            | query  | no       | string                                         |             |
-| `limit`             | query  | no       | integer                                        |             |
+| Name                | In     | Required | Type                                           | Description                                                                                                                                                          |
+| ------------------- | ------ | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID`  | header | no       | string                                         |                                                                                                                                                                      |
+| `pipelineId`        | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
+| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |                                                                                                                                                                      |
+| `ownerTenantUserId` | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
+| `unassigned`        | query  | no       | boolean                                        | Only leads with no owner (Issue #1673). `true` together with `ownerTenantUserId` is a `400`: a lead has an owner or none. Decided in SQL, served by a partial index. |
+| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind)       | Only leads whose FIRST source touch has this kind (Issue #1673); a later touch of another kind does not change a lead's source. Decided in SQL.                      |
+| `includeDeleted`    | query  | no       | boolean                                        |                                                                                                                                                                      |
+| `cursor`            | query  | no       | string                                         |                                                                                                                                                                      |
+| `limit`             | query  | no       | integer                                        |                                                                                                                                                                      |
 
 **Responses**
 
@@ -18137,6 +18139,33 @@ Both leads must be open, live and in the same pipeline, at the versions the revi
 | 404    | Resource not found.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_MISMATCH`, `LEAD_NOT_OPEN`, `VERSION_CONFLICT`, `ABSORBED_LEAD_CONVERTED`, `ABSORBED_LEAD_HAS_MERGES`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/leads/stage-counts` — Open leads per stage
+
+- **operationId**: `countCrmLeadsByStage`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist.
+
+**Parameters**
+
+| Name                | In     | Required | Type                                     | Description                                                                    |
+| ------------------- | ------ | -------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `X-Correlation-ID`  | header | no       | string                                   |                                                                                |
+| `pipelineId`        | query  | no       | string (uuid)                            |                                                                                |
+| `ownerTenantUserId` | query  | no       | string (uuid)                            |                                                                                |
+| `unassigned`        | query  | no       | boolean                                  | Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`. |
+| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind) | Only leads whose FIRST source touch has this kind.                             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The counts.                                                                 | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/merges/{id}/revert` — Roll a merge back
 
@@ -20926,6 +20955,18 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
   "legalBasis": "consent",
   "occurredAt": "2026-01-01T00:00:00.000Z"
 }
+```
+
+### Schema: CrmSourceKind
+
+The closed list of lead source kinds (ADR-0153 section 4).
+
+Enum values: `website_form`, `inbound_message`, `import`, `manual`, `api`.
+
+**Example**
+
+```json
+"website_form"
 ```
 
 ### Schema: CrmStage

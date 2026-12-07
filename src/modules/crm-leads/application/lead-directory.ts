@@ -37,6 +37,7 @@ import {
   CRM_LEAD_ASSIGNED_EVENT_TYPE,
   CRM_LEAD_CREATED_EVENT_TYPE,
   MAX_CANDIDATES,
+  STAGE_CATEGORIES,
   contactPointHashPurpose,
   type ContactPointKind,
   type LeadStatus,
@@ -497,6 +498,18 @@ export type LeadListFilter = {
   pipelineId: string | null;
   stageCategory: StageCategory | null;
   ownerTenantUserId: string | null;
+  /**
+   * Only leads with NO owner (Issue #1673). Never together with
+   * `ownerTenantUserId` (the validator refuses the pair; if both arrive here
+   * anyway, no lead can match both, so the page is empty rather than wide).
+   */
+  unassigned?: boolean;
+  /**
+   * Only leads whose FIRST source touch has this kind (Issue #1673), decided in
+   * the query: a semi-join on `touch_number = 1`, never a filter over rows
+   * already loaded.
+   */
+  sourceKind?: SourceKind | null;
   includeDeleted: boolean;
   /**
    * Only leads still in play (`status = 'open'`): a merged lead is a duplicate
@@ -529,6 +542,38 @@ function pipelinePredicate(
     : tx`${tx.unsafe(`${alias}pipeline_id`)} = ANY(${tx.array([...pipelineIds], "uuid")})`;
 }
 
+/**
+ * The owner predicate of the list and of the counts. `unassigned` is the
+ * LITERAL `owner_tenant_user_id IS NULL`, never a parameter: a partial index can
+ * serve a predicate only when the planner can see it is implied, and a boolean
+ * parameter would hide it (the reason `listDeletedLeads` is a separate query).
+ * `unassigned` wins over a named owner (the validator refuses the pair).
+ */
+function ownerPredicate(
+  tx: Sql,
+  filter: { ownerTenantUserId: string | null; unassigned?: boolean }
+) {
+  if (filter.unassigned) {
+    return filter.ownerTenantUserId === null
+      ? tx`l.owner_tenant_user_id IS NULL`
+      : tx`FALSE`;
+  }
+
+  return tx`(${filter.ownerTenantUserId}::uuid IS NULL
+             OR l.owner_tenant_user_id = ${filter.ownerTenantUserId}::uuid)`;
+}
+
+/** The first-source filter (Issue #1673): a semi-join on the immutable first touch; `TRUE` when absent. */
+function sourcePredicate(tx: Sql, sourceKind: SourceKind | null | undefined) {
+  return sourceKind
+    ? tx`EXISTS (
+        SELECT 1 FROM awcms_crm_lead_source_touches st
+        WHERE st.tenant_id = l.tenant_id AND st.lead_id = l.id
+          AND st.touch_number = 1 AND st.source_kind = ${sourceKind}
+      )`
+    : tx`TRUE`;
+}
+
 /** Keyset page, newest first, live rows unless asked. Masked contact points only. */
 export async function listLeads(
   tx: Sql,
@@ -542,24 +587,26 @@ export async function listLeads(
 
   if (pipelineIds !== null && pipelineIds.length === 0) return EMPTY_PAGE;
 
+  // The deleted and open-only predicates are LITERALS, not boolean parameters,
+  // for the same reason as the owner's: a partial index needs to see them.
   const rows = (await tx`
-    SELECT id, pipeline_id, revision_id, stage_key, stage_category,
-           stage_entered_at, display_name, owner_tenant_user_id, status,
-           merged_into_lead_id, external_customer_ref, version, created_at,
-           updated_at, deleted_at, anonymized_at
-    FROM awcms_crm_leads
-    WHERE tenant_id = ${tenantId}
-      AND ${pipelinePredicate(tx, pipelineIds)}
-      AND (${filter.includeDeleted}::boolean OR deleted_at IS NULL)
-      AND (NOT ${filter.openOnly ?? false}::boolean OR status = 'open')
-      AND (${filter.pipelineId}::uuid IS NULL OR pipeline_id = ${filter.pipelineId}::uuid)
-      AND (${filter.stageCategory}::text IS NULL OR stage_category = ${filter.stageCategory}::text)
-      AND (${filter.ownerTenantUserId}::uuid IS NULL
-           OR owner_tenant_user_id = ${filter.ownerTenantUserId}::uuid)
+    SELECT l.id, l.pipeline_id, l.revision_id, l.stage_key, l.stage_category,
+           l.stage_entered_at, l.display_name, l.owner_tenant_user_id, l.status,
+           l.merged_into_lead_id, l.external_customer_ref, l.version, l.created_at,
+           l.updated_at, l.deleted_at, l.anonymized_at
+    FROM awcms_crm_leads l
+    WHERE l.tenant_id = ${tenantId}
+      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
+      AND ${filter.includeDeleted ? tx`TRUE` : tx`l.deleted_at IS NULL`}
+      AND ${filter.openOnly ? tx`l.status = 'open'` : tx`TRUE`}
+      AND (${filter.pipelineId}::uuid IS NULL OR l.pipeline_id = ${filter.pipelineId}::uuid)
+      AND (${filter.stageCategory}::text IS NULL OR l.stage_category = ${filter.stageCategory}::text)
+      AND ${ownerPredicate(tx, filter)}
+      AND ${sourcePredicate(tx, filter.sourceKind)}
       AND (${filter.cursor?.createdAt ?? null}::timestamptz IS NULL
-           OR (created_at, id) < (${filter.cursor?.createdAt ?? null}::timestamptz,
-                                  ${filter.cursor?.id ?? null}::uuid))
-    ORDER BY created_at DESC, id DESC
+           OR (l.created_at, l.id) < (${filter.cursor?.createdAt ?? null}::timestamptz,
+                                      ${filter.cursor?.id ?? null}::uuid))
+    ORDER BY l.created_at DESC, l.id DESC
     LIMIT ${filter.limit + 1}
   `) as LeadRow[];
   const page = rows.slice(0, filter.limit);
@@ -579,6 +626,98 @@ export async function listLeads(
       rows.length > filter.limit && last
         ? { createdAt: last.created_at.toISOString(), id: last.id }
         : null
+  };
+}
+
+export type StageCountsFilter = {
+  pipelineId: string | null;
+  ownerTenantUserId: string | null;
+  unassigned?: boolean;
+  sourceKind?: SourceKind | null;
+  /** As in {@link LeadListFilter.pipelineIds}: the confined caller's covered pipelines, `null` = no restriction, `[]` = no query and all zeros. */
+  pipelineIds?: readonly string[] | null;
+};
+
+export type StageCounts = {
+  /** Open, live leads matching the filters. */
+  total: number;
+  /** Always every closed category, in the platform order, with `0` where none. */
+  byCategory: { category: StageCategory; count: number }[];
+  /** Per stage key of the named pipeline; `null` when no pipeline is named (stage keys are a pipeline's own). */
+  byStage:
+    { stageKey: string; stageCategory: StageCategory; count: number }[] | null;
+};
+
+/** The most distinct stage keys one pipeline's leads can sit on (revisions keep their own keys). */
+const MAX_COUNTED_STAGES = 200;
+
+/**
+ * Open, live leads per stage CATEGORY, and per stage key when a pipeline is
+ * named (Issue #1673): the numbers of the list screen. Counted in SQL, over the
+ * same filters as the list minus the stage category and the paging.
+ *
+ * ADR-0181 section 5: a count with no scope predicate would hand a confined
+ * caller the size of other scopes' funnels, so the covered pipelines are in the
+ * statement itself (an empty cover runs no query), exactly as in the page query.
+ * Naming a pipeline outside the cover counts nothing, like naming none.
+ */
+export async function countLeadsByStage(
+  tx: Sql,
+  tenantId: string,
+  filter: StageCountsFilter
+): Promise<StageCounts> {
+  const empty = (): StageCounts => ({
+    total: 0,
+    byCategory: STAGE_CATEGORIES.map((category) => ({ category, count: 0 })),
+    byStage: filter.pipelineId === null ? null : []
+  });
+  const pipelineIds = filter.pipelineIds ?? null;
+
+  if (pipelineIds !== null && pipelineIds.length === 0) return empty();
+
+  const where = tx`
+    l.tenant_id = ${tenantId}
+      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
+      AND l.deleted_at IS NULL AND l.status = 'open'
+      AND (${filter.pipelineId}::uuid IS NULL OR l.pipeline_id = ${filter.pipelineId}::uuid)
+      AND ${ownerPredicate(tx, filter)}
+      AND ${sourcePredicate(tx, filter.sourceKind)}
+  `;
+  const categories = (await tx`
+    SELECT l.stage_category, count(*)::int AS count
+    FROM awcms_crm_leads l
+    WHERE ${where}
+    GROUP BY l.stage_category
+  `) as { stage_category: StageCategory; count: number }[];
+  const byCategory = new Map(
+    categories.map((row) => [row.stage_category, row.count])
+  );
+  let byStage: StageCounts["byStage"] = null;
+
+  if (filter.pipelineId !== null) {
+    const stages = (await tx`
+      SELECT l.stage_key, l.stage_category, count(*)::int AS count
+      FROM awcms_crm_leads l
+      WHERE ${where}
+      GROUP BY l.stage_key, l.stage_category
+      ORDER BY l.stage_key, l.stage_category
+      LIMIT ${MAX_COUNTED_STAGES}
+    `) as { stage_key: string; stage_category: StageCategory; count: number }[];
+
+    byStage = stages.map((row) => ({
+      stageKey: row.stage_key,
+      stageCategory: row.stage_category,
+      count: row.count
+    }));
+  }
+
+  return {
+    total: [...byCategory.values()].reduce((sum, count) => sum + count, 0),
+    byCategory: STAGE_CATEGORIES.map((category) => ({
+      category,
+      count: byCategory.get(category) ?? 0
+    })),
+    byStage
   };
 }
 
