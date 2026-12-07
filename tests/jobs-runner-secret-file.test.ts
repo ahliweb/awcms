@@ -36,6 +36,8 @@ import {
 } from "../scripts/jobs-env-allowlist";
 
 const JOB = "social-publishing:token-exchange";
+// ADR-0174 slice S3: the refresh job has its OWN file and its own list.
+const REFRESH_JOB = "social-publishing:token-refresh";
 const DB_URL = "postgres://awcms_social_token:sekret-db-pw@db:5432/awcms";
 const META = "meta-app-secret-VALUE-123";
 
@@ -285,10 +287,64 @@ describe("job-only secret file: the valid case", () => {
   });
 });
 
+describe("job-only secret file: the token refresh job has its own file (ADR-0174 S3)", () => {
+  const OWN = `SOCIAL_TOKEN_DATABASE_URL=${DB_URL}\n`;
+
+  test("its login reaches ONLY the refresh job, from its own file", async () => {
+    const r = await run(REFRESH_JOB, { content: OWN });
+
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(r.env).toContain(`SOCIAL_TOKEN_DATABASE_URL=${DB_URL}`);
+    // the app container's shared login is still withheld (dedicated role)
+    expect(r.env).not.toContain("DATABASE_URL=postgres://app:app");
+    expectNoLeak(r);
+  });
+
+  test("the exchange job's file does not serve it, and the file must exist", async () => {
+    const r = await run(REFRESH_JOB, null);
+
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stderr).toContain("social-publishing:token-refresh.env");
+    expect(r.env).toBe("");
+  });
+
+  test("the Meta app secret is not its to read: a file carrying it refuses, value not printed", async () => {
+    for (const name of [
+      "SOCIAL_META_APP_SECRET",
+      "SOCIAL_META_APP_SECRET_NEXT"
+    ]) {
+      const r = await run(REFRESH_JOB, {
+        content: `${OWN}${name}=${META}\n`
+      });
+
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr).toContain(name);
+      expect(r.env).toBe("");
+      expectNoLeak(r);
+    }
+  });
+
+  test("a loose mode and a missing login refuse like the exchange's", async () => {
+    const loose = await run(REFRESH_JOB, { content: OWN, mode: 0o644 });
+    const blank = await run(REFRESH_JOB, {
+      content: "SOCIAL_TOKEN_DATABASE_URL=\n"
+    });
+
+    expect(loose.exitCode).not.toBe(0);
+    expect(loose.env).toBe("");
+    expect(blank.exitCode).not.toBe(0);
+    expect(blank.env).toBe("");
+  });
+});
+
 describe("generator", () => {
   test("only the declared job is listed and the names are never in the scoped file", () => {
-    expect(JOB_SECRET_FILE.map((e) => e.target)).toEqual([JOB]);
+    expect(JOB_SECRET_FILE.map((e) => e.target)).toEqual([JOB, REFRESH_JOB]);
     expect(jobSecretFileNames("logs:audit:purge")).toEqual([]);
+    // The refresh job holds its login only: no provider client secret.
+    expect(jobSecretFileNames(REFRESH_JOB)).toEqual([
+      "SOCIAL_TOKEN_DATABASE_URL"
+    ]);
     const granted = scopedPairs()
       .filter((p) => p.job === JOB)
       .map((p) => p.name);
@@ -307,7 +363,7 @@ describe("generator", () => {
   });
 
   test("validation rejects a non-dedicated job, a shared login, and an optional-only entry", () => {
-    expect(validateJobSecretFile([JOB])).toEqual([]);
+    expect(validateJobSecretFile([JOB, REFRESH_JOB])).toEqual([]);
     expect(validateJobSecretFile(["other:job"]).join("\n")).toContain(
       "not a dedicated-role job"
     );
@@ -322,7 +378,7 @@ describe("generator", () => {
     const original = [...JOB_SECRET_FILE];
     (JOB_SECRET_FILE as unknown as unknown[]).splice(0, 1, ...bad);
     try {
-      const problems = validateJobSecretFile([JOB]).join("\n");
+      const problems = validateJobSecretFile([JOB, REFRESH_JOB]).join("\n");
       expect(problems).toContain("shared database login");
       expect(problems).toContain("at least one required variable");
     } finally {

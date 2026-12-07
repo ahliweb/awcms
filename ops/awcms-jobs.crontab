@@ -252,6 +252,16 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # every active tenant.
 * * * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-token-exchange.lock $AWCMS_RUN_JOB social-publishing:token-exchange >> $AWCMS_JOB_LOG/social-publishing-token-exchange.log 2>&1
 
+# social_publishing — Keep live social connections ahead of token expiry
+# (ADR-0174 slice S3): select the active connections whose token expires
+# inside the refresh window (14 days by default), nearest expiry first, lease
+# each (one winner), refresh through the connector with no transaction open
+# and a per-provider circuit breaker, enforce the per-provider scope
+# allow-list, and swap the tokens atomically (insert the new, repoint and
+# delete the old in one statement); back off hourly or end the grant on
+# failure with an audit row of closed values, for every active tenant.
+17 * * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-token-refresh.lock $AWCMS_RUN_JOB social-publishing:token-refresh >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log 2>&1
+
 # sync_storage — Drain the due object sync upload queue (claim-lease,
 # retry/backoff, circuit breaker) for every active tenant.
 */2 * * * * /usr/bin/flock -n $AWCMS_LOCK/sync-objects-dispatch.lock $AWCMS_RUN_JOB sync:objects:dispatch >> $AWCMS_JOB_LOG/sync-objects-dispatch.log 2>&1

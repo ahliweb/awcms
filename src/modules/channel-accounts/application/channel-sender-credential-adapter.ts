@@ -109,7 +109,17 @@ async function loadConnection(
 }
 
 type Reference =
-  | { secretId: string; purpose: ChannelSecretPurpose }
+  | {
+      secretId: string;
+      purpose: ChannelSecretPurpose;
+      /**
+       * The secret is the connection's access token. A token refresh swaps it
+       * and DELETES the old ciphertext (sql/670, ADR-0174 section 4), so this
+       * pointer can go stale between the read of the connection and the read of
+       * the secret (audit M2 of PR #1777): such a reference is re-read once.
+       */
+      viaConnection?: true;
+    }
   | { reason: SenderUnavailableReason };
 
 async function referenceFor(
@@ -152,7 +162,8 @@ async function referenceFor(
     return connection.access_secret_id
       ? {
           secretId: connection.access_secret_id,
-          purpose: "provider_access_token"
+          purpose: "provider_access_token",
+          viaConnection: true
         }
       : { reason: "CREDENTIAL_UNAVAILABLE" };
   }
@@ -271,13 +282,7 @@ export function createChannelSenderCredentialAdapter(
     if ("reason" in reference) return { ok: false, reason: reference.reason };
 
     try {
-      const credential = await store.resolve(tx, {
-        tenantId: input.tenantId,
-        secretId: reference.secretId,
-        purpose: reference.purpose
-      });
-
-      return { ok: true, credential };
+      return await resolveReference(tx, input, account, reference);
     } catch (error) {
       // tx-swallow-ok: a SecretStoreError is raised before any statement (no
       // key ring) or after a SUCCESSFUL select (not found, does not
@@ -299,7 +304,14 @@ export function createChannelSenderCredentialAdapter(
           ok: false,
           reason:
             error.code === "SECRET_NOT_FOUND"
-              ? "CREDENTIAL_UNAVAILABLE"
+              ? // A token the refresh swap replaced (the pointer moved on and
+                // the old ciphertext went with it, even after one re-read) is a
+                // transient state, not a missing credential: the job HOLDS and
+                // is retried, it is not failed for good. Any other credential
+                // (an API token, a device key) that is gone stays terminal.
+                reference.viaConnection
+                ? "SECRET_STORE_UNAVAILABLE"
+                : "CREDENTIAL_UNAVAILABLE"
               : "SECRET_STORE_UNAVAILABLE"
         };
       }
@@ -307,6 +319,69 @@ export function createChannelSenderCredentialAdapter(
       // Anything else is a database error, which WOULD have aborted the
       // transaction: never swallowed.
       throw error;
+    }
+  }
+
+  /**
+   * Decrypt one reference. A connection's access token that is NOT FOUND is
+   * looked up once more through the connection (audit M2 of PR #1777): the
+   * dispatcher reads `access_secret_id` and the secret in two statements with
+   * no lock between them, and a refresh swap committing in between deletes the
+   * secret of the pointer just read. A pointer that has moved is followed ONCE;
+   * a grant that ended meanwhile answers its own reason; a secret that is still
+   * missing throws and is mapped to a HOLD by the caller. Bounded: one re-read,
+   * never a loop.
+   */
+  async function resolveReference(
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string },
+    account: SenderAccountRow,
+    reference: Extract<Reference, { secretId: string }>
+  ): Promise<
+    | { ok: true; credential: string }
+    | { ok: false; reason: SenderUnavailableReason }
+  > {
+    try {
+      return {
+        ok: true,
+        credential: await store.resolve(tx, {
+          tenantId: input.tenantId,
+          secretId: reference.secretId,
+          purpose: reference.purpose
+        })
+      };
+    } catch (error) {
+      // tx-swallow-ok: a SecretStoreError SECRET_NOT_FOUND is raised after a
+      // SUCCESSFUL select (the transaction is not aborted); any other error,
+      // a database one included, is rethrown below.
+      if (
+        !(error instanceof SecretStoreError) ||
+        error.code !== "SECRET_NOT_FOUND" ||
+        !reference.viaConnection
+      ) {
+        throw error;
+      }
+
+      const again = await referenceFor(tx, input.tenantId, account, now());
+
+      if ("reason" in again) return { ok: false, reason: again.reason };
+
+      // Unchanged pointer: the secret really is gone; the caller maps it.
+      if (again.secretId === reference.secretId) throw error;
+
+      log("warning", "channel_accounts.sender_credential.pointer_moved", {
+        tenantId: input.tenantId,
+        moduleKey: "channel_accounts"
+      });
+
+      return {
+        ok: true,
+        credential: await store.resolve(tx, {
+          tenantId: input.tenantId,
+          secretId: again.secretId,
+          purpose: again.purpose
+        })
+      };
     }
   }
 

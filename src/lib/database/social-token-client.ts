@@ -1,9 +1,13 @@
 /**
- * The connection of `social-publishing:token-exchange` ONLY (ADR-0174 slice S2,
- * Issue #1473): role `awcms_social_token` (`sql/479` + `sql/482`), which may
- * read a social hand-off and the tokens of live social connections, write
- * provider tokens and the connections derived from a grant, and nothing of the
- * WhatsApp, Mailketing or Telegram credentials.
+ * The connection of the two social token jobs ONLY,
+ * `social-publishing:token-exchange` (ADR-0174 slice S2) and
+ * `social-publishing:token-refresh` (slice S3), Issue #1473: role
+ * `awcms_social_token` (`sql/479`, `sql/482`, `sql/670`), which may read a
+ * social hand-off and the tokens of live social connections, write provider
+ * tokens, the connections derived from a grant and the refresh swap, and
+ * nothing of the WhatsApp, Mailketing or Telegram credentials. The two jobs
+ * share the role and this file (one login, one pool per process), and each
+ * checks it is that role before it does anything.
  *
  * `SOCIAL_TOKEN_DATABASE_URL` has NO fallback: falling back would run the job
  * as `awcms_app` (every channel secret of every tenant) or `awcms_worker`
@@ -45,8 +49,13 @@ export const BROADER_LOGIN_ENV_NAMES = [
 
 let client: Bun.SQL | undefined;
 
+/** The two jobs that connect as the token role; a message names the one that refused. */
+export type SocialTokenJob =
+  "social-publishing:token-exchange" | "social-publishing:token-refresh";
+
 export function assertNoBroaderLogins(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  job: SocialTokenJob = "social-publishing:token-exchange"
 ): void {
   const present = BROADER_LOGIN_ENV_NAMES.filter(
     (name) => (env[name] ?? "").trim() !== ""
@@ -54,7 +63,7 @@ export function assertNoBroaderLogins(
 
   if (present.length > 0) {
     throw new Error(
-      `social-publishing:token-exchange refuses to run with another database login in its environment (${present.join(", ")}): next to the channel key ring and the app secret it would be broader than the social token role.`
+      `${job} refuses to run with another database login in its environment (${present.join(", ")}): next to the channel key ring and the app secret it would be broader than the social token role.`
     );
   }
 }
@@ -85,11 +94,8 @@ export function getSocialTokenDatabaseClient(): Bun.SQL {
 
 /** Throws unless the server says this connection IS the social token role (login and current user). */
 export async function assertConnectedAsSocialTokenRole(
-  sql: Bun.SQL
+  sql: Bun.SQL,
+  job: SocialTokenJob = "social-publishing:token-exchange"
 ): Promise<void> {
-  await assertConnectedAsDedicatedRole(
-    sql,
-    SOCIAL_TOKEN_ROLE_NAME,
-    "social-publishing:token-exchange"
-  );
+  await assertConnectedAsDedicatedRole(sql, SOCIAL_TOKEN_ROLE_NAME, job);
 }

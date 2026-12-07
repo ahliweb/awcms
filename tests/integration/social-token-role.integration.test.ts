@@ -66,6 +66,9 @@ const ROLE_FILE = "sql/479_awcms_social_token_role.sql";
 // sql/482 (slice S2) re-creates the connection read and update policies and
 // the transition guard; their current definitions live there.
 const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
+// sql/670 (slice S3) re-creates the transition guard (the leased-swap clause)
+// and the audit insert policy; its text is the one to restore.
+const S3_FILE = "sql/670_awcms_social_token_refresh_swap.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>
@@ -208,12 +211,15 @@ async function seedLive(
   return { connectionId: rows[0]!.id, accessId, refreshId };
 }
 
-/** The `CREATE POLICY <name> ... );` statement of `name`: from sql/482 when it re-creates it, else from `file`. */
+/** The `CREATE POLICY <name> ... );` statement of `name`: from sql/670 or sql/482 when one re-creates it, else from `file`. */
 async function policyStatement(file: string, name: string): Promise<string> {
-  const latest = await Bun.file(S2_FILE).text();
-  const text = latest.includes(`CREATE POLICY ${name}\n`)
-    ? latest
-    : await Bun.file(file).text();
+  const s3 = await Bun.file(S3_FILE).text();
+  const s2 = await Bun.file(S2_FILE).text();
+  const text = s3.includes(`CREATE POLICY ${name}\n`)
+    ? s3
+    : s2.includes(`CREATE POLICY ${name}\n`)
+      ? s2
+      : await Bun.file(file).text();
   const from = text.indexOf(`CREATE POLICY ${name}\n`);
   const to = text.indexOf("\n  );", from);
 
@@ -735,9 +741,13 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
           createdBy: null
         });
 
+        // sql/670 (slice S3): a live pointer moves only as the completion of a
+        // LEASED refresh, so the lease is taken first and released with the move.
+        await acquireRefreshLease(tx, TENANT_A, live.connectionId, new Date());
         await tx`
           UPDATE awcms_channel_provider_connections
           SET access_secret_id = ${stored.secretId},
+              refresh_lease_until = NULL, refresh_failure_count = 0,
               version = version + 1, updated_at = now()
           WHERE id = ${live.connectionId}
         `;
@@ -1051,7 +1061,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     }
 
     test("WITHOUT the M1 fix (no pointer checks, no unique indexes) the probe's M1 canaries go red", async () => {
-      const original = await Bun.file(S2_FILE).text();
+      const original = await Bun.file(S3_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );
@@ -1065,7 +1075,28 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
       expect(a).toBeGreaterThan(0);
       expect(b).toBeGreaterThan(a);
 
-      const unfixed = create.slice(0, a) + create.slice(b);
+      // The leased-swap clause of sql/670 would refuse these canaries too (a
+      // pointer move without a lease), so it is taken out as well: this test
+      // proves the M1 pointer checks and the unique indexes on their own.
+      const leaseFrom = create.indexOf(
+        "    -- ADR-0174 slice S3: a token pointer of a live grant"
+      );
+      const leaseTo = create.indexOf(
+        "  ELSIF OLD.grant_state = 'active' AND NEW.grant_state IN ('expired', 'failed') THEN"
+      );
+
+      expect(leaseFrom).toBeGreaterThan(0);
+      expect(leaseTo).toBeGreaterThan(leaseFrom);
+
+      const withoutLease =
+        create.slice(0, leaseFrom) + "  " + create.slice(leaseTo);
+      const unfixed =
+        withoutLease.slice(0, a) +
+        withoutLease.slice(
+          withoutLease.indexOf(
+            "  IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active'"
+          )
+        );
       const indexes =
         "CREATE UNIQUE INDEX awcms_channel_provider_connections_access_secret_unique ON awcms_channel_provider_connections (tenant_id, access_secret_id) WHERE access_secret_id IS NOT NULL; CREATE UNIQUE INDEX awcms_channel_provider_connections_refresh_secret_unique ON awcms_channel_provider_connections (tenant_id, refresh_secret_id) WHERE refresh_secret_id IS NOT NULL";
       const outcome = await readinessAround(
@@ -1085,7 +1116,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     });
 
     test("a hollowed transition guard FAILS readiness, by the pin and by the probe", async () => {
-      const original = await Bun.file(S2_FILE).text();
+      const original = await Bun.file(S3_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );

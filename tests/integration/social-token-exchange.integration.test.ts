@@ -76,6 +76,9 @@ const ACTOR_B = "a1473c02-0000-4000-8000-0000000000fb";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473s2-fixture-password";
 const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
+// sql/670 (slice S3) re-creates the transition guard and the audit insert
+// policy of sql/482; the restore must put back the CURRENT text.
+const S3_FILE = "sql/670_awcms_social_token_refresh_swap.sql";
 const REDIRECT =
   "https://budget.example/api/v1/channel-accounts/oauth/callback";
 const CORRELATION = "a1473c02-0000-4000-8000-0000000000cc";
@@ -371,15 +374,18 @@ async function readinessAround(
   }
 }
 
-/** The `CREATE ... ;` statement starting at `head` in sql/482 (a policy or a function). */
+/** The `CREATE ... ;` statement starting at `head` in sql/670 or sql/482 (a policy or a function). */
 async function s2Statement(head: string, end: string): Promise<string> {
-  const text = await Bun.file(S2_FILE).text();
-  const from = text.indexOf(head);
-  const to = text.indexOf(end, from);
+  // sql/670 re-creates two of these; its text wins where it has the statement.
+  for (const file of [S3_FILE, S2_FILE]) {
+    const text = await Bun.file(file).text();
+    const from = text.indexOf(head);
+    const to = text.indexOf(end, from);
 
-  if (from < 0 || to < 0) throw new Error(`no ${head} in ${S2_FILE}`);
+    if (from >= 0 && to >= 0) return text.slice(from, to + end.length);
+  }
 
-  return text.slice(from, to + end.length);
+  throw new Error(`no ${head} in ${S3_FILE} or ${S2_FILE}`);
 }
 
 const suite = integrationEnabled ? describe : describe.skip;

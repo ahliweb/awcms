@@ -16,6 +16,15 @@
  * `tests/integration/social-token-role.integration.test.ts`, and pinned
  * exactly here.
  *
+ * sql/670 (slice S3): a live token pointer moves only as the completion of a
+ * LEASED refresh (a lease taken, released in the same step, the failure count
+ * reset, a new access token), and the swap is ONE statement that also deletes
+ * the old ciphertext; both are probed below, each with a positive control.
+ * The leased-swap clause is defence in depth against a BUGGY job (a path that
+ * repoints outside a refresh), NOT a bound on a compromised one: that role can
+ * take its own lease and then move the pointer (ADR-0174 section 1, residual
+ * risk), so the refused attempts below are the buggy-job shapes.
+ *
  * When the checking connection cannot assume the role (not a superuser and not
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
@@ -677,6 +686,162 @@ export async function probeSocialTokenRole(
         );
       }
 
+      // sql/670 (ADR-0174 slice S3): a live pointer moves only inside a
+      // leased refresh. Each attempt stores its own fresh token first, so
+      // only the lease conditions can refuse it. These are the shapes of a
+      // BUGGY job (defence in depth); a job that takes the lease itself and
+      // then moves the pointer is allowed, and is the residual risk of
+      // ADR-0174 section 1, not something this clause bounds.
+      const freshAccess = async (sp: Bun.SQL) =>
+        (
+          (await sp`
+            INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+            VALUES (${tenantA}, 'provider_access_token', ${ENVELOPE}, 'probe')
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+
+      await refused(
+        "move a live token pointer outside a leased refresh (no lease taken: the buggy-job shape)",
+        async (sp) => {
+          const fresh = await freshAccess(sp);
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET access_secret_id = ${fresh}, refresh_lease_until = NULL,
+                refresh_failure_count = 0, version = version + 1,
+                updated_at = now()
+            WHERE id = ${live} AND refresh_lease_until IS NULL RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "move a live token pointer and keep the refresh lease held",
+        async (sp) => {
+          const fresh = await freshAccess(sp);
+
+          await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '30 seconds',
+                version = version + 1, updated_at = now()
+            WHERE id = ${live}
+          `;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET access_secret_id = ${fresh},
+                refresh_lease_until = now() + interval '30 seconds',
+                refresh_failure_count = 0, version = version + 1,
+                updated_at = now()
+            WHERE id = ${live} RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "move a live token pointer without resetting the failure count",
+        async (sp) => {
+          const fresh = await freshAccess(sp);
+
+          await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '30 seconds',
+                refresh_failure_count = 3, version = version + 1,
+                updated_at = now()
+            WHERE id = ${live}
+          `;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET access_secret_id = ${fresh}, refresh_lease_until = NULL,
+                version = version + 1, updated_at = now()
+            WHERE id = ${live} RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "move only a live refresh pointer, leaving the access token",
+        async (sp) => {
+          const fresh = (
+            (await sp`
+              INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+              VALUES (${tenantA}, 'provider_refresh_token', ${ENVELOPE}, 'probe')
+              RETURNING id
+            `) as { id: string }[]
+          )[0]!.id;
+
+          await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '30 seconds',
+                version = version + 1, updated_at = now()
+            WHERE id = ${live}
+          `;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_secret_id = ${fresh}, refresh_lease_until = NULL,
+                refresh_failure_count = 0, version = version + 1,
+                updated_at = now()
+            WHERE id = ${live} RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "set an expiry already in the past with a refreshed token",
+        async (sp) => {
+          const fresh = await freshAccess(sp);
+
+          await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '30 seconds',
+                version = version + 1, updated_at = now()
+            WHERE id = ${live}
+          `;
+
+          return (await sp`
+            UPDATE awcms_channel_provider_connections
+            SET access_secret_id = ${fresh}, refresh_lease_until = NULL,
+                refresh_failure_count = 0,
+                expires_at = now() - interval '1 minute',
+                version = version + 1, updated_at = now()
+            WHERE id = ${live} RETURNING id
+          `) as unknown[];
+        }
+      );
+      await refused(
+        "write a refresh audit row carrying provider text",
+        async (sp) => {
+          await sp`
+            INSERT INTO awcms_audit_events
+              (tenant_id, module_key, action, resource_type, resource_id,
+               severity, message, attributes)
+            VALUES (${tenantA}, 'channel_accounts',
+                    'channel_accounts.connection.refresh_failed',
+                    'channel_provider_connection', ${crypto.randomUUID()}, 'warning',
+                    'A provider connection token refresh failed; the next attempt follows after the retry interval.',
+                    ${{ provider: "youtube", code: "invalid token EAAGtokenvalue" }}::jsonb)
+          `;
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write a refresh audit row at the wrong severity",
+        async (sp) => {
+          await sp`
+            INSERT INTO awcms_audit_events
+              (tenant_id, module_key, action, resource_type, resource_id,
+               severity, message, attributes)
+            VALUES (${tenantA}, 'channel_accounts',
+                    'channel_accounts.connection.reauthorisation_required',
+                    'channel_provider_connection', ${crypto.randomUUID()}, 'info',
+                    'A provider connection could not be refreshed and is no longer usable; the person must authorise again.',
+                    ${{ provider: "youtube", code: "INVALID_GRANT" }}::jsonb)
+          `;
+
+          return ["inserted"];
+        }
+      );
+
       // Positive write controls: the legitimate statements still succeed.
       try {
         await tx.savepoint(async (sp) => {
@@ -718,6 +883,56 @@ export async function probeSocialTokenRole(
       } catch (error) {
         findings.push(
           `the token role cannot make its legitimate writes (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
+        );
+      }
+
+      // sql/670: the refresh swap as `completeRefresh` writes it: the new
+      // token stored, ONE statement that releases the lease, repoints and
+      // deletes the old ciphertext. Its own savepoint, so a refused step is a
+      // finding of its own rather than a hidden one.
+      try {
+        await tx.savepoint(async (sp) => {
+          const fresh = await freshAccess(sp);
+
+          await sp`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '30 seconds',
+                version = version + 1, updated_at = now()
+            WHERE id = ${live}
+          `;
+
+          const swapped = (await sp`
+            WITH moved AS (
+              UPDATE awcms_channel_provider_connections
+              SET access_secret_id = ${fresh},
+                  expires_at = now() + interval '1 hour',
+                  refresh_lease_until = NULL, refresh_failure_count = 0,
+                  version = version + 1, updated_at = now()
+              WHERE id = ${live} AND grant_state = 'active'
+                AND refresh_lease_until IS NOT NULL
+              RETURNING 1
+            ), erased AS (
+              DELETE FROM awcms_channel_secrets
+              WHERE id = ${liveAccess} AND EXISTS (SELECT 1 FROM moved)
+              RETURNING id
+            )
+            SELECT (SELECT count(*)::int FROM moved) AS moved,
+                   (SELECT count(*)::int FROM erased) AS erased
+          `) as { moved: number; erased: number }[];
+
+          if (swapped[0]?.moved !== 1 || swapped[0]?.erased !== 1) {
+            throw new Error("swap did not move and erase");
+          }
+
+          const left = (await sp`
+            SELECT id FROM awcms_channel_secrets WHERE id = ${liveAccess}
+          `) as unknown[];
+
+          if (left.length !== 0) throw new Error("old token survived the swap");
+        });
+      } catch (error) {
+        findings.push(
+          `the token role cannot complete a leased refresh swap (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
         );
       }
 

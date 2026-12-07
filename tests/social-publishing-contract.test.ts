@@ -133,12 +133,16 @@ describe("the descriptor", () => {
     }
   });
 
-  test("the non-core module declares the dispatcher, the token exchange (ADR-0174 S2) and the retention purge jobs", () => {
+  test("the non-core module declares the dispatcher, the token exchange and refresh (ADR-0174 S2, S3) and the retention purge jobs", () => {
     expect(socialPublishingModule.jobs?.map((job) => job.command)).toEqual([
       "bun run social-publishing:dispatch",
       "bun run social-publishing:token-exchange",
+      "bun run social-publishing:token-refresh",
       "bun run social-publishing:retention:purge"
     ]);
+    expect(read("package.json")).toContain(
+      '"social-publishing:token-refresh": "bun scripts/social-publishing-token-refresh.ts"'
+    );
     expect(read("package.json")).toContain(
       '"social-publishing:token-exchange": "bun scripts/social-publishing-token-exchange.ts"'
     );

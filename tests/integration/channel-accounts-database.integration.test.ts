@@ -1482,7 +1482,9 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             })
           )
         ).toEqual({ outcome: "lease_lost" });
-        // Same secret rows, new versions: no ciphertext was added.
+        // The swap (ADR-0174 slice S3) stores the new tokens and deletes the old
+        // ones in the same statement that moves the pointers: the count is
+        // unchanged, no ciphertext is orphaned, and the stored values are new.
         expect(await secretCount(T1)).toBe(2);
         // The lease is free again.
         expect(
