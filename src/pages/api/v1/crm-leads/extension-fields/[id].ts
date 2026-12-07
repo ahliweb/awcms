@@ -1,6 +1,10 @@
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { updateExtensionField } from "../../../../../modules/crm-leads/application/extension-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessTenantWide
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   auditCrmLeads,
   badId,
@@ -18,13 +22,16 @@ import {
 
 /**
  * `PATCH /api/v1/crm-leads/extension-fields/{id}` (Issue #1679) — relabel a
- * declaration, or archive and reactivate it. The key, type, cap, enum values and
+ * declaration, or archive and reactivate it. The key, type, enum values and
  * `pii` flag are not fields of the request (refused, not ignored) and the
  * database fixes them for every role, because the values already stored were
  * validated against them; a field is archived, never deleted. Needs
  * `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key`; high-risk
  * (`extensions.configure`), audited at `warning` with the names of the fields
  * that changed. A request that changes nothing writes nothing and audits nothing.
+ * TENANT-WIDE callers only (audit M3): a caller confined by business scope is
+ * `403 ACCESS_DENIED` before the id is looked up, so an unknown id and a known
+ * one answer alike.
  */
 export const PATCH = defineTenantRoute<{
   idempotencyKey: string;
@@ -38,6 +45,16 @@ export const PATCH = defineTenantRoute<{
     const refused = mutationRefusal(context.auth);
 
     if (refused) return refused;
+
+    // Tenant-wide configuration: a caller confined by business scope is
+    // refused before anything is read, so the answer is the same whatever the
+    // id or the replay (audit M3, ADR-0181 section 8).
+    const confined = await refuseUnlessTenantWide(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.configureExtensions
+    );
+
+    if (confined) return confined;
 
     const id = asUuid(context.params.id);
 

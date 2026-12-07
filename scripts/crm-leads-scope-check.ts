@@ -33,6 +33,21 @@
  *    `HEAD`, `export { x as GET }`, `export { … } from`, `export *`, `export
  *    default`, `export let`, a second declarator) is a finding of its own, never
  *    exempt: discovery would not see it, so the handler would escape the rule.
+ * 1c. ORDER (audit M5). In a handler that has an idempotent runner
+ *    (`runIdempotent(`), the FIRST live call of a scope helper must come BEFORE
+ *    the first live `runIdempotent(`. A helper that only runs inside the
+ *    runner's callback lets a replayed `Idempotency-Key` answer the STORED
+ *    success after the caller's scope was removed (the runner returns the stored
+ *    response without running the callback), which is exactly the oracle ADR-0181
+ *    section 3 forbids. Textual position, judged on the same printed live code.
+ * 1d. ONE counter for the stage counts (audit M4). {@link FORBIDDEN_RAW_CALLS}
+ *    (`countLeadsByStage(`) may not be called from any route handler or screen
+ *    loader: they call `scopedStageCounts` (`lead-scope.ts`), which resolves the
+ *    covered pipelines itself and takes no `pipelineIds` from its caller, and
+ *    {@link REQUIRED_NAMED_HELPERS} names the two handlers that must call it.
+ *    The merge of "covered pipelines" into a counting statement used to be
+ *    re-done by each caller; a caller that forgot, or that passed the wrong
+ *    list, answered with the size of every scope's funnel.
  * 2. Every exported `load*` function of the two screen loader files must name
  *    one of {@link LOADER_SCOPE_HELPERS}.
  * 3. The only way out is {@link SCOPE_EXEMPTIONS}, keyed per HANDLER with a
@@ -65,16 +80,38 @@ export const ROUTE_SCOPE_HELPERS: readonly string[] = [
   "refuseUnlessLeadVisible",
   "refuseUnlessLeadsVisible",
   "refuseUnlessRecordVisible",
+  // Tenant-wide-only routes (the milestone-type and extension-field writes,
+  // audit M3): they hold no lead, and the helper refuses a confined caller.
+  "refuseUnlessTenantWide",
   "coveredPipelineIds",
+  "scopedStageCounts",
   "leadVisible",
   "pipelineVisible"
 ];
+
+/**
+ * The raw counting function: it takes the covered pipelines from its caller, so
+ * a handler or loader that calls it can pass the wrong list (or none). Only
+ * `scopedStageCounts` may call it.
+ */
+export const FORBIDDEN_RAW_CALLS: readonly string[] = ["countLeadsByStage"];
+
+/**
+ * Handlers that must call one NAMED helper in addition to the generic rule
+ * (audit M4): keyed like {@link SCOPE_EXEMPTIONS}.
+ */
+export const REQUIRED_NAMED_HELPERS: Readonly<Record<string, string>> = {
+  "leads/stage-counts.ts#GET": "scopedStageCounts",
+  "src/modules/crm-leads/application/screen-loaders.ts#loadLeadList":
+    "scopedStageCounts"
+};
 
 /** The helpers a screen loader may name (`screen-loaders.ts` wraps the route-side ones). */
 export const LOADER_SCOPE_HELPERS: readonly string[] = [
   "screenLeadVisible",
   "screenCoveredPipelineIds",
   "coveredPipelineIds",
+  "scopedStageCounts",
   "leadVisible"
 ];
 
@@ -95,17 +132,9 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
   "extension-fields/index.ts#GET":
-    "the tenant's typed-extension declarations (key, label, type, bounds): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1679, like the pipeline catalogue, ADR-0181 section 8).",
-  "extension-fields/index.ts#POST":
-    "declares a typed extension field (`extensions.configure`, non-PII only), which holds no lead and carries no scope; tenant configuration like `pipelines.configure`. A confined holder of the key is not narrowed here (README open decision).",
-  "extension-fields/[id].ts#PATCH":
-    "relabels or archives an extension declaration (`extensions.configure`): tenant configuration, no lead, no scope. A value belongs to a lead and is decided through the lead's scope on `leads/[id]/extensions.ts`.",
+    "the tenant's typed-extension declarations (key, label, type, bounds): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1679, like the pipeline catalogue, ADR-0181 section 8). Its WRITES are not exempt: they call `refuseUnlessTenantWide` (audit M3).",
   "milestone-types/index.ts#GET":
-    "the tenant's milestone-type catalogue (codes and labels): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1680, like the pipeline catalogue, ADR-0181 section 8).",
-  "milestone-types/index.ts#POST":
-    "adds a milestone type (`milestones.configure`), which holds no lead and carries no scope; tenant configuration like `pipelines.configure`. A confined holder of the key is not narrowed here (README open decision).",
-  "milestone-types/[id].ts#PATCH":
-    "relabels or archives a milestone type (`milestones.configure`): tenant configuration, no lead, no scope. A recorded milestone belongs to a lead and is decided through the lead's scope on `leads/[id]/milestones.ts`.",
+    "the tenant's milestone-type catalogue (codes and labels): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1680, like the pipeline catalogue, ADR-0181 section 8). Its WRITES are not exempt: they call `refuseUnlessTenantWide` (audit M3).",
   "src/modules/crm-leads/application/screen-loaders.ts#loadCrmSettings":
     "the settings screen shows pipeline configuration and the tenant switch, no lead."
 };
@@ -116,6 +145,14 @@ export type Handler = {
   /** `<file>#<METHOD>` (routes) or `<repo path>#<function>` (loaders). */
   id: string;
   covered: boolean;
+  /** The handler has a live `runIdempotent(` (audit M5). */
+  hasRunner: boolean;
+  /** Its first live scope-helper call comes AFTER its first live `runIdempotent(` (audit M5). */
+  scopeAfterRunner: boolean;
+  /** Names of {@link FORBIDDEN_RAW_CALLS} it calls in live code (audit M4). */
+  rawCalls: string[];
+  /** It is in {@link REQUIRED_NAMED_HELPERS} and does not call the helper named there (audit M4). */
+  missingNamedHelper: boolean;
   /**
    * Set when the export is not of the one shape discovery understands. Never
    * exemptible: a handler the gate cannot see is a handler it cannot judge.
@@ -249,18 +286,67 @@ function blankStrings(text: string): string {
     .replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
 }
 
+/** The live code of a statement: dead code pruned, strings blanked. What would run, not what was typed. */
+function liveCode(text: string): string {
+  return blankStrings(pruneDeadCode(text));
+}
+
+/** Index of the first live call of one of `names` in already-live `code`, or -1. */
+function firstCall(code: string, names: readonly string[]): number {
+  let first = -1;
+
+  for (const name of names) {
+    const at = new RegExp(`\\b${name}\\(`).exec(code)?.index ?? -1;
+
+    if (at >= 0 && (first < 0 || at < first)) first = at;
+  }
+
+  return first;
+}
+
 /** Whether the live code of `text` CALLS one of `helpers`. */
 export function callsHelper(text: string, helpers: readonly string[]): boolean {
-  const live = blankStrings(pruneDeadCode(text));
-
-  return helpers.some((helper) => new RegExp(`\\b${helper}\\(`).test(live));
+  return firstCall(liveCode(text), helpers) >= 0;
 }
+
+/** Everything the gate judges about one handler, from its printed statement. */
+function judge(
+  id: string,
+  text: string,
+  helpers: readonly string[],
+  required: Readonly<Record<string, string>>
+): Omit<Handler, "id" | "rejected"> {
+  const live = liveCode(text);
+  const helperAt = firstCall(live, helpers);
+  const runnerAt = firstCall(live, ["runIdempotent"]);
+  const named = required[id];
+
+  return {
+    covered: helperAt >= 0,
+    hasRunner: runnerAt >= 0,
+    scopeAfterRunner: helperAt >= 0 && runnerAt >= 0 && helperAt > runnerAt,
+    rawCalls: FORBIDDEN_RAW_CALLS.filter(
+      (name) => firstCall(live, [name]) >= 0
+    ),
+    missingNamedHelper: named !== undefined && firstCall(live, [named]) < 0
+  };
+}
+
+/** What a handler that could not be read at all carries: nothing was judged. */
+const NOT_JUDGED = {
+  covered: false,
+  hasRunner: false,
+  scopeAfterRunner: false,
+  rawCalls: [] as string[],
+  missingNamedHelper: false
+};
 
 /** Judges each `export const <METHOD>` of a route module on its own, and rejects any other export shape. */
 export function sliceRouteHandlers(
   relativeFile: string,
   source: string,
-  helpers: readonly string[] = ROUTE_SCOPE_HELPERS
+  helpers: readonly string[] = ROUTE_SCOPE_HELPERS,
+  required: Readonly<Record<string, string>> = REQUIRED_NAMED_HELPERS
 ): Handler[] {
   const printed = normaliser.transformSync(source);
   const chunks = topLevelChunks(printed);
@@ -275,15 +361,14 @@ export function sliceRouteHandlers(
     ).exec(chunk.head)?.[1];
 
     if (method) {
+      const id = `${relativeFile}#${method}`;
+
       seen.add(method);
-      handlers.push({
-        id: `${relativeFile}#${method}`,
-        covered: callsHelper(chunk.text, helpers)
-      });
+      handlers.push({ id, ...judge(id, chunk.text, helpers, required) });
     } else {
       handlers.push({
         id: `${relativeFile}#(export: ${chunk.head.slice(0, 48)})`,
-        covered: false,
+        ...NOT_JUDGED,
         rejected:
           "is not `export const <GET|POST|PATCH|PUT|DELETE> =`, the one handler shape this gate can judge. Rewrite it in that shape; a handler written another way (function declaration, `ALL`/`OPTIONS`/`HEAD`, a re-export, a default export) would escape the scope rule."
       });
@@ -298,7 +383,7 @@ export function sliceRouteHandlers(
     if (!seen.has(name) && !handlers.some((h) => h.rejected)) {
       handlers.push({
         id: `${relativeFile}#(export: ${name})`,
-        covered: false,
+        ...NOT_JUDGED,
         rejected: `exports \`${name}\` outside the one handler shape \`export const <METHOD> =\`: the gate cannot judge it.`
       });
     }
@@ -311,7 +396,8 @@ export function sliceRouteHandlers(
 export function sliceLoaders(
   repoRelativeFile: string,
   source: string,
-  helpers: readonly string[] = LOADER_SCOPE_HELPERS
+  helpers: readonly string[] = LOADER_SCOPE_HELPERS,
+  required: Readonly<Record<string, string>> = REQUIRED_NAMED_HELPERS
 ): Handler[] {
   const chunks = topLevelChunks(normaliser.transformSync(source));
   const handlers: Handler[] = [];
@@ -320,10 +406,9 @@ export function sliceLoaders(
     const loader = /^export async function (load\w+)\b/.exec(chunk.head)?.[1];
 
     if (loader) {
-      handlers.push({
-        id: `${repoRelativeFile}#${loader}`,
-        covered: callsHelper(chunk.text, helpers)
-      });
+      const id = `${repoRelativeFile}#${loader}`;
+
+      handlers.push({ id, ...judge(id, chunk.text, helpers, required) });
     } else if (
       /^export (?:const|let|var|function\*?|class)\s+load\w*\b/.test(
         chunk.head
@@ -332,7 +417,7 @@ export function sliceLoaders(
     ) {
       handlers.push({
         id: `${repoRelativeFile}#(export: ${chunk.head.slice(0, 48)})`,
-        covered: false,
+        ...NOT_JUDGED,
         rejected:
           "is a loader written in a shape other than `export async function load<Name>`: discovery would not see it, so it would escape the scope rule."
       });
@@ -362,6 +447,35 @@ export function findScopeProblems(
   for (const handler of handlers) {
     if (handler.rejected) {
       problems.push({ handler: handler.id, message: handler.rejected });
+    }
+  }
+
+  // Judged for EVERY handler, exempt or not: an exemption says "this handler
+  // holds no lead", never "it may count leads without the scope".
+  for (const handler of handlers) {
+    if (handler.rejected) continue;
+
+    for (const raw of handler.rawCalls) {
+      problems.push({
+        handler: handler.id,
+        message: `calls \`${raw}\` directly: the raw counter takes the covered pipelines from its caller, so a wrong or forgotten list answers with the funnel of every scope. Call \`scopedStageCounts\` of \`crm-leads/application/lead-scope.ts\`, which resolves them itself (audit M4).`
+      });
+    }
+
+    if (handler.missingNamedHelper) {
+      problems.push({
+        handler: handler.id,
+        message:
+          "must call `scopedStageCounts` (REQUIRED_NAMED_HELPERS): naming another scope helper is not enough for the per-stage counts, which are counted by one function that carries the covered pipelines into the counting statement (audit M4)."
+      });
+    }
+
+    if (handler.scopeAfterRunner) {
+      problems.push({
+        handler: handler.id,
+        message:
+          "decides the business scope only AFTER (or inside) `runIdempotent`: the scope helper must run BEFORE the idempotent runner, or a replayed `Idempotency-Key` answers the stored success to a caller whose scope was removed, an oracle that the uniform `404` of ADR-0181 section 3 forbids (audit M5)."
+      });
     }
   }
 

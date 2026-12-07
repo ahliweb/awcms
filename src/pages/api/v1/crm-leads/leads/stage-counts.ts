@@ -1,9 +1,8 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
-import { countLeadsByStage } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
-  coveredPipelineIds,
-  leadScopeActorFor
+  leadScopeActorFor,
+  scopedStageCounts
 } from "../../../../../modules/crm-leads/application/lead-scope";
 import { disabledResponse } from "../../../../../modules/crm-leads/application/route-support";
 import { CRM_LEADS_GUARDS } from "../../../../../modules/crm-leads/domain/crm-leads-constants";
@@ -22,8 +21,8 @@ import {
  *
  * Needs `leads.read`. ADR-0181 section 5: a count of a scope the caller is
  * confined from is a leak, so the covered pipelines are a predicate of the
- * counting statement itself, and a caller who covers nothing runs no query and
- * gets zeros. Naming a pipeline outside the cover counts nothing, exactly like
+ * counting statement itself (`scopedStageCounts` resolves them; the route cannot
+ * pass its own), and a caller who covers nothing runs no query and gets zeros. Naming a pipeline outside the cover counts nothing, exactly like
  * naming a pipeline that does not exist: there is no count the caller may not
  * already see in the list.
  */
@@ -42,16 +41,14 @@ export const GET = defineTenantRoute<StageCountsQuery>({
 
     if (disabled) return disabled;
 
-    const pipelineIds = await coveredPipelineIds(
-      leadScopeActorFor(context),
-      CRM_LEADS_GUARDS.readLeads
-    );
-
+    // ONE function carries the covered pipelines into the counting statement
+    // (audit M4); the route hands it only the filters of the request.
     return ok(
-      await countLeadsByStage(context.tx, context.tenantId, {
-        ...context.prepared,
-        pipelineIds
-      })
+      await scopedStageCounts(
+        leadScopeActorFor(context),
+        CRM_LEADS_GUARDS.readLeads,
+        context.prepared
+      )
     );
   }
 });

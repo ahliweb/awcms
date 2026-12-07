@@ -1936,6 +1936,63 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
   });
 
+  describe("the catalogues are tenant-wide configuration (audit M3)", () => {
+    test("every kind of confined caller is refused on the milestone-type and extension-field writes, and a tenant-wide caller is not", async () => {
+      const confined = [
+        ["confA", world.confA],
+        ["confB", world.confB],
+        ["confFuture (nothing covered yet)", world.confFuture],
+        ["grantOnlyA (the key only through a scoped grant)", world.grantOnlyA],
+        ["confC", world.confC]
+      ] as const;
+
+      for (const [name, person] of confined) {
+        const milestone = await call(createMilestoneType, {
+          method: "POST",
+          path: `${BASE}/milestone-types`,
+          body: { code: "confined-try", label: "Try" },
+          token: person.token
+        });
+        const extension = await call(createExtensionField, {
+          method: "POST",
+          path: `${BASE}/extension-fields`,
+          body: {
+            key: "confined_try",
+            label: "Try",
+            type: "number",
+            pii: false
+          },
+          token: person.token
+        });
+
+        expect(milestone.status, name).toBe(403);
+        expect(milestone.body.error?.code, name).toBe("ACCESS_DENIED");
+        expect(extension.status, name).toBe(403);
+        expect(extension.body.error?.code, name).toBe("ACCESS_DENIED");
+      }
+
+      const written = (await admin()`
+        SELECT
+          (SELECT count(*)::int FROM awcms_crm_milestone_types
+            WHERE tenant_id = ${world.tenantId} AND code = 'confined-try') AS milestones,
+          (SELECT count(*)::int FROM awcms_crm_extension_fields
+            WHERE tenant_id = ${world.tenantId} AND key = 'confined_try') AS extensions
+      `) as { milestones: number; extensions: number }[];
+
+      expect(written[0]).toEqual({ milestones: 0, extensions: 0 });
+      expect(
+        (
+          await call(createMilestoneType, {
+            method: "POST",
+            path: `${BASE}/milestone-types`,
+            body: { code: "wide-try", label: "Try" },
+            token: world.wide.token
+          })
+        ).status
+      ).toBe(201);
+    });
+  });
+
   describe("the rollback switch", () => {
     test("CRM_LEADS_SCOPE_ENFORCED=false restores tenant-wide access for every caller (fail-open, and the only thing it changes)", async () => {
       process.env.CRM_LEADS_SCOPE_ENFORCED = "false";

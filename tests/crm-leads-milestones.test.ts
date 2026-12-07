@@ -162,14 +162,16 @@ describe("the permission, the privileges and the vocabulary", () => {
     expect(MAX_MILESTONES_PER_LEAD).toBe(100);
   });
 
-  test("the lead milestones are append-only for awcms_app, the types are never deleted", () => {
+  test("the lead milestones are append-only except the evidence reference of an anonymised lead (sql/821); the types are never deleted", () => {
     const privileges = new Map(
       (crmLeadsModule.expectedPrivileges ?? []).map((e) => [e.table, e.appMay])
     );
 
+    // UPDATE is granted only for the erasure; the trigger says which change.
     expect(privileges.get("awcms_crm_lead_milestones")).toEqual([
       "SELECT",
-      "INSERT"
+      "INSERT",
+      "UPDATE"
     ]);
     expect(privileges.get("awcms_crm_milestone_types")).toEqual([
       "SELECT",
@@ -178,12 +180,25 @@ describe("the permission, the privileges and the vocabulary", () => {
     ]);
 
     const sql = read("sql/800_awcms_crm_milestones.sql");
+    const erasure = read("sql/821_awcms_crm_milestones_evidence_erasure.sql");
 
     expect(sql).toContain(
       "BEFORE UPDATE OR DELETE ON awcms_crm_lead_milestones"
     );
-    expect(sql).toContain("awcms_crm_leads_immutable_row_guard");
     expect(sql).toContain("FORCE ROW LEVEL SECURITY");
+    // The trigger keeps its name and its events; only its function changes.
+    expect(erasure).toContain(
+      "CREATE OR REPLACE TRIGGER awcms_crm_lead_milestones_immutable"
+    );
+    expect(erasure).toContain(
+      "BEFORE UPDATE OR DELETE ON awcms_crm_lead_milestones"
+    );
+    expect(erasure).toContain("l.status = 'anonymized'");
+    expect(erasure).toContain("NEW.evidence_ref IS NULL");
+    expect(erasure).toContain("NEW.occurred_at = OLD.occurred_at");
+    expect(erasure).toContain(
+      "GRANT UPDATE ON awcms_crm_lead_milestones TO awcms_app"
+    );
   });
 
   test("the migration seeds nothing: milestone codes are the tenant's data (ADR-0153 L2)", () => {

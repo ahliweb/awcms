@@ -165,17 +165,33 @@ describe("the contract and the plan prerequisites", () => {
     expect(directory).toContain("tx`l.deleted_at IS NULL`");
   });
 
-  test("the counts statement carries the covered pipelines (ADR-0181 section 5), and the route asks for them", () => {
+  test("the counts statement carries the covered pipelines (ADR-0181 section 5), and ONE function resolves them for the route and the screen (audit M4)", () => {
     const directory = read(
       "src/modules/crm-leads/application/lead-directory.ts"
     );
     const start = directory.indexOf("export async function countLeadsByStage");
     const body = directory.slice(start);
     const route = read("src/pages/api/v1/crm-leads/leads/stage-counts.ts");
+    const scope = read("src/modules/crm-leads/application/lead-scope.ts");
+    const shared = scope.slice(
+      scope.indexOf("export async function scopedStageCounts")
+    );
+    const loaders = read("src/modules/crm-leads/application/screen-loaders.ts");
 
     expect(body).toContain('pipelinePredicate(tx, pipelineIds, "l.")');
     expect(body).toContain("pipelineIds !== null && pipelineIds.length === 0");
-    expect(route).toContain("coveredPipelineIds(");
-    expect(route).toMatch(/pipelineIds\s*\n?\s*\}/);
+    // The raw counter REQUIRES the list (no optional default of "no restriction").
+    expect(directory).toMatch(
+      /\n {2}pipelineIds: readonly string\[\] \| null;/
+    );
+    // The shared function resolves the cover itself and builds the filter field by field.
+    expect(shared).toContain("await coveredPipelineIds(actor, guard)");
+    expect(shared).toContain("pipelineIds: covered");
+    expect(shared).not.toContain("...filter");
+    // The route and the list screen call it, and neither calls the raw counter.
+    expect(route).toContain("scopedStageCounts(");
+    expect(loaders).toContain("scopedStageCounts(");
+    expect(route).not.toContain("countLeadsByStage");
+    expect(loaders).not.toContain("countLeadsByStage");
   });
 });

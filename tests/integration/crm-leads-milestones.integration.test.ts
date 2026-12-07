@@ -338,15 +338,99 @@ suite("crm_leads milestones (Issue #1680)", () => {
       });
     });
 
-    test("the catalogue is configuration: a confined holder of the key is not narrowed (recorded decision), and it may be prepared with the tenant switch off", async () => {
+    test("the catalogue may be prepared with the tenant switch off by a tenant-wide holder of the key", async () => {
       await setSwitch(false);
 
       try {
         expect((await makeType(world.owner.token)).status).toBe("active");
-        expect((await makeType(world.confA.token)).status).toBe("active");
+        expect((await makeType(world.wide.token)).status).toBe("active");
       } finally {
         await setSwitch(true);
       }
+    });
+
+    test("the catalogue is TENANT-WIDE configuration: a caller confined by business scope cannot create or change a type, with one answer whatever the id (audit M3)", async () => {
+      const type = await makeType();
+      const before = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_crm_milestone_types WHERE tenant_id = ${world.tenantId}
+      `) as { n: number }[];
+
+      for (const person of [world.confA, world.confB]) {
+        const create = await call(createType, {
+          method: "POST",
+          path: `${BASE}/milestone-types`,
+          body: typeBody(),
+          token: person.token
+        });
+        const known = await patch(person.token, type.id, {
+          expectedVersion: 1,
+          label: "Hijacked",
+          status: "archived"
+        });
+        const unknown = await patch(person.token, crypto.randomUUID(), {
+          expectedVersion: 1,
+          label: "Hijacked"
+        });
+
+        expect(create.status).toBe(403);
+        expect(create.body.error?.code).toBe("ACCESS_DENIED");
+        // The id decides nothing: a type that exists and one that does not answer alike.
+        expect(shape(known)).toEqual(shape(create));
+        expect(shape(unknown)).toEqual(shape(create));
+      }
+
+      const after = (await admin()`
+        SELECT count(*)::int AS n, bool_or(label = 'Hijacked') AS hijacked
+        FROM awcms_crm_milestone_types WHERE tenant_id = ${world.tenantId}
+      `) as { n: number; hijacked: boolean | null }[];
+
+      expect(after[0]!.n).toBe(before[0]!.n);
+      expect(after[0]!.hijacked).toBeFalsy();
+      expect(
+        (
+          await patch(world.owner.token, type.id, {
+            expectedVersion: 1,
+            label: "Owner relabel"
+          })
+        ).status
+      ).toBe(200);
+    });
+
+    test("a replayed Idempotency-Key answers the refusal, not the stored success, once the caller is confined (audit M3)", async () => {
+      const person = await world.mk("ms-cat-replay", {
+        tenantWideKeys: ALL_PERMISSIONS
+      });
+      const key = `ms-cat-${crypto.randomUUID()}`;
+      const body = typeBody();
+      const first = await call(createType, {
+        method: "POST",
+        path: `${BASE}/milestone-types`,
+        body,
+        token: person.token,
+        idempotencyKey: key
+      });
+
+      expect(first.status).toBe(201);
+
+      // The person is confined afterwards (an assignment to an office).
+      await admin()`
+        INSERT INTO awcms_business_scope_assignments
+          (tenant_id, tenant_user_id, scope_type, scope_id,
+           granted_by_tenant_user_id, effective_from)
+        VALUES (${world.tenantId}, ${person.tenantUserId}, 'office', ${world.office.a},
+                ${world.owner.tenantUserId}, now() - interval '1 minute')
+      `;
+
+      const replay = await call(createType, {
+        method: "POST",
+        path: `${BASE}/milestone-types`,
+        body,
+        token: person.token,
+        idempotencyKey: key
+      });
+
+      expect(replay.status).toBe(403);
+      expect(replay.body.error?.code).toBe("ACCESS_DENIED");
     });
   });
 
@@ -539,6 +623,111 @@ suite("crm_leads milestones (Issue #1680)", () => {
       } finally {
         await setSwitch(true);
       }
+    });
+
+    test("an occurredAt PostgreSQL cannot hold, or older than 1900, is a 400 and records nothing, never a 500 (audit L2)", async () => {
+      const type = await makeType();
+      const lead = await newLead("Old dates");
+
+      for (const occurredAt of [
+        "0000-01-01T00:00:00Z",
+        "0001-06-15T12:00:00Z",
+        "-000001-01-01T00:00:00Z",
+        "1899-12-31T23:59:59Z"
+      ]) {
+        const res = await record(world.wide.token, lead.id, {
+          milestoneTypeId: type.id,
+          occurredAt
+        });
+
+        expect(res.status, occurredAt).toBe(400);
+        expect(res.body.error?.code).toBe("VALIDATION_ERROR");
+        expect(JSON.stringify(res.body)).not.toContain(occurredAt);
+      }
+
+      expect(
+        (await list(world.wide.token, lead.id)).body.data!.items
+      ).toHaveLength(0);
+      expect(
+        (
+          await record(world.wide.token, lead.id, {
+            milestoneTypeId: type.id,
+            occurredAt: "1900-01-01T00:00:00Z"
+          })
+        ).status
+      ).toBe(201);
+    });
+
+    test("anonymising the lead erases every milestone's evidence reference, even one shaped like a national id, and keeps the milestone rows (audit M1)", async () => {
+      const strict = await makeType(world.owner.token, {
+        requiresEvidence: true
+      });
+      const lax = await makeType(world.owner.token, {
+        requiresEvidence: false
+      });
+      const lead = await newLead("Erase evidence");
+      const other = await newLead("Keeps evidence");
+      const nikShaped = "3201234567890001";
+
+      for (const [id, type, evidenceRef] of [
+        [lead.id, strict.id, nikShaped],
+        [lead.id, strict.id, "0812-3456-7890"],
+        [lead.id, lax.id, undefined],
+        [other.id, strict.id, "kept-ref-1"]
+      ] as const) {
+        const res = await record(world.wide.token, id, {
+          milestoneTypeId: type,
+          ...(evidenceRef ? { evidenceRef } : {})
+        });
+
+        expect(res.status).toBe(201);
+      }
+
+      const res = await call(anonymizeLead, {
+        method: "POST",
+        path: `${BASE}/leads/${lead.id}/anonymize`,
+        params: { id: lead.id },
+        token: world.wide.token
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data!.erasedMilestoneEvidence).toBe(2);
+
+      const rows = (await admin()`
+        SELECT lead_id, evidence_ref FROM awcms_crm_lead_milestones
+        WHERE lead_id IN (${lead.id}, ${other.id}) ORDER BY recorded_at, id
+      `) as { lead_id: string; evidence_ref: string | null }[];
+
+      // Three milestones stay on the erased lead, none with a reference; the other lead is untouched.
+      expect(rows.filter((r) => r.lead_id === lead.id)).toHaveLength(3);
+      expect(
+        rows.filter((r) => r.lead_id === lead.id).map((r) => r.evidence_ref)
+      ).toEqual([null, null, null]);
+      expect(
+        rows.filter((r) => r.lead_id === other.id).map((r) => r.evidence_ref)
+      ).toEqual(["kept-ref-1"]);
+      expect(
+        (await list(world.wide.token, lead.id)).body.data!.items.map(
+          (item: any) => item.evidenceRef
+        )
+      ).toEqual([null, null, null]);
+
+      const dump = (await admin()`
+        SELECT to_jsonb(t)::text AS row FROM awcms_crm_lead_milestones t WHERE lead_id = ${lead.id}
+      `) as { row: string }[];
+
+      expect(dump.map((r) => r.row).join("\n")).not.toContain(nikShaped);
+      expect(dump.map((r) => r.row).join("\n")).not.toContain("0812-3456-7890");
+
+      const audit = (await admin()`
+        SELECT attributes::text AS attributes FROM awcms_audit_events
+        WHERE action = 'crm_leads.lead.anonymize' AND resource_id = ${lead.id}
+      `) as { attributes: string }[];
+
+      expect(JSON.parse(audit[0]!.attributes)).toMatchObject({
+        erasedMilestoneEvidence: 2
+      });
+      expect(audit[0]!.attributes).not.toContain(nikShaped);
     });
 
     test("a lead holds at most 100 milestones", async () => {

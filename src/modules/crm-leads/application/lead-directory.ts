@@ -634,8 +634,14 @@ export type StageCountsFilter = {
   ownerTenantUserId: string | null;
   unassigned?: boolean;
   sourceKind?: SourceKind | null;
-  /** As in {@link LeadListFilter.pipelineIds}: the confined caller's covered pipelines, `null` = no restriction, `[]` = no query and all zeros. */
-  pipelineIds?: readonly string[] | null;
+  /**
+   * As in {@link LeadListFilter.pipelineIds}: the confined caller's covered
+   * pipelines, `null` = no restriction, `[]` = no query and all zeros.
+   * REQUIRED (audit M4): leaving it out would read as "no restriction", so a
+   * caller must say it. Only `scopedStageCounts` (`lead-scope.ts`) calls the
+   * counter, and it resolves the list itself.
+   */
+  pipelineIds: readonly string[] | null;
 };
 
 export type StageCounts = {
@@ -660,6 +666,10 @@ const MAX_COUNTED_STAGES = 200;
  * caller the size of other scopes' funnels, so the covered pipelines are in the
  * statement itself (an empty cover runs no query), exactly as in the page query.
  * Naming a pipeline outside the cover counts nothing, like naming none.
+ *
+ * Not for a route or a loader to call: they use `scopedStageCounts`
+ * (`lead-scope.ts`), which resolves the cover itself (audit M4; the scope gate
+ * forbids a direct call).
  */
 export async function countLeadsByStage(
   tx: Sql,
@@ -671,7 +681,7 @@ export async function countLeadsByStage(
     byCategory: STAGE_CATEGORIES.map((category) => ({ category, count: 0 })),
     byStage: filter.pipelineId === null ? null : []
   });
-  const pipelineIds = filter.pipelineIds ?? null;
+  const pipelineIds = filter.pipelineIds;
 
   if (pipelineIds !== null && pipelineIds.length === 0) return empty();
 
@@ -1283,6 +1293,8 @@ export type AnonymizeResult =
       erasedNotes: number;
       /** The typed extension values cleared with the lead (Issue #1679). */
       erasedExtensionValues: number;
+      /** The milestone evidence references erased with the lead (Issue #1680, audit M1); the milestone rows stay. */
+      erasedMilestoneEvidence: number;
       survivorOfLeadIds: string[];
     }
   | { outcome: "already_anonymized" }
@@ -1291,8 +1303,10 @@ export type AnonymizeResult =
 /**
  * Anonymising erasure (ADR-0153 section 7, ADR-0094): the display name, every
  * contact point (ciphertext, hash, masked form), every free-text reason and
- * note, and the text of every staff note (Issue #1677) and every typed extension value (Issue #1679) are erased; the lead row, its stage, its source touches, its transition
- * facts and its conversion facts are KEPT, so a reported funnel does not change.
+ * note, the text of every staff note (Issue #1677), every typed extension value
+ * (Issue #1679) and the evidence reference of every milestone (Issue #1680) are
+ * erased; the lead row, its stage, its source touches, its transition facts, its
+ * conversion facts and its milestones (without their reference) are KEPT, so a reported funnel does not change.
  * A lead this one absorbed by merge keeps its own data and is named in the
  * result, so the controller can erase it too when it is the same person.
  */
@@ -1366,6 +1380,20 @@ export async function anonymizeLead(
     WHERE tenant_id = ${tenantId} AND id = ${leadId}
   `;
 
+  // The milestones' evidence references (Issue #1680, audit M1): the reference
+  // is only an opaque id by contract, and the format CHECK admits a phone number
+  // or a national identifier, so it goes with the person. This runs AFTER the
+  // lead row says `anonymized` and under the same row lock (`lockLead` above),
+  // because the trigger of `sql/821` allows the transition only for an
+  // anonymised lead, so a recording cannot slip in between. The rows stay.
+  const erasedMilestoneEvidence = (await tx`
+    UPDATE awcms_crm_lead_milestones
+    SET evidence_ref = NULL
+    WHERE tenant_id = ${tenantId} AND lead_id = ${leadId}
+      AND evidence_ref IS NOT NULL
+    RETURNING id
+  `) as { id: string }[];
+
   const absorbed = (await tx`
     SELECT absorbed_lead_id FROM awcms_crm_lead_merges
     WHERE tenant_id = ${tenantId} AND survivor_lead_id = ${leadId}
@@ -1378,6 +1406,7 @@ export async function anonymizeLead(
     erasedContactPoints: erased.length,
     erasedNotes: erasedNotes.length,
     erasedExtensionValues: erasedExtensionValues.length,
+    erasedMilestoneEvidence: erasedMilestoneEvidence.length,
     survivorOfLeadIds: absorbed.map((row) => row.absorbed_lead_id)
   };
 }
