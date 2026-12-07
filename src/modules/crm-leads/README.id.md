@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0624c1931f6e06c780a96acdd29c74903b1810f7050b9129d50ab83de43e1a13 -->
+<!-- i18n-source-hash: sha256:2eb10887462617fce783ee91519b21c80da7ef0cd2ece782f52e1e8b1d9c4639 -->
 
 # `crm_leads`
 
@@ -62,7 +62,7 @@ Lead **tidak punya scope sendiri**: scope-nya adalah `(scope_type, scope_id)` **
 
 ### Keterbatasan dan tindak lanjut (dicatat)
 
-- **`crm_follow_up`** (keputusan pemilik 2): tugas atau aturan tindak lanjut yang mewarisi scope lead diputuskan di ADR-nya SENDIRI; perubahan ini tidak menyentuhnya (ia membaca lead lewat `CrmLeadPort` sebagai aktor sistem). Dilacak di isu terpisah.
+- **`crm_follow_up`** (keputusan pemilik 2): tugas atau aturan tindak lanjut yang mewarisi scope lead diputuskan di ADR-nya SENDIRI; perubahan ini tidak menyentuhnya (ia membaca lead lewat `CrmLeadPort` sebagai aktor sistem). Dilacak di isu terpisah. **Diketahui, masih terbuka (#1813):** `stop-signals` `crm_follow_up` (`GET`/`POST /api/v1/crm-follow-up/leads/{leadId}/stop-signals`, `src/pages/api/v1/crm-follow-up/leads/[leadId]/stop-signals.ts`) TIDAK dibatasi scope ini. Pemanggil yang terkurung pada satu kantor dan memegang kunci stop-signal `crm_follow_up` masih dapat memakainya sebagai oracle keberadaan lead lintas scope (`POST` menjawab menurut ada tidaknya lead) dan dapat MENULIS stop signal, yang membatalkan tugas follow-up terbuka lead itu, untuk lead di luar scope-nya. Sampai #1813 mendarat, berikan kunci `crm_follow_up.stop_signals.*` dan `crm_follow_up.tasks.*` hanya kepada operator seluruh tenant.
 - **Katalog** pipeline (`GET /pipelines`, layar pengaturan) tidak dipersempit menurut scope: ia konfigurasi yang dibaca siapa pun yang boleh membaca lead dan tidak membawa lead (ADR-0181 bagian 8).
 - **Batas membatasi daftar, bukan satu lead.** Daftar mempertimbangkan paling banyak 200 kandidat scope dan 200 pipeline tercakup; lewat itu halaman terpotong, yang hanya MENYEMBUNYIKAN lead. Satu lead diputuskan chokepoint, tempat setiap scope yang dipegang adalah fakta, jadi pemanggil yang sungguh memegang scope di luar batas tetap dapat membuka lead lewat id-nya.
 - **Biaya.** Daftar terbatas membutuhkan sejumlah pernyataan yang tidak tumbuh menurut jumlah lead; ia tumbuh menurut scope yang dipegang pemanggil yang punya pipeline, dan lebih dari linear (setiap keputusan adalah panggilan chokepoint penuh yang menyelesaikan ulang fakta pemanggil, karena fakta business scope sengaja tidak dimemo, `authorization-read-cache.ts`). Terukur: 30 pernyataan untuk satu scope, 75 untuk tiga. Menyimpan fakta per permintaan adalah perubahan chokepoint dan ADR-nya sendiri.
