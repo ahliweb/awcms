@@ -439,6 +439,7 @@ describe("the contract version records the addition", () => {
     // 4.18.0 (Issue #1470) adds `ModuleDescriptor.migrationSettings`; likewise nothing here.
     // 4.19.0 (Issue #1471) adds `ModuleDescriptor.expectedPrivileges`; likewise nothing here.
     // 4.20.0 (Issue #1779) adds `ModuleNavigationEntry.sectionLabelKey`, `sectionLabel` and `sectionScope`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.20.0");
+    // 4.21.0 (Issue #1782) adds `ModuleDescriptor.topbarIndicators`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.21.0");
   });
 });
