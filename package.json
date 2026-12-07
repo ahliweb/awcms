@@ -244,7 +244,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@changesets/cli": "^3.0.3",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/bun": "^1.4.5",
     "ajv": "8.20.0",
     "prettier": "^3.10.1",
