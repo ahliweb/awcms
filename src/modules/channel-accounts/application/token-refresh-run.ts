@@ -37,8 +37,24 @@
  *
  * One connection's error never stops the next, and the caller isolates one
  * tenant's error from the others (audit lesson 7).
+ *
+ * ## The time of an attempt is bounded (issue #1778, audit L5)
+ *
+ * Every call of a refresher is cut off at `callDeadlineMs` (20 s by default,
+ * above the 15 s transport timeout), an attempt makes at most two calls, and
+ * the lease is taken for `refreshLeaseSeconds(callDeadlineMs)`: both calls plus
+ * a 60 s margin for the lease, decryption and swap transactions. The lease thus
+ * always outlives the attempt that holds it.
+ *
+ * ## Failure codes are declared, errors are tuples (issue #1778, L3 and L6)
+ *
+ * A code the refresher returns is audited only when its connector declared it
+ * (`failureCodes`); any other becomes `REFRESH_CODE_UNDECLARED`. An unexpected
+ * error on a connection is reported as the closed tuple
+ * `{connectionId, sqlstate}` and nothing of the error's text.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { log } from "../../../lib/logging/logger";
 import {
   getProviderCircuitBreaker,
   type CircuitPermit
@@ -46,11 +62,14 @@ import {
 import {
   DEFAULT_REFRESH_RETRY_SECONDS,
   DEFAULT_REFRESH_WINDOW_SECONDS,
-  REFRESH_FAILURE_CODE,
+  REFRESH_CALL_DEADLINE_MS,
   REFRESH_TOKEN_SHAPE,
+  auditedFailureCode,
   checkRefreshScopes,
   maxRefreshFailures,
+  refreshLeaseSeconds,
   type ChannelTokenRefresher,
+  type TokenRefreshInput,
   type TokenRefreshResult
 } from "../domain/channel-token-refresh";
 import {
@@ -76,9 +95,69 @@ export type TokenRefreshRunOptions = {
   /** Seconds between two attempts after a failure (owner decision Q7); a refresher may override. */
   retrySeconds?: number;
   maxRefreshesPerTenant?: number;
+  /**
+   * The most one call of a refresher may take before it is cut off (issue
+   * #1778, L5); the lease the job takes is sized to it (`refreshLeaseSeconds`).
+   * Tests only: a smaller value than {@link REFRESH_CALL_DEADLINE_MS}.
+   */
+  callDeadlineMs?: number;
+  /**
+   * Where an UNEXPECTED error on one connection is reported (issue #1778, L6):
+   * a closed tuple, never the error (an error may quote a token). Defaults to
+   * a structured log line carrying exactly this tuple.
+   */
+  onConnectionError?: (tuple: ConnectionErrorTuple) => void;
   /** Tests only: the clock of the circuit breaker. */
   now?: () => Date;
 };
+
+/** What is known of an unexpected error on one connection: where, and the SQLSTATE if the database raised it. */
+export type ConnectionErrorTuple = { connectionId: string; sqlstate: string };
+
+/**
+ * The SQLSTATE a Bun.SQL error carries in `errno` (never in `code`), when it
+ * has the five-character shape; `none` for anything else (a thrown Error, a
+ * store failure): the tuple holds no text of the error.
+ */
+export function sqlstateOf(error: unknown): string {
+  const errno =
+    typeof error === "object" && error !== null
+      ? (error as { errno?: unknown }).errno
+      : undefined;
+
+  return typeof errno === "string" && /^[0-9A-Z]{5}$/.test(errno)
+    ? errno
+    : "none";
+}
+
+function reportConnectionError(
+  options: TokenRefreshRunOptions,
+  connectionId: string,
+  error: unknown
+): void {
+  const tuple: ConnectionErrorTuple = {
+    connectionId,
+    sqlstate: sqlstateOf(error)
+  };
+
+  try {
+    if (options.onConnectionError) {
+      options.onConnectionError(tuple);
+
+      return;
+    }
+
+    log("error", "social_token_refresh.connection_error", {
+      moduleKey: "channel_accounts",
+      correlationId: options.correlationId,
+      connectionId: tuple.connectionId,
+      sqlstate: tuple.sqlstate
+    });
+  } catch {
+    // tx-swallow-ok: no transaction is open here; reporting must never turn
+    // one connection's error into the next one's.
+  }
+}
 
 export type TenantRefreshResult = {
   /** Connections a lease was taken for. */
@@ -104,11 +183,6 @@ function inTenantWork<T>(
   return withTenantOrThrow(sql, tenantId, fn, {
     workClass: "background_sync"
   });
-}
-
-/** A failure code of the closed vocabulary, or a fixed one when a refresher broke the contract. */
-function safeCode(code: string): string {
-  return REFRESH_FAILURE_CODE.test(code) ? code : "REFRESH_CODE_INVALID";
 }
 
 type Candidate = { id: string; provider: string };
@@ -194,11 +268,18 @@ async function leaseAndLoad(
   tx: Bun.SQL,
   store: SecretStorePort,
   tenantId: string,
-  candidate: Candidate
+  candidate: Candidate,
+  leaseSeconds: number
 ): Promise<LeaseOutcome> {
   const clock = (await tx`SELECT now() AS now`) as { now: Date }[];
   const now = clock[0]!.now;
-  const lease = await acquireRefreshLease(tx, tenantId, candidate.id, now);
+  const lease = await acquireRefreshLease(
+    tx,
+    tenantId,
+    candidate.id,
+    now,
+    leaseSeconds
+  );
 
   if (!lease.acquired) return { outcome: "contended" };
 
@@ -261,12 +342,43 @@ async function leaseAndLoad(
   }
 }
 
+/**
+ * One call of the refresher, cut off at `deadlineMs` (issue #1778, L5): an
+ * answer that has not come by then is a LOST answer (`unknown`), the call keeps
+ * running unobserved and its result is discarded, so the time a lease is held
+ * is bounded by the budget `refreshLeaseSeconds` is sized to.
+ */
+const DEADLINE_PASSED = Symbol("refresh-call-deadline");
+
+async function callWithDeadline(
+  refresher: ChannelTokenRefresher,
+  input: TokenRefreshInput,
+  deadlineMs: number
+): Promise<TokenRefreshResult | typeof DEADLINE_PASSED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = refresher.refresh(input);
+  const timeout = new Promise<typeof DEADLINE_PASSED>((resolve) => {
+    timer = setTimeout(() => resolve(DEADLINE_PASSED), deadlineMs);
+  });
+
+  // The call outlives the deadline: whatever it later settles with is dropped,
+  // and a late rejection must not surface as an unhandled one.
+  pending.catch(() => undefined);
+
+  try {
+    return await Promise.race([pending, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callOnce(
   refresher: ChannelTokenRefresher,
   tenantId: string,
   lease: Leased,
   clock: () => Date,
-  reserved: CircuitPermit | null
+  reserved: CircuitPermit | null,
+  deadlineMs: number
 ): Promise<TokenRefreshResult> {
   const breaker = getProviderCircuitBreaker(
     `social-refresh-${refresher.provider}`
@@ -286,15 +398,36 @@ async function callOnce(
   }
 
   try {
-    const result = await refresher.refresh({
-      tenantId,
-      connectionId: lease.connectionId,
-      provider: lease.provider,
-      externalSubjectId: lease.externalSubjectId,
-      accessToken: lease.accessToken,
-      refreshToken: lease.refreshToken,
-      grantedScopes: lease.grantedScopes
-    });
+    const answered = await callWithDeadline(
+      refresher,
+      {
+        tenantId,
+        connectionId: lease.connectionId,
+        provider: lease.provider,
+        externalSubjectId: lease.externalSubjectId,
+        accessToken: lease.accessToken,
+        refreshToken: lease.refreshToken,
+        grantedScopes: lease.grantedScopes
+      },
+      deadlineMs
+    );
+    // Issue #1778, L3: a code the CONNECTOR returned and did not declare is
+    // never carried on, so it can reach neither the audit trail nor a log. The
+    // job's own verdict on a deadline passed is not the connector's code.
+    const result: TokenRefreshResult =
+      answered === DEADLINE_PASSED
+        ? {
+            outcome: "failed",
+            code: "REFRESH_TIMEOUT",
+            permanent: false,
+            unknown: true
+          }
+        : answered.outcome === "failed"
+          ? {
+              ...answered,
+              code: auditedFailureCode(refresher.failureCodes, answered.code)
+            }
+          : answered;
 
     // The provider ANSWERED unless the verdict is a lost answer or a
     // retryable fault: an authoritative "invalid grant" is a healthy provider.
@@ -342,11 +475,9 @@ function judge(
   dbNow: Date
 ): Verdict {
   if (result.outcome === "failed") {
-    return {
-      kind: "fail",
-      code: safeCode(result.code),
-      permanent: result.permanent
-    };
+    // The code was reduced to the connector's declared vocabulary (or a
+    // job code) where the call returned: see `callOnce`.
+    return { kind: "fail", code: result.code, permanent: result.permanent };
   }
 
   const scopes = checkRefreshScopes(
@@ -496,6 +627,9 @@ export async function runTokenRefreshForTenant(
   const blocked = new Set<string>();
   const seen = new Set<string>();
   const max = options.maxRefreshesPerTenant ?? DEFAULT_MAX_REFRESHES_PER_TENANT;
+  // Issue #1778, L5: the time budget of one attempt and the lease sized to it.
+  const deadlineMs = options.callDeadlineMs ?? REFRESH_CALL_DEADLINE_MS;
+  const leaseSeconds = refreshLeaseSeconds(deadlineMs);
 
   while (result.attempted < max) {
     const providers = [...byProvider.values()]
@@ -544,7 +678,7 @@ export async function runTokenRefreshForTenant(
 
       try {
         const leased = await inTenantWork(sql, tenantId, (tx) =>
-          leaseAndLoad(tx, options.store, tenantId, candidate)
+          leaseAndLoad(tx, options.store, tenantId, candidate, leaseSeconds)
         );
 
         if (leased.outcome === "contended") {
@@ -600,7 +734,14 @@ export async function runTokenRefreshForTenant(
             unknown: false
           };
         } else {
-          answer = await callOnce(refresher, tenantId, lease, clock, permit);
+          answer = await callOnce(
+            refresher,
+            tenantId,
+            lease,
+            clock,
+            permit,
+            deadlineMs
+          );
 
           // A lost answer of a refresher that ROTATES the refresh token: the
           // stored one may already be dead. Try ONCE more with the same token;
@@ -610,7 +751,14 @@ export async function runTokenRefreshForTenant(
             answer.unknown &&
             refresher.rotatesRefreshToken
           ) {
-            answer = await callOnce(refresher, tenantId, lease, clock, null);
+            answer = await callOnce(
+              refresher,
+              tenantId,
+              lease,
+              clock,
+              null,
+              deadlineMs
+            );
 
             if (answer.outcome === "failed" && answer.unknown) {
               answer = {
@@ -627,12 +775,15 @@ export async function runTokenRefreshForTenant(
           result,
           await settle(sql, tenantId, options, refresher, lease, answer)
         );
-      } catch {
+      } catch (error) {
         // tx-swallow-ok: no transaction is open here (pooled `sql`); the
         // failing transaction rolled back as a whole and the tokens are
         // discarded with this frame. The lease expires on its own.
         result.errors += 1;
         permit.release();
+        // Issue #1778, L6: counted AND recorded, as a closed tuple (where, and
+        // the SQLSTATE), never the error itself (it may quote a token).
+        reportConnectionError(options, candidate.id, error);
 
         // A rotating provider may already have killed the stored refresh
         // token: end the grant rather than retry a credential that is dead.
@@ -661,9 +812,10 @@ export async function runTokenRefreshForTenant(
                 );
               })
             );
-          } catch {
+          } catch (finaliseError) {
             // tx-swallow-ok: no transaction is open here (pooled `sql`); that
             // one rolled back as a whole. The lease expires on its own.
+            reportConnectionError(options, candidate.id, finaliseError);
           }
         }
       }

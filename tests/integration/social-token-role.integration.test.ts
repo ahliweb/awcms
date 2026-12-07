@@ -66,9 +66,10 @@ const ROLE_FILE = "sql/479_awcms_social_token_role.sql";
 // sql/482 (slice S2) re-creates the connection read and update policies and
 // the transition guard; their current definitions live there.
 const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
-// sql/670 (slice S3) re-creates the transition guard (the leased-swap clause)
-// and the audit insert policy; its text is the one to restore.
-const S3_FILE = "sql/670_awcms_social_token_refresh_swap.sql";
+// sql/670 (slice S3) and sql/830 (Issue #1778) re-create the transition guard
+// (the leased-swap clause, the expiry clause) and the audit insert policy;
+// sql/830's text is the current one, the one to restore.
+const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>

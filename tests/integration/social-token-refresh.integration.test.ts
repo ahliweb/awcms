@@ -74,7 +74,7 @@ const TENANT_A = "a1473c03-0000-4000-8000-00000000000a";
 const TENANT_B = "a1473c03-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473s3-fixture-password";
-const S3_FILE = "sql/670_awcms_social_token_refresh_swap.sql";
+const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 const CORRELATION = "a1473c03-0000-4000-8000-0000000000cc";
 const NEW_ACCESS = "NEWaccessTOKEN-0000000000000001";
 const NEW_REFRESH = "NEWrefreshTOKEN-000000000000002";
@@ -296,6 +296,7 @@ function refresher(
       ChannelTokenRefresher,
       | "provider"
       | "allowedScopes"
+      | "failureCodes"
       | "rotatesRefreshToken"
       | "windowSeconds"
       | "retrySeconds"
@@ -307,6 +308,12 @@ function refresher(
   return {
     provider: options.provider ?? "youtube",
     allowedScopes: options.allowedScopes ?? ["scope_a", "scope_b"],
+    failureCodes: options.failureCodes ?? [
+      "INVALID_GRANT",
+      "PROVIDER_REFUSED",
+      "PROVIDER_UNAVAILABLE",
+      "TIMEOUT"
+    ],
     rotatesRefreshToken: options.rotatesRefreshToken ?? false,
     windowSeconds: options.windowSeconds,
     retrySeconds: options.retrySeconds,
@@ -392,7 +399,7 @@ async function readinessAround(
   }
 }
 
-/** The statement starting at `head` and ending at `end` in sql/670. */
+/** The statement starting at `head` and ending at `end` in the current text (sql/830). */
 async function s3Statement(head: string, end: string): Promise<string> {
   const text = await Bun.file(S3_FILE).text();
   const from = text.indexOf(head);
@@ -862,7 +869,7 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
 
       expect(audit[0]!.attributes).toEqual({
         provider: "youtube",
-        code: "REFRESH_CODE_INVALID"
+        code: "REFRESH_CODE_UNDECLARED"
       });
     });
 

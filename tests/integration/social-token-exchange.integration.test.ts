@@ -76,9 +76,10 @@ const ACTOR_B = "a1473c02-0000-4000-8000-0000000000fb";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473s2-fixture-password";
 const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
-// sql/670 (slice S3) re-creates the transition guard and the audit insert
-// policy of sql/482; the restore must put back the CURRENT text.
-const S3_FILE = "sql/670_awcms_social_token_refresh_swap.sql";
+// sql/670 (slice S3) and sql/830 (Issue #1778) re-create the transition guard
+// and the audit insert policy of sql/482; the restore must put back the
+// CURRENT text, which is sql/830's.
+const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 const REDIRECT =
   "https://budget.example/api/v1/channel-accounts/oauth/callback";
 const CORRELATION = "a1473c02-0000-4000-8000-0000000000cc";
@@ -1173,6 +1174,10 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     });
 
     test("audit rows carry only the closed values; account ids stay unreadable", async () => {
+      // sql/830 (Issue #1778, audit L2): a row names a connection of its own
+      // tenant and provider, so these well-formed rows name a real one and
+      // only their CONTENT decides.
+      const page = await seedPage(TENANT_A, "audit-1778", "1 hour");
       const insert = (
         action: string,
         severity: string,
@@ -1186,7 +1191,7 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
             (tenant_id, module_key, action, resource_type, resource_id,
              severity, message, attributes)
           VALUES (${TENANT_A}, 'channel_accounts', ${action},
-                  'channel_provider_connection', ${crypto.randomUUID()},
+                  'channel_provider_connection', ${page.connectionId},
                   ${severity}, ${message}, ${attributes}::jsonb)`
         );
       const failedMessage =

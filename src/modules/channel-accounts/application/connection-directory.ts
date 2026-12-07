@@ -1288,9 +1288,11 @@ export async function acquireRefreshLease(
   tx: Bun.SQL,
   tenantId: string,
   connectionId: string,
-  now: Date
+  now: Date,
+  /** The lease length; the scheduled job sizes it to its attempt budget (issue #1778, L5). */
+  leaseSeconds: number = REFRESH_LEASE_SECONDS
 ): Promise<LeaseOutcome> {
-  const leaseUntil = new Date(now.getTime() + REFRESH_LEASE_SECONDS * 1000);
+  const leaseUntil = new Date(now.getTime() + leaseSeconds * 1000);
   const rows = (await tx`
     UPDATE awcms_channel_provider_connections
     SET refresh_lease_until = ${leaseUntil}, version = version + 1,

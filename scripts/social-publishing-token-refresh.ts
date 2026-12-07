@@ -57,7 +57,8 @@ import { isSocialPublishingEnabled } from "../src/modules/social-publishing/doma
 import { buildSocialTokenHttp } from "../src/modules/social-publishing/infrastructure/social-token-http";
 import {
   composeTokenRefreshers,
-  resolveRefreshPolicy
+  resolveRefreshPolicy,
+  type TokenRefresherFactory
 } from "../src/modules/social-publishing/infrastructure/social-token-refreshers";
 
 /** The run-wide lock name (`src/lib/jobs/advisory-lock.ts` derives the key). */
@@ -131,7 +132,20 @@ export function tokenRefreshExitCode(
     : 0;
 }
 
-async function main(): Promise<void> {
+/**
+ * The one injection seam of the entry point (issue #1778, audit L7): the
+ * connectors to compose. No connector registers a refresher yet, so without
+ * the seam the `current_user` refusal below is unreachable and nothing could
+ * prove the REFUSED path of the REAL entry point. It is an ARGUMENT, never the
+ * environment: nothing an operator or an attacker can set at deploy time turns
+ * a connector on; only code that imports `main` (the test entry in
+ * `tests/fixtures/social-token-refresh-entry.ts`) can pass a factory.
+ */
+export type TokenRefreshMainSeam = {
+  factories?: readonly TokenRefresherFactory[];
+};
+
+export async function main(seam: TokenRefreshMainSeam = {}): Promise<void> {
   if (!isSocialPublishingEnabled()) {
     console.log(
       "social-publishing:token-refresh skipped — SOCIAL_PUBLISHING_ENABLED is not true"
@@ -168,8 +182,10 @@ async function main(): Promise<void> {
     }
   }
 
-  const composed = composeTokenRefreshers((providerKey) =>
-    buildSocialTokenHttp(process.env, providerKey)
+  const composed = composeTokenRefreshers(
+    (providerKey) => buildSocialTokenHttp(process.env, providerKey),
+    process.env,
+    seam.factories
   );
 
   for (const reason of composed.refused) {

@@ -32,12 +32,25 @@ import {
   MAX_REFRESH_WINDOW_SECONDS,
   MIN_REFRESH_RETRY_SECONDS,
   MIN_REFRESH_WINDOW_SECONDS,
+  MAX_DECLARED_FAILURE_CODES,
+  MAX_REFRESH_CALLS_PER_LEASE,
+  REFRESH_CALL_DEADLINE_MS,
+  REFRESH_LEASE_MARGIN_SECONDS,
+  RESERVED_REFRESH_FAILURE_CODES,
+  auditedFailureCode,
   checkRefreshScopes,
+  failureCodesProblem,
   maxRefreshFailures,
-  parseBoundedSeconds
+  parseBoundedSeconds,
+  refreshLeaseSeconds
 } from "../src/modules/channel-accounts/domain/channel-token-refresh";
+import { sqlstateOf } from "../src/modules/channel-accounts/application/token-refresh-run";
+import { REFRESH_LEASE_SECONDS } from "../src/modules/channel-accounts/domain/channel-accounts-constants";
 import type { ChannelTokenRefresher } from "../src/modules/channel-accounts/domain/channel-token-refresh";
-import { withStatusClassMetric } from "../src/modules/social-publishing/infrastructure/social-token-http";
+import {
+  SOCIAL_TOKEN_CALL_TIMEOUT_MS,
+  withStatusClassMetric
+} from "../src/modules/social-publishing/infrastructure/social-token-http";
 import {
   TOKEN_REFRESHER_FACTORIES,
   composeTokenRefreshers,
@@ -147,12 +160,116 @@ describe("the bounded values", () => {
   });
 });
 
+describe("the declared failure vocabulary (issue #1778, audit L3)", () => {
+  test("a sound vocabulary is accepted; an empty, malformed, oversized or reserved one is refused", () => {
+    expect(failureCodesProblem(["INVALID_GRANT", "PROVIDER_DOWN"])).toBeNull();
+    expect(failureCodesProblem(undefined)).not.toBeNull();
+    expect(failureCodesProblem([])).not.toBeNull();
+    // The shape of the audit policy: upper case, digits and underscore, 2..64.
+    for (const bad of ["lower", "A", "1ABC", "HAS SPACE", "A".repeat(65), ""]) {
+      expect(failureCodesProblem([bad]), bad).not.toBeNull();
+    }
+
+    expect(
+      failureCodesProblem(
+        Array.from(
+          { length: MAX_DECLARED_FAILURE_CODES + 1 },
+          (_, i) => `CODE_${i}`
+        )
+      )
+    ).not.toBeNull();
+
+    for (const reserved of RESERVED_REFRESH_FAILURE_CODES) {
+      expect(failureCodesProblem([reserved]), reserved).toContain(reserved);
+    }
+  });
+
+  test("only a declared code is audited; anything else, a token-shaped one included, becomes REFRESH_CODE_UNDECLARED", () => {
+    const declared = ["INVALID_GRANT", "PROVIDER_DOWN"];
+
+    expect(auditedFailureCode(declared, "INVALID_GRANT")).toBe("INVALID_GRANT");
+    expect(auditedFailureCode(declared, "EAAGTOKENFRAGMENT0123")).toBe(
+      "REFRESH_CODE_UNDECLARED"
+    );
+    expect(auditedFailureCode(declared, "invalid_grant")).toBe(
+      "REFRESH_CODE_UNDECLARED"
+    );
+    expect(auditedFailureCode(declared, "")).toBe("REFRESH_CODE_UNDECLARED");
+    expect(auditedFailureCode(declared, 42)).toBe("REFRESH_CODE_UNDECLARED");
+    expect(auditedFailureCode(declared, null)).toBe("REFRESH_CODE_UNDECLARED");
+    expect(auditedFailureCode([], "INVALID_GRANT")).toBe(
+      "REFRESH_CODE_UNDECLARED"
+    );
+  });
+});
+
+describe("the time of an attempt against its lease (issue #1778, audit L5)", () => {
+  test("the lease outlives every call of the attempt plus the margin", () => {
+    const worstCaseMs = MAX_REFRESH_CALLS_PER_LEASE * REFRESH_CALL_DEADLINE_MS;
+
+    expect(MAX_REFRESH_CALLS_PER_LEASE).toBe(2);
+    expect(refreshLeaseSeconds() * 1000).toBeGreaterThanOrEqual(
+      worstCaseMs + REFRESH_LEASE_MARGIN_SECONDS * 1000
+    );
+
+    for (const deadline of [50, 1_000, 15_000, REFRESH_CALL_DEADLINE_MS]) {
+      expect(
+        refreshLeaseSeconds(deadline) * 1000,
+        String(deadline)
+      ).toBeGreaterThanOrEqual(
+        MAX_REFRESH_CALLS_PER_LEASE * deadline +
+          REFRESH_LEASE_MARGIN_SECONDS * 1000
+      );
+    }
+  });
+
+  test("the old 30 s lease did NOT cover two 15 s calls; the new one does with margin", () => {
+    expect(
+      MAX_REFRESH_CALLS_PER_LEASE * SOCIAL_TOKEN_CALL_TIMEOUT_MS
+    ).toBeGreaterThanOrEqual(REFRESH_LEASE_SECONDS * 1000);
+    // A literal minute of margin, not the constant under test: a constant
+    // lowered to zero must not pass its own test.
+    expect(refreshLeaseSeconds() * 1000).toBeGreaterThanOrEqual(
+      MAX_REFRESH_CALLS_PER_LEASE * SOCIAL_TOKEN_CALL_TIMEOUT_MS + 60_000
+    );
+    expect(REFRESH_LEASE_MARGIN_SECONDS).toBeGreaterThanOrEqual(60);
+  });
+
+  test("the per-call deadline is above the transport timeout, and the lease is inside the guard's two hours", () => {
+    expect(REFRESH_CALL_DEADLINE_MS).toBeGreaterThan(
+      SOCIAL_TOKEN_CALL_TIMEOUT_MS
+    );
+    expect(refreshLeaseSeconds()).toBeLessThan(2 * 60 * 60);
+  });
+});
+
+describe("the SQLSTATE of an error (issue #1778, audit L6)", () => {
+  test("a five-character SQLSTATE in errno is kept; everything else is `none`, never text", () => {
+    expect(sqlstateOf({ errno: "23514", message: "token EAAG" })).toBe("23514");
+    expect(sqlstateOf({ errno: "42P01" })).toBe("42P01");
+
+    for (const other of [
+      new Error("boom EAAGTOKEN"),
+      { errno: "23514 and a token" },
+      { errno: 23514 },
+      { errno: "abc12" },
+      { code: "23514" },
+      "23514",
+      null,
+      undefined
+    ]) {
+      expect(sqlstateOf(other)).toBe("none");
+    }
+  });
+});
+
 describe("the composition", () => {
   const refresher = (
     allowedScopes: readonly string[]
   ): ChannelTokenRefresher => ({
     provider: "youtube",
     allowedScopes,
+    failureCodes: ["X_X"],
     rotatesRefreshToken: false,
     async refresh() {
       return {
@@ -257,6 +374,34 @@ describe("the composition", () => {
       expect(composed.refreshers).toEqual([]);
       expect(composed.refused).toHaveLength(1);
       expect(composed.refused[0]).toMatch(/youtube: .*(window|retry)/);
+    }
+  });
+
+  test("a refresher with no, malformed or reserved failure codes is refused, never composed (issue #1778, L3)", () => {
+    const withCodes = (failureCodes: readonly string[] | undefined) =>
+      composeTokenRefreshers(() => http, {}, [
+        {
+          provider: "youtube",
+          compose: () => ({
+            refresher: { ...refresher(["a"]), failureCodes } as never
+          })
+        }
+      ]);
+
+    expect(withCodes(["PROVIDER_DOWN"]).refreshers).toHaveLength(1);
+
+    for (const bad of [
+      undefined,
+      [],
+      ["lower"],
+      ["EXPIRY_OUT_OF_BOUNDS"],
+      ["REFRESH_CODE_UNDECLARED"]
+    ]) {
+      const composed = withCodes(bad as never);
+
+      expect(composed.refreshers, JSON.stringify(bad)).toEqual([]);
+      expect(composed.refused).toHaveLength(1);
+      expect(composed.refused[0]).toMatch(/^youtube: /);
     }
   });
 
@@ -431,5 +576,60 @@ describe("social-publishing:token-refresh, the real entry point", () => {
     expect(off.output).toContain("SOCIAL_PUBLISHING_ENABLED is not true");
     expect(idle.code, idle.output).toBe(0);
     expect(idle.output).toContain("no refresher is composed");
+  }, 30_000);
+});
+
+describe("social-publishing:token-refresh through the injection seam (issue #1778, audit L7)", () => {
+  const runEntry = (env: Record<string, string>) => {
+    const result = Bun.spawnSync(
+      ["bun", "tests/fixtures/social-token-refresh-entry.ts"],
+      {
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "",
+          APP_ENV: "test",
+          SOCIAL_PUBLISHING_ENABLED: "true",
+          ...env
+        },
+        stdout: "pipe",
+        stderr: "pipe"
+      }
+    );
+
+    return {
+      code: result.exitCode,
+      output: `${result.stdout.toString()}${result.stderr.toString()}`
+    };
+  };
+
+  test("with a connector composed the run goes PAST the 'no refresher' skip and is refused at the connection, not skipped", () => {
+    const { code, output } = runEntry({
+      SOCIAL_TOKEN_DATABASE_URL: `postgres://awcms_social_token:${SECRET_VALUE}@${CLOSED}/awcms`
+    });
+
+    expect(code, output).toBe(1);
+    expect(output).toContain("social-publishing:token-refresh REFUSED");
+    expect(output).not.toContain("no refresher is composed");
+    expect(output).not.toContain(SECRET_VALUE);
+  }, 30_000);
+
+  test("with no token login at all the composed run is refused for the missing login", () => {
+    const { code, output } = runEntry({});
+
+    expect(code, output).toBe(1);
+    expect(output).toContain("social-publishing:token-refresh REFUSED");
+    expect(output).toContain("SOCIAL_TOKEN_DATABASE_URL is required");
+  }, 30_000);
+
+  test("the seam is an argument: nothing in the environment turns a connector on in the real script", () => {
+    const { code, output } = run({
+      SOCIAL_PUBLISHING_ENABLED: "true",
+      SOCIAL_TOKEN_DATABASE_URL: `postgres://awcms_social_token:x@${CLOSED}/awcms`,
+      SOCIAL_TOKEN_REFRESH_FACTORIES: "youtube",
+      TOKEN_REFRESH_SEAM: "youtube"
+    });
+
+    expect(code, output).toBe(0);
+    expect(output).toContain("no refresher is composed");
   }, 30_000);
 });
