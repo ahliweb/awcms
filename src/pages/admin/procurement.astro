@@ -723,6 +723,7 @@ const today = new Date().toISOString().slice(0, 10);
                 <label for="supplier-code">
                   {t("Vendor code")}
                   <input
+                    aria-describedby="supplier-code-hint"
                     id="supplier-code"
                     name="vendorCode"
                     type="text"
@@ -732,7 +733,7 @@ const today = new Date().toISOString().slice(0, 10);
                     autocomplete="off"
                   />
                 </label>
-                <p class="page-description">
+                <p id="supplier-code-hint" class="admin-field-hint">
                   {t(
                     "Letters, digits, dots, underscores and hyphens. Unique per organisation, ignoring case."
                   )}
@@ -769,13 +770,14 @@ const today = new Date().toISOString().slice(0, 10);
                 <label for="supplier-tags">
                   {t("Tags")}
                   <input
+                    aria-describedby="supplier-tags-hint"
                     id="supplier-tags"
                     name="tags"
                     type="text"
                     autocomplete="off"
                   />
                 </label>
-                <p class="page-description">
+                <p id="supplier-tags-hint" class="admin-field-hint">
                   {t(
                     "Separate categories and tags with commas. Lower-case letters, digits, dots, underscores and hyphens."
                   )}
@@ -1217,7 +1219,7 @@ const today = new Date().toISOString().slice(0, 10);
                 {t("New draft document")}
               </h3>
               <form id="document-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "A draft moves no stock. Submit it to freeze its lines, then finalise it to post the movements through the stock ledger."
                   )}
@@ -1370,7 +1372,7 @@ const today = new Date().toISOString().slice(0, 10);
                   data-line-label={t("Line {n}")}
                 >
                   <p class="form-legend">{t("Lines")}</p>
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Quantity and cost are exact decimals (up to 6 decimals). A receipt and a supplier return need a unit cost; an item appears once per document."
                     )}
@@ -1839,6 +1841,7 @@ const today = new Date().toISOString().slice(0, 10);
               <label for="policy-threshold">
                 {t("Approval threshold")}
                 <input
+                  aria-describedby="policy-threshold-hint"
                   id="policy-threshold"
                   name="approvalThreshold"
                   type="text"
@@ -1847,7 +1850,7 @@ const today = new Date().toISOString().slice(0, 10);
                   value={data.threshold ?? ""}
                 />
               </label>
-              <p class="page-description">
+              <p id="policy-threshold-hint" class="admin-field-hint">
                 {t(
                   "An exact decimal with up to 6 decimals. Leave empty to turn approval off."
                 )}

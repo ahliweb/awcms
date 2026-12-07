@@ -378,7 +378,7 @@ const mfaContradiction =
             />
 
             <p class="form-legend">{t("Break-glass accounts")}</p>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Accounts that keep password sign-in even when SSO is required. Turning off password sign-in, or requiring SSO, is refused server-side unless at least one of these is still active \u2014 that is what stops an identity-provider outage from locking everyone out of the tenant permanently."
               )}
@@ -406,7 +406,7 @@ const mfaContradiction =
               ))}
 
             {!canUpdatePolicy && (
-              <p class="page-description" id="security-break-glass-count">
+              <p class="admin-card-hint" id="security-break-glass-count">
                 {tn(
                   "{count} account configured.",
                   "{count} accounts configured.",

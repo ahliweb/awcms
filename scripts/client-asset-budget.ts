@@ -1656,8 +1656,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * 7-byte hex literals, about +75 B of minified CSS (estimated, not measured:
  * the local build is over the 60 s CI limit); +215 B (75 B + the usual 140 B
  * margin). If CI measures a different delta, adjust this figure to it.
+ *
+ * **Raised for Issue #1725** (field hints become `.admin-field-hint` tied to
+ * their field; one rule makes a hint in the wrapping `.admin-create-form` take
+ * its own line): about 110 B of minified CSS; +250 B (110 B estimate + the
+ * usual 140 B margin). Estimated locally (a build takes over 60 s, so CI
+ * re-measures).
+ *
+ * Rebase note: `main` had moved to 427,715 B, so this branch's own raise
+ * (+250 B, written against 427,500 B) is stacked on it, giving
+ * 427,965 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 427_715;
+export const APP_BUDGET_BYTES = 427_965;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

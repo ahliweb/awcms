@@ -217,20 +217,21 @@ function isPending(invitation: InvitationView): boolean {
                 <CheckboxChoiceList
                   name="roleIds"
                   idPrefix="create-invitation-roles"
+                  describedby="create-invitation-roles-hint"
                   legend={t("Roles on acceptance")}
                   options={roles.map((role) => ({
                     value: role.id,
                     label: role.roleCode
                   }))}
                 />
-                <p class="page-description">
+                <p class="admin-field-hint" id="create-invitation-roles-hint">
                   {t(
                     "System roles are not offered: an invitation cannot grant one, and finding that out after composing the invitation is the worst moment to learn it."
                   )}
                 </p>
               </>
             ) : (
-              <p class="page-description" id="invitations-no-role-picker">
+              <p class="admin-card-hint" id="invitations-no-role-picker">
                 {t(
                   "You may invite people, but not choose their roles \u2014 granting a role is a separate permission. The invitation will carry none, and somebody with that permission can assign one afterwards."
                 )}
@@ -248,7 +249,7 @@ function isPending(invitation: InvitationView): boolean {
               </label>
             )}
             {canConfigure && (
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Only for an address you have already proven belongs to this person. It mints an account with no evidence its holder controls the address."
                 )}

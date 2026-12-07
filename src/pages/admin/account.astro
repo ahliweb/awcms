@@ -418,7 +418,11 @@ const themeOptions = [
 
       <div class="admin-field">
         <label for="account-theme">{t("Colour theme")}</label>
-        <select id="account-theme" name="theme">
+        <select
+          id="account-theme"
+          name="theme"
+          aria-describedby="account-theme-hint"
+        >
           {themeOptions.map((option) => (
             <option
               value={option.value}
@@ -428,7 +432,7 @@ const themeOptions = [
             </option>
           ))}
         </select>
-        <p class="admin-field-hint">
+        <p class="admin-field-hint" id="account-theme-hint">
           {/* The precedence is genuinely surprising, so it is written down
               rather than left to be discovered: the topbar toggle writes
               localStorage, which wins on THIS device. */}
@@ -440,7 +444,11 @@ const themeOptions = [
 
       <div class="admin-field">
         <label for="account-time-zone">{t("Time zone")}</label>
-        <select id="account-time-zone" name="timeZone">
+        <select
+          id="account-time-zone"
+          name="timeZone"
+          aria-describedby="account-time-zone-hint"
+        >
           <option value="" selected={storedTimeZone === null}>
             {t("Coordinated Universal Time (UTC)")}
           </option>
@@ -460,7 +468,7 @@ const themeOptions = [
             </option>
           ))}
         </select>
-        <p class="admin-field-hint">
+        <p class="admin-field-hint" id="account-time-zone-hint">
           {t(
             "Timestamps on this page and in your session list are shown in this zone. Leave it on UTC and every time carries a Z, which is what the admin did before this control existed."
           )}

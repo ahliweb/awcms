@@ -603,7 +603,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
             <>
               <h3>{t("Assign a scope")}</h3>
               <form id="assign-scope-form" class="admin-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Ids, not pickers: a selectable list of every tenant user is a directory this module gates separately, and"
                   )}
@@ -635,6 +635,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
 
                 <label for="assign-scope-type">{t("Scope type")}</label>
                 <input
+                  aria-describedby="assign-scope-type-hint"
                   id="assign-scope-type"
                   name="scopeType"
                   type="text"
@@ -642,7 +643,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                   autocomplete="off"
                   placeholder="office"
                 />
-                <p class="page-description">
+                <p id="assign-scope-type-hint" class="admin-field-hint">
                   {t(
                     "Only a scope type some module can RESOLVE is accepted \u2014 this base resolves"
                   )}
@@ -798,7 +799,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
               <>
                 <h3>{t("Request an exception")}</h3>
                 <form id="request-exception-form" class="admin-form">
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Filing one grants nothing: it is `pending` until a DIFFERENT person approves it, and it expires on its own."
                     )}
@@ -819,7 +820,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                   </select>
                   <div id="request-exception-rule-notes">
                     {EXCEPTABLE_RULES.map((rule) => (
-                      <p class="page-description">
+                      <p class="admin-card-hint">
                         <span class="cell-code">{rule.ruleKey}</span> —{" "}
                         {rule.description} Exceptions run at most{" "}
                         {rule.exceptionPolicy.maxDurationDays} days, and are
@@ -868,12 +869,13 @@ const decidedColumns = canRevokeException ? 7 : 6;
                     {t("Effective until")}
                   </label>
                   <input
+                    aria-describedby="request-exception-until-hint"
                     id="request-exception-until"
                     name="effectiveTo"
                     type="date"
                     required
                   />
-                  <p class="page-description">
+                  <p id="request-exception-until-hint" class="admin-field-hint">
                     {t(
                       "Every exception is time-bounded \u2014 there is no indefinite override. The ceiling comes from the rule itself and the field above narrows to it as you choose one."
                     )}

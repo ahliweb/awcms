@@ -1610,6 +1610,13 @@
   margin: var(--sp-1) 0 0;
 }
 
+/* In the wrapping filter-strip form a hint takes its own full-width line. */
+.admin-create-form > .admin-card-hint,
+.admin-create-form > .admin-field-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* Vertical counterpart to `.admin-create-form`: one control per row, because
    these are settings a reader works down rather than a filter strip. */
 .admin-form {

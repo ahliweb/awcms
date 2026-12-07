@@ -160,7 +160,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
           <h2 id="partner-registry-add-heading">{t("Register a partner")}</h2>
 
           <form id="register-partner-form" class="admin-form">
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "The tenant must already exist \u2014 this does not create one. There is no picker on purpose: a selectable list of every tenant is the directory this design declines to hand out. Look the id up on the Tenants screen if you need it."
               )}
@@ -180,6 +180,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
 
             <label for="register-partner-code">{t("Partner code")}</label>
             <input
+              aria-describedby="register-partner-code-hint"
               id="register-partner-code"
               name="partnerCode"
               type="text"
@@ -188,7 +189,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
               pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
               placeholder="acme-digital"
             />
-            <p class="page-description">
+            <p id="register-partner-code-hint" class="admin-field-hint">
               {t(
                 "Lower-case letters, digits and hyphens, unique across the deployment. Case matters to the index and not to a human, so a stray capital would make a second partner that reads like the first one."
               )}
