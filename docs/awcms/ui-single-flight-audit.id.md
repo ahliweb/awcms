@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:b56d555e9c716b5a6d889dc734359783ac681d96c0e3e36b6fd16602c030817c -->
+<!-- i18n-source-hash: sha256:abcfd8e202b4cd24a4e11c9e2f4c8a3add8d5b157172d077f0d88bd8a18c9bcf -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-296 titik masuk di 95 berkas; 281 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-281 itu dijaga `lockElement`/`mutateAndReload` pada 262, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 292 dari 296 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+297 titik masuk di 96 berkas; 282 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-282 itu dijaga `lockElement`/`mutateAndReload` pada 263, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 293 dari 297 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -186,6 +186,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-load-owners`                         | onAction                | tanpa request                                                                                                                              | single-flight (helper)    | —                       |
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-more-owners`                         | onAction                | tanpa request                                                                                                                              | single-flight (helper)    | —                       |
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-assign-selected`                     | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/crm-leads/[id]/anonymize.astro`   | `.js-lead-anonymize`                           | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id]/conversion.astro`  | `crm-lead-record-form`                         | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id]/conversion.astro`  | `.js-conversion-reverse-form`                  | onSubmitAll             | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id]/edit.astro`        | `crm-lead-edit-form`                           | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |

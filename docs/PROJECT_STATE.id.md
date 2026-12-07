@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:c78afa3f0347bbe99e52695686f760a42766e8edcb15475b35aed8d48039476c -->
+<!-- i18n-source-hash: sha256:6b891115f5c60a76babb500ba527e750daaab61a17b4dba7782e1635b3c30486 -->
 
 # AWCMS — Project State & Continuation
 
@@ -138,8 +138,8 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
 | Migrasi                            | **330** (`sql/001`–`601`)                                                                                      | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0182** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
-| Layar admin                        | **107** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **131** (78.844 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
+| Layar admin                        | **108** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
+| Berkas `.astro`                    | **132** (79.170 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **78** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.19.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
