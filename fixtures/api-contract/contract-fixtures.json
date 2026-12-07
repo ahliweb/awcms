@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "c307013871e87e87e95775323474691a2b63d9637371d52bfbc65850a4dd8f57",
-  "contentSha256": "9f61e717c04d3e11792dd9e8f042108642b60c69ce43da2b31c58745196a0b4b",
+  "contractSha256": "3fd1629f2b08d72b944725951d059f542ce0bce4cf06a263710e80ae71045ca7",
+  "contentSha256": "171fda144de828f8c28360953b5ff072445f67ec8640e29a068839215e9fc9ac",
   "summary": {
-    "operations": 768,
-    "fixtures": 1858,
+    "operations": 773,
+    "fixtures": 1875,
     "declared": 21,
-    "generated": 1837,
+    "generated": 1854,
     "skipped": 7
   },
   "sharedResponses": {
@@ -16945,6 +16945,145 @@
         }
       }
     },
+    "GET /api/v1/crm-leads/leads/{id}/milestones": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "milestoneTypeId": "00000000-0000-4000-8000-000000000000",
+                  "typeCode": "example",
+                  "typeLabel": "example",
+                  "occurredAt": "2026-01-01T00:00:00Z",
+                  "evidenceRef": "example",
+                  "recordedAt": "2026-01-01T00:00:00Z",
+                  "recordedBy": "00000000-0000-4000-8000-000000000000"
+                }
+              ],
+              "limit": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "listCrmLeadMilestones"
+    },
+    "POST /api/v1/crm-leads/leads/{id}/milestones": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "leadId": "00000000-0000-4000-8000-000000000000",
+              "milestoneId": "00000000-0000-4000-8000-000000000000",
+              "recordedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "recordCrmLeadMilestone",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "milestoneTypeId": "00000000-0000-4000-8000-000000000000",
+          "occurredAt": "2026-01-01T00:00:00Z",
+          "evidenceRef": "example"
+        }
+      }
+    },
     "POST /api/v1/crm-leads/leads/{id}/move": {
       "responses": {
         "200": {
@@ -17456,6 +17595,204 @@
         }
       },
       "operationId": "revertCrmLeadMerge"
+    },
+    "GET /api/v1/crm-leads/milestone-types": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "code": "example",
+                  "label": "example",
+                  "requiresEvidence": true,
+                  "status": "active",
+                  "version": 1,
+                  "createdAt": "2026-01-01T00:00:00Z",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "limit": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "listCrmMilestoneTypes"
+    },
+    "POST /api/v1/crm-leads/milestone-types": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "code": "example",
+              "label": "example",
+              "requiresEvidence": true,
+              "status": "active",
+              "version": 1,
+              "createdAt": "2026-01-01T00:00:00Z",
+              "updatedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "createCrmMilestoneType",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "code": "example",
+          "label": "example",
+          "requiresEvidence": true
+        }
+      }
+    },
+    "PATCH /api/v1/crm-leads/milestone-types/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "code": "example",
+              "label": "example",
+              "requiresEvidence": true,
+              "status": "active",
+              "version": 1,
+              "createdAt": "2026-01-01T00:00:00Z",
+              "updatedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "updateCrmMilestoneType",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "expectedVersion": 1,
+          "label": "example",
+          "requiresEvidence": true,
+          "status": "active"
+        }
+      }
     },
     "GET /api/v1/crm-leads/pipelines": {
       "responses": {
