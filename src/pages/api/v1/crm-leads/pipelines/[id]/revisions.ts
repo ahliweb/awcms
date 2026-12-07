@@ -1,5 +1,9 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import {
+  leadScopeActorFor,
+  pipelineVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
 import { publishRevision } from "../../../../../../modules/crm-leads/application/pipeline-directory";
 import {
   asUuid,
@@ -27,6 +31,13 @@ import {
  * stage of the new revision; those leads then move with a `stage_migrated`
  * transition row each. An identical definition is `409 REVISION_UNCHANGED`.
  * High-risk (`configure`): `Idempotency-Key`, audited at `warning`.
+ *
+ * Business scope (ADR-0181, audit HIGH-1 of #1814): publishing READS the leads
+ * of the pipeline (`STAGES_IN_USE` names the occupied stages), MOVES them and
+ * answers how many, so the pipeline's scope is decided BEFORE the idempotent
+ * runner, with the very `404 Pipeline` an unknown id gets. A caller confined to
+ * one office never publishes the revision of another office's pipeline, nor of
+ * a tenant-wide one; a replay of its key answers the same `404`.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;
@@ -46,6 +57,16 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+
+    if (
+      !(await pipelineVisible(
+        leadScopeActorFor(context),
+        CRM_LEADS_GUARDS.configurePipelines,
+        id
+      ))
+    ) {
+      return notFound("Pipeline");
+    }
 
     return runIdempotent(
       tx,

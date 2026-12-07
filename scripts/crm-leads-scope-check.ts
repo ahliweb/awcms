@@ -85,8 +85,6 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "creates a pipeline (`pipelines.configure`), which holds no lead yet. It refuses a scope the hierarchy port cannot resolve.",
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
-  "pipelines/[id]/revisions.ts#POST":
-    "publishes a pipeline revision (`pipelines.configure`); an occupied stage is migrated explicitly and audited, and the lead rows are not read back.",
   "src/modules/crm-leads/application/screen-loaders.ts#loadCrmSettings":
     "the settings screen shows pipeline configuration and the tenant switch, no lead."
 };

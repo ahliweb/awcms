@@ -74,6 +74,7 @@ import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { PATCH as patchSettings } from "../../src/pages/api/v1/crm-leads/settings";
 import { POST as createPipeline } from "../../src/pages/api/v1/crm-leads/pipelines/index";
+import { POST as publishRevision } from "../../src/pages/api/v1/crm-leads/pipelines/[id]/revisions";
 import {
   GET as listLeads,
   POST as createLead
@@ -1876,6 +1877,184 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
 
       expect(text).not.toContain(SHARED_EMAIL);
       expect(text).not.toContain("example.com");
+    });
+  });
+
+  describe("publishing a pipeline revision follows the pipeline's scope (audit HIGH-1, #1814)", () => {
+    // The revision that removes the stage every fresh lead starts in.
+    const WITHOUT_NEW = {
+      initialStageKey: "contacted",
+      stages: [
+        { key: "contacted", name: "Contacted", category: "working" },
+        { key: "won", name: "Won", category: "converted" },
+        { key: "lost", name: "Lost", category: "lost" }
+      ],
+      transitions: [{ from: "contacted", to: "won" }]
+    };
+
+    async function pipelineWithLeads(
+      code: string,
+      scope: { type: string; id: string } | null,
+      count: number
+    ) {
+      const id = await pipeline(world.owner.token, code, scope);
+
+      for (let i = 0; i < count; i += 1) {
+        await lead(world.owner.token, id, `${code} lead ${i}`, null);
+      }
+
+      return id;
+    }
+
+    const publish = (
+      token: string,
+      id: string,
+      stageMigrations: Record<string, string> | undefined,
+      idempotencyKey?: string
+    ) =>
+      call(publishRevision, {
+        method: "POST",
+        path: `${BASE}/pipelines/${id}/revisions`,
+        params: { id },
+        body: {
+          expectedVersion: 1,
+          definition: WITHOUT_NEW,
+          ...(stageMigrations ? { stageMigrations } : {})
+        },
+        token,
+        ...(idempotencyKey ? { idempotencyKey } : {})
+      });
+
+    /** What a publish must NOT have touched: the stage, the version and the transition rows of every lead of the pipeline. */
+    async function leadState(pipelineId: string) {
+      const rows = (await admin()`
+        SELECT l.stage_key, l.version,
+               (SELECT count(*)::int FROM awcms_crm_lead_transitions t
+                WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id) AS transitions
+        FROM awcms_crm_leads l
+        WHERE l.tenant_id = ${world.tenantId} AND l.pipeline_id = ${pipelineId}
+        ORDER BY l.id
+      `) as { stage_key: string; version: number; transitions: number }[];
+
+      return rows.map((row) => ({ ...row }));
+    }
+
+    test("a caller confined to office A cannot publish a revision of office B's pipeline: the same 404 an unknown pipeline gets, no stageKeys, nothing moved", async () => {
+      const other = await pipelineWithLeads(
+        "rev-b",
+        { type: "office", id: world.office.b },
+        3
+      );
+      const before = await leadState(other);
+
+      expect(before).toHaveLength(3);
+
+      const unknown = crypto.randomUUID();
+      const missing = shape(
+        await publish(world.confA.token, unknown, undefined)
+      );
+
+      expect(missing.status).toBe(404);
+
+      // Without a mapping: the leak was a `409 STAGES_IN_USE` naming `new`.
+      const unmapped = await publish(world.confA.token, other, undefined);
+
+      expect(unmapped.status).toBe(404);
+      expect(unmapped.body.error?.code).toBe("RESOURCE_NOT_FOUND");
+      expect(JSON.stringify(unmapped.body)).not.toContain("stageKeys");
+      expect(JSON.stringify(unmapped.body)).not.toContain("STAGES_IN_USE");
+      expect(shape(unmapped)).toEqual(missing);
+
+      // With a mapping: the leak was a `201 migratedLeadCount: 3`.
+      const mapped = await publish(world.confA.token, other, {
+        new: "contacted"
+      });
+
+      expect(mapped.status).toBe(404);
+      expect(JSON.stringify(mapped.body)).not.toContain("migratedLeadCount");
+      expect(shape(mapped)).toEqual(missing);
+
+      // No lead of office B moved, no revision was written, no transition row.
+      expect(await leadState(other)).toEqual(before);
+
+      const revisions = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_crm_pipeline_revisions
+        WHERE tenant_id = ${world.tenantId} AND pipeline_id = ${other}
+      `) as { n: number }[];
+
+      expect(revisions[0]!.n).toBe(1);
+    });
+
+    test("a confined caller cannot publish a revision of a TENANT-WIDE pipeline, and the refusal is the same 404", async () => {
+      const wide = await pipelineWithLeads("rev-wide", null, 2);
+      const before = await leadState(wide);
+      const missing = shape(
+        await publish(world.confA.token, crypto.randomUUID(), {
+          new: "contacted"
+        })
+      );
+      const refused = await publish(world.confA.token, wide, {
+        new: "contacted"
+      });
+
+      expect(refused.status).toBe(404);
+      expect(shape(refused)).toEqual(missing);
+      expect(await leadState(wide)).toEqual(before);
+    });
+
+    test("a refusal replays as the same 404 (the decision is made before the idempotent runner)", async () => {
+      const other = await pipelineWithLeads(
+        "rev-replay",
+        { type: "office", id: world.office.b },
+        1
+      );
+      const key = nextKey();
+      const first = await publish(
+        world.confA.token,
+        other,
+        { new: "contacted" },
+        key
+      );
+      const again = await publish(
+        world.confA.token,
+        other,
+        { new: "contacted" },
+        key
+      );
+
+      expect(first.status).toBe(404);
+      expect(shape(again)).toEqual(shape(first));
+    });
+
+    test("the caller still publishes the pipeline of its OWN scope, and the leads move", async () => {
+      const own = await pipelineWithLeads(
+        "rev-own",
+        { type: "office", id: world.office.a },
+        2
+      );
+      const res = await publish(world.confA.token, own, { new: "contacted" });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.migratedLeadCount).toBe(2);
+      expect(
+        (await leadState(own)).every((r) => r.stage_key === "contacted")
+      ).toBe(true);
+    });
+
+    test("a tenant-wide operator publishes any pipeline's revision, a tenant-wide pipeline's included", async () => {
+      const wide = await pipelineWithLeads("rev-wide-op", null, 1);
+      const scoped = await pipelineWithLeads(
+        "rev-scoped-op",
+        { type: "office", id: world.office.b },
+        1
+      );
+
+      for (const id of [wide, scoped]) {
+        const res = await publish(world.wide.token, id, { new: "contacted" });
+
+        expect(res.status).toBe(201);
+        expect(res.body.data.migratedLeadCount).toBe(1);
+      }
     });
   });
 });

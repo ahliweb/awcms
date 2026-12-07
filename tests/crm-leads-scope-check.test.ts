@@ -41,6 +41,16 @@ describe("crm-leads:scope:check on the real tree", () => {
     );
   });
 
+  test("publishing a pipeline revision reads and moves leads, so it is covered and never exempt (audit HIGH-1 of #1814)", async () => {
+    const handlers = await collectHandlers();
+    const publish = handlers.find(
+      (h) => h.id === "pipelines/[id]/revisions.ts#POST"
+    );
+
+    expect(publish?.covered).toBe(true);
+    expect("pipelines/[id]/revisions.ts#POST" in SCOPE_EXEMPTIONS).toBe(false);
+  });
+
   test("the lead routes and the loaders it must cover are all discovered (not a hand-written list)", async () => {
     const ids = (await collectHandlers()).map((h) => h.id);
 
@@ -58,7 +68,8 @@ describe("crm-leads:scope:check on the real tree", () => {
       "merges/[id]/revert.ts#POST",
       "conversions/[id]/reverse.ts#POST",
       "contact-link-evidence/index.ts#GET",
-      "contact-link-evidence/[id]/revoke.ts#POST"
+      "contact-link-evidence/[id]/revoke.ts#POST",
+      "pipelines/[id]/revisions.ts#POST"
     ]) {
       expect(ids).toContain(expected);
     }

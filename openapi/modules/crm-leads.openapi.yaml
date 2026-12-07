@@ -281,7 +281,11 @@ paths:
         of the same `Idempotency-Key` answers the stored response, a different body with it
         `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
-        above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Publishing reads and moves the pipeline's
+        leads, so the pipeline's business scope is decided BEFORE the idempotent runner (ADR-0181):
+        a caller confined to one office never publishes a revision of another office's pipeline
+        nor of a tenant-wide one. Each is the same `404` an unknown pipeline gets (also on a
+        replayed `Idempotency-Key`), with no `STAGES_IN_USE` stage keys and no lead moved."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
