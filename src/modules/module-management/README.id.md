@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:706e572a9be5e58948e5cbc8f3a0bb33af3e28cd50837755ab307f3795f48dca -->
+<!-- i18n-source-hash: sha256:235d8c1a792e93cec5617f1024389ed25f5738cdf598c8522cfc264df084dc90 -->
 
 # Module Management
 
@@ -111,8 +111,10 @@ grantReaders }` untuk tabel dan berkas miliknya, tanpa mengedit
   (`subject-data:coverage:check`) dan `GRANT_READERS`
   (`access:grant-readers:check`). Tiap gerbang membaca daftar pusat ditambah
   deklarasi, dan mencetak masalah deklarasi itu sendiri. Plafon pusat,
-  `scripts/lib/module-exemptions.ts`: tabel harus ada di `sql/` dan disebut
-  sumber modul itu sendiri (identifier utuh); pembaca grant harus berkas yang ada
+  `scripts/lib/module-exemptions.ts`: tabel harus ada di `sql/` dan DITULIS
+  kode modul itu sendiri (`INSERT INTO` / `UPDATE` / `DELETE FROM` literal di
+  luar `module.ts`, komentar dibuang, identifier utuh: deskriptor yang menyebut
+  sebuah tabel bukan bukti ia memilikinya, Issue #1748); pembaca grant harus berkas yang ada
   di direktori modul sendiri; alasan harus sesubstantif batas pusat (120 / 60 /
   60 karakter); satu entri muncul sekali dan tidak mengulang entri atau baris
   ledger pusat; dan `identity_access`, pemilik model grant, tidak boleh
@@ -165,7 +167,8 @@ appMay, reason }]` untuk tabel tenant-scoped (FORCE RLS) miliknya yang hak
   tidak ada field untuk role selain `awcms_app`, sehingga `awcms_worker`, role
   setup, dan semua job role-khusus tak terjangkau. Plafon pusat,
   `scripts/lib/module-expected-privileges.ts`: tabel ada, ber-FORCE RLS, dan
-  disebut sumber modul itu sendiri; bukan RLS-free (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`
+  DITULIS kode modul itu sendiri (fakta kepemilikan yang sama dengan `exemptions`:
+  tulis literal di luar `module.ts`, Issue #1748); bukan RLS-free (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`
   tetap pusat) dan bukan milik matriks pusat mana pun
   (`RETIRED_TENANT_TABLE_PRIVILEGES`, `WORKER_ROLE_GRANTS`, matriks setup, dispatch,
   dan credential-report): entri pusat selalu menang, dan juga di-spread terakhir

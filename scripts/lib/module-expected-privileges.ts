@@ -28,7 +28,8 @@
  * - the table exists in `sql/`, has FORCE RLS in its end state, and is NOT
  *   RLS-free (a descriptor cannot declare a table exempt from RLS: the
  *   `GLOBAL_TABLE_FORBIDDEN_PRIVILEGES` keys stay central and are refused);
- * - the module owns it (its own source names the table, whole identifier);
+ * - the module owns it (its own code, the descriptor excluded, writes the table: a literal
+ *   INSERT/UPDATE/DELETE naming it, whole identifier; see `module-exemption-facts.ts`, #1748);
  * - it is not already owned by ANY central matrix (`RETIRED_TENANT_TABLE_PRIVILEGES`,
  *   `GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`, `WORKER_ROLE_GRANTS`, the setup,
  *   dispatch and credential-report matrices): the central entry always wins, so a
@@ -43,7 +44,7 @@ import type {
   ModuleAppPrivilege,
   ModuleDescriptor
 } from "../../src/modules/_shared/module-contract";
-import { moduleMentionsTable } from "./module-exemption-facts";
+import { moduleOwnsTable } from "./module-exemption-facts";
 import { loadMigrations } from "./migrations";
 import { deriveTableRlsStates } from "./table-rls-states";
 
@@ -67,7 +68,7 @@ export type ExpectedPrivilegeFacts = {
   centralOwned: ReadonlySet<string>;
   /** Keys of the central RLS-free map specifically (for a precise message). */
   rlsFree: ReadonlySet<string>;
-  moduleMentionsTable: (moduleKey: string, table: string) => boolean;
+  moduleOwnsTable: (moduleKey: string, table: string) => boolean;
 };
 
 export type ExpectedPrivilegeProblem = { module: string; message: string };
@@ -115,9 +116,9 @@ export function validateModuleExpectedPrivileges(
         continue;
       }
 
-      if (!facts.moduleMentionsTable(module.key, entry.table)) {
+      if (!facts.moduleOwnsTable(module.key, entry.table)) {
         fail(
-          `is a table ${module.key} does not own (none of its source files name it).`
+          `is a table ${module.key} does not own (none of its code, the descriptor excluded, writes it).`
         );
         continue;
       }
@@ -182,6 +183,6 @@ export function realExpectedPrivilegeFacts(central: {
     ),
     centralOwned: central.centralOwned,
     rlsFree: central.rlsFree,
-    moduleMentionsTable
+    moduleOwnsTable
   };
 }
