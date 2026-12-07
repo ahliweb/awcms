@@ -180,7 +180,8 @@ describe("findSharedTableWrites", () => {
       "awcms_subject_requests",
       // Issue #1843: the rolled-back retained-profile anonymisation probe.
       "awcms_data_lifecycle_legal_holds",
-      "awcms_profile_identifiers"
+      "awcms_profile_identifiers",
+      "awcms_profile_entity_links"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

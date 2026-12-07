@@ -46,17 +46,14 @@ export type RetainedProfileAnonymizationResult = {
 async function anonymizationPass(
   sql: Bun.SQL,
   tenantId: string,
-  totals: { profiles: number; identifiers: number }
+  totals: { profiles: number; identifiers: number },
+  batchLimit: number
 ): Promise<BatchPassResult> {
   return withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
-      const done = await anonymizeRetainedProfiles(
-        tx,
-        tenantId,
-        ANONYMIZATION_BATCH_LIMIT
-      );
+      const done = await anonymizeRetainedProfiles(tx, tenantId, batchLimit);
 
       if (done.profiles + done.identifiers > 0) {
         await recordAuditEvent(tx, {
@@ -85,9 +82,17 @@ async function anonymizationPass(
   });
 }
 
+export type RetainedProfileAnonymizationOptions = {
+  /** Rows per kind per pass (default 100). Exposed so a test can drive a backlog past the pass bound cheaply. */
+  batchLimit?: number;
+  /** Passes per tenant before the run reports `partial` (default: the shared batching bound). */
+  maxPasses?: number;
+};
+
 export async function runRetainedProfileAnonymization(
   sql: Bun.SQL,
-  ctx: JobContext
+  ctx: JobContext,
+  options: RetainedProfileAnonymizationOptions = {}
 ): Promise<RetainedProfileAnonymizationResult> {
   if (ctx.dryRun) {
     const tenants = await fetchActiveTenants(sql);
@@ -131,8 +136,14 @@ export async function runRetainedProfileAnonymization(
   const totals = { profiles: 0, identifiers: 0 };
   const outcome = await iterateTenantsInBatches(
     sql,
-    (tenantId) => anonymizationPass(sql, tenantId, totals),
-    { signal: ctx.signal }
+    (tenantId) =>
+      anonymizationPass(
+        sql,
+        tenantId,
+        totals,
+        options.batchLimit ?? ANONYMIZATION_BATCH_LIMIT
+      ),
+    { signal: ctx.signal, maxPasses: options.maxPasses }
   );
 
   return {

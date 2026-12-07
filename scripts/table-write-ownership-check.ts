@@ -236,22 +236,24 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
         "a behavioural probe, not a second writer of these tables."
     })
   ),
-  ...["awcms_data_lifecycle_legal_holds", "awcms_profile_identifiers"].map(
-    (table) => ({
-      table,
-      excusedOwner: TOOLING,
-      reason:
-        "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
-        "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
-        "with one identifier, younger and live ones, one an account refers to, " +
-        "one of another tenant, and one active legal hold) inside ONE " +
-        "transaction that it ALWAYS rolls back (it throws a sentinel), and " +
-        "proves as the owner role and as `awcms_worker` that sql/940 anonymises " +
-        "exactly the due rows and nothing else. Nothing it writes is ever " +
-        "committed, so it is a behavioural probe, not a second writer of these " +
-        "tables."
-    })
-  ),
+  ...[
+    "awcms_data_lifecycle_legal_holds",
+    "awcms_profile_identifiers",
+    "awcms_profile_entity_links"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
+      "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
+      "with one identifier, younger and live ones, one an account refers to, " +
+      "one of another tenant, and one active legal hold) inside ONE " +
+      "transaction that it ALWAYS rolls back (it throws a sentinel), and " +
+      "proves as the owner role and as `awcms_worker` that sql/940 anonymises " +
+      "exactly the due rows and nothing else. Nothing it writes is ever " +
+      "committed, so it is a behavioural probe, not a second writer of these " +
+      "tables."
+  })),
   ...[
     "awcms_tenants",
     "awcms_channel_accounts",

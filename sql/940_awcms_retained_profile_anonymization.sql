@@ -76,6 +76,17 @@ GRANT SELECT (id, tenant_id, profile_id, deleted_at, normalized_value,
   ON awcms_profile_identifiers TO awcms_profile_anonymizer;
 GRANT SELECT (tenant_id, profile_id)
   ON awcms_identities TO awcms_profile_anonymizer;
+-- The tables whose live rows keep a profile (the ADR-0188 referrer registry,
+-- `src/modules/data-lifecycle/domain/retained-profile-referrers.ts`): only the
+-- columns the "is it still referenced" predicate reads.
+GRANT SELECT (tenant_id, profile_id, deleted_at)
+  ON awcms_procurement_suppliers TO awcms_profile_anonymizer;
+GRANT SELECT (tenant_id, profile_id, deleted_at)
+  ON awcms_hr_employments TO awcms_profile_anonymizer;
+GRANT SELECT (tenant_id, profile_id)
+  ON awcms_whatsapp_messages TO awcms_profile_anonymizer;
+GRANT SELECT (tenant_id, profile_id)
+  ON awcms_profile_entity_links TO awcms_profile_anonymizer;
 GRANT SELECT (tenant_id, descriptor_key, status)
   ON awcms_data_lifecycle_legal_holds TO awcms_profile_anonymizer;
 
@@ -87,6 +98,12 @@ GRANT UPDATE (normalized_value, value_hash, masked_value, value_encrypted,
               value_hash_keyed, updated_at)
   ON awcms_profile_identifiers TO awcms_profile_anonymizer;
 
+-- The identifier sweep filters by tenant and deleted_at (oldest first); the
+-- profile table already has (tenant_id, deleted_at) from sql/003.
+CREATE INDEX IF NOT EXISTS awcms_profile_identifiers_tenant_deleted_idx
+  ON awcms_profile_identifiers (tenant_id, deleted_at)
+  WHERE deleted_at IS NOT NULL;
+
 -- 2. The floors. RESTRICTIVE: they only ever narrow what the tenant-isolation
 -- policy already allows.
 DROP POLICY IF EXISTS awcms_profiles_anonymizer_floor_select ON awcms_profiles;
@@ -97,7 +114,36 @@ CREATE POLICY awcms_profiles_anonymizer_floor_select
 DROP POLICY IF EXISTS awcms_profiles_anonymizer_floor_update ON awcms_profiles;
 CREATE POLICY awcms_profiles_anonymizer_floor_update
   ON awcms_profiles AS RESTRICTIVE FOR UPDATE TO awcms_profile_anonymizer
-  USING (deleted_at IS NOT NULL AND deleted_at <= now() - interval '90 days')
+  USING (
+    deleted_at IS NOT NULL AND deleted_at <= now() - interval '90 days'
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_identities ri
+      WHERE ri.tenant_id = awcms_profiles.tenant_id AND ri.profile_id = awcms_profiles.id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_procurement_suppliers rs
+      WHERE rs.tenant_id = awcms_profiles.tenant_id AND rs.profile_id = awcms_profiles.id
+        AND rs.deleted_at IS NULL
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_hr_employments re
+      WHERE re.tenant_id = awcms_profiles.tenant_id AND re.profile_id = awcms_profiles.id
+        AND re.deleted_at IS NULL
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_whatsapp_messages rm
+      WHERE rm.tenant_id = awcms_profiles.tenant_id AND rm.profile_id = awcms_profiles.id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_profile_entity_links rl
+      WHERE rl.tenant_id = awcms_profiles.tenant_id AND rl.profile_id = awcms_profiles.id
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+      WHERE h.tenant_id = awcms_profiles.tenant_id AND h.status = 'active'
+        AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\_identity.%')
+    )
+  )
   WITH CHECK (
     deleted_at IS NOT NULL
     AND deleted_at <= now() - interval '90 days'
@@ -126,13 +172,42 @@ DROP POLICY IF EXISTS awcms_profile_identifiers_anonymizer_floor_update
 CREATE POLICY awcms_profile_identifiers_anonymizer_floor_update
   ON awcms_profile_identifiers AS RESTRICTIVE FOR UPDATE TO awcms_profile_anonymizer
   USING (
-    (deleted_at IS NOT NULL AND deleted_at <= now() - interval '90 days')
-    OR EXISTS (
-      SELECT 1 FROM awcms_profiles p
-      WHERE p.id = awcms_profile_identifiers.profile_id
-        AND p.tenant_id = awcms_profile_identifiers.tenant_id
-        AND p.deleted_at IS NOT NULL
-        AND p.deleted_at <= now() - interval '90 days'
+    (
+      (deleted_at IS NOT NULL AND deleted_at <= now() - interval '90 days')
+      OR EXISTS (
+        SELECT 1 FROM awcms_profiles p
+        WHERE p.id = awcms_profile_identifiers.profile_id
+          AND p.tenant_id = awcms_profile_identifiers.tenant_id
+          AND p.deleted_at IS NOT NULL
+          AND p.deleted_at <= now() - interval '90 days'
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_identities ri
+            WHERE ri.tenant_id = p.tenant_id AND ri.profile_id = p.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_procurement_suppliers rs
+            WHERE rs.tenant_id = p.tenant_id AND rs.profile_id = p.id
+              AND rs.deleted_at IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_hr_employments re
+            WHERE re.tenant_id = p.tenant_id AND re.profile_id = p.id
+              AND re.deleted_at IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_whatsapp_messages rm
+            WHERE rm.tenant_id = p.tenant_id AND rm.profile_id = p.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_profile_entity_links rl
+            WHERE rl.tenant_id = p.tenant_id AND rl.profile_id = p.id
+          )
+      )
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+      WHERE h.tenant_id = awcms_profile_identifiers.tenant_id AND h.status = 'active'
+        AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\_identity.%')
     )
   )
   WITH CHECK (
@@ -203,8 +278,26 @@ BEGIN
       AND p.deleted_at IS NOT NULL
       AND p.deleted_at <= now() - interval '90 days'
       AND NOT EXISTS (
-        SELECT 1 FROM awcms_identities i
-        WHERE i.tenant_id = p_tenant_id AND i.profile_id = p.id
+        SELECT 1 FROM awcms_identities ri
+        WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = p.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_procurement_suppliers rs
+        WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = p.id
+          AND rs.deleted_at IS NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_hr_employments re
+        WHERE re.tenant_id = p_tenant_id AND re.profile_id = p.id
+          AND re.deleted_at IS NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_whatsapp_messages rm
+        WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = p.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_profile_entity_links rl
+        WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = p.id
       )
       AND (
         p.display_name IS DISTINCT FROM '[erased]'
@@ -236,8 +329,26 @@ BEGIN
               AND pr.deleted_at IS NOT NULL
               AND pr.deleted_at <= now() - interval '90 days'
               AND NOT EXISTS (
-                SELECT 1 FROM awcms_identities a
-                WHERE a.tenant_id = p_tenant_id AND a.profile_id = pr.id
+                SELECT 1 FROM awcms_identities ri
+                WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = pr.id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_procurement_suppliers rs
+                WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = pr.id
+                  AND rs.deleted_at IS NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_hr_employments re
+                WHERE re.tenant_id = p_tenant_id AND re.profile_id = pr.id
+                  AND re.deleted_at IS NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_whatsapp_messages rm
+                WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = pr.id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_profile_entity_links rl
+                WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = pr.id
               )
           )
         )
@@ -273,6 +384,8 @@ AS $function$
 DECLARE
   v_profiles integer;
   v_identifiers integer;
+  v_profile_ids uuid[];
+  v_identifier_ids uuid[];
   v_context text := nullif(current_setting('app.current_tenant_id', true), '');
 BEGIN
   -- Only the transaction's own tenant, checked HERE and not left to the eligible
@@ -284,28 +397,23 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  WITH due AS (
-    SELECT e.row_id
-    FROM awcms_retained_profile_eligible(p_tenant_id, p_limit) e
-    WHERE e.kind = 'profile'
-  ),
-  done AS (
+  -- ONE call of the due list per pass (it is the expensive part), split by kind.
+  SELECT coalesce(array_agg(e.row_id) FILTER (WHERE e.kind = 'profile'), '{}'),
+         coalesce(array_agg(e.row_id) FILTER (WHERE e.kind = 'identifier'), '{}')
+    INTO v_profile_ids, v_identifier_ids
+  FROM awcms_retained_profile_eligible(p_tenant_id, p_limit) e;
+
+  WITH done AS (
     UPDATE awcms_profiles p
     SET display_name = '[erased]',
         legal_name = '[erased]',
         updated_at = now()
-    FROM due
-    WHERE p.id = due.row_id AND p.tenant_id = p_tenant_id
+    WHERE p.id = ANY(v_profile_ids) AND p.tenant_id = p_tenant_id
     RETURNING 1
   )
   SELECT count(*)::integer INTO v_profiles FROM done;
 
-  WITH due AS (
-    SELECT e.row_id
-    FROM awcms_retained_profile_eligible(p_tenant_id, p_limit) e
-    WHERE e.kind = 'identifier'
-  ),
-  done AS (
+  WITH done AS (
     UPDATE awcms_profile_identifiers i
     SET normalized_value = '[erased]',
         value_hash = '[erased]:' || gen_random_uuid()::text,
@@ -313,8 +421,7 @@ BEGIN
         value_encrypted = '[erased]',
         value_hash_keyed = '[erased]:' || gen_random_uuid()::text,
         updated_at = now()
-    FROM due
-    WHERE i.id = due.row_id AND i.tenant_id = p_tenant_id
+    WHERE i.id = ANY(v_identifier_ids) AND i.tenant_id = p_tenant_id
     RETURNING 1
   )
   SELECT count(*)::integer INTO v_identifiers FROM done;

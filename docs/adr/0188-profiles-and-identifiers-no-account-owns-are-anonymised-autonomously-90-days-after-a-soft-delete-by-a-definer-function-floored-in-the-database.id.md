@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:5dfecd9d9f273c7ba4c58a4cbbcd5bb162592ad38aa08746c99c25e9f7d22c2e -->
+<!-- i18n-source-hash: sha256:11c06172c79a4e0f05d3867e86c0dbb9f74751f8778bfc08f653950e4d6d8db0 -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
@@ -43,6 +43,13 @@ Itu perbedaan yang disengaja dari kelas akun, jadi pembangunannya harus membuat 
 - Pihak atau pengenal yang di-soft-delete dan tidak pernah dipulihkan kehilangan nama dan nilainya 90 hari kemudian, tanpa langkah manusia. Pemulihan dalam 90 hari mengosongkan `deleted_at`, dan baris tidak lagi jatuh tempo.
 - Baris yang di-soft-delete sebelum rilis dianonimkan pada putaran pertama setelahnya bila sudah lewat 90 hari (`deleted_at`-nya fakta yang sudah ada dan diisi manusia, tidak seperti jam akun ADR-0184 yang harus mulai pada migrasi). Dry run (`--dry-run`) menunjukkan hitungannya lebih dulu.
 - Perilaku ini dicakup `tests/integration/retained-profile-anonymization.integration.test.ts` dan probe readiness, dan lantai diuji SEBAGAI role pemilik.
+
+## Penguatan hasil tinjauan (tinjauan independen PR #1867, 2026-12-08)
+
+1. **Profil yang masih dirujuk record hidup TIDAK jatuh tempo (batas fail-closed dari orchestrator).** Keputusan pemilik adalah otonomi untuk profil yang di-soft-delete dan tidak dimiliki akun. Keputusan itu tidak berkata bahwa nama pemasok, hubungan kerja atau pesan WhatsApp boleh ditulis ulang di bawahnya. Maka profil dikecualikan selama salah satu berikut memegang rujukan hidup, dan pengenal profil itu tidak mengikutinya: `awcms_identities` (baris apa pun), `awcms_procurement_suppliers` dan `awcms_hr_employments` (baris yang tidak di-soft-delete), `awcms_whatsapp_messages` dan `awcms_profile_entity_links` (baris apa pun). Daftarnya `src/modules/data-lifecycle/domain/retained-profile-referrers.ts`; tes integrasi dan satu cek `security:readiness` menurunkan setiap foreign key ke `awcms_profiles` dari katalog dan gagal bila ada yang tidak terdaftar maupun dialasankan (self-reference `merged_into_profile_id` dialasankan: tak ada yang menulisnya dan role pemilik tidak dapat melihat profil hidup). Retensi statutori payroll dan pajak TIDAK dicakup job ini; tabelnya punya aturan sendiri, dan pengecualian ini hanya menahan job agar tidak menulis ulang nama yang masih ditampilkan record itu. Pengenal yang di-soft-delete sendiri tetap jatuh tempo bahkan pada profil yang dirujuk (kebijakan pemilik untuk pengenal).
+2. **Lantai membawa pengecualian itu.** Kedua policy RESTRICTIVE UPDATE kini juga mensyaratkan tanpa rujukan hidup dan tanpa legal hold aktif (predikat `sql/881`), sehingga badan fungsi yang diedit tetap tidak dapat menulis profil yang dirujuk atau menulis saat hold. `security:readiness` mem-pin ekspresi barunya persis dan memprobe keduanya (positif dan negatif); SELECT role pemilik hanya diperlebar dengan kolom minimal tabel perujuk.
+3. **Restore profil yang sudah dianonimkan ditolak.** `POST /api/v1/profiles/{id}/restore` menjawab `409 PROFILE_ANONYMIZED` untuk profil yang di-soft-delete dan namanya sentinel penghapusan (restore akan menghidupkan profil bernama `[erased]`; nama tak dapat dipulihkan). Restore dalam 90 hari tidak berubah.
+4. **Hal kecil.** Anonimiser memanggil daftar jatuh tempo sekali per putaran; indeks `(tenant_id, deleted_at)` melayani sapuan pengenal; role pemilik masuk `DEFINER_OWNER_ROLES`; cek readiness menolak policy mana pun yang menyebut role pemilik selain empat policy RESTRICTIVE yang ditinjau (policy PERMISSIVE akan memperlebarnya). Baris audit hanya memuat hitungan dengan sengaja (nama dan pengenal adalah data pribadi). Tenant yang tidak `active` (misalnya ditangguhkan) dilewati job, seperti setiap job batch tenant di repo ini.
 
 ## Keputusan pemilik 2026-12-08 (dialog pilihan): "tunggu dry-run operator"
 
