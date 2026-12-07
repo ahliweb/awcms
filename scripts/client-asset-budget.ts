@@ -1666,8 +1666,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 427,715 B, so this branch's own raise
  * (+250 B, written against 427,500 B) is stacked on it, giving
  * 427,965 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1726** (the form card: `.admin-form-card-layout`,
+ * `-title`, `-body`, `-footer`, `-note`, `-actions`, `-aside`): about 1,550 B
+ * of minified CSS, hand-measured from the added rules; +1,690 B (1,550 B
+ * estimate + the usual 140 B margin), stacked on the #1725 raise. CI
+ * re-measures.
+ *
+ * Rebase note: `main` had moved to 427,965 B, so this branch's own raise
+ * (+1,690 B, written against 427,750 B) is stacked on it, giving
+ * 429,655 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 427_965;
+export const APP_BUDGET_BYTES = 429_655;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

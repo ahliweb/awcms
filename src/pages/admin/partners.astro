@@ -27,6 +27,7 @@
  * reload after approval would be a lost credential and a grant to revoke.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -170,7 +171,12 @@ const maxExpiry = new Date(
         <h2 id="partners-engagements-heading">{t("Partnerships")}</h2>
 
         {canConfigure && (
-          <form id="engage-partner-form" class="admin-form">
+          <AdminFormCard
+            formId="engage-partner-form"
+            headingId="partners-engage-heading"
+            title={t("Engage a partner")}
+            headingLevel={3}
+          >
             <p class="admin-card-hint">
               {t(
                 "There is no partner directory to pick from, on purpose: a list of every partnership on this platform is exactly the cross-tenant artefact this design refuses to build. Ask your partner for their tenant id."
@@ -187,14 +193,16 @@ const maxExpiry = new Date(
               autocomplete="off"
               placeholder="00000000-0000-0000-0000-000000000000"
             />
-            <button
-              class="btn-primary"
-              type="submit"
-              id="engage-partner-submit"
-            >
-              {t("Engage partner")}
-            </button>
-          </form>
+            <Fragment slot="actions">
+              <button
+                class="btn-primary"
+                type="submit"
+                id="engage-partner-submit"
+              >
+                {t("Engage partner")}
+              </button>
+            </Fragment>
+          </AdminFormCard>
         )}
 
         {engagements.length === 0 ? (
@@ -262,7 +270,12 @@ const maxExpiry = new Date(
         />
 
         {canAssign && engagements.length > 0 && roles.length > 0 && (
-          <form id="approve-grant-form" class="admin-form">
+          <AdminFormCard
+            formId="approve-grant-form"
+            headingId="partners-approve-heading"
+            title={t("Approve delegated access")}
+            headingLevel={3}
+          >
             <p class="admin-card-hint">
               {t(
                 "The code appears once, on this page, and cannot be read again. Hand it to your partner out of band. Access lasts at most {days} days.",
@@ -305,10 +318,16 @@ const maxExpiry = new Date(
               max={maxExpiry}
             />
 
-            <button class="btn-primary" type="submit" id="approve-grant-submit">
-              {t("Approve access")}
-            </button>
-          </form>
+            <Fragment slot="actions">
+              <button
+                class="btn-primary"
+                type="submit"
+                id="approve-grant-submit"
+              >
+                {t("Approve access")}
+              </button>
+            </Fragment>
+          </AdminFormCard>
         )}
 
         {grants.length === 0 ? (
