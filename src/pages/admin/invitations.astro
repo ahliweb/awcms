@@ -255,7 +255,11 @@ function isPending(invitation: InvitationView): boolean {
               </p>
             )}
 
-            <button id="create-invitation-submit" type="submit">
+            <button
+              class="btn-primary"
+              id="create-invitation-submit"
+              type="submit"
+            >
               {t("Send invitation")}
             </button>
           </form>
@@ -332,7 +336,7 @@ function isPending(invitation: InvitationView): boolean {
                             {canCreate && (
                               <button
                                 type="button"
-                                class="js-resend-invitation"
+                                class="js-resend-invitation btn-inline"
                                 data-invitation-id={invitation.id}
                               >
                                 {t("Resend")}
@@ -341,7 +345,7 @@ function isPending(invitation: InvitationView): boolean {
                             {canRevoke && (
                               <button
                                 type="button"
-                                class="js-revoke-invitation"
+                                class="js-revoke-invitation btn-inline btn-inline--danger"
                                 data-invitation-id={invitation.id}
                               >
                                 {t("Revoke")}

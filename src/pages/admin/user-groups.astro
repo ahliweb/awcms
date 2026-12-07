@@ -210,6 +210,7 @@ const colCount = canMutate ? 6 : 5;
                       <>
                         {canUpdate && (
                           <button
+                            class="btn-inline"
                             type="button"
                             data-action="rename"
                             data-group-id={group.id}
@@ -220,6 +221,7 @@ const colCount = canMutate ? 6 : 5;
                         )}
                         {canAssign && (
                           <button
+                            class="btn-inline"
                             type="button"
                             data-action="add-member"
                             data-group-id={group.id}
@@ -229,6 +231,7 @@ const colCount = canMutate ? 6 : 5;
                         )}
                         {canAssign && group.memberCount > 0 && (
                           <button
+                            class="btn-inline btn-inline--danger"
                             type="button"
                             data-action="remove-member"
                             data-group-id={group.id}

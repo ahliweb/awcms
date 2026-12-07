@@ -208,7 +208,9 @@ const hasFilter = branchFilter !== undefined;
         </option>
       </select>
 
-      <button type="submit">{t("Apply filter")}</button>
+      <button class="btn-secondary" type="submit">
+        {t("Apply filter")}
+      </button>
     </form>
   )}
 
@@ -492,7 +494,9 @@ const hasFilter = branchFilter !== undefined;
         </div>
 
         <div class="form-actions">
-          <button type="submit">{t("Save institution")}</button>
+          <button class="btn-primary" type="submit">
+            {t("Save institution")}
+          </button>
           <a class="btn-inline" href={linkWith({ edit: null })}>
             {t("Cancel")}
           </a>
@@ -557,7 +561,9 @@ const hasFilter = branchFilter !== undefined;
         </div>
 
         <div class="form-actions">
-          <button type="submit">{t("Create institution")}</button>
+          <button class="btn-primary" type="submit">
+            {t("Create institution")}
+          </button>
         </div>
       </form>
     </section>

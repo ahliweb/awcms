@@ -511,7 +511,7 @@ const editingWidget =
         <p class="admin-create-error" id="template-error" role="alert" hidden />
 
         <div class="admin-form-actions">
-          <button type="submit" id="template-submit">
+          <button class="btn-primary" type="submit" id="template-submit">
             {editingTemplate ? "Save template" : "Create template"}
           </button>
           {editingTemplate && (
@@ -650,7 +650,7 @@ const editingWidget =
         <p class="admin-create-error" id="menu-error" role="alert" hidden />
 
         <div class="admin-form-actions">
-          <button type="submit" id="menu-submit">
+          <button class="btn-primary" type="submit" id="menu-submit">
             {editingMenu ? "Save menu" : "Create menu"}
           </button>
           {editingMenu && (
@@ -687,7 +687,9 @@ const editingWidget =
             </option>
           ))}
         </select>
-        <button type="submit">{t("Apply filter")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply filter")}
+        </button>
       </form>
 
       <div
@@ -846,7 +848,7 @@ const editingWidget =
         <p class="admin-create-error" id="widget-error" role="alert" hidden />
 
         <div class="admin-form-actions">
-          <button type="submit" id="widget-submit">
+          <button class="btn-primary" type="submit" id="widget-submit">
             {editingWidget ? "Save widget" : "Create widget"}
           </button>
           {editingWidget && (
@@ -903,7 +905,7 @@ const editingWidget =
           <p class="admin-create-error" id="theme-error" role="alert" hidden />
 
           <div class="admin-form-actions">
-            <button type="submit" id="theme-submit">
+            <button class="btn-primary" type="submit" id="theme-submit">
               {t("Save theme")}
             </button>
           </div>
