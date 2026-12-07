@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 342   |
-| `awcms_*` tables                    | 287   |
-| Tables with `FORCE` RLS             | 266   |
+| Migrations                          | 344   |
+| `awcms_*` tables                    | 288   |
+| Tables with `FORCE` RLS             | 267   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1086  |
-| Route files                         | 730   |
+| Test files                          | 1089  |
+| Route files                         | 732   |
 | ADR                                 | 368   |
 
 ### Modules
@@ -406,7 +406,9 @@
 | 339 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
 | 340 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
 | 341 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
-| 342 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 342 | `sql/790_awcms_crm_lead_notes.sql`                                     |
+| 343 | `sql/791_awcms_crm_lead_notes_permissions.sql`                         |
+| 344 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -482,6 +484,7 @@
 | `awcms_crm_lead_contact_points`                | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_conversions`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_merges`                        | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
+| `awcms_crm_lead_notes`                         | `sql/790_awcms_crm_lead_notes.sql`                         | yes | yes   |
 | `awcms_crm_lead_source_touches`                | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_transitions`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_leads`                              | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
@@ -704,16 +707,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 786        |
+| `(root)`      | 787        |
 | `e2e`         | 35         |
-| `integration` | 263        |
+| `integration` | 265        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 590   |
+| `/api/v1/**`    | 592   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 
