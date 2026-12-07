@@ -11,6 +11,14 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  ABAC_POLICY_VERSION_TRIGGERS,
+  pinAbacPolicyVersionBump
+} from "../scripts/lib/abac-policy-version-readiness";
+import {
+  CHANNEL_ACCOUNTS_ACCESS_GUARDS,
+  pinChannelAccountsAccessGuards
+} from "../scripts/lib/channel-accounts-access-guards";
+import {
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
   GUARDED_TABLE_TRIGGER_SETS,
@@ -105,6 +113,48 @@ describeOrSkip("security:readiness trigger pins (Issue #1613)", () => {
           `ALTER TABLE ${pin.table} ENABLE ALWAYS TRIGGER ${pin.trigger}`
         );
         expect(await pinTriggerFunction(tx, pin)).toContain("disabled");
+      });
+    });
+  }
+
+  // Pins that lived in scripts/lib/* used to accept `ALWAYS` as well as `ORIGIN`;
+  // no migration declares ENABLE ALWAYS for them, so only `O` is accepted now.
+  for (const mode of ["REPLICA", "ALWAYS"] as const) {
+    test(`channel-accounts access guards: ENABLE ${mode} is a finding, ENABLE restores green`, async () => {
+      await rolledBack(async (tx) => {
+        expect(await pinChannelAccountsAccessGuards(tx)).toEqual([]);
+        for (const pin of CHANNEL_ACCOUNTS_ACCESS_GUARDS) {
+          await tx.unsafe(
+            `ALTER TABLE ${pin.table} ENABLE ${mode} TRIGGER ${pin.trigger}`
+          );
+          expect(
+            (await pinChannelAccountsAccessGuards(tx)).join("\n"),
+            pin.trigger
+          ).toContain("not enabled for ordinary sessions");
+          await tx.unsafe(
+            `ALTER TABLE ${pin.table} ENABLE TRIGGER ${pin.trigger}`
+          );
+          expect(await pinChannelAccountsAccessGuards(tx)).toEqual([]);
+        }
+      });
+    });
+
+    test(`abac policy version bump: ENABLE ${mode} is a finding, ENABLE restores green`, async () => {
+      await rolledBack(async (tx) => {
+        expect(await pinAbacPolicyVersionBump(tx)).toEqual([]);
+        for (const pin of ABAC_POLICY_VERSION_TRIGGERS) {
+          await tx.unsafe(
+            `ALTER TABLE awcms_abac_policies ENABLE ${mode} TRIGGER ${pin.name}`
+          );
+          expect(
+            (await pinAbacPolicyVersionBump(tx)).join("\n"),
+            pin.name
+          ).toContain(`trigger ${pin.name} is not enabled`);
+          await tx.unsafe(
+            `ALTER TABLE awcms_abac_policies ENABLE TRIGGER ${pin.name}`
+          );
+          expect(await pinAbacPolicyVersionBump(tx)).toEqual([]);
+        }
       });
     });
   }

@@ -133,9 +133,10 @@ export async function pinAbacPolicyVersionBump(db: Bun.SQL): Promise<string[]> {
       findings.push(`awcms_abac_policies trigger ${pin.name} is missing`);
       continue;
     }
-    // 'O' fires in origin/local mode, 'A' always; 'D' disabled and 'R'
-    // replica-only both leave ordinary writes un-bumped.
-    if (!["O", "A"].includes(trigger.enabled)) {
+    // 'O' only (issue #1613): 'D' disabled and 'R' replica-only both leave
+    // ordinary writes un-bumped, and no migration declares ENABLE ALWAYS for
+    // these triggers, so 'A' is as unreviewed as any other change of mode.
+    if (trigger.enabled !== "O") {
       findings.push(
         `trigger ${pin.name} is not enabled (tgenabled ${trigger.enabled})`
       );

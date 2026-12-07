@@ -4033,6 +4033,10 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     table: "awcms_email_messages",
     triggers: [
       "awcms_email_messages_sender_guard",
+      // sql/590: AFTER INSERT / AFTER UPDATE wake triggers (NOTIFY only; an
+      // AFTER trigger cannot rewrite NEW).
+      "awcms_email_messages_wake_insert",
+      "awcms_email_messages_wake_update",
       "awcms_email_messages_worker_guard"
     ]
   },
@@ -4090,8 +4094,20 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: [
       "awcms_channel_accounts_access_mode_guard",
       "awcms_channel_accounts_claim_basis_guard",
+      // Pinned by scripts/lib/email-senders-verify-readiness.ts.
+      "awcms_channel_accounts_email_senders_verify_guard",
       "awcms_channel_accounts_identity_guard",
+      // Pinned by scripts/lib/channel-accounts-access-guards.ts.
+      "awcms_channel_accounts_publish_authorization_guard",
       "awcms_channel_accounts_risk_ack_guard"
+    ]
+  },
+  {
+    // Pinned by scripts/lib/abac-policy-version-readiness.ts.
+    table: "awcms_abac_policies",
+    triggers: [
+      "awcms_abac_policies_version_bump",
+      "awcms_abac_policies_version_bump_truncate"
     ]
   }
 ];
