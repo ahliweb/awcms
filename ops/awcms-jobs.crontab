@@ -26,8 +26,9 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # ACTIVE — the first run costs no more than any later run.
 # ===========================================================================
 
-# visitor_analytics — Delete/clear visitor analytics data past its retention
-# windows (events, session raw detail, sessions, rollups), per active tenant.
+# visitor_analytics — Delete/clear/anonymise visitor analytics data past its
+# retention windows (events, session raw detail, session anonymisation at 90
+# days, session deletion at 13 months, rollups), per active tenant.
 45 3 * * * /usr/bin/flock -n $AWCMS_LOCK/analytics-purge.lock $AWCMS_RUN_JOB analytics:purge >> $AWCMS_JOB_LOG/analytics-purge.log 2>&1
 
 # visitor_analytics — Recompute the previous day's awcms_visitor_daily_rollups
