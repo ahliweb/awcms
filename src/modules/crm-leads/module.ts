@@ -88,14 +88,11 @@ export const crmLeadsModule = defineModule({
   // (1,562 B over the budget + 140 B margin) on top: 1,229 + 1,702.
   // Issue #1677: the lead screen's staff-notes section (an add form and an
   // erase button routed through the shared helpers, the erase behind the shared
-  // confirm dialog). NOT measured on a build (the astro build is over the local
-  // 60 s CI limit, EKS-22): estimated from a minified bundle of the page script,
-  // +1,061 B with the confirm dialog counted as if it were new to the page
-  // (819 B of that is the dialog, already shipped by the edit and erasure
-  // screens, so the real delta is smaller), rounded to +1,200 B. Tighten to the
-  // value CI measures (+140 B margin) once the build reports it.
+  // confirm dialog). Measured on a clean build (2026-12-07): with the allowance
+  // as it was the app total was 300 B over the effective budget, so +440 B
+  // (300 B over + 140 B margin).
   clientAssetAllowance: {
-    appBytes: 4_131,
+    appBytes: 3_371,
     reason:
       "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671) and the staff-notes section's add and erase handlers (#1677)."
   },
