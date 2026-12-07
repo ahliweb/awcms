@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0eb9199b9674ea8272c49fe3f36e3d103a4700aeceeadda75c5fbb8dab0b4a5e -->
+<!-- i18n-source-hash: sha256:c051a8cb48f8ba349a088ae73c0943e288b5dfd520d1665f6f985796ee3c5ceb -->
 
 # `omnichannel_inbox`
 
