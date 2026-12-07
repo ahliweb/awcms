@@ -26,8 +26,8 @@
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
-  EXCHANGE_FAILURE_CODE,
   SUBJECT_DERIVATION_PROVIDERS,
+  auditedExchangeFailureCode,
   type ChannelTokenExchanger,
   type TokenExchangeResult
 } from "../domain/channel-token-exchange";
@@ -80,11 +80,15 @@ function inTenantWork<T>(
   });
 }
 
-/** A failure code of the closed vocabulary, or a fixed one when an exchanger broke the contract. */
-function safeCode(code: string): string {
-  return EXCHANGE_FAILURE_CODE.test(code) ? code : "EXCHANGE_CODE_INVALID";
-}
-
+/**
+ * The exchange, with NO transaction open. Issue #1825 (audit L-d of PR #1824):
+ * a failure code the CONNECTOR returned is audited only when it declared it
+ * (`failureCodes`); any other becomes `EXCHANGE_CODE_UNDECLARED`, the same rule
+ * as the refresh job (issue #1778, L3). The old shape check let anything of the
+ * form `[A-Z][A-Z0-9_]{1,63}` through, and a token fragment has that form. The
+ * codes the JOB writes itself (below, and in `finalise`) are fixed literals the
+ * connector may not declare (`RESERVED_EXCHANGE_FAILURE_CODES`).
+ */
 async function exchangeOutsideTransaction(
   exchanger: ChannelTokenExchanger,
   tenantId: string,
@@ -92,7 +96,7 @@ async function exchangeOutsideTransaction(
   redirectUri: string
 ): Promise<TokenExchangeResult> {
   try {
-    return await exchanger.exchange({
+    const answered = await exchanger.exchange({
       tenantId,
       connectionId: handoff.connectionId,
       provider: handoff.provider,
@@ -101,6 +105,16 @@ async function exchangeOutsideTransaction(
       redirectUri,
       requestedScopes: handoff.requestedScopes
     });
+
+    return answered.outcome === "failed"
+      ? {
+          ...answered,
+          code: auditedExchangeFailureCode(
+            exchanger.failureCodes,
+            answered.code
+          )
+        }
+      : answered;
   } catch {
     // The error is not logged: an exchanger's error may quote what it sent.
     return { outcome: "failed", code: "EXCHANGE_ERROR", unknown: true };
@@ -135,7 +149,7 @@ async function finalise(
         await recordExchangeOutcome(tx, {
           ...audit,
           completed: false,
-          code: safeCode(code)
+          code
         });
       }
 

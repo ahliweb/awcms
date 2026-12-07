@@ -66,6 +66,9 @@ const TENANT_B = "a1778c01-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1778-fixture-password";
 const HARDENING_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
+// sql/831 (Issue #1825) re-creates the audit insert policy of sql/830 with a
+// state for EVERY action; the mutations below restore the CURRENT text.
+const STATE_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
 const CORRELATION = "a1778c01-0000-4000-8000-0000000000cc";
 const OLD_ACCESS = "OLDaccessTOKEN-0000000000000001";
 const OLD_REFRESH = "OLDrefreshTOKEN-000000000000002";
@@ -255,12 +258,16 @@ async function readinessAround(
   }
 }
 
-async function statement(head: string, end: string): Promise<string> {
-  const text = await Bun.file(HARDENING_FILE).text();
+async function statement(
+  head: string,
+  end: string,
+  file: string = HARDENING_FILE
+): Promise<string> {
+  const text = await Bun.file(file).text();
   const from = text.indexOf(head);
   const to = text.indexOf(end, from);
 
-  if (from < 0 || to < 0) throw new Error(`no ${head} in ${HARDENING_FILE}`);
+  if (from < 0 || to < 0) throw new Error(`no ${head} in ${file}`);
 
   return text.slice(from, to + end.length);
 }
@@ -583,7 +590,8 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
     test("MUTATION: the connection correlation dropped FAILS readiness by the pin AND by the probe", async () => {
       const original = await statement(
         `CREATE POLICY ${POLICY_NAME}\n`,
-        "\n  );"
+        "\n  );",
+        STATE_FILE
       );
       const from = original.indexOf("    AND EXISTS (");
       const mutated = `${original.slice(0, from).trimEnd()}\n  );`;
@@ -607,11 +615,12 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
     test("MUTATION: the state of the refresh actions loosened FAILS", async () => {
       const original = await statement(
         `CREATE POLICY ${POLICY_NAME}\n`,
-        "\n  );"
+        "\n  );",
+        STATE_FILE
       );
       const mutated = original.replace(
-        "OR c.grant_state = 'expired'",
-        "OR c.grant_state IN ('expired', 'active')"
+        "THEN ARRAY['expired']",
+        "THEN ARRAY['expired', 'active']"
       );
 
       expect(mutated).not.toBe(original);
@@ -631,7 +640,8 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
     test("MUTATION: derivedConnections widened back to two digits FAILS", async () => {
       const original = await statement(
         `CREATE POLICY ${POLICY_NAME}\n`,
-        "\n  );"
+        "\n  );",
+        STATE_FILE
       );
       // A replacer function: a `$'` in a replacement STRING is a pattern.
       const mutated = original.replace(
@@ -765,6 +775,106 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
       expect((await auditOf(TENANT_A))[0]!.attributes).toMatchObject({
         code: "REFRESH_OUTCOME_UNKNOWN"
       });
+    });
+  });
+
+  describe("L-c (issue #1825): a call past its deadline is cancelled, not left running", () => {
+    /** Resolves (or rejects) when the call's signal is aborted, as a refresher that honours it would. */
+    const whenAborted = <T>(
+      input: TokenRefreshInput,
+      settle: (
+        resolve: (value: T) => void,
+        reject: (e: unknown) => void
+      ) => void
+    ) =>
+      new Promise<T>((resolve, reject) => {
+        input.signal.addEventListener("abort", () => settle(resolve, reject));
+      });
+
+    test("every call gets an AbortSignal, aborted when the deadline passes", async () => {
+      await seedLive(TENANT_A);
+
+      const signals: AbortSignal[] = [];
+      const abortedAt: number[] = [];
+      const started = Date.now();
+      const youtube = refresher((input) => {
+        signals.push(input.signal);
+        input.signal.addEventListener("abort", () =>
+          abortedAt.push(Date.now() - started)
+        );
+
+        return new Promise<TokenRefreshResult>(() => {});
+      });
+
+      await runJob([youtube], { callDeadlineMs: 200 });
+
+      expect(signals).toHaveLength(1);
+      expect(signals[0]!.aborted).toBe(true);
+      expect(abortedAt).toHaveLength(1);
+      expect(abortedAt[0]!).toBeGreaterThanOrEqual(190);
+    });
+
+    test("a call that answers in time is never aborted", async () => {
+      await seedLive(TENANT_A);
+
+      const signals: AbortSignal[] = [];
+      const youtube = refresher((input) => {
+        signals.push(input.signal);
+
+        return failed("PROVIDER_DOWN");
+      });
+
+      await runJob([youtube], { callDeadlineMs: 5_000 });
+
+      expect(signals).toHaveLength(1);
+      expect(signals[0]!.aborted).toBe(false);
+    });
+
+    test("a rotating refresher's FIRST call is aborted before its second begins, so the same token is never in two requests at once", async () => {
+      const live = await seedLive(TENANT_A);
+      const signals: AbortSignal[] = [];
+      const seen: { firstAbortedWhenSecondStarted: boolean | null } = {
+        firstAbortedWhenSecondStarted: null
+      };
+      const youtube = refresher(
+        (input, call) => {
+          signals.push(input.signal);
+
+          if (call === 2) {
+            seen.firstAbortedWhenSecondStarted = signals[0]!.aborted;
+          }
+
+          return new Promise<TokenRefreshResult>(() => {});
+        },
+        { rotatesRefreshToken: true }
+      );
+
+      const summary = await runJob([youtube], { callDeadlineMs: 150 });
+
+      expect(youtube.calls).toHaveLength(2);
+      expect(seen.firstAbortedWhenSecondStarted).toBe(true);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+      expect(summary.totals.reauthorisationRequired).toBe(1);
+      expect((await connectionRow(live.id)).grant_state).toBe("expired");
+    });
+
+    test("a refresher that honours the abort by REJECTING is still a deadline passed (REFRESH_TIMEOUT), not an error", async () => {
+      await seedLive(TENANT_A);
+
+      const youtube = refresher(
+        (input) =>
+          whenAborted<TokenRefreshResult>(input, (_resolve, reject) =>
+            reject(new Error("AbortError quoting EAAGTOKENFRAGMENT0123456789"))
+          ),
+        { failureCodes: ["PROVIDER_DOWN"] }
+      );
+      const summary = await runJob([youtube], { callDeadlineMs: 150 });
+      const rows = await auditOf(TENANT_A);
+
+      expect(summary.totals.errors).toBe(0);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.attributes).toMatchObject({ code: "REFRESH_TIMEOUT" });
+      expect(JSON.stringify(rows)).not.toContain("EAAGTOKENFRAGMENT");
     });
   });
 

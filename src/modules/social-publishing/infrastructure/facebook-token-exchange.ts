@@ -73,6 +73,34 @@ export type FacebookTokenExchangeOptions = {
   graphOrigin?: string;
 };
 
+/**
+ * The closed vocabulary of failure codes this exchanger returns (issue #1825,
+ * audit L-d of PR #1824): each of the four Graph calls fails in one of five
+ * ways (`call` below), plus the two codes it decides on what it read. The job
+ * audits a code only when it is in this set.
+ */
+const FACEBOOK_CALL_STEPS = [
+  "FB_CODE_EXCHANGE",
+  "FB_LONG_LIVED",
+  "FB_PERMISSIONS",
+  "FB_PAGES"
+] as const;
+const FACEBOOK_CALL_FAILURES = [
+  "NOT_SENT",
+  "ANSWER_LOST",
+  "UPSTREAM",
+  "REFUSED",
+  "UNREADABLE"
+] as const;
+
+export const FACEBOOK_EXCHANGE_FAILURE_CODES: readonly string[] = [
+  ...FACEBOOK_CALL_STEPS.flatMap((step) =>
+    FACEBOOK_CALL_FAILURES.map((failure) => `${step}_${failure}`)
+  ),
+  "FB_PAGE_TOKEN_IS_USER_TOKEN",
+  "FB_TOO_MANY_PAGES"
+];
+
 type Step<T> = { ok: true; value: T } | { ok: false; failure: Failure };
 type Failure = { code: string; unknown: boolean };
 
@@ -170,6 +198,7 @@ export function createFacebookTokenExchanger(
 
   return {
     provider: "facebook",
+    failureCodes: FACEBOOK_EXCHANGE_FAILURE_CODES,
 
     async exchange(input: TokenExchangeInput): Promise<TokenExchangeResult> {
       const fail = (failure: Failure): TokenExchangeResult => ({
