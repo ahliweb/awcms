@@ -109,7 +109,7 @@ const text = (value: string | null) => (value === null ? dash : value);
     "One submission with its consent record and provenance. Contact details are masked."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={PATH} id="website-engagement-back">
       {t("Back to submissions")}
     </a>
@@ -184,7 +184,7 @@ const text = (value: string | null) => (value === null ? dash : value);
           <dt>{t("Phone (masked)")}</dt>
           <dd id="website-engagement-phone">{text(submission.phoneMasked)}</dd>
         </dl>
-        <p class="page-description" id="website-engagement-reveal-note">
+        <p class="admin-card-hint" id="website-engagement-reveal-note">
           {t(
             "Contact details are masked here. Reading them in full is a separate permission, and every reveal is recorded in the audit log."
           )}
@@ -249,7 +249,7 @@ const text = (value: string | null) => (value === null ? dash : value);
             hidden
           >
             <p class="form-legend">{t("Revealed contact details")}</p>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Shown once. This page does not keep them, and they disappear when you hide them, after a minute, or when you leave the page."
               )}
@@ -349,7 +349,7 @@ const text = (value: string | null) => (value === null ? dash : value);
           >
             {t("Withdraw this submission")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
             )}

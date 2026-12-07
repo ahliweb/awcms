@@ -13331,3 +13331,51 @@ msgstr ""
 
 msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
 msgstr ""
+
+msgid "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
+msgstr ""
+
+msgid "Allow WhatsApp messages to this number again? Delivery to it was stopped on purpose."
+msgstr ""
+
+msgid "Deactivate this user? They can no longer sign in until you activate them again."
+msgstr ""
+
+msgid "Disconnect this sign-in provider? You can connect it again later."
+msgstr ""
+
+msgid "Reject this registration request? The person is not given an account."
+msgstr ""
+
+msgid "Remove this person from the account? They can no longer operate it."
+msgstr ""
+
+msgid "Remove this role from the user? They lose its permissions at their next request."
+msgstr ""
+
+msgid "Remove this user from the group? Their access through the group ends."
+msgstr ""
+
+msgid "Reset the sidebar to the default arrangement? Your saved order and hidden items are discarded."
+msgstr ""
+
+msgid "Revoke this access? The delegated actor loses it at their next request."
+msgstr ""
+
+msgid "Revoke this credential? Anything that uses it stops working immediately, and it cannot be restored."
+msgstr ""
+
+msgid "Revoke this invitation? The link stops working and the person can no longer sign up with it."
+msgstr ""
+
+msgid "Sever this partnership? The partner loses the access this engagement gave it."
+msgstr ""
+
+msgid "Sign out everywhere else? Every other device must sign in again."
+msgstr ""
+
+msgid "Sign this device out? It must sign in again."
+msgstr ""
+
+msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
+msgstr ""

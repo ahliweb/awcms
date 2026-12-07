@@ -203,6 +203,9 @@ const columnCount = canApprove || canReject ? 4 : 3;
                             type="button"
                             role="menuitem"
                             class="js-reject-registration admin-row-menu-item admin-row-menu-item--danger"
+                            data-confirm={t(
+                              "Reject this registration request? The person is not given an account."
+                            )}
                             data-request-id={entry.id}
                           >
                             {t("Reject")}
@@ -227,6 +230,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
   // `default-src 'self'` CSP allows it. Handlers are attached via event
   // delegation so they bind whether or not any given control rendered.
   import {
+    confirmButtonAction,
     messageBox,
     mutateAndReload,
     onAction,
@@ -274,6 +278,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
   onAction(".js-reject-registration", async (button) => {
     const requestId = button.dataset.requestId;
     if (!requestId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     await mutateAndReload(
       button,

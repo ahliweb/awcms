@@ -254,7 +254,7 @@ function tenantStatusLabel(value: string): string {
   {canCreate && (
     <section class="admin-section fade-in-up" id="tenants-create">
       <h2 class="admin-section-title">{t("Provision a tenant")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "The owner account is created with the password you set here \u2014 it is sent once and never stored by this screen. The new tenant receives the tenant-scoped permission catalogue only; platform permissions are never granted to a provisioned tenant."
         )}

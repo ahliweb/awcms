@@ -312,7 +312,7 @@ function severityVariant(severity: string): string {
         </div>
 
         {possiblyTruncated && (
-          <p class="page-description" id="audit-trail-truncated">
+          <p class="admin-card-hint" id="audit-trail-truncated">
             {t(
               "Showing the {shown} most recent matching events. This view is capped at {max} rows and cannot page further back — older events exist and are retained according to the audit retention policy.",
               { shown: events.length, max: MAX_LIMIT }

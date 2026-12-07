@@ -211,7 +211,7 @@ function formatTimestamp(value: string | null): string {
             {fleetHealthy ? t("Fleet healthy") : t("Attention needed")}
           </span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Evidence older than its freshness window, or with unrecognized fields, is always shown as stale/unknown and never as healthy."
           )}
@@ -368,7 +368,7 @@ function formatTimestamp(value: string | null): string {
           {t("AI egress approval requests")}
           <span class="count-pill">{approvals.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "A RESTRICTED classification resolving to a cloud destination has no approval path and is never offered a control here."
           )}

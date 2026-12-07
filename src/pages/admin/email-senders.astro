@@ -261,7 +261,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-senders-migration-title">
             {t("Mailketing API version")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <span class="admin-status-pill" data-tone="success">
               <span class="admin-status-pill-dot" aria-hidden="true" />
               {t("Tenant senders: API v2")}
@@ -302,12 +302,12 @@ function laneText(lane: EmailSenderLane | null): string {
             </p>
           )}
           {migrationKind === "v2_verified" && (
-            <p class="page-description" id="email-senders-migration-ok">
+            <p class="admin-card-hint" id="email-senders-migration-ok">
               {t("The deployment sender uses the verified Mailketing API v2.")}
             </p>
           )}
           {migrationKind === "not_mailketing" && (
-            <p class="page-description" id="email-senders-migration-none">
+            <p class="admin-card-hint" id="email-senders-migration-none">
               {t(
                 "The deployment sender is not Mailketing, so there is no API version to migrate."
               )}
@@ -320,13 +320,13 @@ function laneText(lane: EmailSenderLane | null): string {
               )}
             </p>
           )}
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A check older than {minutes} minutes is out of date and holds sending, exactly as the queue does. Credit below {floor} holds every sender of that account.",
               { minutes: windowMinutes, floor: data.creditFloor }
             )}
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Mailketing sends outbound mail only. These senders have no inbox: replies are not received here."
             )}
@@ -465,7 +465,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-senders-list-title">
             {t("Sender identities")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A sender is usable only when the provider reported it verified, recently, and its account has credit. The default is chosen per brand; messages already queued keep the sender they were given and are never moved to another."
             )}
@@ -667,7 +667,7 @@ function laneText(lane: EmailSenderLane | null): string {
             <h2 class="admin-section-title" id="email-deployment-title">
               {t("Deployment sender")}
             </h2>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {data.deploymentIsDefault === true
                 ? t(
                     "Mail with no sender named goes out from the deployment sender."
@@ -680,11 +680,11 @@ function laneText(lane: EmailSenderLane | null): string {
                       "The default sender is not shown to you; the deployment sender is used where a message asks for it."
                     )}
             </p>
-            <p class="page-description">{laneText(data.deploymentLane)}</p>
+            <p class="admin-card-hint">{laneText(data.deploymentLane)}</p>
             {data.canConfigurePolicy &&
               data.routingEnabled &&
               data.deploymentIsDefault === false && (
-                <p class="page-description">
+                <p class="admin-card-hint">
                   <button
                     type="button"
                     class="btn btn-secondary js-email-use-deployment-sender"
@@ -712,7 +712,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-test-title">
             {t("Send a test email")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
             )}
@@ -807,7 +807,7 @@ function laneText(lane: EmailSenderLane | null): string {
             <h2 class="admin-section-title" id="email-recipients-title">
               {t("Test-recipient list")}
             </h2>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Addresses, besides a person's own login address, that a test email may be sent to. Only a hash and a masked form are stored, so an address cannot be read back; remove one and add it again to change it. Every change is audited."
               )}
@@ -939,7 +939,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-unavailable-title">
             {t("Not available yet")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "These are not offered because nothing safe stands behind them yet. They are shown so you know they are missing, not forgotten."
             )}

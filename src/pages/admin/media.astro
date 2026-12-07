@@ -680,7 +680,7 @@ const columnCount = canActOnAny ? 9 : 8;
         {t("Objects")}
         <span class="count-pill">{objects.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Deleting an object stops every reference to it resolving immediately \u2014 a published page pointing at it loses its image. That is the point when the object should not be served, and restore is how it comes back. Purging removes the registry row only; the stored file is removed later by the reconciliation job, which owns the bucket."
         )}

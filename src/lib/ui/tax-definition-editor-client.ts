@@ -110,7 +110,7 @@ export function initTaxDefinitionEditor(): void {
   let editable = initial !== null;
 
   const notice = el("p", {
-    className: "page-description",
+    className: "admin-card-hint",
     hidden: true,
     textContent: labels.notShown
   });
@@ -398,7 +398,7 @@ export function initTaxDefinitionEditor(): void {
         if (rule.components.length === 0) {
           componentsSet.append(
             el("p", {
-              className: "page-description",
+              className: "admin-card-hint",
               textContent: labels.noComponents
             })
           );

@@ -13265,3 +13265,51 @@ msgstr "Prospek terbuka per tahap dengan filter ini:"
 
 msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
 msgstr "Prospek lebih banyak daripada yang dimuat layar ini. Menampilkan {count} terbaru. Filter dan hitungan di atas mencakup semua prospek; pencarian hanya mencakup yang dimuat. API menampilkan sisanya."
+
+msgid "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
+msgstr "Izinkan email ke alamat ini lagi? Pengiriman ke alamat ini dihentikan karena pantulan atau pengaduan."
+
+msgid "Allow WhatsApp messages to this number again? Delivery to it was stopped on purpose."
+msgstr "Izinkan pesan WhatsApp ke nomor ini lagi? Pengiriman ke nomor ini sengaja dihentikan."
+
+msgid "Deactivate this user? They can no longer sign in until you activate them again."
+msgstr "Nonaktifkan pengguna ini? Ia tidak dapat masuk sampai Anda mengaktifkannya lagi."
+
+msgid "Disconnect this sign-in provider? You can connect it again later."
+msgstr "Putuskan penyedia masuk ini? Anda dapat menghubungkannya lagi nanti."
+
+msgid "Reject this registration request? The person is not given an account."
+msgstr "Tolak permintaan pendaftaran ini? Orang tersebut tidak diberi akun."
+
+msgid "Remove this person from the account? They can no longer operate it."
+msgstr "Keluarkan orang ini dari akun? Ia tidak dapat lagi mengoperasikannya."
+
+msgid "Remove this role from the user? They lose its permissions at their next request."
+msgstr "Cabut peran ini dari pengguna? Ia kehilangan izinnya pada permintaan berikutnya."
+
+msgid "Remove this user from the group? Their access through the group ends."
+msgstr "Keluarkan pengguna ini dari grup? Akses lewat grup berakhir."
+
+msgid "Reset the sidebar to the default arrangement? Your saved order and hidden items are discarded."
+msgstr "Kembalikan bilah samping ke susunan bawaan? Urutan tersimpan dan item tersembunyi Anda dibuang."
+
+msgid "Revoke this access? The delegated actor loses it at their next request."
+msgstr "Cabut akses ini? Aktor yang diberi delegasi kehilangannya pada permintaan berikutnya."
+
+msgid "Revoke this credential? Anything that uses it stops working immediately, and it cannot be restored."
+msgstr "Cabut kredensial ini? Semua yang memakainya langsung berhenti bekerja, dan tidak dapat dipulihkan."
+
+msgid "Revoke this invitation? The link stops working and the person can no longer sign up with it."
+msgstr "Cabut undangan ini? Tautannya berhenti berfungsi dan orang tersebut tidak dapat lagi mendaftar dengannya."
+
+msgid "Sever this partnership? The partner loses the access this engagement gave it."
+msgstr "Putuskan kemitraan ini? Mitra kehilangan akses yang diberikan keterlibatan ini."
+
+msgid "Sign out everywhere else? Every other device must sign in again."
+msgstr "Keluar di semua tempat lain? Setiap perangkat lain harus masuk lagi."
+
+msgid "Sign this device out? It must sign in again."
+msgstr "Keluarkan perangkat ini? Ia harus masuk lagi."
+
+msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
+msgstr "Keluarkan pengguna ini di semua tempat? Setiap sesi aktif berakhir dan ia harus masuk lagi."

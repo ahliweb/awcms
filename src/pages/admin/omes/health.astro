@@ -183,7 +183,7 @@ function checkEntries(checks: unknown): [string, unknown][] {
             )}
           </div>
         </div>
-        <p class="page-description">
+        <p class="admin-card-hint">
           <a class="quick-link" href="/admin/omes/servers">
             {t("View server enrollment & trust evidence")}
             <span class="quick-link-arrow" aria-hidden="true">
@@ -199,7 +199,7 @@ function checkEntries(checks: unknown): [string, unknown][] {
         class="admin-section fade-in-up"
         aria-label="OMES health history"
       >
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Snapshot history for server {serverId}.", {
             serverId: serverIdFilter ?? ""
           })}{" "}

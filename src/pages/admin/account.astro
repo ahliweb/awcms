@@ -708,6 +708,9 @@ const themeOptions = [
                   <button
                     type="button"
                     class="btn-danger btn-small account-sso-unlink"
+                    data-confirm={t(
+                      "Disconnect this sign-in provider? You can connect it again later."
+                    )}
                     data-provider-key={provider.providerKey}
                   >
                     {t("Disconnect")}
@@ -776,6 +779,9 @@ const themeOptions = [
                     <button
                       type="button"
                       class="btn-danger btn-small account-session-revoke"
+                      data-confirm={t(
+                        "Sign this device out? It must sign in again."
+                      )}
                       data-session-id={session.id}
                     >
                       {t("Sign out")}
@@ -790,7 +796,14 @@ const themeOptions = [
     )}
 
     <p class="form-error" id="account-sessions-error" role="alert" hidden></p>
-    <button type="button" class="btn-danger" id="account-sessions-revoke-all">
+    <button
+      type="button"
+      class="btn-danger"
+      id="account-sessions-revoke-all"
+      data-confirm={t(
+        "Sign out everywhere else? Every other device must sign in again."
+      )}
+    >
       {t("Sign out everywhere else")}
     </button>
   </section>

@@ -1000,7 +1000,7 @@ const today = new Date().toISOString().slice(0, 10);
             <h3 id="procurement-identifiers-heading">
               {t("Identifiers and references")}
             </h3>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Tax and business identifiers and payment or contact references are shown masked. Revealing one is a separate permission and is recorded in the audit log."
               )}
@@ -1106,7 +1106,7 @@ const today = new Date().toISOString().slice(0, 10);
                   data-msg-title={t("Revealed value")}
                 >
                   <p id="identifier-reveal-title" class="form-legend"></p>
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Shown once. It is not stored, and it disappears when you hide it, after a minute, or when you leave the page."
                     )}
@@ -1694,7 +1694,7 @@ const today = new Date().toISOString().slice(0, 10);
                     <td data-label={t("Line")}>{line.lineNo}</td>
                     <th scope="row" data-label={t("Item")}>
                       {line.itemName}
-                      <span class="page-description">
+                      <span class="admin-card-hint">
                         {" "}
                         {line.itemType}: {line.itemRef}
                       </span>
@@ -1714,7 +1714,7 @@ const today = new Date().toISOString().slice(0, 10);
           </div>
 
           {document_.movements.length > 0 && (
-            <p class="page-description" id="procurement-document-movements">
+            <p class="admin-card-hint" id="procurement-document-movements">
               {t("{count} ledger movements are linked to this document.", {
                 count: document_.movements.length
               })}
@@ -1817,7 +1817,7 @@ const today = new Date().toISOString().slice(0, 10);
           aria-labelledby="procurement-policy-heading"
         >
           <h2 id="procurement-policy-heading">{t("Approval policy")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "When a submitted document's total cost reaches the threshold, it needs approval before it can be finalised, through the workflow named {key}. With no threshold, approval is off. The threshold is cost-based, so a document without a cost, a requisition and a transfer never need it. A change applies only to documents submitted afterwards.",
               { key: APPROVAL_WORKFLOW_KEY }
@@ -2038,7 +2038,7 @@ const today = new Date().toISOString().slice(0, 10);
           aria-labelledby="procurement-reconciliation-heading"
         >
           <h2 id="procurement-reconciliation-heading">{t("Reconciliation")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Read-only proof that every finalised or reversed document agrees with the stock ledger: the right movements, of the right type, at the right location, in the right quantity. It changes nothing."
             )}

@@ -1176,7 +1176,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
       {view === "report" && (
         <section class="fade-in-up" aria-labelledby="tax-report-heading">
           <h2 id="tax-report-heading">{t("Reconciliation report")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Totals of the finalised snapshots for a tax-date period, by rule version, component and treatment, net of reversals. The integrity block re-adds every stored document from its own lines and reports any that disagree. The period may span at most {days} days.",
               { days: TAX_REPORT_MAX_DAYS }

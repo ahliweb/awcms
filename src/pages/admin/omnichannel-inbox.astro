@@ -257,7 +257,7 @@ const summary = filtered
       <h2 class="admin-section-title" id="omnichannel-inbox-title">
         {t("Conversations")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Newest inbound first. A conversation here is a work item over an opaque reference: to read or answer the customer, use the channel it arrived through, then record the response on the conversation."
         )}
@@ -294,12 +294,12 @@ const summary = filtered
           <h3 class="admin-subsection-title" id="omnichannel-inbox-live-title">
             {t("Work right now")}
           </h3>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Counts of active conversations you may see. They update while this page is open, and fall back to a refresh button if the live connection is unavailable. Only counts are shown here; open a conversation from the list below."
             )}
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <strong>{t("Connection")}:</strong>{" "}
             <span data-progress-state>
               {t("Not live — showing the state as of {time}", {
