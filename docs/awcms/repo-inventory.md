@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 350   |
+| Migrations                          | 352   |
 | `awcms_*` tables                    | 292   |
 | Tables with `FORCE` RLS             | 271   |
 | RLS-free tables (global, by design) | 21    |
@@ -413,8 +413,10 @@
 | 346 | `sql/810_awcms_crm_extensions.sql`                                     |
 | 347 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
 | 348 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
-| 349 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
-| 350 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 349 | `sql/821_awcms_crm_milestones_evidence_erasure.sql`                    |
+| 350 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
+| 351 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 352 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
 
 ### Tables & Row-Level Security
 
