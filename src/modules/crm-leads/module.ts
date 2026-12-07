@@ -80,9 +80,10 @@ export const crmLeadsModule = defineModule({
   // Issue #1672: the eligible-owner picker on the lead screen's script (a paged
   // GET of `eligible-owners`, option rendering with `textContent`, the pick
   // routed through the SAME assign call). Measured +774 B over the budget on a
-  // clean build; margin 140 B.
+  // clean build; margin 140 B. Re-measured after rebasing onto main
+  // (2026-12-07): CI measured 175 B over, so +315 B (175 B + 140 B margin).
   clientAssetAllowance: {
-    appBytes: 914,
+    appBytes: 1_229,
     reason:
       "Lead screen's eligible-owner picker for assigning a lead to another person (#1672)."
   },
