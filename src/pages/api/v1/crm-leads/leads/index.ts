@@ -7,9 +7,12 @@ import {
 } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
   coveredPipelineIds,
+  eligibilityScopeOf,
+  fetchPipelineScope,
   leadScopeActorFor,
   leadVisible,
-  pipelineVisible
+  pipelineVisible,
+  type LeadScopeGuard
 } from "../../../../../modules/crm-leads/application/lead-scope";
 import {
   auditCrmLeads,
@@ -21,7 +24,12 @@ import {
   runIdempotent,
   tenantDisabledResponse
 } from "../../../../../modules/crm-leads/application/route-support";
-import { CRM_LEADS_GUARDS } from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import {
+  CRM_LEADS_GUARDS,
+  OWNER_ELIGIBILITY_PERMISSION_KEY
+} from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import { isEligibleStaffMember } from "../../../../../modules/identity-access/application/eligible-staff-directory";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import {
   encodeLeadCursor,
   validateCreateLead,
@@ -54,7 +62,11 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
 
     // Soft-deleted leads are visible only to someone who may act on a deleted
     // lead (`leads.restore` or `leads.delete`): `leads.read` alone sees live
-    // leads. Each candidate is decided by the chokepoint and logged.
+    // leads. Each candidate is decided by the chokepoint and logged. The key
+    // that opened the door ALSO decides the caller's scope below (Issue #1820
+    // L5): `restore` first, the key the deleted-leads screen uses.
+    let scopeGuard: LeadScopeGuard = CRM_LEADS_GUARDS.readLeads;
+
     if (context.prepared.includeDeleted) {
       const restore = await authorizeInTransaction(
         context.tx,
@@ -74,20 +86,34 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
         );
 
         if (!remove.allowed) return remove.denied;
+
+        scopeGuard = CRM_LEADS_GUARDS.deleteLeads;
+      } else {
+        scopeGuard = CRM_LEADS_GUARDS.restoreLeads;
       }
     }
 
     // A confined caller's page is filtered by the covered pipelines in the
     // query itself (ADR-0181 section 5), after `includeDeleted` is decided: the
     // cursor and "more" are over the same filtered set, and nothing is counted
-    // that the caller may not see.
+    // that the caller may not see. LIVE rows are always judged by the cover of
+    // `leads.read`; with `includeDeleted`, DELETED rows are judged by the key
+    // that opened it (Issue #1820 L5), per row state in the query. A named
+    // pipeline is decided directly, so the cap never hides it.
+    const scopeActor = leadScopeActorFor(context);
+    const named = context.prepared.pipelineId;
     const pipelineIds = await coveredPipelineIds(
-      leadScopeActorFor(context),
-      CRM_LEADS_GUARDS.readLeads
+      scopeActor,
+      CRM_LEADS_GUARDS.readLeads,
+      named
     );
+    const deletedPipelineIds = context.prepared.includeDeleted
+      ? await coveredPipelineIds(scopeActor, scopeGuard, named)
+      : undefined;
     const page = await listLeads(context.tx, context.tenantId, {
       ...context.prepared,
-      pipelineIds
+      pipelineIds,
+      ...(deletedPipelineIds !== undefined ? { deletedPipelineIds } : {})
     });
 
     return ok({
@@ -144,6 +170,17 @@ export const POST = defineTenantRoute<{
       return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
     }
 
+    // The named owner must be able to see the lead (Issue #1820 L4, ADR-0181
+    // section 4): the rule of `assign`, asked at the pipeline's scope.
+    const pipelineScope = await fetchPipelineScope(
+      tx,
+      tenantId,
+      prepared.input.pipelineId
+    );
+    const ownerScope = eligibilityScopeOf(
+      pipelineScope.found ? pipelineScope.scope : null
+    );
+
     return runIdempotent(
       tx,
       tenantId,
@@ -158,7 +195,19 @@ export const POST = defineTenantRoute<{
           actor,
           prepared.input,
           rings,
-          emitContext(context, prepared.idempotencyKey)
+          emitContext(context, prepared.idempotencyKey),
+          (owner) =>
+            isEligibleStaffMember(
+              tx,
+              tenantId,
+              owner,
+              {
+                permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY,
+                scope: ownerScope
+              },
+              context.now,
+              officeScopeHierarchyPortAdapter
+            )
         );
 
         switch (result.outcome) {

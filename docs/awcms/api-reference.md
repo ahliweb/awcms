@@ -17544,16 +17544,16 @@ Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A replayed source key: the existing lead's id only.                                                   | object                                 |
-| 201    | The new lead.                                                                                         | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`.                                           | [`ApiError`](#standard-error-envelope) |
-| 422    | `PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND`.                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A replayed source key: the existing lead's id only.                                                                                                                                                       | object                                 |
+| 201    | The new lead.                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND` (one answer for an unknown, inactive and ineligible owner; a named owner other than the caller must be eligible at the pipeline's scope, the rule of `assign`). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/leads/{id}` — One lead with its history
 

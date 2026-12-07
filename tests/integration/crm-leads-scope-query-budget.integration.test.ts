@@ -38,7 +38,8 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { listLeads } from "../../src/modules/crm-leads/application/lead-directory";
 import {
   coveredPipelineIds,
-  leadScopeActorFor
+  leadScopeActorFor,
+  MAX_COVERED_PIPELINES
 } from "../../src/modules/crm-leads/application/lead-scope";
 import { CRM_LEADS_GUARDS } from "../../src/modules/crm-leads/domain/crm-leads-constants";
 
@@ -88,6 +89,15 @@ const PLAN: Shape = {
   coveredLeadsEach: 30,
   otherLeadsEach: 1_500
 };
+
+const MANY = (n: number, id: number): Shape => ({
+  tenant: `b1739000-0000-4000-8000-0000000001${String(id).padStart(2, "0")}`,
+  code: `budget-many-${n}`,
+  heldOffices: n,
+  coveredLeadsEach: 1,
+  otherLeadsEach: 1
+});
+const PROBES = [MANY(10, 10), MANY(30, 30), MANY(60, 60)];
 
 const tokens = new Map<string, { token: string; tenantUserId: string }>();
 
@@ -291,7 +301,7 @@ suite(
       await setupIntegrationDatabase();
       await resetDatabase();
 
-      for (const shape of [SMALL, LARGE, ONE_HELD, WIDE, PLAN]) {
+      for (const shape of [SMALL, LARGE, ONE_HELD, WIDE, PLAN, ...PROBES]) {
         await seed(shape);
       }
 
@@ -301,6 +311,25 @@ suite(
     afterAll(async () => {
       await teardownIntegrationDatabase();
     });
+
+    test("a caller holding more scopes than the cap pays for at most MAX_COVERED_PIPELINES decisions (Issue #1820 M2)", async () => {
+      const ten = await listAsConfined(PROBES[0]!);
+      const thirty = await listAsConfined(PROBES[1]!);
+      const sixty = await listAsConfined(PROBES[2]!);
+
+      // Under the cap every scope is covered; over it the list is truncated.
+      expect(ten.ids).toHaveLength(10);
+      expect(thirty.ids).toHaveLength(MAX_COVERED_PIPELINES);
+      expect(sixty.ids).toHaveLength(MAX_COVERED_PIPELINES);
+      // Measured: 420, 2,535 and 4,875. The decisions stop at the cap, so the
+      // 60-scope caller costs the same number of DECISIONS as the 30-scope one
+      // (each decision still re-resolves every held scope: about twice the
+      // statements, never twice-plus-quadratic).
+      expect(ten.queries).toBeLessThanOrEqual(500);
+      expect(thirty.queries).toBeLessThanOrEqual(2_800);
+      expect(sixty.queries).toBeLessThanOrEqual(5_300);
+      expect(sixty.queries).toBeLessThan(thirty.queries * 2.2);
+    }, 120_000);
 
     test("the statement count of a confined list does not grow with the number of leads", async () => {
       const small = await listAsConfined(SMALL);
@@ -343,7 +372,9 @@ suite(
       // more, measured: 10) so a partial index can see them as literals. It is
       // still a ceiling that depends on the code and not on the 100 rows of the
       // page: an N+1 would blow through it.
-      expect(wide.queries).toBeLessThanOrEqual(10);
+      // 11 since Issue #1820: the page statement gained two more fragments
+      // (the per-state predicate of `includeDeleted`); none is sent.
+      expect(wide.queries).toBeLessThanOrEqual(12);
     });
 
     test("the real page statement does not scan the table and reads few index entries although the covered leads are the oldest", async () => {

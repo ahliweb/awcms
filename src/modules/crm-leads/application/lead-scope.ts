@@ -35,9 +35,12 @@
  * A confined list is never post-filtered. The covered scopes are resolved ONCE
  * per request (held assignments and scoped grants plus descendants through the
  * port, at most 200 candidates, memoised), the pipelines under them are fetched
- * in one statement, each DISTINCT pipeline scope is decided once (never per
- * lead), and the page query then carries `pipeline_id = ANY(covered)`. The
- * statement count does not grow with the number of leads.
+ * in one statement (active first, then by id, at most {@link MAX_COVERED_PIPELINES};
+ * a truncation is logged once per request), each DISTINCT pipeline scope is
+ * decided once (never per lead), and the page query then carries
+ * `pipeline_id = ANY(covered)`. A list that NAMES a pipeline decides that
+ * pipeline directly instead, so the cap never hides a named, covered pipeline.
+ * The statement count does not grow with the number of leads.
  *
  * ## The rollback switch
  *
@@ -88,8 +91,27 @@ export const LEAD_SCOPE_RELATIONS = ["exact", "descendant"] as const;
 /** The scope resolver the coverage check consults: the same adapter the business-scope assignment API uses. */
 const HIERARCHY_PORT = officeScopeHierarchyPortAdapter;
 
-/** At most this many covered pipelines are filtered on; past it the answer is truncated, which only ever HIDES rows (fail-closed). */
-export const MAX_COVERED_PIPELINES = 200;
+/**
+ * At most this many covered pipelines are filtered on; past it the answer is
+ * truncated, which only ever HIDES rows (fail-closed).
+ *
+ * The number is the price of a list, not a product limit (Issue #1820, owner
+ * decision of 8 December 2026: mitigate now, memoise later). Each DISTINCT
+ * covered scope is one full chokepoint call, and a call re-resolves EVERY
+ * scope the caller holds, so the cost is (decisions) x (held scopes) x ~3.3
+ * statements. Measured by `crm-leads-scope-query-budget` with one pipeline per
+ * held scope: N=10 420, N=20 1,420 and, once capped, N=30 2,535 and N=60 4,875
+ * (the uncapped N=30 was 3,050 and N=60 11,480; the old cap of 200 was about
+ * 10^5 at 200 held scopes). The worst case now is 25 decisions x 200 held
+ * candidates, about 16,000 statements (8x less than before); lowering the
+ * constant lowers it in proportion. A caller who holds more pipelines than
+ * this still reaches ANY single lead by its id (decided by the chokepoint with
+ * every held scope as a fact); only the list is truncated, to the lowest
+ * pipeline ids. Making the cost independent of the held scopes needs the
+ * chokepoint to memoise the caller's scope facts, which is an ADR of its own
+ * and is NOT done here.
+ */
+export const MAX_COVERED_PIPELINES = 25;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -105,8 +127,15 @@ export type LeadScopeActor = {
   tenantId: string;
   tenantUserId: string;
   now: Date;
-  /** The chokepoint. Every call writes the decision log row of its outcome. */
-  decide: (request: AccessRequest) => Promise<boolean>;
+  /**
+   * The chokepoint. Every call writes the decision log row of its outcome,
+   * except that `recordDecision: false` skips a repeated ALLOW (a deny is
+   * always logged, `access-guard.ts`).
+   */
+  decide: (
+    request: AccessRequest,
+    options?: { recordDecision?: boolean }
+  ) => Promise<boolean>;
   /** Per-request answers; a decision is made once per `(key, scope)`. */
   memo: Map<string, Promise<unknown>>;
 };
@@ -137,7 +166,7 @@ export function leadScopeActorFor(context: RouteActorContext): LeadScopeActor {
     tenantId: context.tenantId,
     tenantUserId: context.auth.context.tenantUserId,
     now: context.now,
-    decide: async (request) =>
+    decide: async (request, options) =>
       (
         await authorizeInTransaction(
           context.tx,
@@ -148,7 +177,10 @@ export function leadScopeActorFor(context: RouteActorContext): LeadScopeActor {
           {
             clientIp: resolveClientIp(context.request, context.clientAddress),
             hierarchyPort: HIERARCHY_PORT,
-            readCache
+            readCache,
+            ...(options?.recordDecision === false
+              ? { recordDecision: false }
+              : {})
           }
         )
       ).allowed,
@@ -327,13 +359,19 @@ function scopeResolvable(
 function scopeCovered(
   actor: LeadScopeActor,
   guard: LeadScopeGuard,
-  scope: LeadScopeRef
+  scope: LeadScopeRef,
+  options: { recordDecision?: boolean } = {}
 ): Promise<boolean> {
+  const quiet = options.recordDecision === false;
+
   return once(
     actor,
-    `scope:${guardKey(guard)}:${scope.type}:${scope.id.toLowerCase()}`,
+    `scope:${guardKey(guard)}:${scope.type}:${scope.id.toLowerCase()}${quiet ? ":quiet" : ""}`,
     async () => {
-      const allowed = await actor.decide(leadScopeRequest(guard, scope));
+      const allowed = await actor.decide(
+        leadScopeRequest(guard, scope),
+        quiet ? { recordDecision: false } : undefined
+      );
 
       return allowed && (await scopeResolvable(actor, scope));
     }
@@ -589,9 +627,34 @@ export async function refuseUnlessLeadsVisible(
  */
 export async function coveredPipelineIds(
   actor: LeadScopeActor,
-  guard: LeadScopeGuard
+  guard: LeadScopeGuard,
+  requestedPipelineId: string | null = null
 ): Promise<string[] | null> {
   if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  // A list that NAMES a pipeline decides that pipeline directly (Issue #1820):
+  // the question is the same chokepoint decision for the pipeline's scope, but
+  // it does not depend on the (possibly truncated) covered set, so a covered
+  // pipeline beyond MAX_COVERED_PIPELINES is still listed when it is named.
+  // A pipeline that is missing, tenant-wide or uncovered is `[]`: an empty page,
+  // like a pipeline with no leads.
+  if (requestedPipelineId !== null) {
+    const id = requestedPipelineId.toLowerCase();
+
+    return once(actor, `covered-named:${guardKey(guard)}:${id}`, async () => {
+      if (!UUID.test(id)) return [];
+
+      const named = await fetchPipelineScope(actor.tx, actor.tenantId, id);
+
+      if (!named.found || named.scope === null) return [];
+
+      return (await scopeCovered(actor, guard, named.scope, {
+        recordDecision: false
+      }))
+        ? [id]
+        : [];
+    });
+  }
 
   return once(actor, `covered-pipelines:${guardKey(guard)}`, async () => {
     const candidates = (
@@ -625,18 +688,41 @@ export async function coveredPipelineIds(
            ) AS c(scope_type, scope_id)
         ON p.scope_type = c.scope_type AND p.scope_id = c.scope_id
       WHERE p.tenant_id = ${actor.tenantId}
-      ORDER BY p.id
-      LIMIT ${MAX_COVERED_PIPELINES}
+      ORDER BY (p.status <> 'active'), p.id
+      LIMIT ${MAX_COVERED_PIPELINES + 1}
     `) as { id: string; scope_type: string; scope_id: string }[];
     const covered: string[] = [];
 
+    // One more than the cap is fetched only to KNOW the answer is truncated.
+    // Archived pipelines sort after active ones, so the cut falls on them first
+    // (their leads stay readable; they are just the last to be listed).
+    if (pipelines.length > MAX_COVERED_PIPELINES) {
+      pipelines.length = MAX_COVERED_PIPELINES;
+      await once(actor, "covered-truncated-logged", async () => {
+        log("warning", "crm_leads.scope.covered_truncated", {
+          tenantId: actor.tenantId,
+          cap: MAX_COVERED_PIPELINES,
+          candidateScopes: candidates.length,
+          reason:
+            "A confined caller holds more pipelines than the list covers; the list and the stage counts see the first cap (active first, by id). A named pipeline is decided directly and is not affected."
+        });
+      });
+    }
+
     // Sequential: `tx` is one connection. One decision per DISTINCT scope.
+    // The ALLOW rows of these candidate probes are not logged
+    // (`recordDecision: false`, Issue #1820): a list would otherwise append one
+    // per covered scope, every time it is read. A DENY is logged whatever the
+    // option says, and the lead routes' own decisions (one lead, `scopeCovered`
+    // without the option) still log both.
     for (const pipeline of pipelines) {
       if (
-        await scopeCovered(actor, guard, {
-          type: pipeline.scope_type,
-          id: pipeline.scope_id
-        })
+        await scopeCovered(
+          actor,
+          guard,
+          { type: pipeline.scope_type, id: pipeline.scope_id },
+          { recordDecision: false }
+        )
       ) {
         covered.push(pipeline.id);
       }
@@ -668,7 +754,10 @@ export async function scopedStageCounts(
   guard: LeadScopeGuard,
   filter: Omit<StageCountsFilter, "pipelineIds">
 ): Promise<StageCounts> {
-  const covered = await coveredPipelineIds(actor, guard);
+  // A named pipeline is decided directly (so the count of a pipeline beyond the
+  // cap is exact); without one the counts cover the same truncated set as the
+  // list (an under-count for a caller above MAX_COVERED_PIPELINES, logged).
+  const covered = await coveredPipelineIds(actor, guard, filter.pipelineId);
 
   return countLeadsByStage(actor.tx, actor.tenantId, {
     pipelineId: filter.pipelineId,

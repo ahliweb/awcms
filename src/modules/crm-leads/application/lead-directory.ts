@@ -377,7 +377,14 @@ export async function createLead(
   actor: string,
   input: CreateLeadInput,
   rings: CrmLeadsRings,
-  emit: EmitContext
+  emit: EmitContext,
+  /**
+   * Write-time eligibility of a NAMED owner other than the caller (Issue #1820
+   * L4): the route supplies the staff-directory predicate asked at the
+   * PIPELINE's scope, the rule `assignLead` applies, so a lead is never born
+   * owned by someone who could not see it. Not asked for the caller's own id.
+   */
+  isEligibleOwner: (ownerTenantUserId: string) => Promise<boolean>
 ): Promise<CreateLeadResult> {
   if (input.source.externalEventId) {
     await lockIntakeKey(tx, tenantId, input.source);
@@ -395,8 +402,11 @@ export async function createLead(
 
   if (
     input.ownerTenantUserId &&
-    !(await isAssignableUser(tx, tenantId, input.ownerTenantUserId))
+    (!(await isAssignableUser(tx, tenantId, input.ownerTenantUserId)) ||
+      (input.ownerTenantUserId !== actor &&
+        !(await isEligibleOwner(input.ownerTenantUserId))))
   ) {
+    // Unknown, inactive and ineligible are ONE answer (no existence oracle).
     return { outcome: "owner_not_found" };
   }
 
@@ -525,6 +535,17 @@ export type LeadListFilter = {
    * caller); `[]` = nothing is covered, and then no query runs at all.
    */
   pipelineIds?: readonly string[] | null;
+  /**
+   * With `includeDeleted`, the pipelines whose DELETED leads the caller may see
+   * (Issue #1820 L5): decided by the key that opened the deleted listing
+   * (`restore`, else `delete`), while `pipelineIds` stays the cover of
+   * `leads.read` and decides the LIVE rows. Each row is judged by its own
+   * state: `(deleted_at IS NULL AND pipeline in pipelineIds) OR (deleted_at IS
+   * NOT NULL AND pipeline in deletedPipelineIds)`, so a key that opens the
+   * deleted listing never widens what `leads.read` shows (nor steps over an
+   * ABAC deny of it). Omitted = the same cover for both, as before.
+   */
+  deletedPipelineIds?: readonly string[] | null;
   cursor: { createdAt: string; id: string } | null;
   limit: number;
 };
@@ -585,7 +606,19 @@ export async function listLeads(
 }> {
   const pipelineIds = filter.pipelineIds ?? null;
 
-  if (pipelineIds !== null && pipelineIds.length === 0) return EMPTY_PAGE;
+  const deletedPipelineIds =
+    filter.includeDeleted && filter.deletedPipelineIds !== undefined
+      ? filter.deletedPipelineIds
+      : pipelineIds;
+
+  if (
+    pipelineIds !== null &&
+    pipelineIds.length === 0 &&
+    (!filter.includeDeleted ||
+      (deletedPipelineIds !== null && deletedPipelineIds.length === 0))
+  ) {
+    return EMPTY_PAGE;
+  }
 
   // The deleted and open-only predicates are LITERALS, not boolean parameters,
   // for the same reason as the owner's: a partial index needs to see them.
@@ -596,8 +629,14 @@ export async function listLeads(
            l.updated_at, l.deleted_at, l.anonymized_at
     FROM awcms_crm_leads l
     WHERE l.tenant_id = ${tenantId}
-      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
+      AND ${
+        filter.includeDeleted
+          ? tx`((l.deleted_at IS NULL AND ${pipelinePredicate(tx, pipelineIds, "l.")})
+                OR (l.deleted_at IS NOT NULL AND ${pipelinePredicate(tx, deletedPipelineIds, "l.")}))`
+          : tx`TRUE`
+      }
       AND ${filter.includeDeleted ? tx`TRUE` : tx`l.deleted_at IS NULL`}
+      AND ${filter.includeDeleted ? tx`TRUE` : pipelinePredicate(tx, pipelineIds, "l.")}
       AND ${filter.openOnly ? tx`l.status = 'open'` : tx`TRUE`}
       AND (${filter.pipelineId}::uuid IS NULL OR l.pipeline_id = ${filter.pipelineId}::uuid)
       AND (${filter.stageCategory}::text IS NULL OR l.stage_category = ${filter.stageCategory}::text)

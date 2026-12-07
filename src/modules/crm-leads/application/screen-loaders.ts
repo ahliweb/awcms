@@ -107,9 +107,14 @@ export function screenLeadVisible(
 /** The covered pipelines of a confined viewer under `guard`, or `null` for a tenant-wide one. */
 export function screenCoveredPipelineIds(
   context: CrmLeadsScreenContext,
-  guard: LeadScopeGuard
+  guard: LeadScopeGuard,
+  requestedPipelineId: string | null = null
 ): Promise<string[] | null> {
-  return coveredPipelineIds(leadScopeActorFor(context), guard);
+  return coveredPipelineIds(
+    leadScopeActorFor(context),
+    guard,
+    requestedPipelineId
+  );
 }
 
 /** Keeps the pipelines a confined viewer may see; every pipeline for a tenant-wide one. */
@@ -258,6 +263,17 @@ export async function loadLeadList(input: {
     context,
     CRM_LEADS_GUARDS.readLeads
   );
+  // A named pipeline is decided directly (Issue #1820), so the cap on the
+  // covered set never hides it; the whole set above still feeds the pipeline
+  // picker.
+  const listCover =
+    pipelineId === null || pipelineIds === null
+      ? pipelineIds
+      : await screenCoveredPipelineIds(
+          context,
+          CRM_LEADS_GUARDS.readLeads,
+          pipelineId
+        );
   // One awaited query at a time: `tx` is one connection.
   const leads: LeadView[] = [];
   let cursor: { createdAt: string; id: string } | null = null;
@@ -272,7 +288,7 @@ export async function loadLeadList(input: {
       sourceKind,
       includeDeleted: false,
       openOnly: true,
-      pipelineIds,
+      pipelineIds: listCover,
       cursor,
       limit: LOAD_PAGE_SIZE
     });
