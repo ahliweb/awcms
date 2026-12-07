@@ -1645,8 +1645,13 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 426,514 B, so this branch's own raise
  * (+343 B, written against 426,362 B) is stacked on it, giving
  * 426,857 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1723** (every System admin button carries a button class;
+ * `.admin-form` direct-child buttons align to the end and a bare submit still
+ * reads as primary): CI measured the APP surface 503 B over the effective
+ * budget; +643 B (503 B + the usual 140 B margin).
  */
-export const APP_BUDGET_BYTES = 426_857;
+export const APP_BUDGET_BYTES = 427_500;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
