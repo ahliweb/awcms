@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:36dae8878283b4eaf222574829bb90a8945ad655dfaaf840ba2679078b6e62f3 -->
+<!-- i18n-source-hash: sha256:27ccfe434dfaa03f5409b10023b3ff86a32fd616d7a76124818de7cdfb0b3f39 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -504,6 +504,7 @@ Aturan pola (sudah diimplementasikan — ikuti, jangan regresi):
 - **Select kustom**: caret digambar via CSS (`.auth-select::after`, trik border), bukan `data:` URI SVG — tetap CSP-safe; native `<select>` tetap dipakai.
 - **Entrance kartu** `@keyframes auth-card-rise` = `transform`-saja (translateY), BUKAN utility `.fade-in-up` yang dari `opacity:0` (lihat §Motion — hindari flag kontras axe pada teks utama). Sertakan guard reduced-motion lokal.
 - **CSP ketat (single-owner)**: `tokens.css`/`motion.css` + `<style>` scoped semua di-emit sebagai `<link>` eksternal same-origin (`build.inlineStylesheets: "never"`, `astro.config.mjs`); script login = modul yang di-bundle (bukan `is:inline`); satu-satunya `is:inline` `<script src>` adalah loader Cloudflare Turnstile, dan hanya saat `isTurnstileRequired()` (`src/lib/security/turnstile.ts`).
+- **Dokumen XML punya CSP sendiri (Issue #1798).** Respons ber-`Content-Type` `application/xml`, `text/xml` atau `application/*+xml` (sitemap dan feed blog; tidak pernah `image/svg+xml`) membawa `XML_DOCUMENT_CSP` (`default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`) sebagai ganti kebijakan halaman, karena penampil XML bawaan peramban menggambar pohonnya dengan gaya inline dan kebijakan halaman memblokirnya. `'unsafe-inline'` hanya ada pada kebijakan itu; HTML dan JSON tetap memakai kebijakan halaman yang tidak memilikinya. Pilihan dibuat oleh `documentKindForContentType` di `src/lib/security/security-headers.ts`, yang tetap satu-satunya pemilik CSP.
 - **i18n**: string di kelima layar ini masih bahasa Inggris literal. Itu celah nyata yang tersisa, bukan rencana yang menunggu tooling — katalognya sudah ada (§Internationalization) dan `i18n:screens:check` mencakup `/admin/*`, bukan halaman auth publik, jadi tak ada yang mengukurnya. Menerjemahkannya berarti menambahkan kalimat-kalimatnya ke `locales/*.po` lalu membungkusnya; kerjakan sekali jalan per halaman, dan sebaiknya kelimanya sekaligus agar pilihan katanya konsisten.
 
 ### Admin shell (desktop-first, responsive drawer di bawah `--bp-md`)

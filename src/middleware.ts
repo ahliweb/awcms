@@ -31,7 +31,10 @@ import {
   isIdempotencyKeyHeaderAcceptable
 } from "./lib/security/idempotency-key-bound";
 import { requiresAuthenticatedCallerBeforeBody } from "./lib/security/api-body-auth-boundary";
-import { buildSecurityHeaders } from "./lib/security/security-headers";
+import {
+  buildSecurityHeaders,
+  documentKindForContentType
+} from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
 import { isTurnstileRequired } from "./lib/security/turnstile";
 import { isVideoEmbedEnabled } from "./lib/security/video-embed";
@@ -71,6 +74,11 @@ function applyResponseHeaders(
 
   for (const [name, value] of buildSecurityHeaders({
     isProduction: process.env.APP_ENV === "production",
+    // Issue #1798 — an XML document (sitemap, feed) gets the XML policy so the
+    // browser's XML viewer can draw; HTML and JSON keep the page policy.
+    documentKind: documentKindForContentType(
+      response.headers.get("content-type")
+    ),
     // Issue #186 — opens the one Cloudflare Turnstile origin in the CSP ONLY on
     // a full-online deployment that requires Turnstile; false (no extra origin)
     // on every LAN/offline deployment.
