@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_EMAIL } from "../_shared/platform-sidebar-sections";
 
 /**
  * Lifecycle descriptor keys (Issue #468). Exported so
@@ -74,6 +75,8 @@ export const emailModule = defineModule({
     {
       labelKey: "admin.layout.nav_email_templates",
       path: "/admin/email-templates",
+      sectionLabelKey: PLATFORM_SECTION_EMAIL,
+      sectionScope: "shared",
       order: 32,
       requiredPermission: "email.template.read"
     },
@@ -85,6 +88,8 @@ export const emailModule = defineModule({
     {
       labelKey: "admin.layout.nav_email_suppression",
       path: "/admin/email-suppression",
+      sectionLabelKey: PLATFORM_SECTION_EMAIL,
+      sectionScope: "shared",
       order: 33,
       requiredPermission: "email.suppression.read"
     },
@@ -95,6 +100,8 @@ export const emailModule = defineModule({
     {
       labelKey: "admin.layout.nav_email_senders",
       path: "/admin/email-senders",
+      sectionLabelKey: PLATFORM_SECTION_EMAIL,
+      sectionScope: "shared",
       order: 34,
       requiredPermission: "email.senders.read"
     },
@@ -105,12 +112,16 @@ export const emailModule = defineModule({
     {
       labelKey: "admin.layout.nav_email_queue",
       path: "/admin/email-queue",
+      sectionLabelKey: PLATFORM_SECTION_EMAIL,
+      sectionScope: "shared",
       order: 35,
       requiredPermission: "email.message.read"
     },
     {
       labelKey: "admin.layout.nav_email_webhooks",
       path: "/admin/email-webhooks",
+      sectionLabelKey: PLATFORM_SECTION_EMAIL,
+      sectionScope: "shared",
       order: 36,
       requiredPermission: "email.webhook.read"
     }

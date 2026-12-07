@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_PLATFORM } from "../_shared/platform-sidebar-sections";
 
 export const workflowApprovalModule = defineModule({
   key: "workflow",
@@ -228,6 +229,8 @@ export const workflowApprovalModule = defineModule({
     {
       labelKey: "admin.layout.nav_approvals",
       path: "/admin/approvals",
+      sectionLabelKey: PLATFORM_SECTION_PLATFORM,
+      sectionScope: "shared",
       order: 62,
       requiredPermission: "workflow.approval.read"
     }

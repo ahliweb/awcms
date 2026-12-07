@@ -149,8 +149,27 @@ msgctxt "menu-section"
 msgid "General"
 msgstr ""
 
+#. Sidebar section headings of the platform menu (SIDEBAR_SHARED_SECTION_LABELS; "Email" below is shared with the Email link)
+msgid "Tenant & organisation"
+msgstr ""
+
+msgid "Users & access"
+msgstr ""
+
+msgid "Logs & audit"
+msgstr ""
+
+msgid "Data & privacy"
+msgstr ""
+
+msgid "Modules, menus & sync"
+msgstr ""
+
 #. Sidebar links (SIDEBAR_LABELS nav entries)
 msgid "Dashboard"
+msgstr ""
+
+msgid "System dashboard"
 msgstr ""
 
 msgid "Tenants"
@@ -196,6 +215,9 @@ msgid "Data lifecycle"
 msgstr ""
 
 msgid "Subject requests"
+msgstr ""
+
+msgid "Subject requests (platform)"
 msgstr ""
 
 msgid "Region datasets"

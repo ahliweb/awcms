@@ -39,6 +39,15 @@ import type {
   ModuleDescriptor,
   ModuleLifecycleStatus
 } from "../../_shared/module-contract";
+import {
+  PLATFORM_SECTION_ACCESS,
+  PLATFORM_SECTION_AUDIT,
+  PLATFORM_SECTION_DATA,
+  PLATFORM_SECTION_EMAIL,
+  PLATFORM_SECTION_ORDER,
+  PLATFORM_SECTION_PLATFORM,
+  PLATFORM_SECTION_TENANT
+} from "../../_shared/platform-sidebar-sections";
 
 /** Synthetic module key for admin items that belong to no module. */
 export const CORE_MODULE_KEY = "core";
@@ -89,6 +98,13 @@ const DEFAULT_TYPE_INDEX = new Map(
  * whose value can never take effect is the drift this file exists to remove.
  */
 export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
+  // Issue #1781 — the platform ("System") menu. The modules below declare their
+  // entries into the six fixed shared sections (`PLATFORM_SECTION_ORDER`), and
+  // a section gathers entries only inside ONE menu type, so every platform
+  // module is placed in `system`: identity/access, profiles, workflow,
+  // reporting, sync, data lifecycle, domain events and the region datasets
+  // used to sit in `identity`/`operations`, scattering the owner's menu across
+  // three headings.
   // System / platform administration.
   module_management: "system",
   tenant_admin: "system",
@@ -140,12 +156,12 @@ export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
   // ported from — the completeness assertion in
   // `tests/admin-navigation-registry.test.ts` failed on exactly that the first
   // time it ran, which is the assertion earning its place.
-  workflow: "operations",
-  reporting: "operations",
+  workflow: "system",
+  reporting: "system",
   visitor_analytics: "operations",
-  sync_storage: "operations",
-  data_lifecycle: "operations",
-  domain_event_runtime: "operations",
+  sync_storage: "system",
+  data_lifecycle: "system",
+  domain_event_runtime: "system",
   // ADR-0074. Placed even though the module declares NO navigation yet: this
   // map must cover every registered module, and the placement is what stops its
   // first screen from landing silently in `general` — a real section, so the
@@ -202,10 +218,10 @@ export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
   // by ADR-0055). The placement still earns its line: the map must cover every
   // registered module, so the screen lands in `operations` rather than silently
   // in "general".
-  idn_admin_regions: "operations",
+  idn_admin_regions: "system",
   // Identity.
-  identity_access: "identity",
-  profile_identity: "identity"
+  identity_access: "system",
+  profile_identity: "system"
 };
 
 /**
@@ -231,7 +247,7 @@ export const CORE_NAV_ENTRIES: readonly {
   labelKey: string;
   order: number;
 }[] = [
-  { path: "/admin", labelKey: "admin.layout.nav_dashboard", order: 0 },
+  { path: "/admin", labelKey: "admin.layout.nav_system_dashboard", order: 0 },
   // ADR-0096. The comment above named `/admin/profile` as one of the pages this
   // base "does not have … they arrive if and when their pages do". This is that
   // arrival, under the name the screen actually uses.
@@ -273,7 +289,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "admin.menu_type.operations": "Operations",
   "admin.menu_type.identity": "Identity",
   "admin.menu_type.general": "General",
-  "admin.layout.nav_dashboard": "Dashboard",
+  "admin.layout.nav_system_dashboard": "System dashboard",
   "admin.layout.nav_account": "My account",
   "admin.layout.nav_tenants": "Tenants",
   "admin.layout.nav_offices": "Offices",
@@ -290,7 +306,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "admin.layout.nav_comments": "Moderation queue",
   "admin.layout.nav_visitor_analytics": "Visitor analytics",
   "admin.layout.nav_data_lifecycle": "Data lifecycle",
-  "admin.layout.nav_subject_requests": "Subject requests",
+  "admin.layout.nav_subject_requests_platform": "Subject requests (platform)",
   "admin.layout.nav_idn_regions": "Region datasets",
   "admin.layout.nav_blog": "Blog posts",
   "admin.layout.nav_blog_pages": "Blog pages",
@@ -399,7 +415,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
  * sidebar should never fail to render because a glyph was not chosen.
  */
 export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
-  "admin.layout.nav_dashboard": "dashboard",
+  "admin.layout.nav_system_dashboard": "dashboard",
   "admin.layout.nav_account": "user",
   // System / platform.
   "admin.layout.nav_tenants": "building",
@@ -448,7 +464,7 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   // Operations.
   "admin.layout.nav_visitor_analytics": "chart",
   "admin.layout.nav_data_lifecycle": "database",
-  "admin.layout.nav_subject_requests": "shield",
+  "admin.layout.nav_subject_requests_platform": "shield",
   "admin.layout.nav_idn_regions": "map",
   "admin.layout.nav_reporting": "chart",
   "admin.layout.nav_approvals": "check",
@@ -511,11 +527,46 @@ export const SIDEBAR_SECTION_LABELS: Readonly<Record<string, string>> = {};
 
 /**
  * Headings of sections that gather entries of SEVERAL modules
- * (`sectionScope: "shared"`). Empty until the platform menu declares them
- * (Issue #1781).
+ * (`sectionScope: "shared"`): the six fixed sections of the platform ("System")
+ * menu (Issue #1781). The keys are `_shared/platform-sidebar-sections.ts`; the
+ * values are msgids, declared in `locales/*.po` and read by
+ * `tests/i18n-sidebar-labels.test.ts`. The Indonesian text lives in the
+ * catalogue, so these English headings can be reworded only together with it.
  */
-export const SIDEBAR_SHARED_SECTION_LABELS: Readonly<Record<string, string>> =
-  {};
+export const SIDEBAR_SHARED_SECTION_LABELS: Readonly<Record<string, string>> = {
+  [PLATFORM_SECTION_TENANT]: "Tenant & organisation",
+  [PLATFORM_SECTION_ACCESS]: "Users & access",
+  [PLATFORM_SECTION_AUDIT]: "Logs & audit",
+  [PLATFORM_SECTION_DATA]: "Data & privacy",
+  [PLATFORM_SECTION_PLATFORM]: "Modules, menus & sync",
+  [PLATFORM_SECTION_EMAIL]: "Email"
+};
+
+/**
+ * Where a platform section sits among the groups of its menu type. The core
+ * group (System dashboard, My account) ranks 0 and the six sections come
+ * straight after it, in `PLATFORM_SECTION_ORDER`, ahead of any module block that
+ * keeps its own rank. Fixed on purpose: an entry's `order` is meaningful inside
+ * its own module, and letting twelve modules' numbers decide where the Email
+ * section lands would make the six sections reshuffle whenever one module added
+ * an entry.
+ */
+const SHARED_SECTION_RANK_BASE = 0.5;
+const SHARED_SECTION_RANK_STEP = 0.01;
+
+function sharedSectionRank(
+  entry: SidebarDefaultEntry | undefined
+): number | undefined {
+  if (entry?.sectionScope !== "shared" || !entry.sectionLabelKey) {
+    return undefined;
+  }
+
+  const index = PLATFORM_SECTION_ORDER.indexOf(entry.sectionLabelKey);
+
+  return index < 0
+    ? undefined
+    : SHARED_SECTION_RANK_BASE + index * SHARED_SECTION_RANK_STEP;
+}
 
 /**
  * Display text of a section key. Central tables win, then the descriptor's own
@@ -786,7 +837,7 @@ export function composeSidebarSections(
       ranked.push({
         // The group's own position is its earliest entry — already at index 0
         // after the sort above.
-        rank: first?.order ?? 0,
+        rank: sharedSectionRank(first) ?? first?.order ?? 0,
         groupKey,
         group: {
           moduleKey,

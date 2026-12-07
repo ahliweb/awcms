@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_PLATFORM } from "../_shared/platform-sidebar-sections";
 
 /**
  * Lifecycle descriptor key (Issue #468). Exported so
@@ -61,6 +62,8 @@ export const syncStorageModule = defineModule({
     {
       labelKey: "admin.layout.nav_sync",
       path: "/admin/sync",
+      sectionLabelKey: PLATFORM_SECTION_PLATFORM,
+      sectionScope: "shared",
       order: 64,
       requiredPermission: "sync_storage.node_management.read"
     }

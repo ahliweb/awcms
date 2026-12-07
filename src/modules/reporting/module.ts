@@ -10,6 +10,7 @@ import {
   MODULE_ACTIVITY_SUMMARY_PROJECTION_KEY
 } from "./domain/projection-keys";
 import { REPORTING_PROJECTION_PERMISSIONS } from "./domain/projection-permissions";
+import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
  * Freshness policy shared by the two `cursor_table`-strategy projections
@@ -70,6 +71,8 @@ export const reportingModule = defineModule({
     {
       labelKey: "admin.layout.nav_reporting",
       path: "/admin/reporting",
+      sectionLabelKey: PLATFORM_SECTION_AUDIT,
+      sectionScope: "shared",
       order: 76,
       requiredPermission: "reporting.projections.read"
     }

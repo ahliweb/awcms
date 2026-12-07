@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
 
 /**
  * `tenant_domain` — tenant hostname/subdomain -> tenant mapping for host-based
@@ -115,6 +116,8 @@ export const tenantDomainModule = defineModule({
     {
       labelKey: "admin.layout.nav_tenant_domains",
       path: "/admin/tenant/domains",
+      sectionLabelKey: PLATFORM_SECTION_TENANT,
+      sectionScope: "shared",
       order: 60,
       requiredPermission: "tenant_domain.domains.read"
     }
