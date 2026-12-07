@@ -651,6 +651,47 @@ export function findSubjectRegistryProblems(
       }
     }
 
+    // Issue #1845 (contract 4.23.0): the EXPORT honours `kind` as well. A row
+    // matching only through `actor` columns is returned as metadata, never
+    // whole, so an exportable descriptor must say which of its columns are the
+    // person's and which merely stamp them. (The executor also treats an
+    // unclassified column as `actor`, so this gate is what keeps a forgotten
+    // classification from silently shrinking a person's own data.) A `via`
+    // descriptor reaches the person through its parent and has no column of
+    // its own to classify.
+    if (descriptor.exportable && !descriptor.subjectVia) {
+      const unclassified = descriptor.subjectColumns.filter(
+        (column) => column.kind === undefined
+      );
+
+      if (unclassified.length > 0) {
+        report(
+          `\`${key}\` \`exportable: true\` tetapi kolom ` +
+            `${unclassified.map((column) => `\`${column.column}\``).join(", ")} tidak ` +
+            'diklasifikasikan. Beri `kind: "subject"` (baris ITU tentang subjek atau catatan ' +
+            'perbuatannya sendiri) atau `kind: "actor"` (hanya stempel: baris milik orang lain, ' +
+            "diekspor sebagai metadata saja, Issue #1845)."
+        );
+      }
+    }
+
+    for (const extra of descriptor.actorRowColumns ?? []) {
+      if (!columns.has(extra)) {
+        report(
+          `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang tidak ada di ` +
+            `\`${descriptor.tableName}\`. Kolom yang salah nama tidak membuka apa pun, ` +
+            "dan tampak persis seperti daftar yang bekerja."
+        );
+      }
+
+      if ((descriptor.redactedColumns ?? []).includes(extra)) {
+        report(
+          `\`${key}\` menamai \`${extra}\` di \`actorRowColumns\` DAN \`redactedColumns\`. ` +
+            "Kolom yang diredaksi tidak boleh diekspor untuk baris mana pun."
+        );
+      }
+    }
+
     // The three-way `tenantColumn` contract, each branch proved against `sql/`
     // rather than taken on trust — see `SubjectDataDescriptor.tenantColumn`.
     if (descriptor.tenantColumn === null) {

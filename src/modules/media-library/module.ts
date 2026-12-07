@@ -209,8 +209,12 @@ export const mediaLibraryModule = defineModule({
       tableName: "awcms_news_media_objects",
       ownerModuleKey: "media_library",
       subjectColumns: [
-        { column: "created_by_tenant_user_id", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" }
+        {
+          column: "created_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // The BYTES are not erased with the uploader, and the descriptor should

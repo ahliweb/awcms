@@ -692,9 +692,17 @@ export const hrWorkforceModule = defineModule({
       // name the HR user who entered the header; matching on them put every
       // employment an HR user had created for somebody else into THEIR export.
       subjectColumns: [
-        { column: "profile_id", references: "profile" },
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "last_tenant_user_id", references: "tenant_user" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "last_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "retain_under_obligation",

@@ -132,6 +132,7 @@ export const profileIdentityModule = defineModule({
       // `awcms_identities` makes the login address unresolvable and leaves
       // every one of them standing.
       erasure: "anonymize",
+      actorRowColumns: ["profile_type"],
       rationale:
         "The person themselves: the name they are known by, the legal name behind it, and the verification and risk assessments this tenant made ABOUT them. An assessment somebody else recorded about a person is exactly what a subject-access request is for, and there is no other table it can be read from.",
       // The comment above described the defect and the fix was missing:

@@ -194,7 +194,17 @@ export type SubjectTableExport = {
   ownerModuleKey: string;
   /** Columns held back — carried so the report can SAY what it withheld. */
   redactedColumns: readonly string[];
+  /** Rows that ARE the person's (matched through a `subject` column), every non-redacted column. */
   rows: readonly Record<string, unknown>[];
+  /**
+   * Rows that only NAME the person as an actor (`created_by`, `invited_by`,
+   * `reviewed_by`...) and are somebody else's (Issue #1845, contract 4.23.0):
+   * METADATA only. The id, the matched stamp, the timestamps and the
+   * descriptor's `actorRowColumns`; never a name, an address or free text of the
+   * other party. A row that also matches through a `subject` column is in
+   * `rows`, once, and not here.
+   */
+  actorStampedRows: readonly Record<string, unknown>[];
   /**
    * Finding C5 — this table filled the row cap, so the export is INCOMPLETE for
    * it.
@@ -245,19 +255,134 @@ function matchClauses(
 ): { sql: string; values: string[] } {
   const values: string[] = [];
   const clauses = matches.map((match) => {
-    const column = quoted(match.column);
     const placeholder = `$${firstParameterIndex + values.length}`;
     values.push(match.value);
 
-    return match.match === "jsonb_array_contains"
-      ? // The one table that keeps a LIST of ids
-        // (`awcms_tenant_auth_policies.break_glass_identity_ids`). `to_jsonb`
-        // on a bound text value, so the id is still a parameter.
-        `${column} @> to_jsonb(${placeholder}::text)`
-      : `${column} = ${placeholder}::uuid`;
+    return matchClause(match, placeholder, false);
   });
 
   return { sql: `(${clauses.join(" OR ")})`, values };
+}
+
+/**
+ * One column's match, or its NEGATION. The negation is NULL-safe on purpose:
+ * `col <> $1` is NULL (not true) for a row whose column is NULL, so the
+ * actor-only read of an invitation nobody has accepted yet
+ * (`accepted_tenant_user_id IS NULL`) would silently drop exactly the row it
+ * exists to report.
+ */
+function matchClause(
+  match: SubjectPlanMatch,
+  placeholder: string,
+  negate: boolean
+): string {
+  const column = quoted(match.column);
+
+  if (match.match === "jsonb_array_contains") {
+    // The one table that keeps a LIST of ids
+    // (`awcms_tenant_auth_policies.break_glass_identity_ids`). `to_jsonb`
+    // on a bound text value, so the id is still a parameter.
+    const contains = `${column} @> to_jsonb(${placeholder}::text)`;
+
+    return negate ? `NOT COALESCE(${contains}, false)` : contains;
+  }
+
+  return negate
+    ? `${column} IS DISTINCT FROM ${placeholder}::uuid`
+    : `${column} = ${placeholder}::uuid`;
+}
+
+const TIMESTAMP_TYPES = new Set([
+  "timestamp with time zone",
+  "timestamp without time zone",
+  "date"
+]);
+
+/**
+ * The columns an actor-only row may carry (Issue #1845): an ALLOW-list built
+ * from `id`, the descriptor's `actorRowColumns`, the table's timestamp columns
+ * and the matched actor stamps (selected separately, see `readActorStampedRows`,
+ * so a stamp holding SOMEBODY ELSE's id never rides along). Minus anything the
+ * descriptor redacts.
+ */
+function actorRowColumnNames(
+  entry: SubjectPlanEntry,
+  columns: readonly ColumnType[]
+): string[] {
+  const redacted = new Set(entry.redactedColumns);
+  const stamped = new Set(entry.actorMatches.map((match) => match.column));
+  const extra = new Set(entry.actorRowColumns);
+
+  return columns
+    .filter(
+      (column) =>
+        !redacted.has(column.column) &&
+        !stamped.has(column.column) &&
+        (column.column === "id" ||
+          extra.has(column.column) ||
+          TIMESTAMP_TYPES.has(column.dataType))
+    )
+    .map((column) => column.column);
+}
+
+/**
+ * Rows of ONE non-`via` entry that name the person ONLY through an actor
+ * column: `<tenant> AND (any actor match) AND NOT (any subject match)`. Rows
+ * with a subject match are the subject's and are read by the full-row query.
+ *
+ * Each matched stamp is selected as `CASE WHEN col = $subject THEN col END`, so
+ * a row stamped by two people (`invited_by` = the subject, `revoked_by` = a
+ * colleague) discloses the subject's own id and nothing about the colleague.
+ */
+async function readActorStampedRows(
+  tx: Bun.SQL,
+  tenantId: string,
+  entry: SubjectPlanEntry,
+  columns: readonly ColumnType[],
+  limit: number,
+  ids?: readonly string[]
+): Promise<Record<string, unknown>[]> {
+  if (entry.via || entry.actorMatches.length === 0) return [];
+
+  const values: unknown[] = [tenantId];
+  const next = (value: unknown): string => {
+    values.push(value);
+
+    return `$${values.length}`;
+  };
+
+  const actorClause = entry.actorMatches
+    .map((match) => matchClause(match, next(match.value), false))
+    .join(" OR ");
+  const notSubject = entry.erasureMatches.map((match) =>
+    matchClause(match, next(match.value), true)
+  );
+  const redacted = new Set(entry.redactedColumns);
+  const selected = [
+    ...actorRowColumnNames(entry, columns).map(quoted),
+    // Only the equality stamps: a jsonb LIST of ids would carry other people.
+    ...entry.actorMatches
+      .filter(
+        (match) =>
+          match.match !== "jsonb_array_contains" && !redacted.has(match.column)
+      )
+      .map(
+        (match) =>
+          `CASE WHEN ${quoted(match.column)} = ${next(match.value)}::uuid ` +
+          `THEN ${quoted(match.column)} END AS ${quoted(match.column)}`
+      )
+  ];
+  const idClause = ids
+    ? ` AND "id" = ANY(${next(`{${ids.join(",")}}`)}::uuid[])`
+    : "";
+
+  return (await tx.unsafe(
+    `SELECT ${selected.join(", ")} FROM ${quoted(entry.tableName)} ` +
+      `WHERE ${quoted(entry.tenantColumn)} = $1::uuid AND (${actorClause})` +
+      `${notSubject.map((clause) => ` AND ${clause}`).join("")}${idClause} ` +
+      `LIMIT ${next(limit)}`,
+    values
+  )) as Record<string, unknown>[];
 }
 
 /**
@@ -272,8 +397,7 @@ function matchClauses(
  */
 function subjectPredicate(
   entry: SubjectPlanEntry,
-  firstParameterIndex: number,
-  columns: "all" | "subject" = "all"
+  firstParameterIndex: number
 ): { sql: string; values: string[] } {
   if (entry.via) {
     if (entry.via.parentMatches.length === 0) {
@@ -292,23 +416,21 @@ function subjectPredicate(
     };
   }
 
-  // An erasure writes only the rows that ARE the person's (Issue #1834): a row
-  // that merely carries the person's id as an actor stamp belongs to somebody
-  // else (a supplier they once edited, an invitation they sent). An entry with
-  // no subject column cannot be erased at all; that is a registry error
-  // (`subject-data:registry:check`), and here it fails closed instead of
-  // writing nothing and reporting success.
-  if (columns === "subject") {
-    if (entry.erasureMatches.length === 0) {
-      throw new Error(
-        `Subject-data entry ${entry.key} erases but names no subject-kind column; refusing to erase through actor stamps.`
-      );
-    }
-
-    return matchClauses(entry.erasureMatches, firstParameterIndex);
+  // An erasure writes, and an export returns WHOLE, only the rows that ARE the
+  // person's (Issues #1834, #1845): a row that merely carries the person's id as
+  // an actor stamp belongs to somebody else (a supplier they once edited, an
+  // invitation they sent). There is deliberately no mode that matches through
+  // the actor stamps: the export reads those rows separately, as metadata
+  // (`readActorStampedRows`). An entry with no subject column cannot be erased
+  // at all; that is a registry error (`subject-data:registry:check`), and here
+  // it fails closed instead of writing nothing and reporting success.
+  if (entry.erasureMatches.length === 0) {
+    throw new Error(
+      `Subject-data entry ${entry.key} reads or writes whole rows but names no subject-kind column; refusing to match through actor stamps.`
+    );
   }
 
-  return matchClauses(entry.matches, firstParameterIndex);
+  return matchClauses(entry.erasureMatches, firstParameterIndex);
 }
 
 /**
@@ -334,7 +456,8 @@ export async function readSubjectExport(
     const table = quoted(entry.tableName);
     const tenantColumn = quoted(entry.tenantColumn);
     const redacted = new Set(entry.redactedColumns);
-    const selected = (columnTypes.get(entry.tableName) ?? [])
+    const tableColumns = columnTypes.get(entry.tableName) ?? [];
+    const selected = tableColumns
       .map((column) => column.column)
       .filter((column) => !redacted.has(column))
       .map(quoted);
@@ -348,6 +471,7 @@ export async function readSubjectExport(
         ownerModuleKey: entry.ownerModuleKey,
         redactedColumns: entry.redactedColumns,
         rows: [],
+        actorStampedRows: [],
         // Nothing was read, so nothing was cut short. `false` here is a fact,
         // not a default.
         truncated: false
@@ -355,26 +479,51 @@ export async function readSubjectExport(
       continue;
     }
 
-    const predicate = subjectPredicate(entry, 2);
-    // `rowLimit + 1` is what makes `truncated` truthful rather than a guess:
-    // reading exactly the limit cannot distinguish "there were exactly N" from
-    // "there were more". One extra row answers it, and is discarded.
-    const limitPlaceholder = `$${2 + predicate.values.length}`;
-    const rows = (await tx.unsafe(
-      `SELECT ${selected.join(", ")} FROM ${table} ` +
-        `WHERE ${tenantColumn} = $1::uuid AND ${predicate.sql} ` +
-        `LIMIT ${limitPlaceholder}`,
-      [tenantId, ...predicate.values, rowLimit + 1]
-    )) as Record<string, unknown>[];
+    // WHOLE rows: only those that ARE the person's. A `via` entry reaches the
+    // person through its parent's subject columns, so it always has a predicate.
+    let rows: Record<string, unknown>[] = [];
 
-    const truncated = rows.length > rowLimit;
+    if (entry.via || entry.erasureMatches.length > 0) {
+      const predicate = subjectPredicate(entry, 2);
+      // `rowLimit + 1` is what makes `truncated` truthful rather than a guess:
+      // reading exactly the limit cannot distinguish "there were exactly N" from
+      // "there were more". One extra row answers it, and is discarded.
+      const limitPlaceholder = `$${2 + predicate.values.length}`;
+      rows = (await tx.unsafe(
+        `SELECT ${selected.join(", ")} FROM ${table} ` +
+          `WHERE ${tenantColumn} = $1::uuid AND ${predicate.sql} ` +
+          `LIMIT ${limitPlaceholder}`,
+        [tenantId, ...predicate.values, rowLimit + 1]
+      )) as Record<string, unknown>[];
+    }
+
+    let truncated = rows.length > rowLimit;
+    if (truncated) rows = rows.slice(0, rowLimit);
+
+    // The rows that only STAMP the person, as metadata (Issue #1845). They share
+    // the one row budget: whatever the whole rows left over, plus one to tell
+    // "exactly full" from "cut short".
+    const budget = rowLimit - rows.length;
+    let actorStampedRows = await readActorStampedRows(
+      tx,
+      tenantId,
+      entry,
+      tableColumns,
+      budget + 1
+    );
+
+    if (actorStampedRows.length > budget) {
+      truncated = true;
+      actorStampedRows = actorStampedRows.slice(0, budget);
+    }
 
     results.push({
       key: entry.key,
       tableName: entry.tableName,
       ownerModuleKey: entry.ownerModuleKey,
       redactedColumns: entry.redactedColumns,
-      rows: truncated ? rows.slice(0, rowLimit) : rows,
+      rows,
+      actorStampedRows,
       truncated
     });
   }
@@ -397,33 +546,56 @@ export async function readSubjectRowsByIds(
   entry: SubjectPlanEntry,
   columnTypes: ReadonlyMap<string, ColumnType[]>,
   ids: readonly string[]
-): Promise<Record<string, unknown>[]> {
+): Promise<{
+  rows: Record<string, unknown>[];
+  actorStampedRows: Record<string, unknown>[];
+}> {
   // Bound as one Postgres array literal. Ids come from a stored body, so each
   // is checked to be a UUID before it is placed in the literal.
   const safeIds = ids.filter((id) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
   );
 
-  if (safeIds.length === 0) return [];
+  if (safeIds.length === 0) return { rows: [], actorStampedRows: [] };
 
+  const tableColumns = columnTypes.get(entry.tableName) ?? [];
   const redacted = new Set(entry.redactedColumns);
-  const selected = (columnTypes.get(entry.tableName) ?? [])
+  const selected = tableColumns
     .map((column) => column.column)
     .filter((column) => !redacted.has(column))
     .map(quoted);
 
-  if (selected.length === 0) return [];
+  if (selected.length === 0) return { rows: [], actorStampedRows: [] };
 
-  const predicate = subjectPredicate(entry, 2);
-  const idsPlaceholder = `$${2 + predicate.values.length}`;
+  // An id in a stored body is a request to read ONE row, and the row's class is
+  // decided here, again, from the database: a row the person only stamped comes
+  // back as metadata whatever the stored body says it was (Issue #1845).
+  let rows: Record<string, unknown>[] = [];
 
-  return (await tx.unsafe(
-    `SELECT ${selected.join(", ")} FROM ${quoted(entry.tableName)} ` +
-      `WHERE ${quoted(entry.tenantColumn)} = $1::uuid ` +
-      `AND "id" = ANY(${idsPlaceholder}::uuid[]) ` +
-      `AND ${predicate.sql}`,
-    [tenantId, ...predicate.values, `{${safeIds.join(",")}}`]
-  )) as Record<string, unknown>[];
+  if (entry.via || entry.erasureMatches.length > 0) {
+    const predicate = subjectPredicate(entry, 2);
+    const idsPlaceholder = `$${2 + predicate.values.length}`;
+
+    rows = (await tx.unsafe(
+      `SELECT ${selected.join(", ")} FROM ${quoted(entry.tableName)} ` +
+        `WHERE ${quoted(entry.tenantColumn)} = $1::uuid ` +
+        `AND "id" = ANY(${idsPlaceholder}::uuid[]) ` +
+        `AND ${predicate.sql}`,
+      [tenantId, ...predicate.values, `{${safeIds.join(",")}}`]
+    )) as Record<string, unknown>[];
+  }
+
+  return {
+    rows,
+    actorStampedRows: await readActorStampedRows(
+      tx,
+      tenantId,
+      entry,
+      tableColumns,
+      safeIds.length,
+      safeIds
+    )
+  };
 }
 
 export type SubjectErasureOutcome = {
@@ -474,7 +646,7 @@ export async function runSubjectErasure(
 
     const table = quoted(entry.tableName);
     const tenantColumn = quoted(entry.tenantColumn);
-    const predicate = subjectPredicate(entry, 2, "subject");
+    const predicate = subjectPredicate(entry, 2);
     let rowsAffected = 0;
 
     if (entry.erasure === "hard_delete") {

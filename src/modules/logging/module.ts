@@ -74,7 +74,11 @@ export const loggingModule = defineModule({
       tableName: "awcms_audit_events",
       ownerModuleKey: "logging",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       // The row ADR-0094 Decision 2 was written about. Deleting these would
@@ -98,7 +102,11 @@ export const loggingModule = defineModule({
       tableName: "awcms_sensitive_read_windows",
       ownerModuleKey: "logging",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       // A stamp, like the audit trail it supports: anonymising the identity

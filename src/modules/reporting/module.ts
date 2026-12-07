@@ -136,7 +136,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_export_runs",
       tableName: "awcms_reporting_export_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -147,7 +149,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_rebuild_runs",
       tableName: "awcms_reporting_rebuild_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -157,7 +161,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_reconciliation_runs",
       tableName: "awcms_reporting_reconciliation_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:

@@ -507,11 +507,11 @@ export const procurementModule = defineModule({
       tableName: "awcms_procurement_suppliers",
       ownerModuleKey: PROCUREMENT_MODULE_KEY,
       subjectColumns: [
-        { column: "profile_id", references: "profile" },
-        { column: "created_by", references: "tenant_user" },
-        { column: "updated_by", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "created_by", references: "tenant_user", kind: "actor" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "retain_under_obligation",

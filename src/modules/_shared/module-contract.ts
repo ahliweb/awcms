@@ -1540,8 +1540,24 @@ export type SubjectDataColumn = {
    * token. `subject-data:registry:check` therefore requires every column of a
    * descriptor that WRITES (`anonymize`, `hard_delete`,
    * `status_transition_then_purge`) to be classified, and at least one to be a
-   * subject. Optional on descriptors that never write (the export reads every
-   * column regardless).
+   * subject.
+   *
+   * ## The export honours it too (`4.23.0`, Issue #1845)
+   *
+   * A row that matches ONLY through `actor` columns is somebody else's row
+   * (the invitation the person sent carries the invitee's name and address; the
+   * supplier profile they created carries the supplier's). The export returns
+   * it as METADATA in `actorStampedRows`, never in `rows`: its `id`, the matched
+   * stamp, its timestamps and whatever the descriptor lists in
+   * `actorRowColumns`. A row matching through a `subject` column keeps every
+   * column it always had. So `subject-data:registry:check` now requires every
+   * column of an EXPORTABLE descriptor to be classified as well, and the
+   * executor treats an unclassified column as `actor` (fail-closed: a column
+   * nobody classified discloses metadata, never the whole row).
+   *
+   * Classify by the question "is this row ABOUT the person, or a record of
+   * their own conduct?" (`subject`) versus "did they merely administer
+   * somebody else's row?" (`actor`).
    */
   kind?: "subject" | "actor";
 };
@@ -1680,6 +1696,19 @@ export type SubjectDataDescriptor = {
   rationale: string;
   /** Columns a portability export must NEVER carry — hashes, tokens, secrets — even though the row is the subject's own. */
   redactedColumns?: readonly string[];
+  /**
+   * Extra columns an export may return for a row that matches ONLY through
+   * `actor` columns (`4.23.0`, Issue #1845). Optional; omitted means the
+   * default metadata set: `id`, the matched actor stamp(s), and the table's
+   * timestamp columns.
+   *
+   * An ALLOW-list, on purpose: the leak this closes was a block-list that
+   * named only the token hash. List a column only when it is a kind or a
+   * category that says nothing about a third party (`profile_type`, `status`),
+   * never a name, address, free text or amount. Columns also named in
+   * `redactedColumns` are still withheld.
+   */
+  actorRowColumns?: readonly string[];
   /**
    * Columns an `anonymize` erasure OVERWRITES.
    *
@@ -1866,6 +1895,15 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.23.0` (Issue #1845) — added the optional
+ * `SubjectDataDescriptor.actorRowColumns` and gave `SubjectDataColumn.kind` an
+ * EXPORT meaning: a row that matches only through `actor` columns is returned as
+ * metadata in `actorStampedRows`, never whole. MINOR: the field is additive, but
+ * the export CHANGES for any descriptor that classified a column `actor`, and
+ * `subject-data:registry:check` now requires every column of an exportable
+ * descriptor to be classified (the whole registry was classified in the same
+ * change).
+ *
  * `4.22.0` (Issue #1834) — added the optional `SubjectDataColumn.kind`
  * (`"subject" | "actor"`). MINOR: purely additive at the type level; omitting it
  * on a descriptor that never writes means what it always meant (the export reads
@@ -1978,7 +2016,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.22.0";
+export const MODULE_CONTRACT_VERSION = "4.23.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

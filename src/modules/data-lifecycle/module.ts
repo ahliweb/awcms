@@ -171,9 +171,9 @@ export const dataLifecycleModule = defineModule({
       tableName: "awcms_data_lifecycle_legal_holds",
       ownerModuleKey: "data_lifecycle",
       subjectColumns: [
-        { column: "requested_by", references: "tenant_user" },
-        { column: "approved_by", references: "tenant_user" },
-        { column: "released_by", references: "tenant_user" }
+        { column: "requested_by", references: "tenant_user", kind: "actor" },
+        { column: "approved_by", references: "tenant_user", kind: "actor" },
+        { column: "released_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // NOT `severed_with_subject_row`, and the difference is deliberate: this
@@ -214,9 +214,13 @@ export const dataLifecycleModule = defineModule({
       // of the table: it records what was done ABOUT a person, BY a person,
       // and decided BY somebody else again.
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" },
-        { column: "requested_by", references: "tenant_user" },
-        { column: "decided_by", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "requested_by", references: "tenant_user", kind: "actor" },
+        { column: "decided_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // The one answer that would be self-defeating any other way: this table

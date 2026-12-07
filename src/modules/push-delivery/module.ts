@@ -257,7 +257,9 @@ export const pushDeliveryModule = defineModule({
       // and, for the recipient, only through the subscription that owns it.
       // Stated rather than papered over: a descriptor claiming a recipient
       // column here would name one that does not exist.
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "actor" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:

@@ -442,6 +442,9 @@ describe("the contract version records the addition", () => {
     // 4.21.0 (Issue #1782) adds `ModuleDescriptor.topbarIndicators`; likewise nothing here.
     // 4.22.0 (Issue #1834) adds `SubjectDataColumn.kind`: the registry gate now
     // requires a descriptor that writes to classify its columns.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.22.0");
+    // 4.23.0 (Issue #1845) adds `SubjectDataDescriptor.actorRowColumns` and gives
+    // `kind` an EXPORT meaning: an actor-only row is exported as metadata, and the
+    // registry gate requires an exportable descriptor to classify its columns.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.23.0");
   });
 });

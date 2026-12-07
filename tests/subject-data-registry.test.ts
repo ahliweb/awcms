@@ -156,7 +156,11 @@ describe("the defects that fail SILENTLY at runtime", () => {
             {
               ...VALID,
               subjectColumns: [
-                { column: "created_by", references: "tenant_user" }
+                {
+                  column: "created_by",
+                  references: "tenant_user",
+                  kind: "subject"
+                }
               ]
             }
           ]
@@ -719,15 +723,70 @@ describe("a descriptor that WRITES must classify its columns (Issue #1834, contr
       ])
     ).toEqual([]);
 
+    // Since 4.23.0 a descriptor that does not write is held to it only when it
+    // is EXPORTED (below).
     expect(
       run([
         {
           ...VALID,
+          exportable: false,
           subjectColumns: [
             { column: "tenant_user_id", references: "tenant_user" }
           ]
         }
       ])
     ).toEqual([]);
+  });
+});
+
+describe("an EXPORTABLE descriptor must classify its columns too (Issue #1845, contract 4.23.0)", () => {
+  // An actor-only row is exported as metadata, so an unclassified column is a
+  // decision nobody made: the executor reads it as `actor` (fail-closed) and
+  // this gate keeps that from shrinking a person's own data unnoticed.
+  test("an exportable descriptor with an UNCLASSIFIED column is refused", () => {
+    const problems = run([
+      {
+        ...VALID,
+        subjectColumns: [
+          { column: "tenant_user_id", references: "tenant_user" }
+        ]
+      }
+    ]);
+
+    expect(problems.join(" ")).toContain("`exportable: true`");
+    expect(problems.join(" ")).toContain("tidak diklasifikasikan");
+  });
+
+  test("a non-exportable, non-writing descriptor is not held to it", () => {
+    expect(
+      run([
+        {
+          ...VALID,
+          exportable: false,
+          subjectColumns: [
+            { column: "tenant_user_id", references: "tenant_user" }
+          ]
+        }
+      ])
+    ).toEqual([]);
+  });
+
+  test("an `actorRowColumns` entry the table does not have is refused", () => {
+    const problems = run([{ ...VALID, actorRowColumns: ["no_such_column"] }]);
+
+    expect(problems.join(" ")).toContain("`no_such_column`");
+  });
+
+  test("an `actorRowColumns` entry that is also redacted is refused", () => {
+    const problems = run([
+      {
+        ...VALID,
+        redactedColumns: ["tenant_user_id"],
+        actorRowColumns: ["tenant_user_id"]
+      }
+    ]);
+
+    expect(problems.join(" ")).toContain("actorRowColumns");
+    expect(problems.join(" ")).toContain("redactedColumns");
   });
 });
