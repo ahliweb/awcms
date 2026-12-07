@@ -109,11 +109,13 @@ export const omnichannelInboxModule = defineModule({
   // Moved here from `APP_BUDGET_BYTES` (Issue #1461): 735 B for the list
   // screen's live work-counts script (#1164) + 1,261 B for the eligible-assignee
   // picker on the conversation screen (#1486). The effective APP budget is
-  // unchanged by the move.
+  // unchanged by the move. Issue #1668 (2026-12-07): the conversation screen's
+  // internal-note code picker measured 82 B over in CI, so +222 B (82 B + the
+  // usual 140 B margin).
   clientAssetAllowance: {
-    appBytes: 1_996,
+    appBytes: 2_218,
     reason:
-      "Inbox list live work-counts script and the conversation screen's eligible-assignee picker (#1164, #1486)."
+      "Inbox list live work-counts script, the conversation screen's eligible-assignee picker and its internal-note code picker (#1164, #1486, #1668)."
   },
   registerAfter: "crm_follow_up",
   description:
