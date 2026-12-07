@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 332   |
+| Migrations                          | 334   |
 | `awcms_*` tables                    | 287   |
 | Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1053  |
-| Route files                         | 729   |
+| Test files                          | 1056  |
+| Route files                         | 730   |
 | ADR                                 | 366   |
 
 ### Modules
@@ -397,6 +397,8 @@
 | 330 | `sql/600_awcms_inbox_notes.sql`                                        |
 | 331 | `sql/601_awcms_inbox_notes_permissions.sql`                            |
 | 332 | `sql/610_awcms_visitor_sessions_retention.sql`                         |
+| 333 | `sql/660_awcms_channel_accounts_publish_authorization.sql`             |
+| 334 | `sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql`  |
 
 ### Tables & Row-Level Security
 
@@ -694,16 +696,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 764        |
+| `(root)`      | 765        |
 | `e2e`         | 34         |
-| `integration` | 253        |
+| `integration` | 255        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 589   |
+| `/api/v1/**`    | 590   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 

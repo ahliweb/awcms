@@ -9944,7 +9944,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID` or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant)."
+          description: "The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant)."
           content:
             application/json:
               schema:
@@ -10606,7 +10606,7 @@ paths:
         - Channel Accounts
       summary: Write or replace the account's credential (WRITE-ONLY).
       description: |-
-        Stores an API token, device key or bot token as envelope-encrypted ciphertext (AES-256-GCM, the shared field-encryption helper, associated data binding purpose, tenant and secret). There is no GET and no "show token": the response is `{ replaced, cipherVersion }`, never the value and never the reference, and neither the audit row, the stored idempotency response nor any log carries the value. An OAuth account has no credential of its own (`409 CREDENTIAL_NOT_APPLICABLE`); a `revoked` or `disabled` account is not re-armed by writing one (`409 ACCOUNT_STATE_INVALID`). For an account of an UNOFFICIAL provider (StarSender) that is `connected` or `degraded`, writing a credential moves it back to `pending` with `statusReason` `CREDENTIAL_REPLACED` in the same transaction (the audit row says `accountDemoted: true`): its `connected` state was an operator's attestation about the previous key, and it must be attested again (`attest-device`).
+        Stores an API token, device key or bot token as envelope-encrypted ciphertext (AES-256-GCM, the shared field-encryption helper, associated data binding purpose, tenant and secret). There is no GET and no "show token": the response is `{ replaced, cipherVersion }`, never the value and never the reference, and neither the audit row, the stored idempotency response nor any log carries the value. An OAuth account has no credential of its own (`409 CREDENTIAL_NOT_APPLICABLE`); a `revoked` or `disabled` account is not re-armed by writing one (`409 ACCOUNT_STATE_INVALID`). For an account of an UNOFFICIAL provider (StarSender) that is `connected` or `degraded`, writing a credential moves it back to `pending` with `statusReason` `CREDENTIAL_REPLACED` in the same transaction (the audit row says `accountDemoted: true`): its `connected` state was an operator's attestation about the previous key, and it must be attested again (`attest-device`). For a Telegram bot the stored credential was authorised to publish as THAT token: writing a new one withdraws the bot's publish authorisation (the audit row says `publishMarkerCleared: true`) and a person must authorise the bot again.
 
         HIGH-RISK: the permission is separately grantable and declares `requiresMfaEnrolment` (a holder with no MFA factor is refused `403 MFA_ENROLMENT_REQUIRED`); a person WITH a factor must also present a fresh step-up (conditional, ADR-0141 section 4); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring (fail closed: there is no plaintext fallback). Requires `channel_accounts.credentials.manage`.
       parameters:
@@ -10778,6 +10778,93 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/accounts/{id}/publish-authorization:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: setChannelAccountPublishAuthorization
+      tags:
+        - Channel Accounts
+      summary: Authorise, or withdraw the authorisation of, a Telegram bot to lend its token to publishing channels.
+      description: |-
+        The explicit "may publish" marker of a Telegram bot (ADR-0180 option b, Issue #1712). Without it the social publishing dispatcher can neither read nor use the bot's token, no channel can be registered under the bot (`422 PARENT_NOT_PUBLISH_AUTHORIZED` on `POST /accounts`) and a channel already under it is not a publisher: a bot also used for customer conversations is therefore never reachable through the publishing role. The default is `false`. Raising it needs a `connected` Telegram bot (`409 ACCOUNT_STATE_INVALID` otherwise; `422 NOT_A_PUBLISHING_BOT` for any other account); withdrawing it is allowed in any state. The database clears it when the bot becomes `revoked`, `disabled` or deleted, and the credential write clears it when the bot's token is replaced, so a revived bot or a swapped-in token must be authorised again by a person.
+
+        HIGH-RISK: `channel_accounts.publish_authorizations.configure`, an `Idempotency-Key`, a conditional step-up (a person with an MFA factor must present a fresh one), the `owner` assignment on the bot (an `assigned` bot, the default access mode: a viewer or an operator of it gets the `404`; on a `tenant_wide` bot, which an administrator opened to the whole tenant, any holder of the permission passes this step, and the permission, the step-up and the audit row still apply), a caller not confined to business scopes when the bot is tenant-wide (`business_scope` null; a confined caller gets the `404`), and a `warning` audit row (`channel_accounts.account.publish_authorization_set`, attribute `authorized`) when the state changes. The state the bot already has changes nothing and is audited as nothing. An unknown id, another tenant's id and an assigned account the caller does not own answer the same `404`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - authorized
+              additionalProperties: false
+              properties:
+                authorized:
+                  type: boolean
+      responses:
+        "200":
+          description: The state now in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      accountId:
+                        type: string
+                        format: uuid
+                      publishAuthorized:
+                        type: boolean
+                      publishAuthorizedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`ACCESS_DENIED`, or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`, or `ACCOUNT_STATE_INVALID` (raising it on a bot that is not `connected`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`NOT_A_PUBLISHING_BOT`: only a Telegram bot can carry the marker."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -42455,6 +42542,14 @@ components:
           type: integer
         accessMode:
           $ref: "#/components/schemas/ChannelAccountAccessMode"
+        publishAuthorized:
+          type: boolean
+          description: Whether a person authorised this Telegram bot to lend its token to publishing channels (`PUT /accounts/{id}/publish-authorization`). Always `false` for any other account, and `false` by default.
+        publishAuthorizedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When it was authorised; `null` exactly when `publishAuthorized` is `false`.
     ChannelAccountAccessMode:
       type: string
       enum:

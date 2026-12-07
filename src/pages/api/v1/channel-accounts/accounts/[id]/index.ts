@@ -3,6 +3,7 @@ import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-rout
 import {
   deleteAccount,
   fetchAccessMode,
+  fetchPublishAuthorization,
   toPublicAccount,
   updateAccount
 } from "../../../../../../modules/channel-accounts/application/account-directory";
@@ -51,7 +52,8 @@ export const GET = defineTenantRoute({
 
     return ok({
       ...toPublicAccount(loaded.account),
-      accessMode: await fetchAccessMode(context.tx, context.tenantId, id)
+      accessMode: await fetchAccessMode(context.tx, context.tenantId, id),
+      ...(await fetchPublishAuthorization(context.tx, context.tenantId, id))
     });
   }
 });

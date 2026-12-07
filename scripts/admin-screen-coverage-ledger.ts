@@ -265,6 +265,12 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // one-time token display has the same WCAG contract as the website source
   // token); until then they are reachable only through the API.
   "channel_accounts.webhooks.configure",
+  // Telegram bot publish authorisation (1) — Issue #1712, ADR-0180 option b.
+  // API-first: `PUT /accounts/{id}/publish-authorization` (step-up, audited at
+  // `warning`). The connection manager's bot detail needs a control next to the
+  // bot's status and the channels that borrow its token; until then it is
+  // reachable only through the API (the operator runbook names it).
+  "channel_accounts.publish_authorizations.configure",
   "whatsapp_delivery.meta_signals.configure",
   "whatsapp_delivery.meta_templates.configure",
   "whatsapp_delivery.meta_templates.read",

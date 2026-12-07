@@ -45,6 +45,7 @@ import {
   isRiskAcknowledgementProvider,
   type RiskAcknowledgementProvider
 } from "../domain/risk-acknowledgements";
+import { isBotPublishAuthorized } from "./publish-authorization-directory";
 import { hasActiveRiskAcknowledgement } from "./risk-acknowledgement-check";
 import {
   evaluateCapability,
@@ -207,7 +208,23 @@ export async function loadLendingParent(
 
   const statusReason = reasonForAccountStatus(parent.status);
 
-  return statusReason ? { reason: statusReason } : { parent };
+  if (statusReason) return { reason: statusReason };
+
+  // Issue #1712 (ADR-0180 option b): a Telegram channel borrows its bot's token
+  // to PUBLISH only while a person authorised that bot to lend it. Asked at
+  // enqueue, at every claim and at decrypt, with the lender's status. Under the
+  // dispatcher's role an unauthorised bot is not even a visible row (sql/661),
+  // so the lookup above already answered CREDENTIAL_UNAVAILABLE; this is the
+  // same rule stated where the application reads, so the ports cannot disagree.
+  if (
+    account.provider === "telegram" &&
+    account.account_kind === "channel" &&
+    !(await isBotPublishAuthorized(tx, tenantId, parent.id))
+  ) {
+    return { reason: "CREDENTIAL_UNAVAILABLE" };
+  }
+
+  return { parent };
 }
 
 type CapabilityRow = {
@@ -693,6 +710,7 @@ export function createChannelAccountPortAdapter(
           AND a.updated_at < now() - interval '60 seconds'
           AND b.provider = 'telegram' AND b.account_kind = 'bot'
           AND b.deleted_at IS NULL AND b.status = 'connected'
+          AND b.publish_authorized
         ORDER BY a.updated_at, a.id
         LIMIT ${limit}
       `) as { id: string; external_id: string }[];

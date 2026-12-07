@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "66fb9a88baed30c5fb3768477d246b7a0d91cf8b2f51c86db4614616bda21ad9",
-  "contentSha256": "61e9a1a9e7dcfb29307e4095eea7fcef16476f2f86fe6564a4b8cd4f0773b480",
+  "contractSha256": "c878d1f43b8509910a25b2cba11418ce076d472cd6e22fa998b06ba838439e17",
+  "contentSha256": "2d2d5728bb18254995257a21712a39562b43d44d27eb483a2fa851e7b2c27205",
   "summary": {
-    "operations": 764,
-    "fixtures": 1839,
+    "operations": 765,
+    "fixtures": 1845,
     "declared": 21,
-    "generated": 1818,
+    "generated": 1824,
     "skipped": 7
   },
   "sharedResponses": {
@@ -11474,7 +11474,9 @@
                   "createdAt": "2026-01-01T00:00:00Z",
                   "updatedAt": "2026-01-01T00:00:00Z",
                   "version": 1,
-                  "accessMode": "assigned"
+                  "accessMode": "assigned",
+                  "publishAuthorized": true,
+                  "publishAuthorizedAt": "2026-01-01T00:00:00Z"
                 }
               ],
               "nextCursor": "example"
@@ -11537,7 +11539,9 @@
               "createdAt": "2026-01-01T00:00:00Z",
               "updatedAt": "2026-01-01T00:00:00Z",
               "version": 1,
-              "accessMode": "assigned"
+              "accessMode": "assigned",
+              "publishAuthorized": true,
+              "publishAuthorizedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
           }
@@ -11644,7 +11648,9 @@
               "createdAt": "2026-01-01T00:00:00Z",
               "updatedAt": "2026-01-01T00:00:00Z",
               "version": 1,
-              "accessMode": "assigned"
+              "accessMode": "assigned",
+              "publishAuthorized": true,
+              "publishAuthorizedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
           }
@@ -11704,7 +11710,9 @@
               "createdAt": "2026-01-01T00:00:00Z",
               "updatedAt": "2026-01-01T00:00:00Z",
               "version": 1,
-              "accessMode": "assigned"
+              "accessMode": "assigned",
+              "publishAuthorized": true,
+              "publishAuthorizedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
           }
@@ -12419,7 +12427,9 @@
                 "createdAt": "2026-01-01T00:00:00Z",
                 "updatedAt": "2026-01-01T00:00:00Z",
                 "version": 1,
-                "accessMode": "assigned"
+                "accessMode": "assigned",
+                "publishAuthorized": true,
+                "publishAuthorizedAt": "2026-01-01T00:00:00Z"
               },
               "credentialErased": true,
               "connectionRevoked": true
@@ -12525,6 +12535,100 @@
         }
       },
       "operationId": "getChannelAccountHealth"
+    },
+    "PUT /api/v1/channel-accounts/accounts/{id}/publish-authorization": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "accountId": "00000000-0000-4000-8000-000000000000",
+              "publishAuthorized": true,
+              "publishAuthorizedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "setChannelAccountPublishAuthorization",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "authorized": true
+        }
+      }
     },
     "POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription": {
       "responses": {

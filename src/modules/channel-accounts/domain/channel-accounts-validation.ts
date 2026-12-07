@@ -512,6 +512,33 @@ export function validateAccessMode(raw: unknown): Validated<AccessModeInput> {
 }
 
 // ---------------------------------------------------------------------------
+// Publish authorisation of a Telegram bot (Issue #1712)
+// ---------------------------------------------------------------------------
+
+export type PublishAuthorizationInput = { authorized: boolean };
+
+export function validatePublishAuthorization(
+  raw: unknown
+): Validated<PublishAuthorizationInput> {
+  if (!isRecord(raw)) {
+    return {
+      valid: false,
+      errors: [{ field: "body", message: "Must be a JSON object." }]
+    };
+  }
+
+  const errors = unknownFields(raw, ["authorized"]);
+
+  if (typeof raw.authorized !== "boolean") {
+    errors.push({ field: "authorized", message: "Must be a boolean." });
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : { valid: true, value: { authorized: raw.authorized as boolean } };
+}
+
+// ---------------------------------------------------------------------------
 // OAuth start
 // ---------------------------------------------------------------------------
 
