@@ -248,6 +248,8 @@ describe("tenant enforcement policy", () => {
     expect(
       isPrivilegedFromPermissionKeys(["tenant_admin.office_management.delete"])
     ).toBe(true);
+    // `import` (#1746) is a bulk write: privileged, like `export`.
+    expect(isPrivilegedFromPermissionKeys(["x.y.import"])).toBe(true);
     // Fail-closed: an unknown/new action is treated as privileged.
     expect(isPrivilegedFromPermissionKeys(["some.new.frobnicate"])).toBe(true);
   });

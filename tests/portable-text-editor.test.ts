@@ -7,6 +7,7 @@ import type {
 import { validatePortableTextDocument } from "../src/modules/blog-content/domain/portable-text-validation";
 import {
   blockToEditableHtml,
+  blockToEditableNodes,
   buildBlockFromEditable,
   describeOpaqueNode,
   editableHtmlToSpans,
@@ -39,6 +40,63 @@ describe("block <-> editable HTML", () => {
     expect(html).toBe(
       'Plain <strong>bold</strong> and <a data-mark="k1">linked</a>'
     );
+  });
+
+  test("blockToEditableNodes builds the same content as blockToEditableHtml, with no markup parsing", () => {
+    type FakeNode = {
+      text?: string;
+      tag?: string;
+      attrs: string[];
+      kids: FakeNode[];
+    };
+    const factory = {
+      createElement: (tag: string) => {
+        const n: FakeNode = { tag, attrs: [], kids: [] };
+        return Object.assign(n, {
+          setAttribute: (k: string, v: string) => n.attrs.push(`${k}="${v}"`),
+          appendChild: (c: FakeNode) => n.kids.push(c)
+        }) as unknown as Element;
+      },
+      createTextNode: (text: string) =>
+        ({ text, attrs: [], kids: [] }) as unknown as Node
+    };
+    const serialize = (n: FakeNode): string =>
+      n.text !== undefined
+        ? n.text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+        : `<${n.tag}${n.attrs.map((a) => ` ${a}`).join("")}>${n.kids.map(serialize).join("")}</${n.tag}>`;
+
+    const nodes = blockToEditableNodes(
+      MARKED_BLOCK,
+      factory
+    ) as unknown as FakeNode[];
+    expect(nodes.map(serialize).join("")).toBe(
+      blockToEditableHtml(MARKED_BLOCK)
+    );
+
+    // Hostile text stays a TEXT node: it is never turned into an element.
+    const hostile: PortableTextBlock = {
+      _type: "block",
+      _key: "h",
+      style: "normal",
+      markDefs: [],
+      children: [
+        {
+          _type: "span",
+          _key: "h0",
+          text: "<img src=x onerror=alert(1)>",
+          marks: []
+        }
+      ]
+    };
+    const [only] = blockToEditableNodes(
+      hostile,
+      factory
+    ) as unknown as FakeNode[];
+    expect(only!.tag).toBeUndefined();
+    expect(only!.text).toBe("<img src=x onerror=alert(1)>");
   });
 
   test("the href never reaches the editable DOM", () => {

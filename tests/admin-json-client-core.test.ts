@@ -26,7 +26,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   sendJson,
   sendJsonForData,
-  sendJsonRequest
+  sendJsonRequest,
+  sendTextRequest
 } from "../src/lib/ui/admin-form-client";
 import { sendJsonWithFieldErrors } from "../src/lib/ui/admin-field-errors-client";
 
@@ -138,6 +139,110 @@ describe("the shared request core", () => {
       errorCode: "NETWORK_ERROR",
       payload: null
     });
+  });
+});
+
+describe("sendTextRequest: the text/csv sibling shares the same core (#1746)", () => {
+  const CSV = 'name,email\r\n"Ada, L.",ada@example.test\r\n';
+
+  test("sends the body verbatim with Content-Type text/csv and the same credentials", async () => {
+    stubFetch(200, { success: true, data: { imported: 1 } });
+
+    const result = await sendTextRequest("POST", "/api/v1/x/import", CSV);
+
+    expect(result.ok).toBe(true);
+    expect(calls[0]!.init.body).toBe(CSV);
+    expect(calls[0]!.init.method).toBe("POST");
+    expect(calls[0]!.init.credentials).toBe("same-origin");
+    expect(headersOf(calls[0]!)["Content-Type"]).toBe("text/csv");
+  });
+
+  test("extraHeaders ride along but never override Content-Type", async () => {
+    stubFetch(200, { success: true });
+
+    await sendTextRequest("POST", "/api/v1/x/import", CSV, {
+      "Idempotency-Key": "k1",
+      "Content-Type": "application/json"
+    });
+
+    const headers = headersOf(calls[0]!);
+    expect(headers["Idempotency-Key"]).toBe("k1");
+    expect(headers["Content-Type"]).toBe("text/csv");
+  });
+
+  test("the request headers equal sendJsonRequest's apart from Content-Type", async () => {
+    stubFetch(200, { success: true });
+
+    await sendJsonRequest(
+      "POST",
+      "/api/v1/x",
+      { a: 1 },
+      { "Idempotency-Key": "k" }
+    );
+    await sendTextRequest("POST", "/api/v1/x", "a", { "Idempotency-Key": "k" });
+
+    const { "Content-Type": jsonType, ...jsonRest } = headersOf(calls[0]!);
+    const { "Content-Type": textType, ...textRest } = headersOf(calls[1]!);
+
+    expect(jsonType).toBe("application/json");
+    expect(textType).toBe("text/csv");
+    expect(textRest).toEqual(jsonRest);
+    expect(calls[1]!.init.credentials).toBe(calls[0]!.init.credentials);
+  });
+
+  test("an empty string is a body, not a bodyless request", async () => {
+    stubFetch(200, { success: true });
+
+    await sendTextRequest("POST", "/api/v1/x/import", "");
+
+    expect(calls[0]!.init.body).toBe("");
+    expect(headersOf(calls[0]!)["Content-Type"]).toBe("text/csv");
+  });
+
+  test("a 200 whose body is not success:true is a failure, like the JSON path", async () => {
+    stubFetch(200, { success: false, error: { code: "NOPE" } });
+
+    const result = await sendTextRequest("POST", "/api/v1/x/import", CSV);
+
+    expect(result.ok).toBe(false);
+    expect(result.errorCode).toBe("NOPE");
+  });
+
+  test("a non-2xx with success:true is a failure", async () => {
+    stubFetch(500, { success: true });
+
+    expect((await sendTextRequest("POST", "/api/v1/x", CSV)).ok).toBe(false);
+  });
+
+  test("a non-JSON response and a network failure never throw", async () => {
+    globalThis.fetch = (async () =>
+      new Response("<html>502</html>", {
+        status: 502
+      })) as unknown as typeof fetch;
+
+    const bad = await sendTextRequest("POST", "/api/v1/x", CSV);
+    expect(bad.ok).toBe(false);
+    expect(bad.errorCode).toBeNull();
+
+    stubNetworkFailure();
+
+    expect(await sendTextRequest("POST", "/api/v1/x", CSV)).toEqual({
+      ok: false,
+      errorCode: "NETWORK_ERROR",
+      payload: null
+    });
+  });
+
+  test("the envelope check is written ONCE in the module", async () => {
+    const source = await Bun.file("src/lib/ui/admin-form-client.ts").text();
+
+    const code = source
+      .split("\n")
+      .filter((line) => !/^\s*(\/\*|\*|\/\/)/.test(line))
+      .join("\n");
+
+    expect(code.match(/success\s*===\s*true/g)).toHaveLength(1);
+    expect(code.match(/\bfetch\(/g)).toHaveLength(1);
   });
 });
 

@@ -204,19 +204,68 @@ export async function sendJsonRequest(
   body?: unknown,
   extraHeaders?: Record<string, string>
 ): Promise<JsonRequestResult> {
+  return sendEnvelopeRequest(
+    method,
+    url,
+    body === undefined ? undefined : JSON.stringify(body),
+    "application/json",
+    extraHeaders
+  );
+}
+
+/** The text bodies {@link sendTextRequest} may carry. */
+export type TextBodyContentType = "text/csv" | "text/plain";
+
+/**
+ * The text sibling of {@link sendJsonRequest} (Issue #1746): a same-origin
+ * mutation whose REQUEST body is text (a CSV import) rather than JSON, while the
+ * RESPONSE is still the admin API's JSON envelope.
+ *
+ * It lives here, and goes through the same {@link sendEnvelopeRequest} core,
+ * so the success-envelope check (`response.ok && payload?.success === true`) is
+ * written exactly once — `tests/admin-json-client-core.test.ts` fails when a
+ * second copy appears beside a hand-built mutation.
+ *
+ * `text` is sent AS IS: no trimming, no re-encoding, no JSON quoting. The
+ * `Content-Type` is the one given (default `text/csv`) and, as for JSON,
+ * `extraHeaders` (e.g. `Idempotency-Key`) are merged UNDER it, never over it.
+ * Cookie credentials, CSRF posture and failure handling are identical to
+ * {@link sendJsonRequest}. Never throws.
+ */
+export async function sendTextRequest(
+  method: JsonMutationMethod,
+  url: string,
+  text: string,
+  extraHeaders?: Record<string, string>,
+  contentType: TextBodyContentType = "text/csv"
+): Promise<JsonRequestResult> {
+  return sendEnvelopeRequest(method, url, text, contentType, extraHeaders);
+}
+
+/**
+ * The ONE fetch + envelope check behind {@link sendJsonRequest} and
+ * {@link sendTextRequest}. `body` is already serialised; when it is `undefined`
+ * no request body and no `Content-Type` header are attached.
+ */
+async function sendEnvelopeRequest(
+  method: JsonMutationMethod,
+  url: string,
+  body: string | undefined,
+  contentType: string,
+  extraHeaders?: Record<string, string>
+): Promise<JsonRequestResult> {
   try {
-    const hasBody = body !== undefined;
     const headers: Record<string, string> = { ...extraHeaders };
 
-    if (hasBody) {
-      headers["Content-Type"] = "application/json";
+    if (body !== undefined) {
+      headers["Content-Type"] = contentType;
     }
 
     const response = await fetch(url, {
       method,
       headers: Object.keys(headers).length > 0 ? headers : undefined,
       credentials: "same-origin",
-      body: hasBody ? JSON.stringify(body) : undefined
+      body
     });
     const payload = (await response
       .json()

@@ -70,6 +70,11 @@ describe("isHighRiskAction", () => {
     expect(isHighRiskAction("purge")).toBe(true);
   });
 
+  test("classifies `import` high risk, beside its counterpart `export` (#1746)", () => {
+    expect(isHighRiskAction("export")).toBe(true);
+    expect(isHighRiskAction("import")).toBe(true);
+  });
+
   test("does not classify read/create/update as high risk", () => {
     expect(isHighRiskAction("read")).toBe(false);
     expect(isHighRiskAction("create")).toBe(false);
