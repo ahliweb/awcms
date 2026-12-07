@@ -857,7 +857,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
   test("T-C1: confirmation, replay, reversal and a flagged manual conversion", async () => {
     await enableTenant();
     const pipeline = await newPipeline();
-    const owner = await seedUser(env.tenantId, "owner", []);
+    const owner = await seedUser(env.tenantId, "owner", [OWNER_KEY]);
     let lead = await newLead(pipeline.id, {
       ownerTenantUserId: owner.tenantUserId
     });

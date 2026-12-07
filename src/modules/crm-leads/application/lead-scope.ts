@@ -34,7 +34,7 @@
  *
  * A confined list is never post-filtered. The covered scopes are resolved ONCE
  * per request (held assignments and scoped grants plus descendants through the
- * port, at most 200 candidates, memoised), the pipelines under them are fetched
+ * port, at most 200 candidates, memoised, and the pipelines under them capped at {@link MAX_COVERED_PIPELINES}), the pipelines under them are fetched
  * in one statement, each DISTINCT pipeline scope is decided once (never per
  * lead), and the page query then carries `pipeline_id = ANY(covered)`. The
  * statement count does not grow with the number of leads.
@@ -88,8 +88,27 @@ export const LEAD_SCOPE_RELATIONS = ["exact", "descendant"] as const;
 /** The scope resolver the coverage check consults: the same adapter the business-scope assignment API uses. */
 const HIERARCHY_PORT = officeScopeHierarchyPortAdapter;
 
-/** At most this many covered pipelines are filtered on; past it the answer is truncated, which only ever HIDES rows (fail-closed). */
-export const MAX_COVERED_PIPELINES = 200;
+/**
+ * At most this many covered pipelines are filtered on; past it the answer is
+ * truncated, which only ever HIDES rows (fail-closed).
+ *
+ * The number is the price of a list, not a product limit (Issue #1820, owner
+ * decision of 8 December 2026: mitigate now, memoise later). Each DISTINCT
+ * covered scope is one full chokepoint call, and a call re-resolves EVERY
+ * scope the caller holds, so the cost is (decisions) x (held scopes) x ~3.3
+ * statements. Measured by `crm-leads-scope-query-budget` with one pipeline per
+ * held scope: N=10 420, N=20 1,420 and, once capped, N=30 2,535 and N=60 4,875
+ * (the uncapped N=30 was 3,050 and N=60 11,480; the old cap of 200 was about
+ * 10^5 at 200 held scopes). The worst case now is 25 decisions x 200 held
+ * candidates, about 16,000 statements (8x less than before); lowering the
+ * constant lowers it in proportion. A caller who holds more pipelines than
+ * this still reaches ANY single lead by its id (decided by the chokepoint with
+ * every held scope as a fact); only the list is truncated, to the lowest
+ * pipeline ids. Making the cost independent of the held scopes needs the
+ * chokepoint to memoise the caller's scope facts, which is an ADR of its own
+ * and is NOT done here.
+ */
+export const MAX_COVERED_PIPELINES = 25;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -105,8 +124,15 @@ export type LeadScopeActor = {
   tenantId: string;
   tenantUserId: string;
   now: Date;
-  /** The chokepoint. Every call writes the decision log row of its outcome. */
-  decide: (request: AccessRequest) => Promise<boolean>;
+  /**
+   * The chokepoint. Every call writes the decision log row of its outcome,
+   * except that `recordDecision: false` skips a repeated ALLOW (a deny is
+   * always logged, `access-guard.ts`).
+   */
+  decide: (
+    request: AccessRequest,
+    options?: { recordDecision?: boolean }
+  ) => Promise<boolean>;
   /** Per-request answers; a decision is made once per `(key, scope)`. */
   memo: Map<string, Promise<unknown>>;
 };
@@ -137,7 +163,7 @@ export function leadScopeActorFor(context: RouteActorContext): LeadScopeActor {
     tenantId: context.tenantId,
     tenantUserId: context.auth.context.tenantUserId,
     now: context.now,
-    decide: async (request) =>
+    decide: async (request, options) =>
       (
         await authorizeInTransaction(
           context.tx,
@@ -148,7 +174,10 @@ export function leadScopeActorFor(context: RouteActorContext): LeadScopeActor {
           {
             clientIp: resolveClientIp(context.request, context.clientAddress),
             hierarchyPort: HIERARCHY_PORT,
-            readCache
+            readCache,
+            ...(options?.recordDecision === false
+              ? { recordDecision: false }
+              : {})
           }
         )
       ).allowed,
@@ -327,13 +356,19 @@ function scopeResolvable(
 function scopeCovered(
   actor: LeadScopeActor,
   guard: LeadScopeGuard,
-  scope: LeadScopeRef
+  scope: LeadScopeRef,
+  options: { recordDecision?: boolean } = {}
 ): Promise<boolean> {
+  const quiet = options.recordDecision === false;
+
   return once(
     actor,
-    `scope:${guardKey(guard)}:${scope.type}:${scope.id.toLowerCase()}`,
+    `scope:${guardKey(guard)}:${scope.type}:${scope.id.toLowerCase()}${quiet ? ":quiet" : ""}`,
     async () => {
-      const allowed = await actor.decide(leadScopeRequest(guard, scope));
+      const allowed = await actor.decide(
+        leadScopeRequest(guard, scope),
+        quiet ? { recordDecision: false } : undefined
+      );
 
       return allowed && (await scopeResolvable(actor, scope));
     }
@@ -631,12 +666,19 @@ export async function coveredPipelineIds(
     const covered: string[] = [];
 
     // Sequential: `tx` is one connection. One decision per DISTINCT scope.
+    // The ALLOW rows of these candidate probes are not logged
+    // (`recordDecision: false`, Issue #1820): a list would otherwise append one
+    // per covered scope, every time it is read. A DENY is logged whatever the
+    // option says, and the lead routes' own decisions (one lead, `scopeCovered`
+    // without the option) still log both.
     for (const pipeline of pipelines) {
       if (
-        await scopeCovered(actor, guard, {
-          type: pipeline.scope_type,
-          id: pipeline.scope_id
-        })
+        await scopeCovered(
+          actor,
+          guard,
+          { type: pipeline.scope_type, id: pipeline.scope_id },
+          { recordDecision: false }
+        )
       ) {
         covered.push(pipeline.id);
       }

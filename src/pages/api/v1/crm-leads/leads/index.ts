@@ -7,6 +7,8 @@ import {
 } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
   coveredPipelineIds,
+  eligibilityScopeOf,
+  fetchPipelineScope,
   leadScopeActorFor,
   leadVisible,
   pipelineVisible
@@ -21,7 +23,12 @@ import {
   runIdempotent,
   tenantDisabledResponse
 } from "../../../../../modules/crm-leads/application/route-support";
-import { CRM_LEADS_GUARDS } from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import {
+  CRM_LEADS_GUARDS,
+  OWNER_ELIGIBILITY_PERMISSION_KEY
+} from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import { isEligibleStaffMember } from "../../../../../modules/identity-access/application/eligible-staff-directory";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import {
   encodeLeadCursor,
   validateCreateLead,
@@ -54,7 +61,12 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
 
     // Soft-deleted leads are visible only to someone who may act on a deleted
     // lead (`leads.restore` or `leads.delete`): `leads.read` alone sees live
-    // leads. Each candidate is decided by the chokepoint and logged.
+    // leads. Each candidate is decided by the chokepoint and logged. The key
+    // that opened the door ALSO decides the caller's scope below (Issue #1820
+    // L5): `restore` first, the key the deleted-leads screen uses.
+    let scopeGuard: typeof CRM_LEADS_GUARDS.readLeads =
+      CRM_LEADS_GUARDS.readLeads;
+
     if (context.prepared.includeDeleted) {
       const restore = await authorizeInTransaction(
         context.tx,
@@ -74,6 +86,10 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
         );
 
         if (!remove.allowed) return remove.denied;
+
+        scopeGuard = CRM_LEADS_GUARDS.deleteLeads;
+      } else {
+        scopeGuard = CRM_LEADS_GUARDS.restoreLeads;
       }
     }
 
@@ -83,7 +99,7 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
     // that the caller may not see.
     const pipelineIds = await coveredPipelineIds(
       leadScopeActorFor(context),
-      CRM_LEADS_GUARDS.readLeads
+      scopeGuard
     );
     const page = await listLeads(context.tx, context.tenantId, {
       ...context.prepared,
@@ -144,6 +160,17 @@ export const POST = defineTenantRoute<{
       return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
     }
 
+    // The named owner must be able to see the lead (Issue #1820 L4, ADR-0181
+    // section 4): the rule of `assign`, asked at the pipeline's scope.
+    const pipelineScope = await fetchPipelineScope(
+      tx,
+      tenantId,
+      prepared.input.pipelineId
+    );
+    const ownerScope = eligibilityScopeOf(
+      pipelineScope.found ? pipelineScope.scope : null
+    );
+
     return runIdempotent(
       tx,
       tenantId,
@@ -158,7 +185,19 @@ export const POST = defineTenantRoute<{
           actor,
           prepared.input,
           rings,
-          emitContext(context, prepared.idempotencyKey)
+          emitContext(context, prepared.idempotencyKey),
+          (owner) =>
+            isEligibleStaffMember(
+              tx,
+              tenantId,
+              owner,
+              {
+                permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY,
+                scope: ownerScope
+              },
+              context.now,
+              officeScopeHierarchyPortAdapter
+            )
         );
 
         switch (result.outcome) {

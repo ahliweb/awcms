@@ -527,7 +527,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND`."
+          description: "`PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND` (one answer for an unknown, inactive and ineligible owner; a named owner other than the caller must be eligible at the pipeline's scope, the rule of `assign`)."
           content:
             application/json:
               schema:

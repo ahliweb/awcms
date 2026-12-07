@@ -377,7 +377,14 @@ export async function createLead(
   actor: string,
   input: CreateLeadInput,
   rings: CrmLeadsRings,
-  emit: EmitContext
+  emit: EmitContext,
+  /**
+   * Write-time eligibility of a NAMED owner other than the caller (Issue #1820
+   * L4): the route supplies the staff-directory predicate asked at the
+   * PIPELINE's scope, the rule `assignLead` applies, so a lead is never born
+   * owned by someone who could not see it. Not asked for the caller's own id.
+   */
+  isEligibleOwner: (ownerTenantUserId: string) => Promise<boolean>
 ): Promise<CreateLeadResult> {
   if (input.source.externalEventId) {
     await lockIntakeKey(tx, tenantId, input.source);
@@ -395,8 +402,11 @@ export async function createLead(
 
   if (
     input.ownerTenantUserId &&
-    !(await isAssignableUser(tx, tenantId, input.ownerTenantUserId))
+    (!(await isAssignableUser(tx, tenantId, input.ownerTenantUserId)) ||
+      (input.ownerTenantUserId !== actor &&
+        !(await isEligibleOwner(input.ownerTenantUserId))))
   ) {
+    // Unknown, inactive and ineligible are ONE answer (no existence oracle).
     return { outcome: "owner_not_found" };
   }
 

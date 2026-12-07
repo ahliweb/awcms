@@ -65,6 +65,12 @@ import {
   type CrmLeadsScreenContext
 } from "../../src/modules/crm-leads/application/screen-loaders";
 import { CRM_LEADS_GUARDS } from "../../src/modules/crm-leads/domain/crm-leads-constants";
+import {
+  leadScopeActorFor,
+  leadVisible,
+  MAX_COVERED_PIPELINES,
+  type LeadScopeActor
+} from "../../src/modules/crm-leads/application/lead-scope";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { crmLeadsModule } from "../../src/modules/crm-leads/module";
@@ -839,6 +845,9 @@ const idRoutes = (): IdRoute[] => [
   }
 ];
 
+const pageIds = (res: { body: Envelope }) =>
+  (res.body.data.items as { id: string }[]).map((item) => item.id).sort();
+
 /** A fresh lead in the scratch pipeline (scope C): what every MUTATING test acts on. */
 const scratchLead = (name: string, source?: Record<string, unknown>) =>
   lead(world.owner.token, world.pipe.scratch, name, null, source);
@@ -1293,6 +1302,84 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
   });
 
+  describe("includeDeleted decides the scope with the key that opened it (Issue #1820 L5)", () => {
+    test("restore held only through a scoped grant confines the deleted listing, although leads.read is tenant-wide", async () => {
+      const restorer = await seedCaller(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "restore-grant",
+        {
+          tenantWideKeys: ["crm_leads.leads.read"],
+          scopedGrant: {
+            officeId: world.office.a,
+            keys: ["crm_leads.leads.restore"]
+          }
+        }
+      );
+      const live = await call(listLeads, {
+        path: `${BASE}/leads`,
+        token: restorer.token
+      });
+      const withDeleted = await call(listLeads, {
+        path: `${BASE}/leads`,
+        query: "includeDeleted=true",
+        token: restorer.token
+      });
+
+      // Live leads: `leads.read` is held tenant-wide, so every lead.
+      expect(pageIds(live)).toContain(world.lead.b.id);
+      expect(pageIds(live)).toContain(world.lead.wide.id);
+      // The deleted listing is the scope of the key that allowed it
+      // (`restore`, confined to office A): never B's, never a tenant-wide one.
+      expect(withDeleted.status).toBe(200);
+      expect(pageIds(withDeleted)).toEqual(
+        [world.lead.a.id, world.lead.a2.id, world.lead.deletedA.id].sort()
+      );
+    });
+  });
+
+  describe("an ABAC deny of resourceType crm_lead reaches confined callers only (Issue #1820 L2, documented behaviour)", () => {
+    test("a tenant-wide caller is answered without the chokepoint being asked; a confined caller is asked", async () => {
+      async function probe(caller: Caller, leadId: string) {
+        const asked: unknown[] = [];
+        const visible = await withTenantOrThrow(
+          getHandlerDatabaseClient(),
+          world.tenantId,
+          async (tx) => {
+            const base = leadScopeActorFor({
+              tx,
+              tenantId: world.tenantId,
+              tokenHash: hashSessionToken(caller.token),
+              auth: { context: { tenantUserId: caller.tenantUserId } } as never,
+              now: new Date(),
+              request: new Request("http://localhost/l2"),
+              clientAddress: "127.0.0.1"
+            });
+            const spy: LeadScopeActor = {
+              ...base,
+              decide: (request, options) => {
+                asked.push(request);
+
+                return base.decide(request, options);
+              }
+            };
+
+            return leadVisible(spy, CRM_LEADS_GUARDS.readLeads, leadId);
+          }
+        );
+
+        return { visible, asked: asked.length };
+      }
+
+      const wide = await probe(world.wide, world.lead.a.id);
+      const confined = await probe(world.confA, world.lead.a.id);
+
+      expect(wide).toEqual({ visible: true, asked: 0 });
+      expect(confined.visible).toBe(true);
+      expect(confined.asked).toBeGreaterThan(0);
+    });
+  });
+
   describe("intake", () => {
     const intake = (token: string, pipelineId: string, source: any) =>
       call(createLead, {
@@ -1325,6 +1412,41 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
       expect(other.status).toBe(422);
       expect(shape(other)).toEqual(shape(unknown));
       expect(shape(wide)).toEqual(shape(unknown));
+    });
+
+    test("a named owner must be able to see the lead: an ineligible, an inactive-or-unknown and a foreign-scope owner are one 422 (Issue #1820 L4)", async () => {
+      const withOwner = (token: string, ownerTenantUserId: string) =>
+        call(createLead, {
+          method: "POST",
+          path: `${BASE}/leads`,
+          body: {
+            pipelineId: world.pipe.scratch,
+            displayName: "Owned intake",
+            contactPoints: [],
+            source: { kind: "manual" },
+            ownerTenantUserId
+          },
+          token
+        });
+      const ineligible = await withOwner(
+        world.owner.token,
+        world.confB.tenantUserId
+      );
+      const unknown = await withOwner(world.owner.token, crypto.randomUUID());
+      const eligible = await withOwner(
+        world.owner.token,
+        world.confC.tenantUserId
+      );
+      const self = await withOwner(world.confC.token, world.confC.tenantUserId);
+
+      expect(ineligible.status).toBe(422);
+      expect(ineligible.body.error?.code).toBe("OWNER_NOT_FOUND");
+      expect(shape(ineligible)).toEqual(shape(unknown));
+      expect(eligible.status).toBe(201);
+      expect(eligible.body.data.ownerTenantUserId).toBe(
+        world.confC.tenantUserId
+      );
+      expect(self.status).toBe(201);
     });
 
     test("a duplicate source event of a lead the caller may not reach is a uniform 409 with no lead data and no id", async () => {
@@ -1692,6 +1814,94 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
       }
 
       expect((await get(holder.token)).status).toBe(200);
+    });
+
+    test("a list covers at most MAX_COVERED_PIPELINES pipelines and writes no ALLOW row for its probes, while a single lead still logs (Issue #1820 M2)", async () => {
+      const sql = admin();
+      const count = MAX_COVERED_PIPELINES + 5;
+      const caller = await seedCaller(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "many",
+        { tenantWideKeys: ALL_PERMISSIONS }
+      );
+      const made: { pipelineId: string; leadId: string }[] = [];
+
+      for (let index = 0; index < count; index += 1) {
+        const office = (await sql`
+          INSERT INTO awcms_offices (tenant_id, office_code, office_name)
+          VALUES (${world.tenantId}, ${`many-${index}`}, ${`Many ${index}`})
+          RETURNING id
+        `) as { id: string }[];
+
+        await sql`
+          INSERT INTO awcms_business_scope_assignments
+            (tenant_id, tenant_user_id, scope_type, scope_id,
+             granted_by_tenant_user_id, effective_from)
+          VALUES (${world.tenantId}, ${caller.tenantUserId}, 'office', ${office[0]!.id},
+                  ${world.owner.tenantUserId}, now() - interval '1 minute')
+        `;
+
+        const pipelineId = await pipeline(
+          world.owner.token,
+          `pipe-many-${index}`,
+          { type: "office", id: office[0]!.id }
+        );
+        const made1 = await lead(
+          world.owner.token,
+          pipelineId,
+          `Many ${index}`,
+          null
+        );
+
+        made.push({ pipelineId, leadId: made1.id });
+      }
+
+      // `ORDER BY p.id LIMIT cap`: the covered set is the lowest ids.
+      const sorted = [...made].sort((x, y) =>
+        x.pipelineId.localeCompare(y.pipelineId)
+      );
+      const inside = sorted.slice(0, MAX_COVERED_PIPELINES);
+      const beyond = sorted.slice(MAX_COVERED_PIPELINES);
+
+      await sql`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
+
+      const page = await call(listLeads, {
+        path: `${BASE}/leads`,
+        query: "limit=100",
+        token: caller.token
+      });
+
+      expect(page.status).toBe(200);
+      expect(pageIds(page)).toEqual(inside.map((row) => row.leadId).sort());
+      expect(pageIds(page)).toHaveLength(MAX_COVERED_PIPELINES);
+
+      const listed = (await sql`
+        SELECT decision FROM awcms_abac_decision_logs
+        WHERE tenant_id = ${world.tenantId}
+          AND tenant_user_id = ${caller.tenantUserId}
+          AND resource_type = 'crm_lead'
+      `) as { decision: string }[];
+
+      // The candidate probes of the list are quiet; no deny is hidden either.
+      expect(listed.filter((row) => row.decision === "allow")).toHaveLength(0);
+
+      // A lead beyond the cap opens by id, and THAT decision is logged.
+      await sql`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
+      const single = await call(getLead, {
+        path: `${BASE}/leads/${beyond[0]!.leadId}`,
+        params: { id: beyond[0]!.leadId },
+        token: caller.token
+      });
+      const logged = (await sql`
+        SELECT decision FROM awcms_abac_decision_logs
+        WHERE tenant_id = ${world.tenantId}
+          AND tenant_user_id = ${caller.tenantUserId}
+          AND resource_type = 'crm_lead'
+      `) as { decision: string }[];
+
+      expect(single.status).toBe(200);
+      expect(logged.filter((row) => row.decision === "allow").length).toBe(1);
     });
 
     test("past 200 held scopes a LIST is truncated, which only HIDES leads: the scope beyond the cap is not listed, nothing extra is", async () => {
