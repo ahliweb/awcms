@@ -16,6 +16,7 @@ import {
   readJsonBody
 } from "../../../../../../../lib/security/request-body-limit";
 import { OMES_GUARDS } from "../../../../../../../modules/omes-control/domain/permissions";
+import { DEFAULT_ENROLLMENT_SIGNATURE_SCHEME } from "../../../../../../../modules/omes-control/domain/worker-identity";
 import { validateEnrollmentChallengeRequest } from "../../../../../../../modules/omes-control/domain/server-registration";
 import { issueEnrollmentChallengeForServer } from "../../../../../../../modules/omes-control/application/enrollment-management";
 import { recordAuditEvent } from "../../../../../../../modules/logging/application/audit-log";
@@ -182,9 +183,20 @@ export const POST = defineTenantRoute<Prepared>({
       return fail(
         409,
         "SERVER_NOT_ELIGIBLE",
-        `Server is "${outcome.status}" and cannot be issued a new enrollment challenge while in that state.`
+        // ONE body for every reason (decommissioned, live status, an already
+        // enrolled worker): the state is not echoed, so the refusal is no
+        // oracle for which of them applies.
+        "Server cannot be issued a new enrollment challenge in its current state."
       );
     }
+
+    // A scheme other than the default is a WEAKER choice (ADR-0177: legacy
+    // and v1 are accepted only until the sunset). It is audited at `critical`
+    // so alerting can key on severity instead of parsing attributes (#1771
+    // L-1); the default stays `warning`. Same action and resource type: this
+    // is the same act, only louder.
+    const nonDefaultScheme =
+      outcome.signatureScheme !== DEFAULT_ENROLLMENT_SIGNATURE_SCHEME;
 
     await recordAuditEvent(tx, {
       tenantId,
@@ -193,14 +205,15 @@ export const POST = defineTenantRoute<Prepared>({
       action: "omes_control.enrollments.manage",
       resourceType: "omes_enrollment",
       resourceId: outcome.workerId,
-      severity: "warning",
-      message: `Enrollment challenge issued for server ${serverId} (signature scheme ${outcome.signatureScheme}, ${validation.explicit ? "chosen by the operator" : "default"}).`,
+      severity: nonDefaultScheme ? "critical" : "warning",
+      message: `Enrollment challenge issued for server ${serverId} (signature scheme ${outcome.signatureScheme}, ${validation.explicit ? "chosen by the operator" : "default"}${nonDefaultScheme ? ", NON-DEFAULT scheme" : ""}).`,
       attributes: {
         serverId,
         workerId: outcome.workerId,
         expiresAt: outcome.expiresAt,
         signatureScheme: outcome.signatureScheme,
-        signatureSchemeSource: validation.explicit ? "operator" : "default"
+        signatureSchemeSource: validation.explicit ? "operator" : "default",
+        nonDefaultScheme
       },
       correlationId: locals.correlationId
     });

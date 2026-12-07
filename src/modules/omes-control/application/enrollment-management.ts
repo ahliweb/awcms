@@ -22,7 +22,16 @@ export type IssueChallengeOutcome =
       signatureScheme: WorkerSignatureScheme;
     }
   | { outcome: "server_not_found" }
-  | { outcome: "server_not_eligible"; status: string };
+  | {
+      outcome: "server_not_eligible";
+      status: string;
+      /**
+       * Why. Internal only: the route answers every reason with ONE identical
+       * 409 body, so a caller cannot tell "has a worker" from "decommissioned"
+       * (and the reason is not echoed anywhere).
+       */
+      reason: "status" | "enrolled_worker";
+    };
 
 /**
  * A server is eligible for a NEW challenge only while `offline`
@@ -30,6 +39,14 @@ export type IssueChallengeOutcome =
  * `maintenance` server already has a live worker, and re-issuing a
  * challenge for one would let an operator silently mint a second worker
  * identity for the same host. A `decommissioned` server is never eligible.
+ *
+ * Status alone is not enough (audit #1765 L-3, #1771): a server whose worker
+ * has enrolled but not yet sent a heartbeat is still `offline`, and would pass
+ * the status test. So a server with ANY `enrolled` enrollment row is refused
+ * too (fail-closed; no design reason for a second concurrent worker identity
+ * was written down). The operator's path to re-enroll is to revoke the live
+ * enrollment first (a `revoked` row does not block), which is an explicit,
+ * audited step. `pending`/`expired` rows never block: they are superseded below.
  */
 const ELIGIBLE_STATUSES = new Set(["offline"]);
 
@@ -62,7 +79,25 @@ export async function issueEnrollmentChallengeForServer(
   }
 
   if (!ELIGIBLE_STATUSES.has(server.status)) {
-    return { outcome: "server_not_eligible", status: server.status };
+    return {
+      outcome: "server_not_eligible",
+      status: server.status,
+      reason: "status"
+    };
+  }
+
+  const enrolled = (await tx`
+    SELECT 1 FROM awcms_omes_enrollments
+    WHERE tenant_id = ${tenantId} AND server_id = ${server.server_id} AND status = 'enrolled'
+    LIMIT 1
+  `) as unknown[];
+
+  if (enrolled.length > 0) {
+    return {
+      outcome: "server_not_eligible",
+      status: server.status,
+      reason: "enrolled_worker"
+    };
   }
 
   // Supersede every still-live PENDING challenge for this server before
