@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2c914c59d9520dded721ae5f0e6eb0fd1aebb74b9b1d617ff150caeb9ec0563c -->
+<!-- i18n-source-hash: sha256:38beb527e18a1e1b3a09d328baf84d270594b2621015dfe582d4bedf5a697e4c -->
 
 # Email
 
@@ -235,7 +235,7 @@ sebagai `WORKER_COLUMN_GRANTS`).
 | `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (bawaan) atau `v2`             |
 | `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | kosong  | Peringatan usang v1 (opt-in)        |
 | `EMAIL_MAILKETING_V2_VERIFIED`           | –               | kosong  | Flag pengakuan tahap 2              |
-| `EMAIL_RECIPIENT_HASH_KEYS`              | –               | kosong  | Cincin hash penerima (rahasia)      |
+| `EMAIL_RECIPIENT_HASH_KEYS`              | produksi+email  | kosong  | Cincin hash penerima (rahasia)      |
 
 **Cincin hash penerima (Issue #1663, ADR-0179).** `EMAIL_RECIPIENT_HASH_KEYS`
 adalah cincin HMAC rahasia (pasangan `keyId:base64`, tepat 32 byte acak per
@@ -849,25 +849,23 @@ operator tidak lagi menambah baris lewat SQL:
 
 ## Hash penerima berkunci (Issue #1663, ADR-0179)
 
-Beberapa tabel menyimpan HASH alamat penerima, dan dua di antaranya tidak
-menyimpan hal lain tentangnya. Sampai #1663 hash itu `sha256(lowercase(trim(
-alamat)))`: tanpa kunci, sehingga kamus alamat yang mungkin memulihkan alamat dari
-salinan basis data atau cadangan, dan baris hanya-hash tidak pernah dapat
-dimigrasikan belakangan. Kini hash-nya `keyedHash(alamat, { purpose:
-"email.recipient", tenantId }, key)` (`domain/email-recipient-hash.ts`, helper
-bersama ADR-0137 bagian 2-3): `keyId:hex` di bawah `EMAIL_RECIPIENT_HASH_KEYS`,
-terikat pada tenant dan satu purpose yang dipakai bersama semua tabel `email`
-agar tetap dapat di-join.
+Empat tabel menyimpan HASH alamat penerima, dan dua di antaranya tidak menyimpan
+apa pun selain itu. Sebelum #1663 hash itu `sha256(lowercase(trim(alamat)))`:
+tanpa kunci, sehingga kamus alamat yang mungkin dapat memulihkan alamat dari salinan
+database atau cadangan, dan baris hanya-hash tidak pernah bisa dimigrasikan
+belakangan. Kini hash itu `keyedHash(alamat, { purpose: "email.recipient", tenantId },
+kunci)` (`domain/email-recipient-hash.ts`, pembantu bersama ADR-0137 bagian 2-3):
+`keyId:hex` di bawah `EMAIL_RECIPIENT_HASH_KEYS`, terikat pada tenant dan satu
+purpose yang dipakai bersama semua tabel `email` agar tetap bisa di-join.
 
-**Keadaan setelah irisan pertama (perubahan ini).** Hanya
-`awcms_email_test_recipients.recipient_hash` yang berkunci. Kolom hash email lain
-(`awcms_email_messages.to_address_hash`,
-`awcms_email_suppression_list.recipient_hash`,
-`awcms_email_provider_events.recipient_hash`) masih nilai tak berkunci dan
-berpindah bersama pada irisan berikutnya, karena saling di-join dengan
-kesetaraan (ADR-0179 bagian 4); `tests/email-recipient-hash-coverage.test.ts`
-mendaftar berkas yang masih men-hash tanpa kunci dan daftar itu hanya boleh
-menyusut.
+**Keadaan (irisan 2b, perubahan ini).** Keempat kolom berkunci:
+`awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash`,
+`awcms_email_provider_events.recipient_hash` dan
+`awcms_email_test_recipients.recipient_hash`. Mereka saling join dengan kesetaraan,
+jadi dipindah bersama. `tests/email-recipient-hash-coverage.test.ts` melarang setiap
+berkas email menyebut ejaan tak berkunci (daftar pending-nya kosong dan hanya bisa
+menyusut). `sql/840` melebarkan CHECK pada kolom provider event, yang dulu mengunci
+bentuk tak berkunci.
 
 - **Tulis berkunci, baca semua bentuk.** Setiap penulis menulis di bawah kunci
   PERTAMA cincin. Pencarian mencocokkan satu kandidat per kunci cincin (selalu
