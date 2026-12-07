@@ -504,9 +504,30 @@ export type LeadListFilter = {
    * for this; the API leaves it unset and returns every status.
    */
   openOnly?: boolean;
+  /**
+   * The pipelines a scope-CONFINED caller may see (ADR-0181 section 5), as the
+   * predicate `pipeline_id = ANY(...)` of the page query itself: never a
+   * post-filter, so the keyset page, the cursor and "more" are all computed
+   * over the same filtered set. `null` = no restriction (a tenant-wide
+   * caller); `[]` = nothing is covered, and then no query runs at all.
+   */
+  pipelineIds?: readonly string[] | null;
   cursor: { createdAt: string; id: string } | null;
   limit: number;
 };
+
+const EMPTY_PAGE = { items: [] as LeadView[], nextCursor: null };
+
+/** The extra predicate of a confined page; `TRUE` (folded away by the planner) when unrestricted. */
+function pipelinePredicate(
+  tx: Sql,
+  pipelineIds: readonly string[] | null,
+  alias: "" | "l." = ""
+) {
+  return pipelineIds === null
+    ? tx`TRUE`
+    : tx`${tx.unsafe(`${alias}pipeline_id`)} = ANY(${tx.array([...pipelineIds], "uuid")})`;
+}
 
 /** Keyset page, newest first, live rows unless asked. Masked contact points only. */
 export async function listLeads(
@@ -517,6 +538,10 @@ export async function listLeads(
   items: LeadView[];
   nextCursor: { createdAt: string; id: string } | null;
 }> {
+  const pipelineIds = filter.pipelineIds ?? null;
+
+  if (pipelineIds !== null && pipelineIds.length === 0) return EMPTY_PAGE;
+
   const rows = (await tx`
     SELECT id, pipeline_id, revision_id, stage_key, stage_category,
            stage_entered_at, display_name, owner_tenant_user_id, status,
@@ -524,6 +549,7 @@ export async function listLeads(
            updated_at, deleted_at, anonymized_at
     FROM awcms_crm_leads
     WHERE tenant_id = ${tenantId}
+      AND ${pipelinePredicate(tx, pipelineIds)}
       AND (${filter.includeDeleted}::boolean OR deleted_at IS NULL)
       AND (NOT ${filter.openOnly ?? false}::boolean OR status = 'open')
       AND (${filter.pipelineId}::uuid IS NULL OR pipeline_id = ${filter.pipelineId}::uuid)
@@ -569,11 +595,17 @@ export async function listDeletedLeads(
   filter: {
     cursor: { createdAt: string; id: string } | null;
     limit: number;
+    /** See {@link LeadListFilter.pipelineIds}. */
+    pipelineIds?: readonly string[] | null;
   }
 ): Promise<{
   items: LeadView[];
   nextCursor: { createdAt: string; id: string } | null;
 }> {
+  const pipelineIds = filter.pipelineIds ?? null;
+
+  if (pipelineIds !== null && pipelineIds.length === 0) return EMPTY_PAGE;
+
   const rows = (await tx`
     SELECT id, pipeline_id, revision_id, stage_key, stage_category,
            stage_entered_at, display_name, owner_tenant_user_id, status,
@@ -581,6 +613,7 @@ export async function listDeletedLeads(
            updated_at, deleted_at, anonymized_at
     FROM awcms_crm_leads
     WHERE tenant_id = ${tenantId}
+      AND ${pipelinePredicate(tx, pipelineIds)}
       AND deleted_at IS NOT NULL
       AND (${filter.cursor?.createdAt ?? null}::timestamptz IS NULL
            OR (created_at, id) < (${filter.cursor?.createdAt ?? null}::timestamptz,
@@ -971,8 +1004,12 @@ export type CandidateView = {
 export async function findCandidates(
   tx: Sql,
   tenantId: string,
-  leadId: string
+  leadId: string,
+  /** See {@link LeadListFilter.pipelineIds}: a confined caller sees candidates of covered pipelines only. */
+  pipelineIds: readonly string[] | null = null
 ): Promise<CandidateView[]> {
+  if (pipelineIds !== null && pipelineIds.length === 0) return [];
+
   const rows = (await tx`
     SELECT other.lead_id, l.status, l.stage_category,
            array_agg(DISTINCT other.kind ORDER BY other.kind) AS kinds
@@ -990,6 +1027,7 @@ export async function findCandidates(
       AND mine.revoked_at IS NULL
       AND l.deleted_at IS NULL
       AND l.status = 'open'
+      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
     GROUP BY other.lead_id, l.status, l.stage_category
     ORDER BY other.lead_id
     LIMIT ${MAX_CANDIDATES}
@@ -1013,8 +1051,12 @@ export async function lookupByContact(
   tx: Sql,
   tenantId: string,
   input: LookupInput,
-  rings: CrmLeadsRings
+  rings: CrmLeadsRings,
+  /** See {@link LeadListFilter.pipelineIds}: a confined caller finds leads of covered pipelines only. */
+  pipelineIds: readonly string[] | null = null
 ): Promise<{ leadId: string; contactPointId: string }[]> {
+  if (pipelineIds !== null && pipelineIds.length === 0) return [];
+
   const candidates = keyedHashCandidates(
     input.normalized,
     hashDomain(tenantId, input.kind, input.platform),
@@ -1028,6 +1070,7 @@ export async function lookupByContact(
       AND cp.value_hash = ANY(${tx.array(candidates, "text")})
       AND cp.revoked_at IS NULL
       AND l.deleted_at IS NULL
+      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
     ORDER BY cp.lead_id
     LIMIT ${MAX_CANDIDATES}
   `) as { lead_id: string; id: string }[];

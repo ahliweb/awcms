@@ -737,6 +737,20 @@ function dedicatedLoginProblems(
     .map(shared);
 }
 
+/**
+ * The start-time warning of the ONE-RELEASE rollback switch of ADR-0181 (Issue
+ * #1739). OFF is FAIL-OPEN: every caller is tenant-wide again, so a deployment
+ * that still has the switch OFF must say so every time it starts, not only
+ * when someone runs `security:readiness`. Silent when the module is not enabled
+ * for the deployment (the switch then changes nothing).
+ */
+export function crmLeadsScopeNotEnforcedWarning(env: EnvBag): string | null {
+  return env.CRM_LEADS_ENABLED?.trim() === "true" &&
+    env.CRM_LEADS_SCOPE_ENFORCED?.trim() === "false"
+    ? "CRM_LEADS_SCOPE_ENFORCED=false: pembatasan lead per business scope (ADR-0181) MATI — setiap pemanggil diperlakukan tenant-wide lagi (fail-open). Saklar ini hanya untuk satu rilis; nyalakan kembali dan hapus dari lingkungan."
+    : null;
+}
+
 export function collectEnvWarnings(env: EnvBag): string[] {
   const warnings: string[] = [];
 
@@ -787,6 +801,12 @@ export function collectEnvWarnings(env: EnvBag): string[] {
 
   if (v1Notice !== null) {
     warnings.push(v1Notice);
+  }
+
+  const crmLeadsScope = crmLeadsScopeNotEnforcedWarning(env);
+
+  if (crmLeadsScope !== null) {
+    warnings.push(crmLeadsScope);
   }
 
   return warnings;

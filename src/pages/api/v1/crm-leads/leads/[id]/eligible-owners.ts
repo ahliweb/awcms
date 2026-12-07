@@ -2,6 +2,12 @@ import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { fetchLeadView } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
+  eligibilityScopeOf,
+  fetchLeadScope,
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   badId,
   mutationRefusal,
@@ -50,17 +56,33 @@ export const GET = defineTenantRoute<EligibleStaffQuery>({
 
     if (!id) return badId();
 
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.assignLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
+
     const lead = await fetchLeadView(context.tx, context.tenantId, id);
 
     if (!lead || lead.deletedAt || lead.status !== "open") {
       return notFound("Lead");
     }
 
+    // A lead is never offered to a person who cannot see it (ADR-0181 section
+    // 4): the eligible are those whose started assignment covers the lead's
+    // pipeline scope, and for a tenant-wide pipeline nobody confined.
+    const leadScope = await fetchLeadScope(context.tx, context.tenantId, id);
+
     return ok(
       await listEligibleStaff(
         context.tx,
         context.tenantId,
-        { permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY, scope: null },
+        {
+          permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY,
+          scope: eligibilityScopeOf(leadScope.found ? leadScope.scope : null)
+        },
         context.prepared,
         context.now,
         officeScopeHierarchyPortAdapter

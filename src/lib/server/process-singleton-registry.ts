@@ -293,6 +293,18 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
       "Catalogue set from code at boot (a test setter swaps it); identical in every process.",
       "Katalog diset dari kode saat boot (setter uji menggantinya); sama di setiap proses."
     ),
+  "src/modules/crm-leads/application/lead-scope.ts#readCaches": pure(
+    "WeakMap keyed by Request: lives for one request, never across requests or processes.",
+    "WeakMap berkunci Request: hidup selama satu request, tak pernah lintas request atau proses."
+  ),
+  "src/modules/crm-leads/application/lead-scope.ts#routeActors": pure(
+    "WeakMap keyed by Request: the per-request memo of the scope decisions of one caller; never across requests or processes.",
+    "WeakMap berkunci Request: memo per-request keputusan scope satu pemanggil; tak pernah lintas request atau proses."
+  ),
+  "src/modules/crm-leads/application/lead-scope.ts#warnedNotEnforced": pure(
+    "Once-per-process flag of an operator warning about the rollback switch; no correctness effect, every process warns once.",
+    "Penanda sekali-per-proses untuk peringatan operator tentang saklar rollback; tanpa efek kebenaran, tiap proses memperingatkan sekali."
+  ),
   "src/modules/comments/domain/timing-token.ts#ephemeralTimingSecret": coord(
     "Without the timing secret each process signs with its own random key, so a token issued by one process fails verification on another and the visitor must resubmit.",
     "Tanpa secret timing tiap proses menandatangani dengan kunci acaknya sendiri, sehingga token yang diterbitkan satu proses gagal diverifikasi di proses lain dan pengunjung harus mengirim ulang.",

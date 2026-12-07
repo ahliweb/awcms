@@ -2,6 +2,10 @@ import { fail } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { mergeLeads } from "../../../../../modules/crm-leads/application/lead-lifecycle";
 import {
+  leadScopeActorFor,
+  refuseUnlessLeadsVisible
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   emitContext,
   leadNotOpen,
@@ -44,6 +48,18 @@ export const POST = defineTenantRoute<{
     if (tenantOff) return tenantOff;
 
     const actor = auth.context.tenantUserId;
+
+    // Both leads are covered or the answer is the `404` a missing lead gets
+    // (ADR-0181 section 4). Decided BEFORE the idempotent runner, so a replay of
+    // a key that once succeeded cannot reveal a lead the caller no longer
+    // covers.
+    const scopeRefusal = await refuseUnlessLeadsVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.manageMerges,
+      [prepared.input.survivorLeadId, prepared.input.absorbedLeadId]
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     return runIdempotent(
       tx,

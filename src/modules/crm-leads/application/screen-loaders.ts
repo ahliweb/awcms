@@ -28,8 +28,10 @@
  *   - The settings screen loads ONE pipeline's catalogue (the selected one),
  *     so the number of queries does not grow with the number of pipelines.
  */
+import type { TenantRouteHandlerContext } from "../../_shared/tenant-route";
 import type { AccessRequest } from "../../identity-access/domain/access-control";
 import {
+  CRM_LEADS_GUARDS,
   isCrmLeadsEnabled,
   STAGE_CATEGORIES,
   type StageCategory
@@ -47,17 +49,73 @@ import {
   type PipelineView,
   type RevisionView
 } from "./pipeline-directory";
+import {
+  coveredPipelineIds,
+  leadScopeActorFor,
+  leadVisible,
+  type LeadScopeGuard
+} from "./lead-scope";
 import { fetchSettings, type CrmLeadsSettings } from "./settings-directory";
 
 type Sql = Bun.SQL;
 
-/** The pieces of `loadAdminScreen`'s access context these loaders need. */
-export type CrmLeadsScreenContext = {
+/** The pieces of `loadAdminScreen`'s access context EVERY crm_leads loader needs. */
+export type CrmLeadsBaseScreenContext = {
   tx: Sql;
   tenantId: string;
   /** The viewer's own tenant-user id (for "you"). */
   me: string;
 };
+
+/**
+ * What a loader that reads LEADS needs: the base plus the request-shaped fields
+ * the business-scope confinement of ADR-0181 asks the chokepoint with (the same
+ * actor a route handler builds, so a screen can never be more generous than the
+ * endpoint behind it). They are REQUIRED, so a lead screen that does not supply
+ * them does not compile. The settings screen reads no lead and takes the base.
+ */
+export type CrmLeadsScreenContext = CrmLeadsBaseScreenContext &
+  Pick<
+    TenantRouteHandlerContext<unknown>,
+    | "tx"
+    | "tenantId"
+    | "tokenHash"
+    | "auth"
+    | "now"
+    | "request"
+    | "clientAddress"
+  >;
+
+/**
+ * Whether the viewer may reach this lead under `guard` (ADR-0181): the screen's
+ * `found: false`, exactly like an unknown id, when not. Tenant-wide viewers cost
+ * nothing.
+ */
+export function screenLeadVisible(
+  context: CrmLeadsScreenContext,
+  guard: LeadScopeGuard,
+  leadId: string
+): Promise<boolean> {
+  return leadVisible(leadScopeActorFor(context), guard, leadId);
+}
+
+/** The covered pipelines of a confined viewer under `guard`, or `null` for a tenant-wide one. */
+export function screenCoveredPipelineIds(
+  context: CrmLeadsScreenContext,
+  guard: LeadScopeGuard
+): Promise<string[] | null> {
+  return coveredPipelineIds(leadScopeActorFor(context), guard);
+}
+
+/** Keeps the pipelines a confined viewer may see; every pipeline for a tenant-wide one. */
+export function onlyCovered<T extends { id: string }>(
+  pipelines: T[],
+  covered: readonly string[] | null
+): T[] {
+  return covered === null
+    ? pipelines
+    : pipelines.filter((pipeline) => covered.includes(pipeline.id));
+}
 
 /** `can()` of `loadAdminScreen`: the chokepoint, one boolean per probe. */
 export type CrmLeadsCan = (guard: AccessRequest) => Promise<boolean>;
@@ -163,6 +221,12 @@ export async function loadLeadList(input: {
   const pipelineId = uuidOrNull(filters.pipeline);
   const stageCategory = categoryOrNull(filters.category);
   const ownerTenantUserId = filters.owner === "me" ? me : null;
+  // A confined viewer lists the covered pipelines' leads only, in the page
+  // query itself (ADR-0181 section 5); a tenant-wide viewer has no predicate.
+  const pipelineIds = await screenCoveredPipelineIds(
+    context,
+    CRM_LEADS_GUARDS.readLeads
+  );
   // One awaited query at a time: `tx` is one connection.
   const leads: LeadView[] = [];
   let cursor: { createdAt: string; id: string } | null = null;
@@ -175,6 +239,7 @@ export async function loadLeadList(input: {
       ownerTenantUserId,
       includeDeleted: false,
       openOnly: true,
+      pipelineIds,
       cursor,
       limit: LOAD_PAGE_SIZE
     });
@@ -201,7 +266,7 @@ export async function loadLeadList(input: {
       sourceKind: sources.get(lead.id) ?? null
     })),
     more,
-    pipelines: await listPipelines(tx, tenantId),
+    pipelines: onlyCovered(await listPipelines(tx, tenantId), pipelineIds),
     me,
     canConfigure: await can(input.configureGuard),
     canCreate: input.writeGuards ? await can(input.writeGuards.create) : false,
@@ -250,6 +315,12 @@ export async function loadLeadDetail(input: {
 
   if (leadId === null) return { enabled: true, found: false };
 
+  // A lead outside the viewer's business scope is one answer with an unknown
+  // id (ADR-0181 section 4), decided before the lead is read at all.
+  if (!(await screenLeadVisible(context, CRM_LEADS_GUARDS.readLeads, leadId))) {
+    return { enabled: true, found: false };
+  }
+
   const lead = await fetchLeadView(tx, tenantId, leadId);
 
   // A lead of another tenant, an unknown id and a soft-deleted lead are one
@@ -273,12 +344,27 @@ export async function loadLeadDetail(input: {
     pipeline: pipelineView,
     revision: currentRevision,
     me,
-    canMove: await can(input.moveGuard),
-    canAssign: await can(input.assignGuard),
-    canEdit: writeGuards ? await can(writeGuards.update) : false,
-    canMerge: writeGuards ? await can(writeGuards.merge) : false,
+    // An affordance is shown only when the chokepoint allows its permission
+    // AND the endpoint behind it would accept this lead's scope too (ADR-0181).
+    canMove:
+      (await can(input.moveGuard)) &&
+      (await screenLeadVisible(context, input.moveGuard, leadId)),
+    canAssign:
+      (await can(input.assignGuard)) &&
+      (await screenLeadVisible(context, input.assignGuard, leadId)),
+    canEdit: writeGuards
+      ? (await can(writeGuards.update)) &&
+        (await screenLeadVisible(context, writeGuards.update, leadId))
+      : false,
+    canMerge: writeGuards
+      ? (await can(writeGuards.merge)) &&
+        (await screenLeadVisible(context, writeGuards.merge, leadId))
+      : false,
     canConvert: writeGuards
-      ? (await can(writeGuards.approve)) || (await can(writeGuards.manual))
+      ? ((await can(writeGuards.approve)) &&
+          (await screenLeadVisible(context, writeGuards.approve, leadId))) ||
+        ((await can(writeGuards.manual)) &&
+          (await screenLeadVisible(context, writeGuards.manual, leadId)))
       : false
   };
 }
@@ -298,7 +384,7 @@ export type CrmSettingsData = {
  * second decision-log row for the decision the entry already made.
  */
 export async function loadCrmSettings(input: {
-  context: CrmLeadsScreenContext;
+  context: CrmLeadsBaseScreenContext;
   pipelineId: string | null;
 }): Promise<CrmSettingsData> {
   const { tx, tenantId } = input.context;

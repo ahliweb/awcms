@@ -2,6 +2,12 @@ import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { assignLead } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
+  eligibilityScopeOf,
+  fetchLeadScope,
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   auditCrmLeads,
   badId,
@@ -48,12 +54,26 @@ export const POST = defineTenantRoute<{
 
     if (!id) return badId();
 
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.assignLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
+
     const { tx, tenantId, auth, prepared } = context;
     const tenantOff = await tenantDisabledResponse(tx, tenantId);
 
     if (tenantOff) return tenantOff;
 
     const actor = auth.context.tenantUserId;
+    // The new owner must be able to see the lead (ADR-0181 section 4): the
+    // eligibility rule of the picker, asked at the lead's pipeline scope.
+    const leadScope = await fetchLeadScope(tx, tenantId, id);
+    const ownerScope = eligibilityScopeOf(
+      leadScope.found ? leadScope.scope : null
+    );
 
     return runIdempotent(
       tx,
@@ -75,7 +95,10 @@ export const POST = defineTenantRoute<{
               tx,
               tenantId,
               owner,
-              { permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY, scope: null },
+              {
+                permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY,
+                scope: ownerScope
+              },
               context.now,
               officeScopeHierarchyPortAdapter
             )

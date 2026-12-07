@@ -6,6 +6,12 @@ import {
   listLeads
 } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
+  coveredPipelineIds,
+  leadScopeActorFor,
+  leadVisible,
+  pipelineVisible
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   emitContext,
@@ -71,11 +77,18 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
       }
     }
 
-    const page = await listLeads(
-      context.tx,
-      context.tenantId,
-      context.prepared
+    // A confined caller's page is filtered by the covered pipelines in the
+    // query itself (ADR-0181 section 5), after `includeDeleted` is decided: the
+    // cursor and "more" are over the same filtered set, and nothing is counted
+    // that the caller may not see.
+    const pipelineIds = await coveredPipelineIds(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.readLeads
     );
+    const page = await listLeads(context.tx, context.tenantId, {
+      ...context.prepared,
+      pipelineIds
+    });
 
     return ok({
       items: page.items,
@@ -115,6 +128,21 @@ export const POST = defineTenantRoute<{
     if (rings instanceof Response) return rings;
 
     const actor = auth.context.tenantUserId;
+    const scopeActor = leadScopeActorFor(context);
+
+    // The pipeline's scope must be covered by the caller (ADR-0181 section 4).
+    // Decided BEFORE the idempotent runner, with the very answer an unknown
+    // pipeline gets, so neither the refusal nor a replay says that the pipeline
+    // exists.
+    if (
+      !(await pipelineVisible(
+        scopeActor,
+        CRM_LEADS_GUARDS.createLeads,
+        prepared.input.pipelineId
+      ))
+    ) {
+      return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
+    }
 
     return runIdempotent(
       tx,
@@ -145,6 +173,24 @@ export const POST = defineTenantRoute<{
               "The owner is not an active user of this tenant."
             );
           case "duplicate":
+            // A duplicate answers the existing lead's id only when the caller
+            // may reach that lead. Otherwise it is ONE uniform `409` that
+            // carries no lead data and no id (ADR-0181 section 4); the
+            // residual signal "this source event key exists" is accepted.
+            if (
+              !(await leadVisible(
+                scopeActor,
+                CRM_LEADS_GUARDS.createLeads,
+                result.leadId
+              ))
+            ) {
+              return fail(
+                409,
+                "SOURCE_EVENT_ALREADY_RECORDED",
+                "This source event was already recorded."
+              );
+            }
+
             // The id only: `leads.create` is not a right to read the lead the
             // source key resolves to (read it with GET under `leads.read`).
             return {

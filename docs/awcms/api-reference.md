@@ -17277,7 +17277,7 @@ The reusable lead/prospect pipeline (crm_leads module, Issue #1166, ADR-0153): a
 - **operationId**: `listCrmContactLinkEvidence`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`. A confined caller lists the links of covered pipelines' leads only (ADR-0181).
 
 **Parameters**
 
@@ -17304,7 +17304,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 - **operationId**: `recordCrmContactLink`
 - **Security**: bearerAuth + tenantHeader
 
-The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
 
 **Parameters**
 
@@ -17333,7 +17333,7 @@ The ONE audited path by which a platform contact is linked to a CRM person (ADR-
 - **operationId**: `getCrmContactLinkEvidence`
 - **Security**: bearerAuth + tenantHeader
 
-An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`.
+An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181).
 
 **Parameters**
 
@@ -17358,7 +17358,7 @@ An id in another tenant answers like a missing one. `contactRef` is returned MAS
 - **operationId**: `revokeCrmContactLink`
 - **Security**: bearerAuth + tenantHeader
 
-Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (nothing deletes it). Not gated by the tenant switch: revoking is the safe direction. A second revoke is `409 ALREADY_REVOKED`. High-risk, audited at warning. Requires `crm_leads.contact_links.revoke`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (nothing deletes it). Not gated by the tenant switch: revoking is the safe direction. A second revoke is `409 ALREADY_REVOKED`. High-risk, audited at warning. Requires `crm_leads.contact_links.revoke`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17387,7 +17387,7 @@ Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (n
 - **operationId**: `reverseCrmLeadConversion`
 - **Security**: bearerAuth + tenantHeader
 
-The conversion record is stamped once with the reversal facts and the lead returns to the stage it converted from (or the initial stage) with a `conversion_reversed` transition. A replay with the same evidence answers `200` with `replayed: true`. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The conversion record is stamped once with the reversal facts and the lead returns to the stage it converted from (or the initial stage) with a `conversion_reversed` transition. A replay with the same evidence answers `200` with `replayed: true`. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, a conversion whose lead is outside the caller's scope answers the same `404` as a conversion that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17416,7 +17416,7 @@ The conversion record is stamped once with the reversal facts and the lead retur
 - **operationId**: `listCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`.
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
 
 **Parameters**
 
@@ -17445,7 +17445,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 - **operationId**: `createCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee).
 
 **Parameters**
 
@@ -17474,7 +17474,7 @@ Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account
 - **operationId**: `getCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Masked contact points, source touches (the first touch is immutable), transitions (each naming its revision), assignments, conversions and merges. Requires `crm_leads.leads.read`.
+Masked contact points, source touches (the first touch is immutable), transitions (each naming its revision), assignments, conversions and merges. Requires `crm_leads.leads.read`. A lead outside the caller's business scope (or of a pipeline with no scope, for a confined caller) answers the same `404 RESOURCE_NOT_FOUND` as a lead that does not exist - same status, body and headers, never `403` (ADR-0181). The decision log records the true reason.
 
 **Parameters**
 
@@ -17499,7 +17499,7 @@ Masked contact points, source touches (the first touch is immutable), transition
 - **operationId**: `updateCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edited: revoke it and add another. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edited: revoke it and add another. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), decided before the idempotent runner, so a replay of an `Idempotency-Key` by a caller who lost the scope is the `404`, not the stored success.
 
 **Parameters**
 
@@ -17529,7 +17529,7 @@ Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edite
 - **operationId**: `deleteCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without it). Erasure is `/anonymize`. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without it). Erasure is `/anonymize`. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17558,7 +17558,7 @@ Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without i
 - **operationId**: `anonymizeCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Erases the display name, every contact point and every free-text reason and note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Erases the display name, every contact point and every free-text reason and note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
 
 **Parameters**
 
@@ -17585,7 +17585,7 @@ Erases the display name, every contact point and every free-text reason and note
 - **operationId**: `assignCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-owners` lists; the caller's own id is exempt). Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-owners` lists; the caller's own id is exempt). Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. The new owner must be eligible for the lead's scope (the rule of `eligible-owners`) - one `422 OWNER_NOT_FOUND` for unknown, inactive, ineligible and unable-to-see. A lead outside the caller's own scope is the uniform `404` (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17615,7 +17615,7 @@ The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-own
 - **operationId**: `listCrmLeadCandidates`
 - **Security**: bearerAuth + tenantHeader
 
-Other open leads of THIS tenant sharing an exact keyed hash with one of this lead's live contact points, with the matched KINDS (never values). Never a merge, never across tenants, never an email against a platform id. Requires `crm_leads.leads.read`.
+Other open leads of THIS tenant sharing an exact keyed hash with one of this lead's live contact points, with the matched KINDS (never values). Never a merge, never across tenants, never an email against a platform id. Requires `crm_leads.leads.read`. A confined caller is shown candidates of covered pipelines only (ADR-0181).
 
 **Parameters**
 
@@ -17640,7 +17640,7 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 - **operationId**: `confirmCrmLeadConversion`
 - **Security**: bearerAuth + tenantHeader
 
-`mode` must be `authority_confirmed` with the authority's opaque `externalCustomerRef`. The lead moves to a converted stage along an allowed edge. A replay of the same `evidenceRef` is a no-op. Never creates a customer. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`mode` must be `authority_confirmed` with the authority's opaque `externalCustomerRef`. The lead moves to a converted stage along an allowed edge. A replay of the same `evidenceRef` is a no-op. Never creates a customer. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17671,7 +17671,7 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 - **operationId**: `listCrmLeadEligibleOwners`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). An unknown, foreign, deleted, merged or anonymised lead is one `404`. Returns ONLY people who may be handed a lead: an active person holding `crm_leads.leads.update` on a tenant-wide grant and not confined to a business scope (a lead carries no business scope). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND` for an unknown, inactive or ineligible owner; the caller's own id is exempt).
+Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). An unknown, foreign, deleted, merged or anonymised lead is one `404`. Returns ONLY people who may be handed a lead: an active person holding `crm_leads.leads.update` on a tenant-wide grant and not confined to a business scope (a lead carries no business scope). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND` for an unknown, inactive or ineligible owner; the caller's own id is exempt). The people offered are those who could SEE the lead - a confined person only when a started assignment covers the lead's pipeline scope, and never for a lead of a pipeline with no scope (ADR-0181). A lead outside the caller's own scope is the uniform `404`.
 
 **Parameters**
 
@@ -17698,7 +17698,7 @@ Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSI
 - **operationId**: `recordCrmLeadManualConversion`
 - **Security**: bearerAuth + tenantHeader
 
-`mode` must be `authority_unconfirmed`, with a note and an evidence reference; reported separately (ADR-0153 O13). Audited at warning. Requires `crm_leads.manual_conversions.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`mode` must be `authority_unconfirmed`, with a note and an evidence reference; reported separately (ADR-0153 O13). Audited at warning. Requires `crm_leads.manual_conversions.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17729,7 +17729,7 @@ Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSI
 - **operationId**: `moveCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VERSION_CONFLICT`), the edge of the current revision (`409 TRANSITION_NOT_ALLOWED`) and its guards re-checked in the transaction (`409 GUARD_NOT_MET` naming the guards). A converted stage is entered only by a conversion (`409 CONVERSION_REQUIRED`) and left only by its reversal (`409 REVERSAL_REQUIRED`). Requires `crm_leads.stages.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VERSION_CONFLICT`), the edge of the current revision (`409 TRANSITION_NOT_ALLOWED`) and its guards re-checked in the transaction (`409 GUARD_NOT_MET` naming the guards). A converted stage is entered only by a conversion (`409 CONVERSION_REQUIRED`) and left only by its reversal (`409 REVERSAL_REQUIRED`). Requires `crm_leads.stages.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17759,7 +17759,7 @@ Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VER
 - **operationId**: `restoreCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17788,7 +17788,7 @@ High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in p
 - **operationId**: `addCrmLeadTouch`
 - **Security**: bearerAuth + tenantHeader
 
-The first touch never changes. A replay of the same source key on the same lead answers `200` with `duplicate: true`; the same key already attributed to another lead is `409 SOURCE_KEY_USED` (two leads being one person is a merge, never a side effect). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The first touch never changes. A replay of the same source key on the same lead answers `200` with `duplicate: true`; the same key already attributed to another lead is `409 SOURCE_KEY_USED` (two leads being one person is a merge, never a side effect). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17818,7 +17818,7 @@ The first touch never changes. A replay of the same source key on the same lead 
 - **operationId**: `lookupCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-An EXACT keyed-hash match inside this tenant. A POST so the value never sits in a URL. Returns ids only; audited without the value. Requires `crm_leads.leads.read`.
+An EXACT keyed-hash match inside this tenant. A POST so the value never sits in a URL. Returns ids only; audited without the value. Requires `crm_leads.leads.read`. A confined caller finds leads of covered pipelines only (ADR-0181).
 
 **Parameters**
 
@@ -17843,7 +17843,7 @@ An EXACT keyed-hash match inside this tenant. A POST so the value never sits in 
 - **operationId**: `mergeCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Both leads must be open, live and in the same pipeline, at the versions the reviewer saw. Another tenant's lead answers `404`. The absorbed lead is marked `merged`; nothing is moved or deleted, so the merge is undoable within the tenant's window. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Both leads must be open, live and in the same pipeline, at the versions the reviewer saw. Another tenant's lead answers `404`. The absorbed lead is marked `merged`; nothing is moved or deleted, so the merge is undoable within the tenant's window. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, BOTH leads must be covered, or the answer is the `404` a missing lead gets, even when they are in different pipelines (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17871,7 +17871,7 @@ Both leads must be open, live and in the same pipeline, at the versions the revi
 - **operationId**: `revertCrmLeadMerge`
 - **Security**: bearerAuth + tenantHeader
 
-Within the tenant's undo window the absorbed lead is open again exactly as it was. A second rollback is `409 ALREADY_REVERTED`; after the window `409 UNDO_WINDOW_CLOSED`. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Within the tenant's undo window the absorbed lead is open again exactly as it was. A second rollback is `409 ALREADY_REVERTED`; after the window `409 UNDO_WINDOW_CLOSED`. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, a merge whose leads are outside the caller's scope answers the same `404` as a merge that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17921,7 +17921,7 @@ At most 200, ordered by code. Requires `crm_leads.leads.read`.
 - **operationId**: `createCrmPipeline`
 - **Security**: bearerAuth + tenantHeader
 
-Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
 
 **Parameters**
 
@@ -17973,7 +17973,7 @@ An id of another tenant answers like a missing one. Requires `crm_leads.leads.re
 - **operationId**: `publishCrmPipelineRevision`
 - **Security**: bearerAuth + tenantHeader
 
-Needs the pipeline's `expectedVersion`. A revision that removes a stage some lead is in is refused (`409 STAGES_IN_USE`, naming the stage keys) unless `stageMigrations` maps each such stage to a stage of the new revision; those leads then get a `stage_migrated` transition. A migration never crosses the converted boundary: a converted lead may only be migrated to another converted stage, and a lead that is not converted never into one (`409 CONVERTED_STAGE_MIGRATION_REFUSED`, naming the stage keys); conversions and their reversals are the only way across. An identical definition is `409 REVISION_UNCHANGED`. High-risk, audited at warning. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Needs the pipeline's `expectedVersion`. A revision that removes a stage some lead is in is refused (`409 STAGES_IN_USE`, naming the stage keys) unless `stageMigrations` maps each such stage to a stage of the new revision; those leads then get a `stage_migrated` transition. A migration never crosses the converted boundary: a converted lead may only be migrated to another converted stage, and a lead that is not converted never into one (`409 CONVERTED_STAGE_MIGRATION_REFUSED`, naming the stage keys); conversions and their reversals are the only way across. An identical definition is `409 REVISION_UNCHANGED`. High-risk, audited at warning. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Publishing reads and moves the pipeline's leads, so the pipeline's business scope is decided BEFORE the idempotent runner (ADR-0181): a caller confined to one office never publishes a revision of another office's pipeline nor of a tenant-wide one. Each is the same `404` an unknown pipeline gets (also on a replayed `Idempotency-Key`), with no `STAGES_IN_USE` stage keys and no lead moved.
 
 **Parameters**
 

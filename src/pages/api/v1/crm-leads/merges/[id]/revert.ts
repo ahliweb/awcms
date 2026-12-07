@@ -2,6 +2,11 @@ import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { revertMerge } from "../../../../../../modules/crm-leads/application/lead-lifecycle";
 import {
+  fetchMergeLeadIds,
+  leadScopeActorFor,
+  refuseUnlessRecordVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   auditCrmLeads,
   badId,
@@ -41,6 +46,14 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
     if (!id) return badId();
 
     const { tx, tenantId, auth, prepared } = context;
+    const scopeRefusal = await refuseUnlessRecordVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.manageMerges,
+      "Merge",
+      () => fetchMergeLeadIds(tx, tenantId, id)
+    );
+
+    if (scopeRefusal) return scopeRefusal;
     const tenantOff = await tenantDisabledResponse(tx, tenantId);
 
     if (tenantOff) return tenantOff;

@@ -5,6 +5,11 @@ import {
   findCandidates
 } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
+  coveredPipelineIds,
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   badId,
   disabledResponse,
@@ -32,13 +37,31 @@ export const GET = defineTenantRoute({
 
     if (!id) return badId();
 
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.readLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
+
     const lead = await fetchLeadView(context.tx, context.tenantId, id);
 
     if (!lead) return notFound("Lead");
 
     return ok({
       leadId: id,
-      items: await findCandidates(context.tx, context.tenantId, id)
+      // A confined caller is shown candidates of covered pipelines only
+      // (ADR-0181 section 5): another scope's lead is not even a candidate.
+      items: await findCandidates(
+        context.tx,
+        context.tenantId,
+        id,
+        await coveredPipelineIds(
+          leadScopeActorFor(context),
+          CRM_LEADS_GUARDS.readLeads
+        )
+      )
     });
   }
 });

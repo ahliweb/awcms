@@ -2,6 +2,10 @@ import { ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { lookupByContact } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
+  coveredPipelineIds,
+  leadScopeActorFor
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   readValidatedBody,
@@ -32,11 +36,18 @@ export const POST = defineTenantRoute<LookupInput>({
 
     if (rings instanceof Response) return rings;
 
+    // A confined caller finds leads of covered pipelines only (ADR-0181
+    // section 5): that a contact value sits on another scope's lead is not
+    // something this endpoint may say.
     const matches = await lookupByContact(
       context.tx,
       context.tenantId,
       context.prepared,
-      rings
+      rings,
+      await coveredPipelineIds(
+        leadScopeActorFor(context),
+        CRM_LEADS_GUARDS.readLeads
+      )
     );
 
     await auditCrmLeads(context, {

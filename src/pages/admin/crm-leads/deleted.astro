@@ -48,7 +48,19 @@ const screen = await loadAdminScreen({
   authorize: RESTORE_GUARD,
   load: ({ tx, auth }) =>
     loadDeletedLeads({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId }
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      }
     }),
   onError: (error) => {
     logAdminPageError("admin/crm-leads/deleted.astro: failed to load", error, {

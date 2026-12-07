@@ -117,6 +117,7 @@ import { evaluateBreakGlassRequirement } from "../src/modules/identity-access/do
 import { mfaRequiredPermissionKeys } from "../src/modules/identity-access/domain/mfa-required-permissions";
 import { reportMfaRequiredPermissionHolders } from "../src/modules/identity-access/application/mfa-required-holders";
 import { isMfaFeatureEnabled } from "../src/lib/auth/mfa-config";
+import { isCrmLeadsScopeEnforced } from "../src/modules/crm-leads/domain/crm-leads-constants";
 import {
   evaluateAccess,
   isHighRiskAction
@@ -11727,6 +11728,66 @@ export async function checkNoViewBypassesRls(): Promise<SecurityCheckResult> {
 }
 
 // ---------------------------------------------------------------------------
+// crm_leads business-scope confinement rollback switch (ADR-0181, Issue #1739)
+// ---------------------------------------------------------------------------
+
+/**
+ * `CRM_LEADS_SCOPE_ENFORCED=false` is the ONE-RELEASE rollback switch of the
+ * confinement of leads to the business scope of their pipeline. OFF is FAIL-OPEN
+ * by nature: every caller is treated as tenant-wide again, so a person confined
+ * to one brand or office can once more list, read, edit, assign, merge, convert
+ * and anonymise the leads of every other brand. The switch exists so a planned
+ * rollout can be undone without a redeploy of code; it must never be a quiet
+ * permanent setting, so it is REPORTED here while it is OFF: a `warning` outside
+ * production (the deployment chose it, and it stays visible in every readiness
+ * run) and a `critical` failure when `APP_ENV=production` (it blocks go-live: a
+ * production deployment must not ship with the confinement of leads off; pre-merge
+ * audit L3 of #1814). Only the
+ * exact value `false` turns it off; an unset or any other value keeps the
+ * confinement on, and `config:validate` rejects a non-boolean outright.
+ *
+ * Reads the same function the runtime reads (`isCrmLeadsScopeEnforced`), not a
+ * second spelling of the rule, so the check cannot report ON while the runtime
+ * is OFF.
+ */
+export function checkCrmLeadsScopeEnforced(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name =
+    "CRM leads are confined to the business scope of their pipeline (ADR-0181 rollback switch is not OFF)";
+  const severity: CheckSeverity =
+    env.APP_ENV === "production" ? "critical" : "warning";
+
+  if (env.CRM_LEADS_ENABLED !== "true") {
+    return {
+      name,
+      severity: "info",
+      status: "pass",
+      evidence:
+        'CRM_LEADS_ENABLED is not "true" — the lead pipeline is off for this deployment, so the confinement switch changes nothing.'
+    };
+  }
+
+  if (!isCrmLeadsScopeEnforced(env)) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence:
+        "CRM_LEADS_SCOPE_ENFORCED=false — the confinement of leads to the business scope of their pipeline is OFF (fail-open): every caller is treated as tenant-wide, so a person confined to one brand or office can reach the leads of every other. The switch exists for ONE release; turn it back on (unset it) and delete it from the environment."
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence:
+      'CRM_LEADS_SCOPE_ENFORCED is not "false" — leads are confined to the business scope of their pipeline.'
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Orchestration
 // ---------------------------------------------------------------------------
 
@@ -11779,6 +11840,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkHrEmploymentLinksMatchProfile(),
     await checkCommissionAccrualsNotSelfSettled(),
     checkTurnstileReady(),
+    checkCrmLeadsScopeEnforced(),
     checkLoginRateLimitImplemented(),
     checkSecurityHeadersBuilt(),
     await checkResponseCompressionOwnership(),
