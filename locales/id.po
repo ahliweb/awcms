@@ -738,7 +738,7 @@ msgid "Address"
 msgstr "Alamat"
 
 msgid "Addresses this tenant will not send to. A suppressed address receives nothing — including password resets — so an account can look broken when it is only unreachable. This is where to check, and where to undo it."
-msgstr "Alamat yang tidak akan dikirimi oleh tenant ini. Alamat yang disaring tidak menerima apa pun — termasuk reset kata sandi — sehingga sebuah akun bisa tampak rusak padahal ia hanya tak terjangkau. Di sinilah tempat memeriksanya, dan tempat membatalkannya."
+msgstr "Alamat yang tidak akan dikirimi oleh tenant ini. Alamat yang ditahan tidak menerima apa pun — termasuk reset kata sandi — sehingga sebuah akun bisa tampak rusak padahal ia hanya tak terjangkau. Di sinilah tempat memeriksanya, dan tempat membatalkannya."
 
 msgid "A delegation lets the delegate decide on the delegator's behalf while it is in effect. It never widens what the delegate may decide beyond the delegator's own eligibility."
 msgstr "Delegasi membuat penerima delegasi bisa memutuskan atas nama pemberi delegasi selama ia berlaku. Ia tidak pernah melebarkan apa yang boleh diputuskan penerima melampaui kelayakan pemberi delegasi sendiri."
@@ -2349,7 +2349,7 @@ msgid "Nothing has been decided or recorded against this instance yet — or the
 msgstr "Belum ada yang diputuskan atau dicatat pada instance ini — atau id itu tidak menamai instance mana pun."
 
 msgid "Nothing is suppressed. Every address this tenant sends to can receive mail."
-msgstr "Tidak ada yang disaring. Setiap alamat yang dikirimi tenant ini bisa menerima surel."
+msgstr "Tidak ada yang ditahan. Setiap alamat yang dikirimi tenant ini bisa menerima surel."
 
 msgid "Nothing is waiting for a decision."
 msgstr "Tidak ada yang menunggu keputusan."
@@ -3387,16 +3387,16 @@ msgid "Summary"
 msgstr "Ringkasan"
 
 msgid "Suppress address"
-msgstr "Saring alamat"
+msgstr "Tahan alamat"
 
 msgid "Suppress an address — or check one"
-msgstr "Saring sebuah alamat — atau periksa satu"
+msgstr "Tahan sebuah alamat — atau periksa satu"
 
 msgid "Suppressed"
-msgstr "Disaring"
+msgstr "Ditahan"
 
 msgid "Suppressed addresses"
-msgstr "Alamat yang disaring"
+msgstr "Alamat yang ditahan"
 
 msgid "Suspend"
 msgstr "Suspensi"
@@ -3528,7 +3528,7 @@ msgid "The Indonesia administrative-region hierarchy (province, regency/city, di
 msgstr "Hierarki wilayah administratif Indonesia (provinsi, kabupaten/kota, kecamatan, desa) yang dibaca formulir alamat dan laporan kewilayahan. Versi diimpor saat deploy; tepat satu disajikan pada satu waktu, ke setiap tenant."
 
 msgid "The list below shows masked addresses only, so it cannot be searched. Submitting an address that is already suppressed does not add a second entry — it tells you it is already there, which is how to answer \"why is this person not getting our mail?\"."
-msgstr "Daftar di bawah hanya menampilkan alamat yang disamarkan, jadi ia tidak bisa dicari. Mengirimkan alamat yang sudah disaring tidak menambah entri kedua — ia memberi tahu Anda bahwa alamat itu sudah ada, dan begitulah cara menjawab \"kenapa orang ini tidak menerima surel kami?\"."
+msgstr "Daftar di bawah hanya menampilkan alamat yang disamarkan, jadi ia tidak bisa dicari. Mengirimkan alamat yang sudah ditahan tidak menambah entri kedua — ia memberi tahu Anda bahwa alamat itu sudah ada, dan begitulah cara menjawab \"kenapa orang ini tidak menerima surel kami?\"."
 
 msgid "Theme"
 msgstr "Tema"
@@ -4576,7 +4576,7 @@ msgid "Subscribers"
 msgstr "Pelanggan"
 
 msgid "Suppress"
-msgstr "Tangguhkan"
+msgstr "Tahan"
 
 msgid "Consent"
 msgstr "Persetujuan"
@@ -5792,16 +5792,16 @@ msgid "The override stops applying at the next decision."
 msgstr "Override berhenti berlaku pada keputusan berikutnya."
 
 msgid "Suppress {email}?"
-msgstr "Tangguhkan {email}?"
+msgstr "Tahan {email}?"
 
 msgid "Why is this address being suppressed? A suppressed address cannot be re-subscribed, including by the person who owns it."
-msgstr "Mengapa alamat ini ditangguhkan? Alamat yang ditangguhkan tidak dapat berlangganan ulang, termasuk oleh pemiliknya sendiri."
+msgstr "Mengapa alamat ini ditahan? Alamat yang ditahan tidak dapat berlangganan ulang, termasuk oleh pemiliknya sendiri."
 
 msgid "Recorded on the subscriber's audit row."
 msgstr "Dicatat pada baris audit subscriber."
 
 msgid "Could not suppress the subscriber. Please try again."
-msgstr "Tidak dapat menangguhkan subscriber. Silakan coba lagi."
+msgstr "Tidak dapat menahan subscriber. Silakan coba lagi."
 
 msgid "Disable module \"{name}\"?"
 msgstr "Nonaktifkan modul \"{name}\"?"
@@ -7647,16 +7647,16 @@ msgid "Record opt-out"
 msgstr "Catat opt-out"
 
 msgid "Suppressed numbers"
-msgstr "Nomor yang ditekan"
+msgstr "Nomor yang ditahan"
 
 msgid "The list shows masked numbers only, so it cannot be searched. Submitting a number that is already suppressed does not add a second entry — it tells you it is already there."
-msgstr "Daftar hanya menampilkan nomor yang disamarkan, sehingga tidak dapat dicari. Mengirim nomor yang sudah ditekan tidak menambah entri kedua — Anda akan diberi tahu bahwa nomor itu sudah ada."
+msgstr "Daftar hanya menampilkan nomor yang disamarkan, sehingga tidak dapat dicari. Mengirim nomor yang sudah ditahan tidak menambah entri kedua — Anda akan diberi tahu bahwa nomor itu sudah ada."
 
 msgid "Suppress number"
-msgstr "Tekan nomor"
+msgstr "Tahan nomor"
 
 msgid "Nothing is suppressed."
-msgstr "Tidak ada yang ditekan."
+msgstr "Tidak ada yang ditahan."
 
 msgid "A number removed here can receive messages from the next send onwards; messages already cancelled are not resent."
 msgstr "Nomor yang dihapus di sini dapat menerima pesan mulai pengiriman berikutnya; pesan yang sudah dibatalkan tidak dikirim ulang."
@@ -12019,7 +12019,7 @@ msgid "Review"
 msgstr "Tinjauan"
 
 msgid "Confirm into suppression"
-msgstr "Konfirmasi ke daftar supresi"
+msgstr "Konfirmasi ke daftar penahanan"
 
 msgid "Older events"
 msgstr "Peristiwa lebih lama"
@@ -12031,7 +12031,7 @@ msgid "Back to the newest"
 msgstr "Kembali ke yang terbaru"
 
 msgid "Confirming adds the recipient to the suppression list as a provider report, which never blocks security mail such as a password reset. Dismissing records that you did nothing. A decision is final."
-msgstr "Mengonfirmasi menambahkan penerima ke daftar supresi sebagai laporan penyedia, yang tidak pernah memblokir email keamanan seperti reset kata sandi. Mengabaikan mencatat bahwa Anda tidak melakukan apa pun. Keputusan bersifat final."
+msgstr "Mengonfirmasi menambahkan penerima ke daftar penahanan sebagai laporan penyedia, yang tidak pernah memblokir email keamanan seperti reset kata sandi. Mengabaikan mencatat bahwa Anda tidak melakukan apa pun. Keputusan bersifat final."
 
 msgid "Email queue"
 msgstr "Antrean email"
@@ -12043,10 +12043,10 @@ msgid "This account already has a callback address. Issuing a new one stops the 
 msgstr "Akun ini sudah punya alamat callback. Menerbitkan yang baru menghentikan yang sekarang seketika. Lanjutkan?"
 
 msgid "Add this recipient to the suppression list? Mail to them will be skipped from now on (security mail is not affected)."
-msgstr "Tambahkan penerima ini ke daftar supresi? Email kepadanya akan dilewati mulai sekarang (email keamanan tidak terpengaruh)."
+msgstr "Tambahkan penerima ini ke daftar penahanan? Email kepadanya akan dilewati mulai sekarang (email keamanan tidak terpengaruh)."
 
 msgid "Dismiss this report? It will be recorded as reviewed and nothing will be suppressed."
-msgstr "Abaikan laporan ini? Laporan akan dicatat sebagai sudah ditinjau dan tidak ada yang disupresi."
+msgstr "Abaikan laporan ini? Laporan akan dicatat sebagai sudah ditinjau dan tidak ada yang ditahan."
 
 msgid "That did not work. Please try again."
 msgstr "Itu tidak berhasil. Silakan coba lagi."
@@ -12148,7 +12148,7 @@ msgid "The test email was queued. Its result appears on the email queue once the
 msgstr "Email uji dimasukkan ke antrean. Hasilnya muncul di antrean email setelah dispatcher mengirimnya."
 
 msgid "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
-msgstr "Mengirim satu pesan uji tetap lewat pengirim yang siap, ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini. Pesan ini lewat antrean seperti pesan lain, sehingga penekanan (suppression) dan pemeriksaan pengirim tetap berlaku, dan hasilnya muncul di antrean email."
+msgstr "Mengirim satu pesan uji tetap lewat pengirim yang siap, ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini. Pesan ini lewat antrean seperti pesan lain, sehingga penahanan dan pemeriksaan pengirim tetap berlaku, dan hasilnya muncul di antrean email."
 
 msgid "You do not have permission to send a test email."
 msgstr "Anda tidak memiliki izin untuk mengirim email uji."
