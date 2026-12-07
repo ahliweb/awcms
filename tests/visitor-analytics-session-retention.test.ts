@@ -140,7 +140,13 @@ describe("the three copies of the numbers agree", () => {
 
     expect(ANONYMIZED_VISITOR_KEY_PREFIX).toBe("anonymized:");
     expect(purge).toContain("visitor_key_hash NOT LIKE 'anonymized:%'");
-    expect(migration).toContain("NEW.visitor_key_hash NOT LIKE 'anonymized:%'");
+    // The guard pins the EXACT shape the purge writes ('anonymized:' + a
+    // lowercase uuid), not just the prefix (audit LOW-1 of PR #1764): any
+    // other payload after the prefix would be a covert write channel.
+    expect(migration).toContain(
+      "NEW.visitor_key_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+    );
+    expect(purge).toContain("gen_random_uuid()::text");
     expect(migration).toContain(
       "WHERE visitor_key_hash NOT LIKE 'anonymized:%'"
     );
