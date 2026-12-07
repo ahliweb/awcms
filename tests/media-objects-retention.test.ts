@@ -31,59 +31,69 @@ function sources(dir: string): string[] {
   );
 }
 
-describe("media registry: the row follows its object, said out loud", () => {
-  test("the table is answered by media_library's reasoned refusal", () => {
+describe("media registry: the row follows its object, except once soft-deleted for 180 days", () => {
+  test("the table is answered by media_library's delegated descriptor, not an age-based generic one", () => {
     const media = listModules().find(
       (module) => module.key === "media_library"
     )!;
-    const entry = media.exemptions?.boundedByDesign?.find(
-      (candidate) => candidate.table === TABLE
+    const descriptor = media.dataLifecycle?.find(
+      (candidate) => candidate.tableName === TABLE
     );
 
-    expect(entry).toBeDefined();
-    expect(entry!.reason).toContain("Issue #1691");
-    expect(entry!.reason).toContain("FOLLOWS that object");
-
-    const merged = collectBoundedByDesign(collectTables());
-
-    expect(merged.problems).toEqual([]);
-    expect(merged.entries.map((candidate) => candidate.table)).toContain(TABLE);
+    expect(descriptor).toBeDefined();
+    // `generic` would delete by age alone: live, attached media included.
+    expect(descriptor!.executionMode).toBe("delegated");
+    expect(descriptor!.cursorColumn).toBe("deleted_at");
+    expect(descriptor!.deletion.rationale).toContain("follows its object");
+    expect(descriptor!.deletion.rationale).toContain("never deleted");
+    // The reasoned refusal of #1691 is replaced, not kept beside it.
+    expect(media.exemptions?.boundedByDesign ?? []).toEqual([]);
+    expect(collectBoundedByDesign(collectTables()).problems).toEqual([]);
+    expect(collectDescribedTables()).toContain(TABLE);
   });
 
-  test("it has left the legacy ledger and has no age-based descriptor", () => {
+  test("it is not in the legacy ledger", () => {
     expect(TABLES_PREDATING_THE_RULE).not.toContain(TABLE);
-    expect(collectDescribedTables()).not.toContain(TABLE);
   });
 
-  test("every DELETE is keyed by one row and a state, never by age alone", () => {
+  test("every DELETE is keyed by a state, and only the registry purge goes by age", () => {
     const deletes: string[] = [];
 
     for (const dir of ["src", "scripts"]) {
       for (const file of sources(join(ROOT, dir))) {
+        // The readiness probe deletes inside a transaction it always rolls back.
+        if (file.endsWith("security-readiness.ts")) continue;
+
         const text = readFileSync(file, "utf8");
 
         for (const match of text.matchAll(
-          /DELETE\s+FROM\s+awcms_news_media_objects([\s\S]{0,260})/gi
+          /DELETE\s+FROM\s+awcms_news_media_objects([\s\S]{0,1400})/gi
         )) {
           deletes.push(match[1]!.split("RETURNING")[0]!);
         }
       }
     }
 
-    // Exactly two: the reconcile job's TTL purge of a session that never
-    // completed, and the administrator's purge of ONE soft-deleted object.
-    expect(deletes.length).toBe(2);
+    // Exactly three: the reconcile job's TTL purge of a session that never
+    // completed, the administrator's purge of ONE soft-deleted object, and the
+    // retention purge of soft-deleted, unreferenced rows (Issue #1819).
+    expect(deletes.length).toBe(3);
 
     const ttl = deletes.find((sql) => sql.includes("status = 'failed'"))!;
-    const purge = deletes.find((sql) =>
-      sql.includes("deleted_at IS NOT NULL")
-    )!;
+    const retention = deletes.find((sql) => sql.includes("make_interval"))!;
+    const purge = deletes.find((sql) => sql !== ttl && sql !== retention)!;
 
     expect(ttl).toBeDefined();
     expect(ttl).toContain("AND id =");
     expect(ttl).toContain("created_at <");
     expect(purge).toBeDefined();
     expect(purge).toContain("AND id =");
+    expect(purge).toContain("deleted_at IS NOT NULL");
     expect(purge).not.toMatch(/created_at|now\(\)|interval/i);
+    // Age is only ever applied to rows that were soft-deleted AND are unreferenced.
+    expect(retention).toContain("deleted_at IS NOT NULL");
+    expect(retention).toContain("awcms_media_object_has_column_reference");
+    expect(retention).toContain("ANY(");
+    expect(retention).not.toContain("status = 'failed'");
   });
 });

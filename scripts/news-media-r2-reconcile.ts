@@ -15,14 +15,20 @@
  * straight from `runJob`, same as `logs:audit:purge`/`modules:sync` (the two
  * jobs #697 already migrated).
  *
- * ## Feature gate — this entire job is a no-op unless R2-only news media is enabled
+ * ## Two steps, and only one of them is gated on R2
  *
- * `NEWS_MEDIA_R2_ENABLED` (`news-media-r2-config.ts`) is the SAME master
- * switch the upload/finalize endpoints already gate on. When it is not
- * `"true"`, this job returns `status: "skipped"` immediately (before
- * acquiring the advisory lock or touching R2/DB) — safe to schedule
- * unconditionally on every deployment profile, including offline/LAN ones
- * where R2-only news media is never enabled at all.
+ * 1. **Registry purge (Issue #1819).** A pure database step: soft-deleted,
+ *    unreferenced `awcms_news_media_objects` rows past 180 days are hard-deleted
+ *    (`media-registry-purge.ts`). It needs no R2 and runs on every deployment
+ *    that runs the job, so a deployment that switched R2 off still honours the
+ *    owner's retention decision. It runs FIRST: the bytes of a row it removes
+ *    are then an orphan-in-R2 when step 2 lists the bucket.
+ * 2. **R2 reconciliation (Issue #690).** `NEWS_MEDIA_R2_ENABLED`
+ *    (`news-media-r2-config.ts`) is the SAME master switch the upload/finalize
+ *    endpoints already gate on. When it is not `"true"`, this step is skipped
+ *    (before touching R2) — safe to schedule unconditionally on every
+ *    deployment profile, including offline/LAN ones where R2-only news media is
+ *    never enabled at all.
  *
  * ## No local filesystem fallback, no binary payload in Postgres
  *
@@ -57,46 +63,95 @@ import {
   parseJobCliArgs,
   printJobTelemetry,
   runJob,
-  writeJobTelemetry
+  writeJobTelemetry,
+  type JobHandlerResult
 } from "../src/lib/jobs/job-runner";
 import { createNewsMediaR2Client } from "../src/modules/media-library/infrastructure/media-r2-client";
 import { resolveNewsMediaR2Config } from "../src/modules/media-library/domain/media-r2-config";
 import { reconcileNewsMediaForAllTenants } from "../src/modules/media-library/application/media-reconciliation";
+import { purgeMediaRegistryForAllTenants } from "../src/modules/media-library/application/media-registry-purge";
+import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 
 async function main() {
   const config = resolveNewsMediaR2Config();
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
-  if (!config.enabled) {
-    console.log(
-      'news-media:reconcile skipped — NEWS_MEDIA_R2_ENABLED is not "true" (no R2-only news media in use).'
-    );
-    return;
-  }
-
   // `awcms_worker` least-privilege role — see
   // `sql/041_awcms_news_media_object_registry_schema.sql`'s
-  // `GRANT SELECT, UPDATE, DELETE ON awcms_news_media_objects TO awcms_worker`.
+  // `GRANT SELECT, UPDATE, DELETE ON awcms_news_media_objects TO awcms_worker`,
+  // narrowed by `sql/870` (UPDATE on two columns, a status guard, a DELETE floor).
   const sql = getWorkerDatabaseClient();
-  const r2Client = createNewsMediaR2Client({
-    accountId: config.accountId,
-    accessKeyId: config.accessKeyId,
-    secretAccessKey: config.secretAccessKey,
-    bucket: config.bucket
-  });
+  // The R2 client exists only when the R2 reconciliation will run. The registry
+  // purge below is a pure database step and must not depend on it.
+  const r2Client = config.enabled
+    ? createNewsMediaR2Client({
+        accountId: config.accountId,
+        accessKeyId: config.accessKeyId,
+        secretAccessKey: config.secretAccessKey,
+        bucket: config.bucket
+      })
+    : null;
+
+  if (!config.enabled) {
+    console.log(
+      'news-media:reconcile — R2 reconciliation skipped: NEWS_MEDIA_R2_ENABLED is not "true" (no R2-only news media in use). The registry purge step still runs.'
+    );
+  }
 
   try {
     const result = await runJob(
       {
         name: "news-media:reconcile",
         description:
-          "Reconciles awcms_news_media_objects metadata against the real R2 bucket contents; cleans up expired pending uploads and grace-period-expired orphans in bounded batches.",
+          "Purges soft-deleted, unreferenced awcms_news_media_objects rows past 180 days, then reconciles the metadata against the real R2 bucket contents; cleans up expired pending uploads and grace-period-expired orphans in bounded batches.",
         // R2 network calls (list/delete, each individually timeout-bound at
         // 10s default) across every active tenant can run long on a large
         // bucket — generous but still bounded, same reasoning
         // `email:dispatch`'s own timeout override uses.
         timeoutMs: 30 * 60 * 1000,
-        handler: async (ctx) => {
+        handler: async (ctx): Promise<JobHandlerResult> => {
+          // Step 1 (Issue #1819): the registry rows. Database only, bounded per
+          // tenant, run BEFORE the R2 reconciliation so the bytes of a row
+          // purged now are already an orphan-in-R2 when the listing below runs.
+          // A tenant whose purge throws is named and the rest carry on.
+          const purge = await purgeMediaRegistryForAllTenants(
+            sql,
+            legalHoldGuardPortAdapter,
+            {
+              dryRun: ctx.dryRun,
+              signal: ctx.signal,
+              correlationId: ctx.correlationId
+            }
+          );
+
+          console.log(
+            `news-media:reconcile registry purge — correlationId=${ctx.correlationId} ` +
+              `tenants=${purge.tenantsChecked} ${ctx.dryRun ? "wouldPurge" : "purged"}=${purge.purged} ` +
+              `held=${purge.tenantsHeld} hitPassLimit=${purge.tenantsHitPassLimit.length} ` +
+              `failedTenants=${purge.failedTenants.length}` +
+              (purge.failedTenants.length > 0
+                ? ` (${purge.failedTenants.map((f) => `${f.tenantId}:${f.errorClass}`).join(", ")})`
+                : "")
+          );
+
+          const purgePartial =
+            purge.aborted ||
+            purge.failedTenants.length > 0 ||
+            purge.tenantsHitPassLimit.length > 0;
+
+          if (!r2Client) {
+            return {
+              status: purgePartial ? "partial" : "success",
+              itemCounts: {
+                registryPurged: purge.purged,
+                registryTenantsFailed: purge.failedTenants.length
+              },
+              detail: purgePartial
+                ? "The registry purge did not finish for every tenant (a failing tenant, a backlog past the pass bound, or an abort) — retried next run."
+                : undefined
+            };
+          }
+
           const summary = await reconcileNewsMediaForAllTenants(
             sql,
             config,
@@ -129,8 +184,13 @@ async function main() {
           }
 
           return {
-            status: summary.aborted || hadFailures ? "partial" : "success",
+            status:
+              summary.aborted || hadFailures || purgePartial
+                ? "partial"
+                : "success",
             itemCounts: {
+              registryPurged: purge.purged,
+              registryTenantsFailed: purge.failedTenants.length,
               tenantsChecked: totals.tenantsChecked,
               healthy: totals.healthy,
               orphanInDb: totals.orphanInDb,
@@ -141,7 +201,9 @@ async function main() {
               ? "Aborted before every active tenant was processed (timeout/termination) — remaining tenants retried next run."
               : hadFailures
                 ? "One or more R2 operations were deferred/failed this run (provider outage or listing failure) — retried next run."
-                : undefined
+                : purgePartial
+                  ? "The registry purge did not finish for every tenant (a failing tenant, a backlog past the pass bound, or an abort) — retried next run."
+                  : undefined
           };
         }
       },

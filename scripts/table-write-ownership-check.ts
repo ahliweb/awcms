@@ -177,6 +177,19 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "so it is a behavioural probe of the floors, not a second writer of this " +
       "table."
   },
+  ...["awcms_site_profile", "awcms_blog_settings"].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeMediaRegistryRetentionFloors` " +
+      "(Issue #1819) seeds a throwaway tenant, media registry rows aged on the " +
+      "database clock, and ONE referencing row here (a site profile logo, a " +
+      "settings document that mentions a media id) inside ONE transaction that " +
+      "it ALWAYS rolls back (it throws a sentinel), assumes `awcms_worker`, and " +
+      "proves the sql/870 floor refuses to delete a referenced row. Nothing it " +
+      "writes is ever committed, so it is a behavioural probe of the floor, not " +
+      "a second writer of this table."
+  })),
   ...[
     "awcms_tenants",
     "awcms_channel_accounts",

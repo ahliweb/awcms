@@ -1924,10 +1924,13 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_blog_ad_placements: ["SELECT"],
   awcms_news_portal_ad_placements: ["SELECT", "INSERT"],
   // news_portal — news-media:reconcile (sql/041): SELECT the reconciliation
-  // snapshot, UPDATE claiming pending_upload/uploaded rows to `failed` and
-  // soft-deleting stale `orphaned` rows, DELETE hard-deleting expired `failed`
-  // rows. The job's own audit INSERT reuses awcms_audit_events above.
-  awcms_news_media_objects: ["SELECT", "UPDATE", "DELETE"],
+  // snapshot, UPDATE claiming pending_upload/uploaded rows to `failed`, DELETE
+  // hard-deleting expired `failed` rows and (Issue #1819) soft-deleted rows
+  // past 180 days that nothing references. The job's own audit INSERT reuses
+  // awcms_audit_events above. The UPDATE is column-only since sql/870: see
+  // WORKER_COLUMN_GRANTS; its DELETE is bounded by a RESTRICTIVE floor and its
+  // status values by a guard trigger (both pinned below).
+  awcms_news_media_objects: ["SELECT", "DELETE"],
   // idn_admin_regions — idn-regions:import (sql/080, ADR-0046). The import job
   // INSERTs one dataset row plus its regions and UPDATEs the dataset row's
   // counters; it never DELETEs, because a dataset is superseded rather than
@@ -2406,6 +2409,30 @@ export const WORKER_COLUMN_GRANTS: Record<
     ]
   },
   awcms_workflow_instances: { UPDATE: ["updated_at"] },
+  // sql/870 (Issue #1819): the reconciliation claims an upload session that never
+  // completed as `failed` and nothing else. `deleted_at`, `created_at`,
+  // `tenant_id` and `id` are NOT writable by the worker, so the age the 180-day
+  // DELETE floor rests on is not the worker's to move. The status VALUES are
+  // bounded by awcms_news_media_objects_worker_guard.
+  awcms_news_media_objects: { UPDATE: ["status", "updated_at"] },
+  // sql/870 (Issue #1819): exactly the reference columns the two reference
+  // functions read, so "is this media object still used?" is answered under the
+  // worker's own view. Ids and the tenant only: no title, URL or setting value.
+  awcms_seo_tenant_settings: {
+    SELECT: [
+      "tenant_id",
+      "default_social_media_id",
+      "feed_logo_media_id",
+      "organization_logo_media_id"
+    ]
+  },
+  awcms_site_profile: {
+    SELECT: ["tenant_id", "logo_media_id", "favicon_media_id"]
+  },
+  awcms_theming_config_versions: { SELECT: ["tenant_id", "config"] },
+  awcms_news_portal_homepage_sections: {
+    SELECT: ["tenant_id", "config_json"]
+  },
   // sql/610 (Issue #1686): exactly the columns analytics:purge writes (the
   // raw-detail clear and the anonymisation). `last_seen_at`, `first_seen_at`,
   // `created_at`, `tenant_id` and `id` are NOT writable by the worker, so the
@@ -3376,6 +3403,143 @@ export const VISITOR_SESSIONS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF (NEW.ip_address IS DISTINCT FROM OLD.ip_address AND NEW.ip_address IS NOT NULL) OR (NEW.login_identifier_snapshot IS DISTINCT FROM OLD.login_identifier_snapshot AND NEW.login_identifier_snapshot IS NOT NULL) THEN RAISE EXCEPTION 'the visitor-analytics purge may only erase the raw address and login snapshot of a session' USING ERRCODE = '23514'; END IF; IF NEW.visitor_key_hash IS DISTINCT FROM OLD.visitor_key_hash OR NEW.ip_hash IS DISTINCT FROM OLD.ip_hash OR NEW.user_agent_hash IS DISTINCT FROM OLD.user_agent_hash OR NEW.identity_id IS DISTINCT FROM OLD.identity_id OR NEW.city IS DISTINCT FROM OLD.city OR NEW.region IS DISTINCT FROM OLD.region THEN IF OLD.last_seen_at >= now() - interval '90 days' OR NEW.visitor_key_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR NEW.ip_hash IS NOT NULL OR NEW.user_agent_hash IS NOT NULL OR NEW.identity_id IS NOT NULL OR NEW.city IS NOT NULL OR NEW.region IS NOT NULL OR NEW.ip_address IS NOT NULL OR NEW.login_identifier_snapshot IS NOT NULL THEN RAISE EXCEPTION 'the visitor-analytics purge anonymises a whole session, idle for 90 days, or nothing' USING ERRCODE = '23514'; END IF; END IF; RETURN NEW; END;"
   }
 ];
+
+/**
+ * sql/870 (Issue #1819): the worker's DELETE of a media registry row, floored in
+ * two branches pinned to their EXACT canonical expression: a soft-deleted row
+ * more than 180 days past `deleted_at` that no uuid column references, or a
+ * `failed`, not-soft-deleted row (the existing TTL cleanup of an upload session
+ * that never completed).
+ */
+export const MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_news_media_objects",
+      policy: "awcms_news_media_objects_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression:
+        "(((deleted_at IS NOT NULL) AND (deleted_at < (now() - '180 days'::interval)) AND (NOT awcms_media_object_has_column_reference(tenant_id, id))) OR ((status = 'failed'::text) AND (deleted_at IS NULL)))"
+    }
+  ];
+
+/**
+ * sql/870: the BEFORE UPDATE guard that bounds the `status` values
+ * `awcms_worker` may write to `awcms_news_media_objects` (`pending_upload` or
+ * `uploaded` -> `failed`, on a row that is not soft-deleted). It is what keeps
+ * the `failed` branch of the DELETE floor from reaching a live object.
+ */
+export const MEDIA_REGISTRY_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_news_media_objects",
+    trigger: "awcms_news_media_objects_worker_guard",
+    fn: "awcms_news_media_objects_worker_guard",
+    events: "update",
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( NEW.status = 'failed' AND OLD.status IN ('pending_upload', 'uploaded') AND OLD.deleted_at IS NULL ) THEN RAISE EXCEPTION 'the media reconciliation may only fail an upload session that never completed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
+ * A SECURITY INVOKER SQL function pinned EXACTLY: not a definer, STABLE,
+ * `search_path = public, pg_temp`, the reviewed return type, EXECUTE held by its
+ * owner and `executors` only (never PUBLIC), and its whitespace-normalised body.
+ * An invoker function reads with the caller's own view; a body that dropped a
+ * reference table would silently make a still-used object look unreferenced.
+ */
+export type PinnedInvokerFunction = {
+  /** `regprocedure` text, e.g. `awcms_x(uuid,uuid)`. */
+  signature: string;
+  returns: "boolean" | "SETOF uuid";
+  executors: readonly string[];
+  body: string;
+};
+
+/** sql/870: the two functions that say where a media object is referenced. */
+export const MEDIA_REGISTRY_REFERENCE_FUNCTIONS: readonly PinnedInvokerFunction[] =
+  [
+    {
+      signature: "awcms_media_object_has_column_reference(uuid,uuid)",
+      returns: "boolean",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "SELECT EXISTS ( SELECT 1 FROM awcms_news_portal_ad_placements r WHERE r.tenant_id = p_tenant_id AND r.media_object_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_blog_posts r WHERE r.tenant_id = p_tenant_id AND (r.featured_media_id = p_media_object_id OR r.seo_image_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_blog_pages r WHERE r.tenant_id = p_tenant_id AND r.featured_media_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_blog_institutions r WHERE r.tenant_id = p_tenant_id AND r.logo_media_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_seo_tenant_settings r WHERE r.tenant_id = p_tenant_id AND (r.default_social_media_id = p_media_object_id OR r.feed_logo_media_id = p_media_object_id OR r.organization_logo_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_site_profile r WHERE r.tenant_id = p_tenant_id AND (r.logo_media_id = p_media_object_id OR r.favicon_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_social_publications r WHERE r.tenant_id = p_tenant_id AND r.media_object_id = p_media_object_id)"
+    },
+    {
+      signature: "awcms_media_registry_document_referenced_ids(uuid)",
+      returns: "SETOF uuid",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "WITH eligible AS ( SELECT m.id FROM awcms_news_media_objects m WHERE m.tenant_id = p_tenant_id AND m.deleted_at IS NOT NULL AND m.deleted_at < now() - interval '180 days' ), mentions AS MATERIALIZED ( SELECT lower(g[1]) AS ref FROM awcms_blog_posts d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_pages d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_news_portal_homepage_sections d CROSS JOIN LATERAL regexp_matches( d.config_json::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_settings d CROSS JOIN LATERAL regexp_matches( d.settings::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_theming_config_versions d CROSS JOIN LATERAL regexp_matches( d.config::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id ) SELECT e.id FROM eligible e WHERE e.id::text IN (SELECT ref FROM mentions)"
+    }
+  ];
+
+/** `null` when the function exists exactly as pinned; else a finding naming what differs. */
+export async function pinInvokerFunction(
+  db: Bun.SQL,
+  pin: PinnedInvokerFunction
+): Promise<string | null> {
+  const rows = (await db`
+    SELECT p.prosecdef AS definer,
+           p.provolatile::text AS volatility,
+           l.lanname AS language,
+           pg_get_function_result(p.oid) AS result,
+           COALESCE(p.proconfig, ARRAY[]::text[]) AS config,
+           pg_get_userbyid(p.proowner) AS owner,
+           p.prosrc AS body,
+           ARRAY(
+             SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+                         ELSE pg_get_userbyid(a.grantee) END
+             FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+             WHERE a.privilege_type = 'EXECUTE'
+             ORDER BY 1
+           ) AS executors
+    FROM pg_proc p
+    JOIN pg_language l ON l.oid = p.prolang
+    WHERE p.oid = to_regprocedure(${pin.signature})
+  `) as {
+    definer: boolean;
+    volatility: string;
+    language: string;
+    result: string;
+    config: string[];
+    owner: string;
+    body: string;
+    executors: string[];
+  }[];
+  const row = rows[0];
+  const label = `function ${pin.signature}`;
+
+  if (!row) return `${label} is missing`;
+
+  const differences: string[] = [];
+
+  if (row.definer) differences.push("is SECURITY DEFINER");
+  if (row.volatility !== "s") differences.push("not STABLE");
+  if (row.language !== "sql") differences.push("not sql");
+  if (row.result !== pin.returns) {
+    differences.push(`returns ${row.result}, expected ${pin.returns}`);
+  }
+  if (
+    row.config.length !== 1 ||
+    row.config[0] !== "search_path=public, pg_temp"
+  ) {
+    differences.push(`search_path is not exactly "public, pg_temp"`);
+  }
+
+  const expectedExecutors = [...new Set([row.owner, ...pin.executors])].sort();
+  const heldExecutors = [...new Set(row.executors)].sort();
+
+  if (heldExecutors.join(",") !== expectedExecutors.join(",")) {
+    differences.push(`EXECUTE is held by ${heldExecutors.join(", ")}`);
+  }
+  if (
+    normalizePolicyExpression(row.body) !== normalizePolicyExpression(pin.body)
+  ) {
+    differences.push("its body is no longer the reviewed one");
+  }
+
+  return differences.length === 0
+    ? null
+    : `${label} differs from its reviewed definition: ${differences.join("; ")}`;
+}
 
 /**
  * `null` when the policy exists, is RESTRICTIVE, has exactly the pinned command
@@ -4629,6 +4793,215 @@ export async function probeVisitorSessionRetentionFloors(
     return {
       ran: true,
       finding: `awcms_worker does not behave as the visitor-session retention floors require (${unexpected.join("; ")})`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * The behavioural half of the sql/870 pins (Issue #1819). In ONE transaction that
+ * is always rolled back: seed a throwaway tenant with media registry rows aged
+ * on the DATABASE clock (soft-deleted 179 and 181 days ago, one of the 181-day
+ * rows referenced by the site profile and one mentioned in a settings document,
+ * a live verified row, `failed` rows), `SET LOCAL ROLE awcms_worker`, and try,
+ * each in its own savepoint:
+ *
+ *   - to delete the unreferenced 181-day row (must succeed: a floor that refuses
+ *     everything is not a floor) and a live `failed` row (must succeed: the TTL
+ *     cleanup of the reconciliation);
+ *   - to delete the 179-day row, the referenced 181-day row, the live verified
+ *     row and a soft-deleted `failed` 179-day row (must remove nothing);
+ *   - to move `deleted_at` (must be refused: no column grant, the move that would
+ *     defeat the floor) and to fail a verified object (must be refused by the
+ *     guard), while failing a pending one must succeed;
+ *   - to ask the document function: it must name exactly the 181-day row the
+ *     settings document mentions.
+ *
+ * Skipped (and said so) on a connection that is not a superuser; the exact pins
+ * above are then the guard.
+ */
+export async function probeMediaRegistryRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const actor = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const media = async (input: {
+        status: string;
+        deletedDaysAgo: number | null;
+      }): Promise<string> => {
+        const id = crypto.randomUUID();
+
+        // The age is written with the DATABASE clock, never the application's:
+        // the floor compares with the database's `now()`.
+        await tx`
+          INSERT INTO awcms_news_media_objects
+            (id, tenant_id, bucket_name, object_key, public_url, mime_type,
+             status, created_by_tenant_user_id, deleted_at)
+          VALUES (${id}, ${tenant}, 'probe',
+                  ${`news-media/${tenant}/2026/11/${id}.jpg`},
+                  ${`https://media.example/${id}.jpg`}, 'image/jpeg',
+                  ${input.status}, ${actor},
+                  CASE WHEN ${input.deletedDaysAgo}::int IS NULL THEN NULL
+                       ELSE now() - make_interval(days => ${input.deletedDaysAgo}::int)
+                  END)
+        `;
+
+        return id;
+      };
+
+      // 179 days is younger than the 180-day floor; 181 days is older.
+      const young = await media({ status: "verified", deletedDaysAgo: 179 });
+      const old = await media({ status: "verified", deletedDaysAgo: 181 });
+      const oldColumnReferenced = await media({
+        status: "verified",
+        deletedDaysAgo: 181
+      });
+      const oldDocumentReferenced = await media({
+        status: "verified",
+        deletedDaysAgo: 181
+      });
+      const live = await media({ status: "verified", deletedDaysAgo: null });
+      const failedLive = await media({
+        status: "failed",
+        deletedDaysAgo: null
+      });
+      const failedYoung = await media({
+        status: "failed",
+        deletedDaysAgo: 179
+      });
+      const pending = await media({
+        status: "pending_upload",
+        deletedDaysAgo: null
+      });
+      const verifiedLive = await media({
+        status: "verified",
+        deletedDaysAgo: null
+      });
+
+      await tx`
+        INSERT INTO awcms_site_profile (tenant_id, logo_media_id)
+        VALUES (${tenant}, ${oldColumnReferenced})
+      `;
+      await tx`
+        INSERT INTO awcms_blog_settings (tenant_id, settings)
+        VALUES (${tenant}, ${JSON.stringify({ x: oldDocumentReferenced })}::text::jsonb)
+      `;
+
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const attempt = async (
+        label: string,
+        statement: string,
+        id: string,
+        expectChange: boolean
+      ): Promise<void> => {
+        let changed = false;
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const rows = (await savepoint.unsafe(statement, [id])) as unknown[];
+
+            changed = rows.length > 0;
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the guard, the column grant or the
+          // policy refusing the statement rolls back to the savepoint only; the
+          // probe records "not changed".
+          changed = false;
+        }
+
+        if (changed !== expectChange) {
+          unexpected.push(
+            `${label}: ${changed ? "was allowed" : "was refused"}, expected ${expectChange ? "allowed" : "refused"}`
+          );
+        }
+      };
+
+      const remove =
+        "DELETE FROM awcms_news_media_objects WHERE id = $1 RETURNING id";
+
+      await attempt(
+        "moving deleted_at back",
+        "UPDATE awcms_news_media_objects SET deleted_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
+        "failing a verified object",
+        "UPDATE awcms_news_media_objects SET status = 'failed' WHERE id = $1 RETURNING id",
+        verifiedLive,
+        false
+      );
+      await attempt(
+        "failing a pending upload",
+        "UPDATE awcms_news_media_objects SET status = 'failed', updated_at = now() WHERE id = $1 RETURNING id",
+        pending,
+        true
+      );
+      await attempt("deleting a 179-day row", remove, young, false);
+      await attempt(
+        "deleting a 181-day row that a column references",
+        remove,
+        oldColumnReferenced,
+        false
+      );
+      await attempt("deleting a live verified row", remove, live, false);
+      await attempt(
+        "deleting a soft-deleted failed row of 179 days",
+        remove,
+        failedYoung,
+        false
+      );
+      await attempt("deleting a live failed row", remove, failedLive, true);
+      await attempt("deleting a 181-day unreferenced row", remove, old, true);
+
+      const mentioned = (await tx`
+        SELECT r AS id FROM awcms_media_registry_document_referenced_ids(${tenant}) AS r
+      `) as { id: string }[];
+
+      if (
+        mentioned.length !== 1 ||
+        mentioned[0]!.id !== oldDocumentReferenced
+      ) {
+        unexpected.push(
+          `the document reference function named ${mentioned.length} row(s), expected exactly the one the settings document mentions`
+        );
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the media registry retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_worker does not behave as the media registry retention floor requires (${unexpected.join("; ")})`
     };
   }
 
@@ -6832,6 +7205,31 @@ export async function checkWorkerSetupRoleGrants(
 
       if (visitorSessionProbe.finding)
         findings.push(visitorSessionProbe.finding);
+
+      // sql/870 (Issue #1819): the worker's DELETE floor, status guard and the
+      // two reference functions on the media registry, pinned exactly and then
+      // PROBED on back-dated rows.
+      for (const pin of MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of MEDIA_REGISTRY_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of MEDIA_REGISTRY_REFERENCE_FUNCTIONS) {
+        const finding = await pinInvokerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const mediaRegistryProbe = await probeMediaRegistryRetentionFloors(sql);
+
+      if (mediaRegistryProbe.finding) findings.push(mediaRegistryProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the

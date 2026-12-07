@@ -170,10 +170,11 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # bounded batches, recording each purge as its own audit event.
 0 3 * * * /usr/bin/flock -n $AWCMS_LOCK/logs-audit-purge.lock $AWCMS_RUN_JOB logs:audit:purge >> $AWCMS_JOB_LOG/logs-audit-purge.log 2>&1
 
-# media_library — Reconcile awcms_news_media_objects metadata against the real
-# R2 bucket contents; clean up expired pending uploads and
-# grace-period-expired orphans in bounded, race-safe batches (dry-run
-# supported).
+# media_library — Purge soft-deleted, unreferenced registry rows past 180 days
+# (a pure database step, Issue #1819), then reconcile awcms_news_media_objects
+# metadata against the real R2 bucket contents; clean up expired pending
+# uploads and grace-period-expired orphans (the bytes of a purged row among
+# them) in bounded, race-safe batches (dry-run supported).
 0 2 * * * /usr/bin/flock -n $AWCMS_LOCK/news-media-reconcile.lock $AWCMS_RUN_JOB news-media:reconcile >> $AWCMS_JOB_LOG/news-media-reconcile.log 2>&1
 
 # omes_control — Poll the GitHub REST API for every tenant's configured

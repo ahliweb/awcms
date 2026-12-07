@@ -1,8 +1,16 @@
 import { defineModule } from "../_shared/module-contract";
+import { MEDIA_REGISTRY_RETENTION_DAYS } from "./domain/media-registry-retention";
 import {
   MEDIA_ENFORCEMENT_PERMISSION_ACTIVITY_CODE,
   MEDIA_PERMISSION_ACTIVITY_CODE
 } from "./domain/media-permissions";
+
+/**
+ * The `dataLifecycle` descriptor key of the soft-deleted registry rows (Issue
+ * #1819). The purge asks `LegalHoldGuardPort` about exactly this key.
+ */
+export const MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY =
+  "media_library.news_media_objects";
 
 /**
  * ADR-0036 media-library ownership inversion (adapting awcms-micro ADR-0026) —
@@ -219,16 +227,67 @@ export const mediaLibraryModule = defineModule({
     }
   ],
   // Issue #1691 (epic #1397, owner decision of 6 Dec 2026, class "Media"): the
-  // registry row follows its object and has no clock of its own.
-  exemptions: {
-    boundedByDesign: [
-      {
-        table: "awcms_news_media_objects",
-        reason:
-          "ADR-0036 / Issue #1691. The row IS the registry entry of an object, and its copyright metadata (credit line, source name, rights notes, original filename) FOLLOWS that object: owner decision of 6 Dec 2026, no clock of its own. Growth is authored, not traffic: a row is created only by an authenticated holder of `media_library.media.create` starting an upload, a session that never completes (`pending_upload` / `failed`) is hard-deleted by `news-media:reconcile` once past its TTL, and a registered object leaves only through `media.delete` (soft) and then `media.purge`, which hard-deletes the registry row (the bytes follow at the next reconciliation, which treats a key with no row as an orphan-in-R2) and refuses while any content still references the row (foreign key). An age-based `generic` descriptor would be actively wrong: it deletes by age with no status predicate, so it would delete live, attached media and break every post that shows it, and it would drop the rights record while the bytes stay in R2 and the content still shows them. Not decided here: a limit for soft-deleted rows that nobody purges (the PII inventory proposed 180 days, the owner decision says only that the row follows the object), so they are kept."
+  // registry row follows its object and has no clock of its own. Issue #1819
+  // (owner decision of 7 Dec 2026, "Purge otomatis 180 hari") adds the one
+  // exception: a row that was SOFT-DELETED and is no longer referenced goes 180
+  // days after `deleted_at`. The `boundedByDesign` refusal #1691 declared is gone
+  // with it: the table now answers the retention question with this descriptor,
+  // whose text keeps the live-row reasoning.
+  dataLifecycle: [
+    {
+      key: MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY,
+      tableName: "awcms_news_media_objects",
+      ownerModuleKey: "media_library",
+      scope: "tenant",
+      cursorColumn: "deleted_at",
+      retentionClass: "operational_queue",
+      // `retentionMinDays` is not a suggestion: it is the floor `sql/870`
+      // enforces on `awcms_worker` (a RESTRICTIVE DELETE policy on `deleted_at`),
+      // and it equals the default and the maximum. The owner decision is a fixed
+      // 180 days; lowering it needs a migration, and a longer window is a
+      // different decision.
+      retentionMinDays: MEDIA_REGISTRY_RETENTION_DAYS,
+      retentionMaxDays: MEDIA_REGISTRY_RETENTION_DAYS,
+      defaultRetentionDays: MEDIA_REGISTRY_RETENTION_DAYS,
+      partition: {
+        eligible: false,
+        rationale:
+          "Growth is authored, not traffic: a row is created only by a holder of `media_library.media.create` starting an upload. The partial (tenant, deleted_at) index over the soft-deleted rows keeps the bounded purge pass cheap without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The row is a registry entry plus copyright metadata of an object the tenant removed. Archiving it would preserve exactly what the 180-day purge is decided to drop, and the bytes (the object in R2) are governed by the reconciliation and the operator's R2 backup lifecycle, not by an archive of the row."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Only a row that was soft-deleted (`media.delete`) 180 days ago AND that nothing references any more: no uuid column (ad placements, blog posts and pages, institution logos, seo settings, site profile, social publications), and no jsonb document (blog bodies, homepage sections, blog settings, theme config versions). A row that was never deleted has no clock: the registry row follows its object (#1691), and an age-only `generic` purge would delete live, attached media. The object in R2 is NOT deleted here (ADR-0006): it becomes an orphan-in-R2, which `news-media:reconcile` deletes after its own grace period."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "deleted_at"],
+          purpose:
+            "awcms_news_media_objects_soft_deleted_idx (sql/870, partial: soft-deleted rows only) for the oldest-first purge pass."
+        }
+      ],
+      batchLimit: 200,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false). A backup taken before the 180-day mark still holds the row for as long as that backup is kept: backup retention is the operator's own control. Restoring a purged row from backup also needs its object: the R2 bytes follow the row only after the reconciliation grace period.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run news-media:reconcile",
+        purgeFunctionRef:
+          "src/modules/media-library/application/media-registry-purge.ts#purgeMediaRegistryForAllTenants",
+        description:
+          "A step of the reconciliation job, run before the R2 reconciliation and independent of NEWS_MEDIA_R2_ENABLED (it is a pure database step). Deletes the oldest eligible rows first in bounded passes per tenant; a held or failing tenant never stops the others. An active legal hold covering this descriptor or the whole tenant skips that tenant (LegalHoldGuardPort, ADR-0037). The dry-run planner of data_lifecycle counts by `deleted_at` only and therefore OVER-counts the rows that a reference holds back; `--dry-run` of the job gives the exact figure. On the scheduled path awcms_worker is additionally bound by sql/870 (column-level UPDATE, a status guard trigger, a RESTRICTIVE DELETE floor), pinned by security:readiness."
       }
-    ]
-  },
+    }
+  ],
   jobs: [
     {
       command: "bun run news-media:reconcile",
@@ -238,10 +297,10 @@ export const mediaLibraryModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Reconcile awcms_news_media_objects metadata against the real R2 bucket contents; clean up expired pending uploads and grace-period-expired orphans in bounded, race-safe batches (dry-run supported).",
+        "Purge soft-deleted, unreferenced registry rows past 180 days (a pure database step, Issue #1819), then reconcile awcms_news_media_objects metadata against the real R2 bucket contents; clean up expired pending uploads and grace-period-expired orphans (the bytes of a purged row among them) in bounded, race-safe batches (dry-run supported).",
       recommendedSchedule: "Daily via cron/systemd timer.",
       environmentNotes:
-        'No-op when NEWS_MEDIA_R2_ENABLED is not "true". Requires real network egress to the Cloudflare R2 API in addition to PostgreSQL — not a pure database operation.',
+        'The registry purge step needs only PostgreSQL and runs whatever NEWS_MEDIA_R2_ENABLED says. The R2 reconciliation step is a no-op when NEWS_MEDIA_R2_ENABLED is not "true"; it requires real network egress to the Cloudflare R2 API.',
       safeInOfflineLan: false
     }
   ]
