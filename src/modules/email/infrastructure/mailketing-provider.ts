@@ -22,6 +22,7 @@
  * (Issue #494) is one row per recipient rather than a fan-out shape.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { withTimeout } from "../../../lib/integration/timeout";
 import type {
   EmailDeliveryResult,
@@ -98,6 +99,8 @@ export function createMailketingEmailProvider(
       "mailketing send"
     );
     const rawBody = await response.text().catch(() => "");
+
+    recordProviderHttpStatusClass(PROVIDER_KEY, response.status);
 
     return { response, rawBody };
   }

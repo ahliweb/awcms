@@ -23,6 +23,7 @@
  * arrives.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { log } from "../../../lib/logging/logger";
 import { PUSH_CIRCUIT_BREAKER_KEY } from "../domain/push-config";
 import type {
@@ -174,6 +175,11 @@ export function createWebPushProvider(
 
           return { ok: false, error: response.reason, retryable: true };
         }
+
+        recordProviderHttpStatusClass(
+          PUSH_CIRCUIT_BREAKER_KEY,
+          response.status
+        );
 
         const outcome = mapWebPushResponse(response.status, response.body);
 

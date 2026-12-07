@@ -17,6 +17,7 @@
  * unrepresentable in a table where every row already IS one delivery unit.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { log } from "../../../lib/logging/logger";
 import {
   buildFcmSendUrl,
@@ -82,7 +83,7 @@ export function createFcmPushProvider(
   ) {
     const data = buildDataPayload(message);
 
-    return http(sendUrl, {
+    const response = await http(sendUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -97,6 +98,12 @@ export function createFcmPushProvider(
       }),
       timeoutMs: options.timeoutMs
     });
+
+    if (response.ok) {
+      recordProviderHttpStatusClass(PUSH_CIRCUIT_BREAKER_KEY, response.status);
+    }
+
+    return response;
   }
 
   return {

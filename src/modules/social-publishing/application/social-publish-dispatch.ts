@@ -95,6 +95,7 @@ import type {
   SocialPublishHttp,
   SocialPublishOutcome
 } from "../domain/social-publish-adapter";
+import { withStatusClassMetric } from "../infrastructure/social-token-http";
 import type { MediaSnapshot } from "../domain/social-publish-content";
 import {
   SOCIAL_DISPATCH_AUDIT_MESSAGES,
@@ -939,7 +940,12 @@ async function callProvider(
   let ambiguousHttp = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const trackedHttp = (signal: AbortSignal): SocialPublishHttp => {
-    const inner = buildHttp(signal);
+    // Issue #1412: every answered request counts its status class under the
+    // closed family label (`social_publishing`), once, for every adapter.
+    const inner = withStatusClassMetric(
+      buildHttp(signal),
+      socialPublishBreakerKey(job.channel_account_id)
+    );
 
     return async (url, init) => {
       const result = await inner(url, init);

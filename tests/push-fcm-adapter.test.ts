@@ -30,6 +30,11 @@ import {
   parseFcmCredentialsBase64,
   type FcmServiceAccount
 } from "../src/modules/push-delivery/domain/fcm-credentials";
+import { createInMemoryMetricsPort } from "../src/lib/observability/in-memory-metrics-port";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../src/lib/observability/metrics-port";
 import { mapFcmResponse } from "../src/modules/push-delivery/domain/fcm-error-mapping";
 import { PUSH_CIRCUIT_BREAKER_KEY } from "../src/modules/push-delivery/domain/push-config";
 import { createFcmPushProvider } from "../src/modules/push-delivery/infrastructure/fcm-provider";
@@ -526,5 +531,53 @@ describe("resolution degrades rather than throwing", () => {
     // The dispatcher checks this before calling, so a mismatch is a
     // configuration error caught with a clear message rather than a wire error.
     expect([...provider.supportedTransports]).toEqual(["fcm"]);
+  });
+});
+
+describe("provider_call_http_class_total (Issue #1412)", () => {
+  afterEach(() => resetMetricsPortForTests());
+
+  async function counters(send: ReturnType<typeof fcmError> | typeof SEND_OK) {
+    const port = createInMemoryMetricsPort();
+
+    setMetricsPort(port);
+    clearGoogleAccessTokenCache();
+
+    const material = await makeCredentialMaterial();
+    const credential = (
+      parseFcmCredentialsBase64(material.base64) as {
+        ok: true;
+        credential: FcmServiceAccount;
+      }
+    ).credential;
+
+    await createFcmPushProvider({
+      credential,
+      timeoutMs: 5000,
+      http: scriptedHttp([TOKEN_OK, send], [])
+    }).send(TARGET, { title: "t", body: "b" });
+
+    return Object.fromEntries(
+      Object.entries(port.getSnapshot().counters).filter(([k]) =>
+        k.startsWith("provider_call_http_class_total")
+      )
+    );
+  }
+
+  test.each([
+    [429, "429"],
+    [503, "5xx"],
+    [400, "4xx"]
+  ])(
+    "send HTTP %d counts class %s under push-delivery",
+    async (status, cls) => {
+      expect(await counters(fcmError(status))).toEqual({
+        [`provider_call_http_class_total{provider=push-delivery,statusClass=${cls}}`]: 1
+      });
+    }
+  );
+
+  test("a 200 send emits nothing", async () => {
+    expect(await counters(SEND_OK)).toEqual({});
   });
 });
