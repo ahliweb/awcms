@@ -223,7 +223,7 @@ describe("the screens read through the module's loaders and print no secret", ()
       );
     }
 
-    expect(loaders.match(/if \(!isCrmLeadsEnabled\(\)\)/g)).toHaveLength(5);
+    expect(loaders.match(/if \(!isCrmLeadsEnabled\(\)\)/g)).toHaveLength(6);
   });
 
   test("only the masked view is rendered; nothing decrypts or hashes", () => {
