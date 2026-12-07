@@ -440,6 +440,8 @@ describe("the contract version records the addition", () => {
     // 4.19.0 (Issue #1471) adds `ModuleDescriptor.expectedPrivileges`; likewise nothing here.
     // 4.20.0 (Issue #1779) adds `ModuleNavigationEntry.sectionLabelKey`, `sectionLabel` and `sectionScope`; likewise nothing here.
     // 4.21.0 (Issue #1782) adds `ModuleDescriptor.topbarIndicators`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.21.0");
+    // 4.22.0 (Issue #1834) adds `SubjectDataColumn.kind`: the registry gate now
+    // requires a descriptor that writes to classify its columns.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.22.0");
   });
 });

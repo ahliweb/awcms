@@ -2965,6 +2965,27 @@ msgstr "Diminta pada"
 msgid "Requested by"
 msgstr "Diminta oleh"
 
+msgid "What approving writes"
+msgstr "Yang ditulis persetujuan"
+
+msgid "table(s)"
+msgstr "tabel"
+
+msgid "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+msgstr "Hanya baris yang MILIK orang itu yang ditulis; baris yang sekadar mereka buat atau sunting dibiarkan."
+
+msgid "anonymise"
+msgstr "anonimkan"
+
+msgid "delete"
+msgstr "hapus"
+
+msgid "revoke"
+msgstr "cabut"
+
+msgid "Retention sweep (automatic)"
+msgstr "Sapuan retensi (otomatis)"
+
 msgid "Request erasure"
 msgstr "Ajukan penghapusan"
 

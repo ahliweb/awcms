@@ -138,6 +138,21 @@ export const dataLifecycleModule = defineModule({
       environmentNotes:
         "Database plus local filesystem operation by default (local/offline archive adapter) — no external network dependency unless a future external object-storage adapter is configured.",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run data-lifecycle:retention-anonymization:propose",
+      schedule: {
+        mode: "cron",
+        expression: "45 3 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Opens a pending_approval erasure request (origin retention_sweep, scope account_class) for each account inactive for more than 90 days, the 'Identitas & akun' class of epic #1397 (Issue #1834). ERASES NOTHING: a human checker decides each request through the ordinary ADR-0094 decide endpoint, which re-checks that the account is still due.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, after the archive-purge pass. Run with --dry-run first to see how many accounts are due per tenant.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_propose_retention_anonymizations (sql/881), a narrow SECURITY DEFINER function: awcms_worker holds EXECUTE on it, no UPDATE on awcms_tenant_users, awcms_identities or awcms_profiles and no INSERT on awcms_subject_requests, so the job cannot anonymise, reactivate or edit anybody and cannot read the deactivation clock; it can only open pending requests for accounts that are due. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+      safeInOfflineLan: true
     }
   ],
   /**

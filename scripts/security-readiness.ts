@@ -3438,6 +3438,112 @@ export const TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES: readonly PinnedPolic
   }));
 
 /**
+ * sql/880 (Issue #1834): the BEFORE INSERT OR UPDATE trigger that is the ONLY
+ * writer of `awcms_tenant_users.deactivated_at`, the clock of the 90-day
+ * anonymisation sweep. It derives the stamp from `status` and ignores whatever
+ * the statement wrote, so a statement cannot back-date the clock to make an
+ * account eligible early. A disabled or reshaped trigger is a finding.
+ */
+export const DEACTIVATION_CLOCK_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_tenant_users",
+    trigger: "awcms_tenant_users_deactivation_clock",
+    fn: "awcms_tenant_users_deactivation_clock",
+    body: "BEGIN IF NEW.status = 'inactive' THEN IF TG_OP = 'UPDATE' AND OLD.status = 'inactive' THEN NEW.deactivated_at := OLD.deactivated_at; ELSE NEW.deactivated_at := now(); END IF; ELSE NEW.deactivated_at := NULL; END IF; RETURN NEW; END;"
+  }
+];
+
+/** sql/881 (Issue #1834): the owner of the two retention-proposal functions. */
+export const RETENTION_PROPOSER_ROLE = "awcms_retention_proposer";
+
+/**
+ * sql/881: "who is due" (read only, STABLE, a set) and the proposer (a count,
+ * VOLATILE). The proposer is executable by the worker alone; the eligibility
+ * function by the worker (the job and its dry run) and the app (the checker's
+ * re-check at approval time).
+ */
+export const RETENTION_ANONYMIZATION_FUNCTIONS: readonly PinnedDefinerFunction[] =
+  [
+    {
+      signature:
+        "awcms_retention_anonymization_eligible(uuid,uuid,boolean,integer)",
+      owner: RETENTION_PROPOSER_ROLE,
+      executors: [WORKER_ROLE, "awcms_app"],
+      returns: "set",
+      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant. The tenant-isolation policies already -- confine every read below to it; this makes a wrong argument an error -- instead of an empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retention candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY WITH grants AS ( SELECT ap.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'tenant_user' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) UNION ALL SELECT m.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap JOIN awcms_user_groups gr ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id AND gr.deleted_at IS NULL JOIN awcms_user_group_members m ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'user_group' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) ), administrators AS ( SELECT DISTINCT g.holder FROM grants g JOIN awcms_roles r ON r.id = g.role_id AND r.tenant_id = p_tenant_id WHERE r.is_system = true AND r.deleted_at IS NULL ) SELECT tu.id, tu.deactivated_at FROM awcms_tenant_users tu WHERE tu.tenant_id = p_tenant_id AND tu.status = 'inactive' AND tu.deactivated_at <= now() - interval '90 days' AND (p_tenant_user_id IS NULL OR tu.id = p_tenant_user_id) -- Not the last administrator (setTenantUserStatus applies the same rule). AND NOT ( EXISTS (SELECT 1 FROM administrators a WHERE a.holder = tu.id) AND NOT EXISTS ( SELECT 1 FROM administrators a JOIN awcms_tenant_users other ON other.id = a.holder AND other.tenant_id = p_tenant_id WHERE a.holder <> tu.id AND other.status = 'active' ) ) -- No active legal hold that reaches the class (holds are per descriptor, not -- per person, so the whole class waits). AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'identity\\_access.%' OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) -- A person erased once is not erased again. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND sr.status = 'completed' ) AND ( NOT p_unhandled_only OR NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND ( sr.status = 'pending_approval' OR (sr.origin = 'retention_sweep' AND sr.requested_at >= tu.deactivated_at) ) ) ) ORDER BY tu.deactivated_at, tu.id LIMIT p_limit; END;"
+    },
+    {
+      signature: "awcms_propose_retention_anonymizations(uuid,integer)",
+      owner: RETENTION_PROPOSER_ROLE,
+      executors: [WORKER_ROLE],
+      volatility: "v",
+      returns: "integer",
+      body: "DECLARE v_opened integer; BEGIN -- The eligible function re-checks the tenant against the transaction's, so a -- caller cannot propose for another tenant by passing its id. WITH due AS ( SELECT e.tenant_user_id, e.deactivated_at FROM awcms_retention_anonymization_eligible( p_tenant_id, NULL, true, p_limit ) e ), opened AS ( INSERT INTO awcms_subject_requests (tenant_id, subject_tenant_user_id, request_type, status, reason, origin, scope) SELECT p_tenant_id, d.tenant_user_id, 'erasure', 'pending_approval', 'Retention policy (owner decision of 2026-12-06, epic #1397): the account has been inactive since ' || to_char(d.deactivated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || ', more than 90 days. Anonymisation of the identity and profile records is proposed; a checker decides.', 'retention_sweep', 'account_class' FROM due d ON CONFLICT DO NOTHING RETURNING 1 ) SELECT count(*)::integer INTO v_opened FROM opened; RETURN v_opened; END;"
+    }
+  ];
+
+/**
+ * sql/881: every privilege the owner role holds, EXACTLY. All column-scoped, no
+ * table-level grant, one INSERT (the proposal columns of the request ledger) and
+ * no UPDATE or DELETE anywhere: a function body that is ever edited to reach
+ * further still cannot, because the role cannot.
+ */
+export const RETENTION_PROPOSER_COLUMN_GRANTS: Readonly<
+  Record<string, Readonly<Record<"SELECT" | "INSERT", readonly string[]>>>
+> = {
+  awcms_access_policies: {
+    SELECT: [
+      "effective_from",
+      "effective_to",
+      "role_id",
+      "status",
+      "subject_type",
+      "tenant_id",
+      "tenant_user_id",
+      "user_group_id"
+    ],
+    INSERT: []
+  },
+  awcms_data_lifecycle_legal_holds: {
+    SELECT: ["descriptor_key", "status", "tenant_id"],
+    INSERT: []
+  },
+  awcms_roles: {
+    SELECT: ["deleted_at", "id", "is_system", "tenant_id"],
+    INSERT: []
+  },
+  awcms_subject_requests: {
+    SELECT: [
+      "id",
+      "origin",
+      "request_type",
+      "requested_at",
+      "status",
+      "subject_tenant_user_id",
+      "tenant_id"
+    ],
+    INSERT: [
+      "origin",
+      "reason",
+      "request_type",
+      "scope",
+      "status",
+      "subject_tenant_user_id",
+      "tenant_id"
+    ]
+  },
+  awcms_tenant_users: {
+    SELECT: ["deactivated_at", "id", "status", "tenant_id"],
+    INSERT: []
+  },
+  awcms_user_group_members: {
+    SELECT: ["tenant_id", "tenant_user_id", "user_group_id"],
+    INSERT: []
+  },
+  awcms_user_groups: { SELECT: ["deleted_at", "id", "tenant_id"], INSERT: [] }
+};
+
+/**
  * sql/610: the BEFORE UPDATE guard that bounds the VALUES `awcms_worker` may
  * write to `awcms_visitor_sessions` (the raw address and login snapshot only
  * ever erased; the hashes, linked identity and city/region only by anonymising
@@ -4883,6 +4989,340 @@ export async function probeTemporaryCredentialRetentionFloors(
 }
 
 /**
+ * Issue #1834 (sql/880, sql/881): the BEHAVIOUR of the 90-day anonymisation
+ * sweep's clock and due-list, in a transaction that is always rolled back, with
+ * real parents so the foreign keys are enforced as in production.
+ *
+ * It seeds, in a throwaway tenant, five accounts (inactive 91 days: the POSITIVE
+ * CONTROL, the only one that may be due; inactive 89 days; active; the last
+ * administrator, inactive 120 days; and one reactivated after 120 days) and one
+ * account inactive for 100 days in ANOTHER tenant. As the superuser it requires
+ * that an UPDATE which tries to back-date the clock of the 91-day account leaves
+ * it where it was, and that the reactivated account has no clock. Then, as
+ * `awcms_worker` in the throwaway tenant, it requires that the due-list is
+ * exactly the 91-day account, that the proposer opens exactly one pending
+ * request (and none on a second call), that asking about another tenant raises,
+ * and that the worker holds no UPDATE on the membership.
+ *
+ * Returns `{ ran: false }` when the checking connection is not a superuser.
+ */
+export async function probeRetentionAnonymizationSweep(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+
+      for (const id of [tenant, other]) {
+        await tx`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${`probe-${id.slice(0, 8)}`}, 'probe')
+        `;
+      }
+
+      const account = async (
+        tenantId: string,
+        label: string,
+        inactiveDays?: number
+      ): Promise<string> => {
+        const profile = (await tx`
+          INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+          VALUES (${tenantId}, 'person', ${label}) RETURNING id
+        `) as { id: string }[];
+        const identity = (await tx`
+          INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+          VALUES (${tenantId}, ${profile[0]!.id}, ${`${label}-${crypto.randomUUID()}`}, 'x')
+          RETURNING id
+        `) as { id: string }[];
+        const user = (await tx`
+          INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+          VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
+        `) as { id: string }[];
+        const id = user[0]!.id;
+
+        if (inactiveDays !== undefined) {
+          // The trigger stamps "now"; back-dating is something only a
+          // superuser with triggers off can do, which is the point.
+          await tx`UPDATE awcms_tenant_users SET status = 'inactive' WHERE id = ${id}`;
+          await tx.unsafe("SET LOCAL session_replication_role = replica");
+          await tx`
+            UPDATE awcms_tenant_users
+            SET deactivated_at = now() - make_interval(days => ${inactiveDays}::int)
+            WHERE id = ${id}
+          `;
+          await tx.unsafe("SET LOCAL session_replication_role = origin");
+        }
+
+        return id;
+      };
+
+      const due = await account(tenant, "due", 91);
+      await account(tenant, "young", 89);
+      await account(tenant, "active");
+      const lastAdmin = await account(tenant, "last-admin", 120);
+      const returner = await account(tenant, "returner", 120);
+      const foreign = await account(other, "foreign", 100);
+
+      const role = (await tx`
+        INSERT INTO awcms_roles (tenant_id, role_code, role_name, is_system)
+        VALUES (${tenant}, 'owner', 'Owner', true) RETURNING id
+      `) as { id: string }[];
+
+      await tx`
+        INSERT INTO awcms_access_policies
+          (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+        VALUES (${tenant}, 'tenant_user', ${lastAdmin}, ${role[0]!.id}, 'tenant', ${tenant})
+      `;
+
+      // The clock cannot be back-dated by a statement, and a reactivation clears it.
+      const stamped = (await tx`
+        SELECT deactivated_at FROM awcms_tenant_users WHERE id = ${due}
+      `) as { deactivated_at: Date }[];
+
+      await tx`
+        UPDATE awcms_tenant_users
+        SET deactivated_at = now() - interval '1000 days' WHERE id = ${due}
+      `;
+
+      const after = (await tx`
+        SELECT deactivated_at FROM awcms_tenant_users WHERE id = ${due}
+      `) as { deactivated_at: Date }[];
+
+      if (
+        stamped[0]!.deactivated_at.getTime() !==
+        after[0]!.deactivated_at.getTime()
+      ) {
+        unexpected.push(
+          "an UPDATE back-dated awcms_tenant_users.deactivated_at (the clock trigger no longer derives it from status)"
+        );
+      }
+
+      await tx`UPDATE awcms_tenant_users SET status = 'active' WHERE id = ${returner}`;
+
+      const cleared = (await tx`
+        SELECT deactivated_at FROM awcms_tenant_users WHERE id = ${returner}
+      `) as { deactivated_at: Date | null }[];
+
+      if (cleared[0]!.deactivated_at !== null) {
+        unexpected.push(
+          "a reactivation left a deactivation clock on awcms_tenant_users"
+        );
+      }
+
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const listed = (await tx`
+        SELECT tenant_user_id
+        FROM awcms_retention_anonymization_eligible(${tenant}, NULL, true, 100)
+      `) as { tenant_user_id: string }[];
+
+      if (listed.length !== 1 || listed[0]!.tenant_user_id !== due) {
+        unexpected.push(
+          `the due-list is not exactly the one account inactive for 91 days (got ${listed.length}: it must exclude 89 days, an active account, the last administrator, a reactivated account and another tenant's)`
+        );
+      }
+
+      const first = (await tx`
+        SELECT awcms_propose_retention_anonymizations(${tenant}, 10) AS opened
+      `) as { opened: number }[];
+      const second = (await tx`
+        SELECT awcms_propose_retention_anonymizations(${tenant}, 10) AS opened
+      `) as { opened: number }[];
+
+      if (Number(first[0]!.opened) !== 1 || Number(second[0]!.opened) !== 0) {
+        unexpected.push(
+          `the proposer opened ${first[0]!.opened} then ${second[0]!.opened} request(s); it must open exactly 1 and then 0`
+        );
+      }
+
+      let crossTenantRefused = false;
+
+      try {
+        await tx.savepoint(async (savepoint) => {
+          await savepoint`
+            SELECT * FROM awcms_retention_anonymization_eligible(${other}, NULL, true, 10)
+          `;
+        });
+      } catch {
+        // tx-swallow-ok: savepoint — the refusal IS the expected outcome.
+        crossTenantRefused = true;
+      }
+
+      if (!crossTenantRefused) {
+        unexpected.push(
+          "the due-list answered for a tenant other than the transaction's"
+        );
+      }
+
+      let workerWrites = false;
+
+      try {
+        await tx.savepoint(async (savepoint) => {
+          await savepoint.unsafe(
+            "UPDATE awcms_tenant_users SET status = status WHERE false"
+          );
+          workerWrites = true;
+        });
+      } catch {
+        // tx-swallow-ok: savepoint — the missing UPDATE grant refusing the
+        // statement is the expected outcome; only a success is a finding.
+        workerWrites = false;
+      }
+
+      if (workerWrites) {
+        unexpected.push("the worker holds UPDATE on awcms_tenant_users");
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      const requests = (await tx`
+        SELECT subject_tenant_user_id, origin, scope, requested_by, status
+        FROM awcms_subject_requests WHERE tenant_id = ${tenant}
+      `) as {
+        subject_tenant_user_id: string;
+        origin: string;
+        scope: string;
+        requested_by: string | null;
+        status: string;
+      }[];
+
+      if (
+        requests.length !== 1 ||
+        requests[0]!.subject_tenant_user_id !== due ||
+        requests[0]!.origin !== "retention_sweep" ||
+        requests[0]!.scope !== "account_class" ||
+        requests[0]!.requested_by !== null ||
+        requests[0]!.status !== "pending_approval"
+      ) {
+        unexpected.push(
+          "the proposer's request is not a pending, maker-less account-class sweep request for the due account"
+        );
+      }
+
+      const foreignRequests = (await tx`
+        SELECT count(*)::int AS n FROM awcms_subject_requests
+        WHERE subject_tenant_user_id = ${foreign}
+      `) as { n: number }[];
+
+      if (foreignRequests[0]!.n !== 0) {
+        unexpected.push("the proposer opened a request in another tenant");
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the retention-anonymization probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `the 90-day anonymisation sweep does not behave as sql/880 and sql/881 require (${unexpected.join("; ")})`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * sql/881: the owner role of the retention-proposal functions holds EXACTLY the
+ * reviewed column privileges (`RETENTION_PROPOSER_COLUMN_GRANTS`), no table-level
+ * privilege, and owns exactly the two reviewed functions, so a function added to
+ * it later (which would run with those reads and that INSERT) is a finding.
+ * Returns the findings.
+ */
+export async function checkRetentionProposerPrivileges(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+  const held = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tableLevel = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+
+  if (tableLevel.length > 0) {
+    findings.push(
+      `${RETENTION_PROPOSER_ROLE} holds table-level privileges (${tableLevel.map((row) => `${row.privilege_type} on ${row.table_name}`).join(", ")}); every privilege must be column-scoped`
+    );
+  }
+
+  const expected = new Set<string>();
+
+  for (const [table, grants] of Object.entries(
+    RETENTION_PROPOSER_COLUMN_GRANTS
+  )) {
+    for (const [privilege, columns] of Object.entries(grants)) {
+      for (const column of columns) {
+        expected.add(`${privilege} ${table}.${column}`);
+      }
+    }
+  }
+
+  const actual = new Set(
+    held.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${RETENTION_PROPOSER_ROLE} holds ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(
+        `${RETENTION_PROPOSER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  const owned = (await db`
+    SELECT p.oid::regprocedure::text AS signature
+    FROM pg_proc p
+    WHERE p.proowner = to_regrole(${RETENTION_PROPOSER_ROLE})::oid
+    ORDER BY 1
+  `) as { signature: string }[];
+  const reviewed = new Set(
+    RETENTION_ANONYMIZATION_FUNCTIONS.map((pin) => pin.signature)
+  );
+
+  for (const row of owned) {
+    if (!reviewed.has(row.signature)) {
+      findings.push(
+        `function ${row.signature} is owned by ${RETENTION_PROPOSER_ROLE} and is not a reviewed pin (it runs with that role's reads and INSERT)`
+      );
+    }
+  }
+
+  return findings;
+}
+
+/**
  * The behavioural half of the sql/610 pins (Issue #1686). In ONE transaction that
  * is always rolled back: seed a throwaway tenant with visitor sessions idle for
  * 10, 100 and 400 days (each holding a raw address and a login snapshot),
@@ -6202,6 +6642,12 @@ export type PinnedDefinerFunction = {
   body: string;
   /** `pg_proc.provolatile`; defaults to `s` (STABLE, a read-only answer). A writer is `v`. */
   volatility?: "s" | "v";
+  /**
+   * What the function returns. Defaults to one `text` (every earlier pin);
+   * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
+   * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
+   */
+  returns?: "text" | "integer" | "set";
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -6660,7 +7106,7 @@ export async function pinDefinerFunction(
     SELECT p.prosecdef AS definer,
            p.provolatile::text AS volatility,
            l.lanname AS language,
-           p.prorettype = 'text'::regtype AS returns_text,
+           p.prorettype::regtype::text AS return_type,
            p.proretset AS returns_set,
            COALESCE(p.proconfig, ARRAY[]::text[]) AS config,
            pg_get_userbyid(p.proowner) AS owner,
@@ -6679,7 +7125,7 @@ export async function pinDefinerFunction(
     definer: boolean;
     volatility: string;
     language: string;
-    returns_text: boolean;
+    return_type: string;
     returns_set: boolean;
     config: string[];
     owner: string;
@@ -6700,8 +7146,18 @@ export async function pinDefinerFunction(
     );
   }
   if (row.language !== "plpgsql") differences.push("not plpgsql");
-  if (!row.returns_text || row.returns_set) {
-    differences.push("does not return one text");
+  const wantReturns = pin.returns ?? "text";
+  const wantType = wantReturns === "set" ? "record" : wantReturns;
+
+  if (
+    row.return_type !== wantType ||
+    row.returns_set !== (wantReturns === "set")
+  ) {
+    differences.push(
+      wantReturns === "set"
+        ? "does not return a table"
+        : `does not return one ${wantReturns}`
+    );
   }
   if (
     row.config.length !== 1 ||
@@ -7558,6 +8014,30 @@ export async function checkWorkerSetupRoleGrants(
 
       if (temporaryCredentialProbe.finding)
         findings.push(temporaryCredentialProbe.finding);
+
+      // sql/880 and sql/881 (Issue #1834): the 90-day anonymisation sweep. The
+      // clock trigger and the two definer functions are pinned exactly, the
+      // owner role's privileges are held to the reviewed list, and the whole
+      // thing is PROBED as the worker in a rolled-back transaction (89 vs 91
+      // days, the last administrator, another tenant, no UPDATE for the worker).
+      for (const pin of DEACTIVATION_CLOCK_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of RETENTION_ANONYMIZATION_FUNCTIONS) {
+        const finding = await pinDefinerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      findings.push(...(await checkRetentionProposerPrivileges(sql)));
+
+      const retentionSweepProbe = await probeRetentionAnonymizationSweep(sql);
+
+      if (retentionSweepProbe.finding)
+        findings.push(retentionSweepProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the
@@ -8737,6 +9217,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_principal_ensure",
   "awcms_principal_reach",
   "awcms_procurement_lifecycle_counter",
+  // sql/881 (Issue #1834): owns the 90-day anonymisation sweep's due-list and
+  // proposer; column SELECT on the seven tables the due-predicate reads and
+  // column INSERT of seven proposal columns of the request ledger, nothing else.
+  "awcms_retention_proposer",
   // sql/485 (Issue #1644, re-created by sql/580): owns `awcms_end_own_sessions_everywhere`; column
   // grants on sessions/identities/tenant users/audit events, one cross-tenant
   // read policy on awcms_identities, nothing else.

@@ -2975,6 +2975,27 @@ msgstr ""
 msgid "Requested by"
 msgstr ""
 
+msgid "What approving writes"
+msgstr ""
+
+msgid "table(s)"
+msgstr ""
+
+msgid "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+msgstr ""
+
+msgid "anonymise"
+msgstr ""
+
+msgid "delete"
+msgstr ""
+
+msgid "revoke"
+msgstr ""
+
+msgid "Retention sweep (automatic)"
+msgstr ""
+
 msgid "Request erasure"
 msgstr ""
 

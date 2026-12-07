@@ -61,7 +61,7 @@ const SEVERANCE_ANCHOR: SubjectDataDescriptor = {
   key: "m.identities",
   tableName: "awcms_identities",
   ownerModuleKey: "m",
-  subjectColumns: [{ column: "id", references: "identity" }],
+  subjectColumns: [{ column: "id", references: "identity", kind: "subject" }],
   exportable: true,
   erasure: "anonymize",
   rationale:
@@ -90,7 +90,9 @@ const VALID: SubjectDataDescriptor = {
   key: "m.things",
   tableName: "awcms_things",
   ownerModuleKey: "m",
-  subjectColumns: [{ column: "tenant_user_id", references: "tenant_user" }],
+  subjectColumns: [
+    { column: "tenant_user_id", references: "tenant_user", kind: "subject" }
+  ],
   exportable: true,
   erasure: "severed_with_subject_row",
   rationale:
@@ -639,5 +641,93 @@ describe("against the real schema and the real registry", () => {
     expect(foreignKeys.get("awcms_sessions.identity_id")).toBe(
       "awcms_identities"
     );
+  });
+});
+
+describe("a descriptor that WRITES must classify its columns (Issue #1834, contract 4.22.0)", () => {
+  // The executor used to OR every column, so erasing the person who last edited
+  // a supplier overwrote the SUPPLIER's name and erasing whoever invited a
+  // colleague destroyed the colleague's login and token.
+  const WRITER: SubjectDataDescriptor = {
+    ...VALID,
+    erasure: "hard_delete"
+  };
+
+  test("a writing descriptor with an UNCLASSIFIED column is refused", () => {
+    const problems = run([
+      {
+        ...WRITER,
+        subjectColumns: [
+          { column: "tenant_user_id", references: "tenant_user" }
+        ]
+      }
+    ]);
+
+    expect(problems.join(" ")).toContain("tidak diklasifikasikan");
+    expect(problems.join(" ")).toContain("`tenant_user_id`");
+  });
+
+  test("a writing descriptor whose columns are ALL actor stamps is refused", () => {
+    const problems = run([
+      {
+        ...WRITER,
+        subjectColumns: [
+          { column: "tenant_user_id", references: "tenant_user", kind: "actor" }
+        ]
+      }
+    ]);
+
+    expect(problems.join(" ")).toContain("semua kolom subjeknya");
+  });
+
+  test("every writing mode is held to it, not only hard_delete", () => {
+    for (const erasure of [
+      "anonymize",
+      "hard_delete",
+      "status_transition_then_purge"
+    ] as const) {
+      const problems = run([
+        {
+          ...VALID,
+          erasure,
+          anonymizedColumns:
+            erasure === "anonymize" ? ["created_by"] : undefined,
+          subjectColumns: [
+            { column: "tenant_user_id", references: "tenant_user" }
+          ]
+        }
+      ]);
+
+      expect(problems.join(" ")).toContain("tidak diklasifikasikan");
+    }
+  });
+
+  test("a writing descriptor with one subject and one actor column passes, and a non-writing one needs no classification", () => {
+    expect(
+      run([
+        {
+          ...WRITER,
+          subjectColumns: [
+            {
+              column: "tenant_user_id",
+              references: "tenant_user",
+              kind: "subject"
+            },
+            { column: "identity_id", references: "identity", kind: "actor" }
+          ]
+        }
+      ])
+    ).toEqual([]);
+
+    expect(
+      run([
+        {
+          ...VALID,
+          subjectColumns: [
+            { column: "tenant_user_id", references: "tenant_user" }
+          ]
+        }
+      ])
+    ).toEqual([]);
   });
 });

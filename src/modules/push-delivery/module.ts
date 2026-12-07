@@ -231,7 +231,9 @@ export const pushDeliveryModule = defineModule({
       key: "push_delivery.push_subscriptions",
       tableName: "awcms_push_subscriptions",
       ownerModuleKey: "push_delivery",
-      subjectColumns: [{ column: "tenant_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "tenant_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       // `endpoint` is a per-device URL at the push service and `auth_secret`
       // encrypts to it — a live pair after erasure is a channel that can still

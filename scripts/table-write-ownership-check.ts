@@ -214,6 +214,20 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "days. Nothing it writes is ever committed, so it is a behavioural probe " +
       "of the floors, not a second writer of these tables."
   })),
+  ...["awcms_access_policies", "awcms_roles", "awcms_subject_requests"].map(
+    (table) => ({
+      table,
+      excusedOwner: TOOLING,
+      reason:
+        "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` " +
+        "(Issue #1834) seeds a throwaway tenant (an owner role, one owner grant) " +
+        "and lets the retention proposer (sql/881) open one request in it, " +
+        "inside ONE transaction that it ALWAYS rolls back (it throws a sentinel), " +
+        "to prove 89 versus 91 days, the last-administrator rule and the tenant " +
+        "binding as `awcms_worker`. Nothing it writes is ever committed, so it is " +
+        "a behavioural probe, not a second writer of these tables."
+    })
+  ),
   ...[
     "awcms_tenants",
     "awcms_channel_accounts",
@@ -317,7 +331,14 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "Nothing is ever committed: it is a behavioural probe of triggers, not a " +
       "second writer of these tables. Confined to that one FILE: the " +
       "gate excuses per owner, so `tests/table-write-ownership.test.ts` is " +
-      "what enforces it by naming the file (#1215 audit L4)."
+      "what enforces it by naming the file (#1215 audit L4). Issue #1834 adds " +
+      "ONE more file for the three tables a person is made of " +
+      "(`awcms_profiles`, `awcms_identities`, `awcms_tenant_users`): " +
+      "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` seeds " +
+      "five accounts of a throwaway tenant (and one of another) to prove 89 " +
+      "versus 91 days, the last-administrator rule and the tenant binding of the " +
+      "90-day anonymisation sweep, inside ONE transaction it ALWAYS rolls back. " +
+      "The test names both files."
   })),
   ...[
     "awcms_channel_webhook_subscriptions",

@@ -174,6 +174,13 @@ export function parseTableColumns(
   return columns;
 }
 
+/** The erasure modes that WRITE to a row (as opposed to severing or retaining it). */
+export const ERASURE_WRITE_MODES: readonly string[] = [
+  "anonymize",
+  "hard_delete",
+  "status_transition_then_purge"
+];
+
 /** The runtime role every erasure statement executes as. */
 const APP_ROLE = "awcms_app";
 
@@ -608,6 +615,40 @@ export function findSubjectRegistryProblems(
           "sambil membiarkan datanya utuh. Bila memang tidak ada yang perlu ditulis di sini, " +
           "jawabannya `severed_with_subject_row`, bukan `anonymize`."
       );
+    }
+
+    // Issue #1834 (contract 4.22.0): a descriptor that WRITES must say which of
+    // its columns make a row the PERSON's and which merely stamp them. The
+    // executor used to OR every column, so erasing the person who last edited a
+    // supplier overwrote the SUPPLIER's name, and erasing whoever invited a
+    // colleague destroyed the colleague's login and token. An unclassified
+    // column on a writing descriptor is therefore a failure (it would widen the
+    // erasure silently), and so is a writing descriptor with no subject column
+    // (nothing it may write through). A `via` descriptor never writes.
+    if (
+      ERASURE_WRITE_MODES.includes(descriptor.erasure) &&
+      !descriptor.subjectVia
+    ) {
+      const unclassified = descriptor.subjectColumns.filter(
+        (column) => column.kind === undefined
+      );
+
+      if (unclassified.length > 0) {
+        report(
+          `\`${key}\` menjawab \`erasure: "${descriptor.erasure}"\` (MENULIS) tetapi kolom ` +
+            `${unclassified.map((column) => `\`${column.column}\``).join(", ")} tidak ` +
+            'diklasifikasikan. Beri `kind: "subject"` (baris ITU subjeknya) atau ' +
+            '`kind: "actor"` (hanya stempel: baris milik orang lain, tidak boleh ditulis).'
+        );
+      } else if (
+        !descriptor.subjectColumns.some((column) => column.kind === "subject")
+      ) {
+        report(
+          `\`${key}\` menjawab \`erasure: "${descriptor.erasure}"\` tetapi semua kolom subjeknya ` +
+            "bertanda `actor`, jadi tidak ada kolom yang boleh dipakai eksekutor untuk menulis. " +
+            "Baris yang hanya DISTEMPEL seseorang bukan miliknya; jawabannya `severed_with_subject_row`."
+        );
+      }
     }
 
     // The three-way `tenantColumn` contract, each branch proved against `sql/`

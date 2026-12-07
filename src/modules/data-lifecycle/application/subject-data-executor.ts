@@ -272,7 +272,8 @@ function matchClauses(
  */
 function subjectPredicate(
   entry: SubjectPlanEntry,
-  firstParameterIndex: number
+  firstParameterIndex: number,
+  columns: "all" | "subject" = "all"
 ): { sql: string; values: string[] } {
   if (entry.via) {
     if (entry.via.parentMatches.length === 0) {
@@ -289,6 +290,22 @@ function subjectPredicate(
         `WHERE ${quoted(entry.via.parentTenantColumn)} = $1::uuid AND ${inner.sql})`,
       values: inner.values
     };
+  }
+
+  // An erasure writes only the rows that ARE the person's (Issue #1834): a row
+  // that merely carries the person's id as an actor stamp belongs to somebody
+  // else (a supplier they once edited, an invitation they sent). An entry with
+  // no subject column cannot be erased at all; that is a registry error
+  // (`subject-data:registry:check`), and here it fails closed instead of
+  // writing nothing and reporting success.
+  if (columns === "subject") {
+    if (entry.erasureMatches.length === 0) {
+      throw new Error(
+        `Subject-data entry ${entry.key} erases but names no subject-kind column; refusing to erase through actor stamps.`
+      );
+    }
+
+    return matchClauses(entry.erasureMatches, firstParameterIndex);
   }
 
   return matchClauses(entry.matches, firstParameterIndex);
@@ -457,7 +474,7 @@ export async function runSubjectErasure(
 
     const table = quoted(entry.tableName);
     const tenantColumn = quoted(entry.tenantColumn);
-    const predicate = subjectPredicate(entry, 2);
+    const predicate = subjectPredicate(entry, 2, "subject");
     let rowsAffected = 0;
 
     if (entry.erasure === "hard_delete") {
@@ -537,7 +554,7 @@ export async function runSubjectErasure(
       // keeps whatever the list confers. Today that is
       // `awcms_tenant_auth_policies.break_glass_identity_ids`, where the list
       // confers a standing bypass of the tenant's SSO requirement.
-      for (const match of entry.matches) {
+      for (const match of entry.erasureMatches) {
         if (match.match === "jsonb_array_contains") {
           const column = quoted(match.column);
           assignments.push(

@@ -29,8 +29,9 @@
  *   4. `anonymize` clears exactly the declared columns, `hard_delete` removes
  *      the row, and the jsonb break-glass entry is REMOVED from its list.
  *   7. (ADR-0108) The erasure really erases: the person's NAME, their LOGIN
- *      ADDRESS and the address+name on the invitations they sent are gone
- *      afterwards, a subject holding TWO rows under a unique index does not
+ *      ADDRESS and the address+name on the invitations they ACCEPTED are gone
+ *      afterwards (an invitation they merely SENT is the colleague's, and stays,
+ *      Issue #1834), a subject holding TWO rows under a unique index does not
  *      abort the run on a 23505, and `skippedColumns` comes back EMPTY. Every
  *      one of those was false until ADR-0108 — the executor overwrote the
  *      export-exclusion list, which for the tables that hold a person's name
@@ -135,18 +136,30 @@ async function seedFixtures(): Promise<void> {
     VALUES (${TENANT_A}, ${SUBJECT_USER}, 'blog_content', 'posts.update', 'post', 'edited a post'),
            (${TENANT_A}, ${SUBJECT_USER}, 'blog_content', 'posts.delete', 'post', 'removed a post')
   `;
-  // TWO invitations sent by the subject, both still pending. The
-  // `(tenant_id, login_identifier) WHERE status = 'pending'` unique index and
-  // the global `token_hash` unique index are what made the old erasure abort on
-  // its second row with a 23505 — after the request had been claimed.
+  // TWO invitations the subject ACCEPTED (their own login address and name sit on
+  // those rows) and ONE the subject merely SENT to a colleague, still pending.
+  // The global `token_hash` unique index is what made the old erasure abort on
+  // its second row with a 23505 (after the request had been claimed), so the two
+  // accepted rows keep that case alive. The pending one is another person's
+  // invitation, stamped with the subject as its sender: since Issue #1834 an
+  // erasure writes only rows that ARE the subject's (`kind: "subject"`), and it
+  // must survive.
+  await admin`
+    INSERT INTO awcms_invitations
+      (tenant_id, login_identifier, display_name, token_hash, status,
+       invited_by_tenant_user_id, expires_at, accepted_at, accepted_tenant_user_id)
+    VALUES
+      (${TENANT_A}, 'subject-one@example.test', 'Subject One', 'invite-hash-1',
+       'accepted', ${OTHER_USER}, now() + interval '7 days', now(), ${SUBJECT_USER}),
+      (${TENANT_A}, 'subject-two@example.test', 'Subject Two', 'invite-hash-2',
+       'accepted', ${OTHER_USER}, now() + interval '7 days', now(), ${SUBJECT_USER})
+  `;
   await admin`
     INSERT INTO awcms_invitations
       (tenant_id, login_identifier, display_name, token_hash, status,
        invited_by_tenant_user_id, expires_at)
     VALUES
-      (${TENANT_A}, 'invitee-one@example.test', 'Invitee One', 'invite-hash-1',
-       'pending', ${SUBJECT_USER}, now() + interval '7 days'),
-      (${TENANT_A}, 'invitee-two@example.test', 'Invitee Two', 'invite-hash-2',
+      (${TENANT_A}, 'colleague@example.test', 'A Colleague', 'invite-hash-sent',
        'pending', ${SUBJECT_USER}, now() + interval '7 days')
   `;
   // The break-glass list — the one jsonb-array subject column in the schema.
@@ -319,15 +332,13 @@ suite("subject-rights export + erasure (ADR-0094, #557)", () => {
     `) as { display_name: string; legal_name: string | null }[];
     expect(profile[0]!.display_name).toBe(ANONYMIZED_TEXT);
 
-    // TWO rows in one table, both under unique indexes on the columns being
-    // anonymised. Before ADR-0108 this aborted the whole erasure with a 23505
-    // on the second row — the failure the per-row sentinel exists for — and
-    // before that it never got as far as colliding, because only `token_hash`
-    // was written and the invitee's address and name stayed put.
+    // TWO rows the subject accepted, in one table with a unique index on a
+    // column being anonymised. Before ADR-0108 this aborted the whole erasure
+    // with a 23505 on the second row: the failure the per-row sentinel exists for.
     const invitations = (await admin`
       SELECT login_identifier, display_name, token_hash
       FROM awcms_invitations
-      WHERE tenant_id = ${TENANT_A}
+      WHERE tenant_id = ${TENANT_A} AND accepted_tenant_user_id = ${SUBJECT_USER}
       ORDER BY login_identifier
     `) as {
       login_identifier: string;
@@ -341,10 +352,19 @@ suite("subject-rights export + erasure (ADR-0094, #557)", () => {
       expect(row.display_name).toBe(ANONYMIZED_TEXT);
       expect(row.token_hash.startsWith(ANONYMIZED_TEXT)).toBe(true);
     }
-    // Per-ROW unique, not merely prefixed — the point of the suffix.
+    // Per-ROW unique, not merely prefixed: the point of the suffix.
     expect(invitations[0]!.login_identifier).not.toBe(
       invitations[1]!.login_identifier
     );
+
+    // The invitation the subject only SENT belongs to the colleague. Intact.
+    const sent = (await admin`
+      SELECT login_identifier, display_name, token_hash
+      FROM awcms_invitations WHERE token_hash = 'invite-hash-sent'
+    `) as { login_identifier: string; display_name: string }[];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.login_identifier).toBe("colleague@example.test");
+    expect(sent[0]!.display_name).toBe("A Colleague");
 
     // Nothing was reported as skipped. A skipped column is a column a
     // descriptor's author singled out as the personal one and the engine then

@@ -1519,6 +1519,31 @@ export type SubjectDataColumn = {
    * was total.
    */
   match?: "equals" | "jsonb_array_contains";
+  /**
+   * Is a row that matches through this column ABOUT the person, or merely
+   * STAMPED by them (`4.22.0`, Issue #1834)?
+   *
+   * - `"subject"`: the row IS the person's (`awcms_profiles.id`, a session's
+   *   `identity_id`, `awcms_invitations.accepted_tenant_user_id`, the id in a
+   *   break-glass list). An `anonymize` or `hard_delete` erasure may write it.
+   * - `"actor"`: the person is only named as whoever did it (`created_by`,
+   *   `updated_by`, `deleted_by`, `reviewed_by`, `invited_by`...). The row is
+   *   somebody else's: a supplier the person once edited, an invitation they
+   *   sent to a new colleague. An erasure MUST NOT write it, and the export
+   *   still reports it (what the person did is theirs to see). The stamp stops
+   *   resolving to anybody once the identity row is anonymised, which is the
+   *   severance every `severed_with_subject_row` descriptor already rests on.
+   *
+   * Before this field the erasure OR-ed every column of a descriptor, so
+   * erasing the person who last edited a supplier overwrote the SUPPLIER's name
+   * and erasing whoever invited a colleague destroyed the colleague's login and
+   * token. `subject-data:registry:check` therefore requires every column of a
+   * descriptor that WRITES (`anonymize`, `hard_delete`,
+   * `status_transition_then_purge`) to be classified, and at least one to be a
+   * subject. Optional on descriptors that never write (the export reads every
+   * column regardless).
+   */
+  kind?: "subject" | "actor";
 };
 
 /**
@@ -1841,6 +1866,12 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.22.0` (Issue #1834) — added the optional `SubjectDataColumn.kind`
+ * (`"subject" | "actor"`). MINOR: purely additive at the type level; omitting it
+ * on a descriptor that never writes means what it always meant (the export reads
+ * every column). For a descriptor that WRITES, `subject-data:registry:check` now
+ * requires every column to be classified, so the omission is a gate failure, not
+ * a silent widening of an erasure.
  * `4.21.0` (Issue #1782) — added the optional `ModuleDescriptor.topbarIndicators`
  * (`ModuleTopbarIndicator`: `key`, `labelKey`, `label`, `icon`, `href`,
  * `countPath`, `requiredPermission`, `order`), so a module declares a topbar
@@ -1947,7 +1978,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.21.0";
+export const MODULE_CONTRACT_VERSION = "4.22.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

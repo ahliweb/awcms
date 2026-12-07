@@ -149,7 +149,9 @@ export const themingModule = defineModule({
       key: "theming.theming_preview_sessions",
       tableName: "awcms_theming_preview_sessions",
       ownerModuleKey: "theming",
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: false,
       // A live preview token is a bearer credential for an unpublished theme.
       // It expires on its own, and an erasure should not leave one working in

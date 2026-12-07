@@ -173,7 +173,11 @@ describe("findSharedTableWrites", () => {
       "awcms_sessions",
       "awcms_mfa_challenges",
       "awcms_session_handoff_codes",
-      "awcms_oidc_auth_requests"
+      "awcms_oidc_auth_requests",
+      // Issue #1834: the rolled-back retention-anonymization sweep probe.
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_subject_requests"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
@@ -363,7 +367,10 @@ describe("the real repository", () => {
       .filter(
         (write) =>
           write.table === "awcms_profiles" &&
-          write.file !== "scripts/lib/channel-accounts-access-guards.ts"
+          write.file !== "scripts/lib/channel-accounts-access-guards.ts" &&
+          // Issue #1834: the rolled-back retention-sweep probe, the second
+          // named probe file (excused in DOCUMENTED_EXCEPTIONS).
+          write.file !== "scripts/security-readiness.ts"
       )
       .map((write) => write.owner);
 
@@ -373,7 +380,7 @@ describe("the real repository", () => {
     ]);
   }, 60000);
 
-  test("#1215 audit L4: the tooling excused on the four identity tables is that one probe file and no other", async () => {
+  test("#1215 audit L4: the tooling excused on the four identity tables is those two named probe files and no other", async () => {
     // The gate excuses by OWNER ("(scripts tooling)"), which is every script, so
     // a reason that says "confined to that one function" is a claim only this
     // test enforces: a second script writing these tables fails here.
@@ -390,8 +397,11 @@ describe("the real repository", () => {
       )
       .map((write) => write.file);
 
-    expect([...new Set(files)]).toEqual([
-      "scripts/lib/channel-accounts-access-guards.ts"
+    // Two named probe files, each one rolled-back transaction (the second is
+    // Issue #1834's retention-sweep probe). A THIRD file fails here.
+    expect([...new Set(files)].sort()).toEqual([
+      "scripts/lib/channel-accounts-access-guards.ts",
+      "scripts/security-readiness.ts"
     ]);
   }, 60000);
 

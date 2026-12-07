@@ -217,7 +217,9 @@ export const commentsModule = defineModule({
       key: "comments.comments",
       tableName: "awcms_comments_comments",
       ownerModuleKey: COMMENTS_MODULE_KEY,
-      subjectColumns: [{ column: "author_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "author_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       // `author_display_name`, `author_email_masked` and `author_ip_hash` are
       // copied onto the comment at write time, so severing the identity leaves

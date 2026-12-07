@@ -430,48 +430,50 @@ export const emailModule = defineModule({
       key: "email.email_messages",
       tableName: "awcms_email_messages",
       ownerModuleKey: "email",
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      // `created_by` is an ACTOR stamp (Issue #1834, contract 4.22.0): the
+      // person composed or triggered the message. The recipient columns belong
+      // to the RECIPIENT, who is somebody else, so erasing the sender must not
+      // overwrite them: before this classification the erasure cleared the
+      // address and merge data of every message the person ever sent, which
+      // destroys the tenant's delivery record of third parties. The stamp stops
+      // resolving to anybody when the identity is anonymised; mail the person
+      // RECEIVED is keyed by address, not by account, and is not reachable here.
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "actor" }
+      ],
       exportable: true,
-      erasure: "anonymize",
+      erasure: "severed_with_subject_row",
       rationale:
-        "Mail this person SENT, including subject line and the merge variables behind it. Reached as their action; mail they RECEIVED is keyed by address rather than by account, so it is answered only where the address is theirs — and the address columns are cleared on erasure because they are a copy no severance reaches.",
+        "Mail this person SENT, including subject line and the merge variables behind it. Reached as their action, so it exports; it is NOT erased with them, because the recipient columns are the recipient's data and the sender's stamp severs when the identity row is anonymised. Mail they RECEIVED is keyed by address rather than by account and is not reachable from a per-tenant subject request.",
       redactedColumns: [
         "to_address",
         "to_address_hash",
         "variables",
         "variables_hash"
-      ],
+      ]
       // Same four, and `variables` is why the executor learned to empty a JSON
       // document: it is the merge data a message was rendered with, which is
       // where the recipient's own name lives, and no text sentinel fits a
       // `jsonb`. It used to be reported as "skipped" and left intact.
-      anonymizedColumns: [
-        "to_address",
-        "to_address_hash",
-        "variables",
-        "variables_hash"
-      ]
     },
     {
       key: "email.email_suppression_list",
       tableName: "awcms_email_suppression_list",
       ownerModuleKey: "email",
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      // `created_by` is an ACTOR stamp (Issue #1834): the administrator who
+      // recorded the suppression. The row is the RECIPIENT's opt-out, a hash of
+      // an address plus a reason. Erasing the administrator must neither delete
+      // it nor clear its hash: either would silently re-enable mail to somebody
+      // who asked to stop receiving it, the one outcome a privacy feature must
+      // never produce. The stamp severs when the identity is anonymised.
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "actor" }
+      ],
       exportable: true,
-      // The row is a HASH of an address plus a reason. Anonymising the identity
-      // does not touch it, and deleting it would silently re-enable mail to
-      // somebody who asked to stop receiving it — the one outcome a privacy
-      // feature must never produce.
-      erasure: "anonymize",
+      erasure: "severed_with_subject_row",
       rationale:
-        "Addresses that have stopped receiving mail, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure with the actor detached; deleting it would quietly resume sending to a person who opted out.",
-      redactedColumns: ["recipient_hash"],
-      // `recipient_masked` too: a masked address is still a display of the
-      // address, and clearing the hash while leaving `a***@b***` erases the
-      // part nobody looks at. `recipient_hash` is under
-      // `(tenant_id, recipient_hash)` UNIQUE, so it takes a per-row sentinel —
-      // a person who suppressed two addresses used to abort the erasure.
-      anonymizedColumns: ["recipient_hash", "recipient_masked"]
+        "Addresses that have stopped receiving mail, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure of the administrator who recorded it, with the actor stamp severed; deleting or clearing it would quietly resume sending to a person who opted out.",
+      redactedColumns: ["recipient_hash"]
     },
     {
       key: "email.email_templates",
