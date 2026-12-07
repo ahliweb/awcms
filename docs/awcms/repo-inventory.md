@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 340   |
+| Migrations                          | 341   |
 | `awcms_*` tables                    | 287   |
 | Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1080  |
+| Test files                          | 1085  |
 | Route files                         | 730   |
 | ADR                                 | 366   |
 
@@ -402,9 +402,10 @@
 | 335 | `sql/670_awcms_social_token_refresh_swap.sql`                          |
 | 336 | `sql/690_awcms_profile_identifier_protection_expand.sql`               |
 | 337 | `sql/691_awcms_procurement_identifier_protection_expand.sql`           |
-| 338 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
-| 339 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
-| 340 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
+| 338 | `sql/740_awcms_crm_leads_pipeline_scope_immutable.sql`                 |
+| 339 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
+| 340 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
+| 341 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
 
 ### Tables & Row-Level Security
 
@@ -702,9 +703,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 784        |
+| `(root)`      | 786        |
 | `e2e`         | 35         |
-| `integration` | 259        |
+| `integration` | 262        |
 | `unit`        | 2          |
 
 ### Routes
