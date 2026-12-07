@@ -162,6 +162,7 @@ describe("composeSidebarSections with sections", () => {
         moduleKey: "alpha",
         moduleLabel: "Alpha",
         isSection: false,
+        sectionKey: null,
         entries: [
           {
             path: "/admin/a",
@@ -231,6 +232,27 @@ describe("composeSidebarSections with sections", () => {
       "/admin/a",
       "/admin/b"
     ]);
+  });
+
+  test("a section fold carries a stable key for the sidebar tools (shared: the key; per module: module:key)", () => {
+    const [section] = composeSidebarSections(
+      [
+        entry({ path: "/admin/a", sectionLabelKey: "k" }),
+        entry({
+          path: "/admin/b",
+          moduleKey: "beta",
+          sectionLabelKey: "s",
+          sectionScope: "shared"
+        }),
+        entry({ path: "/admin/c", moduleKey: "gamma" })
+      ],
+      open
+    );
+    const keys = section?.groups.map((group) => group.sectionKey);
+
+    expect(keys).toContain("alpha:k");
+    expect(keys).toContain("s");
+    expect(keys).toContain(null);
   });
 
   test("a section key can never be mistaken for a module key", () => {

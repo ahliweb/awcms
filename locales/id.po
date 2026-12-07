@@ -86,6 +86,19 @@ msgstr "Jejak navigasi"
 msgid "Active tenant"
 msgstr "Tenant aktif"
 
+#. Sidebar tools (Issue #1780): filter box, show all, collapse all, empty result
+msgid "Filter menu"
+msgstr "Saring menu"
+
+msgid "Show all"
+msgstr "Tampilkan semua"
+
+msgid "Collapse all"
+msgstr "Tutup semua"
+
+msgid "No menu item matches your filter."
+msgstr "Tidak ada item menu yang cocok dengan saringan Anda."
+
 msgid "Sync active"
 msgstr "Sinkronisasi aktif"
 

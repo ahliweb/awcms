@@ -82,6 +82,19 @@ msgstr ""
 msgid "Active tenant"
 msgstr ""
 
+#. Sidebar tools (Issue #1780): filter box, show all, collapse all, empty result
+msgid "Filter menu"
+msgstr ""
+
+msgid "Show all"
+msgstr ""
+
+msgid "Collapse all"
+msgstr ""
+
+msgid "No menu item matches your filter."
+msgstr ""
+
 msgid "Sync active"
 msgstr ""
 

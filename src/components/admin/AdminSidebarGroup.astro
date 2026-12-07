@@ -30,7 +30,12 @@ const isSection = group.isSection && group.moduleLabel !== null;
 // a module that declares no section renders exactly the markup it always did.
 const Wrap = isSection ? "details" : FragmentTag;
 const wrapProps = isSection
-  ? { class: "admin-sidebar-subgroup", open: true }
+  ? {
+      class: "admin-sidebar-subgroup",
+      open: true,
+      // Issue #1780 — the key the sidebar tools remember a closed fold by.
+      "data-sidebar-key": `section:${group.sectionKey ?? ""}`
+    }
   : {};
 ---
 

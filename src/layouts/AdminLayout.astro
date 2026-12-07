@@ -603,7 +603,48 @@ const accountInitials =
               Section labels take a context: "System" and "General" are also a
               theme mode and a module group, and gettext has no other way to keep
               three different translations of one English word apart. */}
-          <nav aria-label={tx("landmark", "Admin")}>
+          {/* Issue #1780 (amends ADR-0120) — the sidebar tools. Rendered `hidden`
+              and revealed by `lib/ui/admin-sidebar-tools.ts`, so without script
+              the menu is exactly the all-open `<details>` menu below. The
+              filter only hides links ALREADY RENDERED for this caller; it can
+              never show more than the menu does. The empty message sits in a
+              live region so a screen-reader user hears that nothing matched. */}
+          <div class="admin-sidebar-tools" data-sidebar-tools hidden>
+            <label class="visually-hidden" for="admin-sidebar-filter">
+              {t("Filter menu")}
+            </label>
+            <input
+              id="admin-sidebar-filter"
+              class="admin-sidebar-filter"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder={t("Filter menu")}
+              data-sidebar-filter
+            />
+            <div class="admin-sidebar-tools-buttons">
+              <button
+                type="button"
+                class="admin-sidebar-tool"
+                data-sidebar-expand
+              >
+                {t("Show all")}
+              </button>
+              <button
+                type="button"
+                class="admin-sidebar-tool"
+                data-sidebar-collapse
+              >
+                {t("Collapse all")}
+              </button>
+            </div>
+            <div role="status" aria-live="polite">
+              <p class="admin-sidebar-filter-empty" data-sidebar-empty hidden>
+                {t("No menu item matches your filter.")}
+              </p>
+            </div>
+          </div>
+          <nav aria-label={tx("landmark", "Admin")} data-sidebar-nav>
             <ul class="admin-sidebar-groups">
               {navSections.map((section) => (
                 <li>
@@ -616,10 +657,16 @@ const accountInitials =
                         operation and state exposure for free.
 
                         `open` on every section, so the default is the full menu.
-                        Nothing persists the toggle, and a remembered-collapsed
-                        section would hide a screen from someone who does not
-                        know it collapses. */}
-                  <details class="admin-sidebar-group" open>
+                        Amended by Issue #1780: with script, the folds a person
+                        CLOSED are remembered per browser (`localStorage`, closed
+                        keys only), and the fold holding the current page always
+                        opens, so a remembered fold never hides the screen in
+                        use. Without script nothing changes. */}
+                  <details
+                    class="admin-sidebar-group"
+                    open
+                    data-sidebar-key={`type:${section.typeKey}`}
+                  >
                     <summary class="admin-sidebar-group-label">
                       <span class="admin-sidebar-group-label-text">
                         {tx("menu-section", section.label)}
@@ -881,8 +928,11 @@ const accountInitials =
       // the whole script external. A `<script>` inside a component would be
       // folded and inlined, and the CSP would then refuse it.
       import { initAdminCommandPalette } from "../lib/ui/admin-command-palette";
+      // Issue #1780 (amends ADR-0120). Same cross-chunk reasoning as above.
+      import { initAdminSidebarTools } from "../lib/ui/admin-sidebar-tools";
 
       initAdminCommandPalette();
+      initAdminSidebarTools();
 
       const logoutButton = document.getElementById(
         "admin-logout"

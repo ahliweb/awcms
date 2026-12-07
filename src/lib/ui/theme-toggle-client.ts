@@ -116,6 +116,31 @@ function applyButtonState(button: HTMLElement, mode: ThemeMode): void {
   }
 }
 
+/**
+ * `localStorage` may be absent or may THROW on access (a private window,
+ * blocked site data). This module runs at import time, in the same bundle as
+ * the rest of the admin shell's script, so an unguarded read here does not just
+ * break the toggle: the module fails to evaluate and every script that imports
+ * after it never runs (the sidebar tools, Issue #1780, were the one that
+ * revealed it). A blocked store reads as "no choice made" and a write that
+ * fails costs only the memory: the theme still changes on this page.
+ */
+function readStoredMode(): string | null {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredMode(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, mode);
+  } catch {
+    // Storage unavailable: the choice applies to this page only.
+  }
+}
+
 function init(): void {
   const button = document.getElementById("theme-toggle");
 
@@ -125,7 +150,7 @@ function init(): void {
 
   // A hand-edited/corrupted localStorage value must not wedge the control:
   // anything unrecognised falls back to "system" rather than being trusted.
-  const raw = localStorage.getItem(THEME_STORAGE_KEY);
+  const raw = readStoredMode();
   const stored: ThemeMode = isThemeMode(raw) ? raw : "system";
   applyButtonState(button, stored);
 
@@ -149,7 +174,7 @@ function init(): void {
     const nextIndex = (ORDER.indexOf(currentMode) + 1) % ORDER.length;
     const next = ORDER[nextIndex] ?? "system";
 
-    localStorage.setItem(THEME_STORAGE_KEY, next);
+    writeStoredMode(next);
     document.documentElement.setAttribute("data-theme", resolveTheme(next));
     applyButtonState(button, next);
   });

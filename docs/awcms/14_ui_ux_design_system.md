@@ -321,10 +321,10 @@ collapsible sidebar sections, and descriptor-declared sidebar sections
 (`sectionLabelKey`, `sectionLabel`, `sectionScope`, module contract `4.20.0`,
 [#1779](https://github.com/ahliweb/awcms/issues/1779), below) exist, and the
 System menu is shown as six fixed sections declared by the platform modules
-([#1781](https://github.com/ahliweb/awcms/issues/1781), below) (see
-_Admin shell_ below). **Target:** sidebar
-tools (filter menu, expand all, collapse all, remembered folds,
-[#1780](https://github.com/ahliweb/awcms/issues/1780)); a topbar indicator slot
+([#1781](https://github.com/ahliweb/awcms/issues/1781), below), with sidebar
+tools (filter menu, expand all, collapse all, remembered closed folds,
+[#1780](https://github.com/ahliweb/awcms/issues/1780), below) (see
+_Admin shell_ below). **Target:** a topbar indicator slot
 ([#1782](https://github.com/ahliweb/awcms/issues/1782)).
 
 ### Sidebar sections declared by modules (Issue #1779)
@@ -334,6 +334,8 @@ A module groups its sidebar entries into labelled folds by declaring `sectionLab
 Grouping is presentation only. It changes no `requiredPermission`, route, guard or tenant-module filter, and `tests/sidebar-sections.test.ts` proves, for a spread of permission sets, that the set of visible paths is identical before and after grouping. A fold whose entries are all filtered out is dropped, never shown as a bare heading.
 
 **The platform ("System") menu (Issue #1781).** The owner/platform profile is the System menu, shown in six fixed sections on every deployment: **Tenant & organisation**, **Users & access**, **Logs & audit**, **Data & privacy**, **Modules, menus & sync** and **Email**, in that order, with **System dashboard** and **My account** above them. The platform modules declare their own entries into these sections (`sectionLabelKey` from `src/modules/_shared/platform-sidebar-sections.ts` with `sectionScope: "shared"`), so no deployment needs a path-to-section map; the platform modules sit in the `system` menu type, and the six sections rank straight after the core group, fixed rather than derived from each entry's `order`. Labels are unique on one rail, so a platform entry that would share a label with a product entry is qualified: "System dashboard" (the `/admin` entry) and "Subject requests (platform)".
+
+**Sidebar tools and remembered folds (Issue #1780, amends ADR-0120).** Above the rail, with script: a menu filter, "Show all" and "Collapse all"; every section is a fold. The filter opens every fold that holds a match and says so when nothing matches; it hides only links already rendered for the viewer, so it never shows more than the menu does. The folds a person **closed** are remembered per browser in `localStorage` (key `awcms:admin-sidebar:closed:v1`, closed keys only, never sent to the server, no personal data); the fold holding the current page always opens, and while the filter has text nothing is stored. The tools ship `hidden` and every storage access is guarded, so without script or storage the menu is the all-open `<details>` menu. Section and type folds carry `data-sidebar-key`.
 
 ### Six page templates
 
@@ -412,7 +414,6 @@ shared primitive. **Target, not yet true everywhere:**
 | 5 hints tied to fields   | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)               |
 | 6 search and paging      | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, System lists) |
 | 8 row actions            | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)               |
-| Menu tools               | [#1780](https://github.com/ahliweb/awcms/issues/1780)                    |
 
 Rules 9, 10, 11 and 13 are enforced screen by screen through review today;
 no gate measures them yet, and none is claimed.
