@@ -21,6 +21,16 @@
  * dropping the table, FAILS `security:readiness` by the exact pin AND by the
  * behavioural probe, and restoring passes.
  *
+ * sql/900 (Issue #1839 item 2) then bound the five state-MOVING actions to the
+ * transaction as well (`updated_at = now()`; see the sibling
+ * `social-token-audit-transition-binding` suite). The fixtures below are seeded
+ * by the privileged side in an EARLIER transaction, so their `updated_at` is
+ * never the role's transaction clock: that is exactly the "a state is not a
+ * moment" case, and it narrows what this file's matrix accepts to the one
+ * action whose state does not move. The state axis in isolation (the full 30
+ * pairs with the moment held true) is proven by the behavioural probe, which
+ * seeds in the role's own transaction; this file runs it and mutates it.
+ *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
 import {
@@ -54,7 +64,7 @@ import { probeSocialTokenRole } from "../../scripts/lib/social-token-probe";
 const TENANT_A = "a1825c01-0000-4000-8000-00000000000a";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1825-fixture-password";
-const STATE_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
+const STATE_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 const POLICY_NAME = "awcms_audit_events_social_token_insert";
 
 const MESSAGES = {
@@ -264,7 +274,7 @@ suite(
     });
 
     describe("the whole matrix: 6 actions x 5 states, on a real login as the role", () => {
-      test("a row is accepted exactly for the states its action names, refused (42501) for every other", async () => {
+      test("on a connection written long ago, only the action whose state does not move is accepted; every other pair is refused (42501)", async () => {
         const connections = {} as Record<State, string>;
 
         for (const state of STATES)
@@ -285,8 +295,10 @@ suite(
           }
         }
 
-        const expected = ACTIONS.flatMap((action) =>
-          ALLOWED[action].map((state) => `${action}@${state}`)
+        // sql/900: seeded earlier, so none of these was written by THIS
+        // transaction; the state-moving actions are refused whatever the state.
+        const expected = ALLOWED.unclaimed_revoke_failed.map(
+          (state) => `unclaimed_revoke_failed@${state}`
         );
 
         expect(accepted.sort()).toEqual(expected.sort());
@@ -349,8 +361,21 @@ suite(
         }
 
         expect(
-          await sqlState(() => insertAudit("unclaimed_revoked", revoked))
+          await sqlState(() => insertAudit("unclaimed_revoke_failed", active))
         ).toBeNull();
+      });
+
+      test("the state axis with the moment held true: the behavioural probe (seeded in the role's own transaction) finds nothing", async () => {
+        const admin = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
+
+        try {
+          const probed = await probeSocialTokenRole(admin);
+
+          expect(probed.ran).toBe(true);
+          expect(probed.findings).toEqual([]);
+        } finally {
+          await admin.close({ timeout: 1 });
+        }
       });
     });
 
@@ -481,15 +506,15 @@ suite(
         });
       }
 
-      test("the whole state table dropped (the sql/830 shape, two actions bound) FAILS", async () => {
+      test("the whole state table dropped (the sql/830 shape, two actions bound; the moment table kept) FAILS", async () => {
         const original = await policyStatement();
         const from = original.indexOf("        AND c.grant_state = ANY (");
-        const to = original.indexOf("\n    )\n  );", from);
+        const to = original.indexOf("        -- Every action that MOVES", from);
 
         expect(from).toBeGreaterThan(0);
         expect(to).toBeGreaterThan(from);
 
-        const mutated = original.slice(0, from) + original.slice(to + 1);
+        const mutated = original.slice(0, from) + original.slice(to);
         const outcome = await readinessAround(
           `DROP POLICY ${POLICY_NAME} ON awcms_audit_events; ${mutated}`,
           `DROP POLICY ${POLICY_NAME} ON awcms_audit_events; ${original}`

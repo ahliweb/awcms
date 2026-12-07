@@ -30,6 +30,10 @@
  * connection of its own tenant, provider and state, with at most the 50
  * Pages the exchange derives; each is probed below with a positive control.
  *
+ * sql/900 (Issue #1839 item 2): the five actions that move a state also need
+ * the connection to have been written by THIS transaction (`updated_at =
+ * now()`).
+ *
  * sql/831 (Issue #1825, audit M-1 of PR #1824): EVERY audit action names the
  * state its connection is in when the row is written. The probe below runs the
  * whole matrix, six actions against five states: each pair the reviewed table
@@ -158,6 +162,28 @@ export async function probeSocialTokenRole(
         "revoked",
         {}
       );
+
+      // sql/900 (Issue #1839 item 2): the same four states, but written long
+      // before this transaction. The role may name the state; it may not name
+      // a transition this transaction did not make.
+      const agedConnections: Record<string, { id: string; provider: string }> =
+        {};
+
+      for (const [state, provider] of [
+        ["active", "youtube"],
+        ["expired", "instagram"],
+        ["failed", "facebook"],
+        ["revoked", "tiktok"]
+      ] as const) {
+        const aged = await connection(tenantA, provider, state, {});
+
+        await tx`
+          UPDATE awcms_channel_provider_connections
+          SET updated_at = now() - interval '7 days'
+          WHERE id = ${aged}
+        `;
+        agedConnections[state] = { id: aged, provider };
+      }
 
       const whatsappCode = await secret(tenantA, "oauth_authorization_code");
       const whatsappPending = await connection(
@@ -1071,6 +1097,47 @@ export async function probeSocialTokenRole(
           } else {
             await refused(
               `write a ${action} audit row for a connection in the wrong state (${state})`,
+              async (sp) => {
+                await write(sp);
+
+                return ["inserted"];
+              }
+            );
+          }
+        }
+      }
+
+      // sql/900 (Issue #1839 item 2): the moment, the whole matrix again,
+      // on connections whose `updated_at` is a week old. Every action that
+      // moves a state is refused for its OWN state (the pair sql/831 admits);
+      // `unclaimed_revoke_failed`, whose state did not move, is still written.
+      for (const [action, rule] of Object.entries(STATE_MATRIX)) {
+        for (const state of rule.states) {
+          const fixture = agedConnections[state];
+
+          if (fixture === undefined) continue;
+
+          const write = (sp: Bun.SQL) =>
+            audit(
+              sp,
+              fixture.id,
+              `channel_accounts.connection.${action}`,
+              rule.severity,
+              rule.message,
+              { provider: fixture.provider }
+            );
+
+          if (action === "unclaimed_revoke_failed") {
+            try {
+              await tx.savepoint((sp) => write(sp));
+            } catch (error) {
+              findings.push(
+                `the token role cannot write a ${action} audit row for an aged ${state} connection (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
+              );
+            }
+          } else {
+            await refused(
+              `write a ${action} audit row for a ${state} connection this transaction did not write`,
               async (sp) => {
                 await write(sp);
 
