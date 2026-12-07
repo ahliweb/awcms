@@ -185,7 +185,7 @@ msgid "Email templates"
 msgstr "Templat email"
 
 msgid "Email suppression"
-msgstr "Penyaringan email"
+msgstr "Penahanan email"
 
 msgid "Audit trail"
 msgstr "Jejak audit"
@@ -1164,7 +1164,7 @@ msgid "Could not load the sidebar configuration right now."
 msgstr "Tidak dapat memuat konfigurasi menu samping saat ini."
 
 msgid "Could not load the suppression list. Please try again."
-msgstr "Tidak dapat memuat daftar penyaringan. Silakan coba lagi."
+msgstr "Tidak dapat memuat daftar penahanan. Silakan coba lagi."
 
 msgid "Could not save these settings. Please try again."
 msgstr "Tidak dapat menyimpan pengaturan ini. Silakan coba lagi."
@@ -3951,7 +3951,7 @@ msgid "You do not have permission to view the sidebar configuration."
 msgstr "Anda tidak punya izin untuk melihat konfigurasi menu samping."
 
 msgid "You do not have permission to view the suppression list."
-msgstr "Anda tidak punya izin untuk melihat daftar penyaringan."
+msgstr "Anda tidak punya izin untuk melihat daftar penahanan."
 
 msgid "You do not have permission to view the tenant directory."
 msgstr "Anda tidak punya izin untuk melihat direktori tenant."
@@ -10097,7 +10097,7 @@ msgid "Email senders could not be loaded right now. Please try again later."
 msgstr "Pengirim email tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 
 msgid "Email suppression list"
-msgstr "Daftar penekanan email"
+msgstr "Daftar penahanan email"
 
 msgid "Held: sender verification is out of date"
 msgstr "Ditahan: verifikasi pengirim kedaluwarsa"
