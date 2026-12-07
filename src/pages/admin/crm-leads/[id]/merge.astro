@@ -127,7 +127,7 @@ const messages = {
     "Candidates that share a contact point with this lead. Nothing is merged until you review a pair and confirm."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (
@@ -219,7 +219,7 @@ const messages = {
         <h2 class="admin-section-title" id="crm-lead-candidates-title">
           {t("Candidates")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Open leads of this tenant that share an exact contact value with this lead. A match is a suggestion, not proof that they are the same person."
           )}

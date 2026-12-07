@@ -112,7 +112,7 @@ const messages = {
     "Anonymise a prospect at their request: the name, every contact point and every reason and note are erased for good."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (
@@ -163,7 +163,7 @@ const messages = {
         </p>
       ) : (
         <>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "The name, every contact point and every free-text reason and note of this lead are erased for good. The stage, the source touches, the transitions and the conversion facts stay, so funnel counts do not change."
             )}

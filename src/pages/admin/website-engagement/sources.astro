@@ -100,7 +100,7 @@ const modes = ["turnstile", "none"] as const;
     "The websites registered to post submissions, the hosts they may post from and how each is protected."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={PATH} id="website-engagement-back">
       {t("Back to submissions")}
     </a>
@@ -126,7 +126,7 @@ const modes = ["turnstile", "none"] as const;
       <h2 class="admin-section-title" id="website-engagement-sources-title">
         {t("Sources")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "A submission is accepted only with the source's access token and from one of its hosts. The token itself is never shown again after it was created or rotated: only its first characters are listed so you can tell which token a website uses."
         )}
@@ -163,7 +163,7 @@ const modes = ["turnstile", "none"] as const;
           <h3 class="admin-section-title" id="website-engagement-token-title">
             {t("Copy this access token now")}
           </h3>
-          <p class="page-description" id="website-engagement-token-note">
+          <p class="admin-card-hint" id="website-engagement-token-note">
             {t(
               "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."
             )}

@@ -247,7 +247,7 @@ const mfaContradiction =
     <>
       <section class="fade-in-up" aria-labelledby="security-deployment">
         <h2 id="security-deployment">{t("Deployment posture")}</h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Decided by this deployment's environment, not by the tenant \u2014 shown because the policies below depend on it. No key or secret value is displayed."
           )}
@@ -472,7 +472,7 @@ const mfaContradiction =
       {canReadProviders && (
         <section class="fade-in-up" aria-labelledby="security-providers">
           <h2 id="security-providers">{t("OIDC providers")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Read-only here. Adding, editing and removing a provider stays on"
             )}

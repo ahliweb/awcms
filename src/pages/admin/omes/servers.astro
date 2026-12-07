@@ -206,7 +206,7 @@ const columns = 6 + (canDelete ? 1 : 0);
         <h2 class="admin-section-title" id="register-title">
           {t("Register a server")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Records registration intent only. The server becomes reachable only after its OMES pull worker completes enrollment."
           )}
@@ -408,7 +408,7 @@ const columns = 6 + (canDelete ? 1 : 0);
         </h2>
         {selected ? (
           <>
-            <p class="page-description">
+            <p class="admin-card-hint">
               <span class="cell-code">{selected.hostname}</span> ·{" "}
               {selected.serverId}
             </p>

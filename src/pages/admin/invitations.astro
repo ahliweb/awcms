@@ -368,6 +368,9 @@ function isPending(invitation: InvitationView): boolean {
                                 type="button"
                                 role="menuitem"
                                 class="js-revoke-invitation admin-row-menu-item admin-row-menu-item--danger"
+                                data-confirm={t(
+                                  "Revoke this invitation? The link stops working and the person can no longer sign up with it."
+                                )}
                                 data-invitation-id={invitation.id}
                               >
                                 {t("Revoke")}
@@ -387,7 +390,7 @@ function isPending(invitation: InvitationView): boolean {
         )}
 
         {hasMore && (
-          <p class="page-description" id="invitations-more">
+          <p class="admin-card-hint" id="invitations-more">
             {t(
               "Showing the newest page. Older invitations are reachable through"
             )}
@@ -405,9 +408,10 @@ function isPending(invitation: InvitationView): boolean {
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it.
   import {
+    confirmButtonAction,
     field,
-    lockElement,
     flashAndReload,
+    lockElement,
     messageBox,
     onAction,
     onSubmit,
@@ -495,6 +499,7 @@ function isPending(invitation: InvitationView): boolean {
     if (!invitationId) return;
 
     const resending = button.classList.contains("js-resend-invitation");
+    if (!resending && !(await confirmButtonAction(button))) return;
 
     clearBoxes();
     const unlock = lockElement(button, "Please wait…");

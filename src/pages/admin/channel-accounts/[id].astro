@@ -338,7 +338,7 @@ function quota(health: AccountHealthView): string | null {
     "Status, health and what this account is allowed to do, with the evidence for each. Credentials are never shown."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH} id="channel-account-back">
       <span aria-hidden="true">‹</span>
       {t("All channel accounts")}
@@ -450,7 +450,7 @@ function quota(health: AccountHealthView): string | null {
           {t("Health")}
         </h2>
         {detail.health === null ? (
-          <p class="page-description" id="channel-account-health-none">
+          <p class="admin-card-hint" id="channel-account-health-none">
             {t(
               "No health report yet. Health is reported by a provider connector and is never set by a person, so this account is not shown as healthy until one reports."
             )}
@@ -509,13 +509,13 @@ function quota(health: AccountHealthView): string | null {
           <h2 class="admin-section-title" id="channel-account-progress-title">
             {t("Delivery progress")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Messages queued through this sender in the last {days} days that you may see, by status. It updates while this page is open; it is not a delivery receipt and it stops when the tab is closed.",
               { days: progress.countWindowDays }
             )}
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <strong>{t("Connection")}:</strong>{" "}
             <span data-progress-state>
               {t("Not live — showing the state as of {time}", {
@@ -613,7 +613,7 @@ function quota(health: AccountHealthView): string | null {
         <h2 class="admin-section-title" id="channel-account-capabilities-title">
           {t("Capabilities and evidence")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "What this account may do is decided per capability: the provider must offer it, a grant must be recorded with evidence, and the account and its authorisation must be active. A capability the provider does not offer is listed but disabled. Recording or withdrawing a grant is done through the API."
           )}
@@ -739,7 +739,7 @@ function quota(health: AccountHealthView): string | null {
             <h3 class="admin-subsection-title">
               {t("Record capability evidence")}
             </h3>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail."
               )}
@@ -893,7 +893,7 @@ function quota(health: AccountHealthView): string | null {
           <h2 class="admin-section-title" id="channel-account-people-title">
             {t("People with access")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
             )}
@@ -901,7 +901,7 @@ function quota(health: AccountHealthView): string | null {
 
           <div id="channel-account-access-mode-panel" class="admin-subsection">
             <h3 class="admin-subsection-title">{t("Who can see it")}</h3>
-            <p class="page-description" id="channel-account-access-mode-state">
+            <p class="admin-card-hint" id="channel-account-access-mode-state">
               {assignment.accessMode === "tenant_wide"
                 ? t(
                     "Open to the whole tenant: anyone who holds the permission can see and use this account."
@@ -1076,6 +1076,9 @@ function quota(health: AccountHealthView): string | null {
                           <button
                             type="button"
                             class="btn btn-secondary js-assignment-remove"
+                            data-confirm={t(
+                              "Remove this person from the account? They can no longer operate it."
+                            )}
                             data-account-id={account.id}
                             data-assignment-id={person.id}
                           >
@@ -1088,7 +1091,7 @@ function quota(health: AccountHealthView): string | null {
                 </tbody>
               </table>
             </div>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
               )}
@@ -1098,7 +1101,7 @@ function quota(health: AccountHealthView): string | null {
           <div class="admin-subsection">
             <h3 class="admin-subsection-title">{t("Add a person")}</h3>
             {assignment.candidates.length === 0 ? (
-              <p class="page-description" id="channel-account-no-candidates">
+              <p class="admin-card-hint" id="channel-account-no-candidates">
                 {t(
                   "Nobody else is eligible: a person must be active, hold the permission to view channel accounts, and cover this account's business scope."
                 )}
@@ -1181,7 +1184,7 @@ function quota(health: AccountHealthView): string | null {
             <div id="channel-account-default-sender" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Default sender")}</h3>
               {sender.isDefault !== null && (
-                <p class="page-description" id="channel-account-default-state">
+                <p class="admin-card-hint" id="channel-account-default-state">
                   {sender.isDefault
                     ? t(
                         "This account is the default WhatsApp sender for its scope."
@@ -1213,7 +1216,7 @@ function quota(health: AccountHealthView): string | null {
               )}
               {sender.canMakeDefault && sender.isDefault !== true && (
                 <>
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Making this account the default changes which number sends when no sender is named. It applies to messages queued from now on; messages already queued keep the sender they were given."
                     )}
@@ -1245,7 +1248,7 @@ function quota(health: AccountHealthView): string | null {
               class="admin-subsection"
             >
               <h3 class="admin-subsection-title">{t("Replace credential")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Your role may write credentials, but the form is withheld: writing one needs two-factor authentication enrolled on your account, or a policy denies it."
                 )}
@@ -1256,7 +1259,7 @@ function quota(health: AccountHealthView): string | null {
           {detail.canReplaceCredential && (
             <div id="channel-account-credential" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Replace credential")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Writing a new credential overwrites the stored one. The old value cannot be shown and the new value is never displayed again. Writing a credential needs two-factor authentication and may ask for a fresh code."
                 )}
@@ -1326,7 +1329,7 @@ function quota(health: AccountHealthView): string | null {
           {detail.canDisconnect && (
             <div id="channel-account-disconnect" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Disconnect account")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Disconnecting is permanent. Nothing will send or publish as this account again, its stored credential is erased and its webhook subscriptions are revoked. The provider is not told: revoke it there as well."
                 )}
@@ -1389,7 +1392,7 @@ function quota(health: AccountHealthView): string | null {
               <h3 class="admin-subsection-title">
                 {t("Revoke provider authorisation")}
               </h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {tn(
                   "Revoking is permanent. The authorisation's credentials are erased and up to {count} account bound to it is disconnected.",
                   "Revoking is permanent. The authorisation's credentials are erased and up to {count} accounts bound to it are disconnected.",

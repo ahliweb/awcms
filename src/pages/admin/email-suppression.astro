@@ -232,6 +232,9 @@ const reasons = [...SUPPRESSION_REASONS];
                         <button
                           type="button"
                           class="js-remove-suppression btn-inline"
+                          data-confirm={t(
+                            "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
+                          )}
                           data-suppression-id={entry.id}
                         >
                           {t("Allow again")}
@@ -245,7 +248,7 @@ const reasons = [...SUPPRESSION_REASONS];
           </div>
         )}
 
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Newest 100. An address removed here can receive mail from the next send onwards; messages already skipped are not resent."
           )}
@@ -260,6 +263,7 @@ const reasons = [...SUPPRESSION_REASONS];
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it.
   import {
+    confirmButtonAction,
     field,
     lockElement,
     messageBox,
@@ -321,6 +325,7 @@ const reasons = [...SUPPRESSION_REASONS];
   onAction(".js-remove-suppression", async (button) => {
     const suppressionId = button.dataset.suppressionId;
     if (!suppressionId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     noticeBox.clear();
     await mutateAndReload(

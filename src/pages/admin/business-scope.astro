@@ -389,7 +389,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
           <h2 id="business-scope-inbox-heading">
             {t("Waiting for a decision ({count})", { count: pending.length })}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "An exception lets one person hold both halves of a conflict for a bounded window. Approving is the whole point of the checker half of this flow \u2014 and the person who asked for it, and the person it is for, are both refused."
             )}
@@ -790,7 +790,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
 
           {canCreateException &&
             (EXCEPTABLE_RULES.length === 0 ? (
-              <p class="page-description" id="business-scope-no-rules">
+              <p class="admin-card-hint" id="business-scope-no-rules">
                 {t(
                   "No installed module declares a segregation-of-duties rule that allows exceptions, so there is nothing here to except. Rules arrive with the module that owns them."
                 )}
@@ -910,7 +910,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
           aria-labelledby="business-scope-conflicts-heading"
         >
           <h2 id="business-scope-conflicts-heading">{t("Conflict history")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Every time a rule was evaluated \u2014 at assignment time and at every high-risk decision \u2014 and what it decided. Read-only: this is the evidence, not a control."
             )}

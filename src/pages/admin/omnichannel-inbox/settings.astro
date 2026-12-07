@@ -140,7 +140,7 @@ function weekText(policy: SlaPolicyView): string {
     "Response policies, the tag catalogue and the conversation projection of the omnichannel inbox."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the inbox")}</a>
   </p>
 
@@ -179,7 +179,7 @@ function weekText(policy: SlaPolicyView): string {
         <h2 class="admin-section-title" id="omnichannel-policies-title">
           {t("Response policies")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "How long staff have to answer, counted only inside working hours. A new policy replaces the active one for the same scope; replaced policies are kept so an overdue conversation always names the terms it was measured against."
           )}
@@ -601,7 +601,7 @@ function weekText(policy: SlaPolicyView): string {
           <h2 class="admin-section-title" id="omnichannel-rebuild-title">
             {t("Rebuild the conversation list")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Replays the verified inbound events still inside the retention window (365 days) into the conversation list, for example after a restore. Status, assignment and tags are never changed. It runs in batches and reports what it processed."
             )}

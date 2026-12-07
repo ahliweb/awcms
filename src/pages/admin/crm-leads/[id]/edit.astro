@@ -123,7 +123,7 @@ const messages = {
     "Change the name, revoke or add contact points, or delete the lead. Contact points are always masked."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (
@@ -300,7 +300,7 @@ const messages = {
       <h2 class="admin-section-title" id="crm-lead-delete-title">
         {t("Delete this lead")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "The lead leaves the list and can be restored from the deleted leads. This does not erase the person; that is a data-subject request."
         )}
@@ -312,7 +312,7 @@ const messages = {
       >
         {t("Delete lead")}
       </button>
-      <p class="page-description">
+      <p class="admin-card-hint">
         <a id="crm-lead-erase-link" href={`${LIST_PATH}/${lead.id}/anonymize`}>
           {t("Erase this person's personal data (data-subject request)")}
         </a>

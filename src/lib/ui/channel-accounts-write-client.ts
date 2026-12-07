@@ -20,6 +20,7 @@
  * code the endpoint really emits.
  */
 import {
+  confirmButtonAction,
   holdForNavigation,
   messageBox,
   onAction,
@@ -252,6 +253,7 @@ export function mountAssignments(): void {
     ) {
       return;
     }
+    if (!(await confirmButtonAction(button))) return;
 
     const url = `${ACCOUNTS_URL}/${accountId}/assignments/${assignmentId}`;
     const unlock = lockElement(button, say("busy"));

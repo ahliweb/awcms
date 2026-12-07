@@ -695,7 +695,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
           {data.canReconcile && (
             <section aria-labelledby="inventory-reconcile-heading">
               <h3 id="inventory-reconcile-heading">{t("Reconciliation")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Read-only proof that every stored balance equals the sum of its movements. It changes nothing."
                 )}
@@ -952,7 +952,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                         {OPERATION_LABEL[movement.operation] ??
                           movement.operation}
                         {movement.reversesMovementId && (
-                          <span class="page-description">
+                          <span class="admin-card-hint">
                             {" "}
                             {t("(reverses {id})", {
                               id: movement.reversesMovementId.slice(0, 8)
@@ -975,7 +975,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                       <td data-label={t("Reason")}>
                         {movement.reasonCode ?? "—"}
                         {movement.note && (
-                          <span class="page-description"> {movement.note}</span>
+                          <span class="admin-card-hint"> {movement.note}</span>
                         )}
                       </td>
                       {data.canAdjust && (
@@ -1268,7 +1268,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
               <h3 id="inventory-policy-heading">
                 {t("Tenant default negative-stock policy")}
               </h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Whether stock may silently go below zero. A location can override this; one that does not follows the default below."
                 )}

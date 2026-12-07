@@ -282,7 +282,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
   {canRead && !loadError && selectedTheme && (
     <section class="admin-section fade-in-up" id="theming-picker-section">
       <h2 class="admin-section-title">{t("Theme")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Each theme declares its own tokens, slots and sections, so switching reloads the editor for that theme and discards any unsaved edits on this page."
         )}
@@ -302,7 +302,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
           </select>
         </label>
       </div>
-      <p class="page-description">{selectedTheme.description}</p>
+      <p class="admin-card-hint">{selectedTheme.description}</p>
     </section>
   )}
 
@@ -510,7 +510,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
   {canRead && !loadError && selectedTheme && showLifecycleActions && (
     <section class="admin-section fade-in-up" id="theming-lifecycle">
       <h2 class="admin-section-title">{t("Lifecycle")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Preview mints a short-lived, non-indexable link to the saved draft. Publish promotes the saved draft to a new immutable version and makes it the live look. Retire clears the live pointer so the site falls back to the default theme; published versions stay intact and can be rolled back to."
         )}

@@ -234,6 +234,9 @@ const colCount = canMutate ? 6 : 5;
                             class="btn-inline btn-inline--danger"
                             type="button"
                             data-action="remove-member"
+                            data-confirm={t(
+                              "Remove this user from the group? Their access through the group ends."
+                            )}
                             data-group-id={group.id}
                           >
                             {t("Remove member")}
@@ -259,6 +262,7 @@ const colCount = canMutate ? 6 : 5;
   // targets. The import forces Astro to bundle this EXTERNAL — an import-free
   // script would be inlined, and inline scripts are blocked by this app's CSP.
   import {
+    confirmButtonAction,
     field,
     messageBox,
     mutateAndReload,
@@ -318,6 +322,8 @@ const colCount = canMutate ? 6 : 5;
           : "Tenant user id to remove"
       );
       if (tenantUserId === null || tenantUserId.trim().length === 0) return;
+      if (action === "remove-member" && !(await confirmButtonAction(button)))
+        return;
 
       await mutateAndReload(
         button,
