@@ -10,6 +10,7 @@ import {
   classifyFk,
   findCatalogueProblems,
   fkKey,
+  hasValidatedCompositeTwin,
   type CatalogueFk,
   type CatalogueInput
 } from "../scripts/lib/tenant-fk-catalogue";
@@ -32,6 +33,7 @@ function fk(partial: Partial<CatalogueFk>): CatalogueFk {
     deleteAction: "a",
     childTenantScoped: true,
     parentTenantScoped: true,
+    validated: true,
     ...partial
   };
 }
@@ -136,6 +138,84 @@ describe("findCatalogueProblems on planted input", () => {
         world({ singleColumnLedger: new Set(["awcms_a.x -> awcms_b(id)"]) })
       ).join("\n")
     ).toContain("the ledger only shrinks");
+  });
+
+  describe("a validated composite twin protects a single-column key (#1640)", () => {
+    const single = fk({
+      name: "single",
+      cols: ["b_id"],
+      refCols: ["id"]
+    });
+    const twin = fk({
+      name: "twin",
+      cols: ["tenant_id", "b_id"],
+      refCols: ["tenant_id", "id"]
+    });
+    const key = fkKey(single);
+
+    test("with the twin the single-column key needs no ledger entry", () => {
+      expect(hasValidatedCompositeTwin(single, [single, twin])).toBe(true);
+      expect(findCatalogueProblems(world({ fks: [single, twin] }))).toEqual([]);
+    });
+
+    test("the twin may list its columns in either order", () => {
+      const reversed = fk({
+        name: "twin",
+        cols: ["b_id", "tenant_id"],
+        refCols: ["id", "tenant_id"]
+      });
+
+      expect(findCatalogueProblems(world({ fks: [single, reversed] }))).toEqual(
+        []
+      );
+    });
+
+    test("mutation: removing the twin turns the gate red", () => {
+      expect(hasValidatedCompositeTwin(single, [single])).toBe(false);
+      expect(
+        findCatalogueProblems(world({ fks: [single] })).join("\n")
+      ).toContain(`foreign key ${key}`);
+    });
+
+    test("mutation: a twin that is still NOT VALID does not count", () => {
+      const notValid = { ...twin, validated: false };
+
+      expect(hasValidatedCompositeTwin(single, [single, notValid])).toBe(false);
+      expect(
+        findCatalogueProblems(world({ fks: [single, notValid] })).join("\n")
+      ).toContain(`foreign key ${key}`);
+    });
+
+    test("mutation: a twin on another column, parent, child or referenced column does not count", () => {
+      for (const other of [
+        fk({ cols: ["tenant_id", "c_id"], refCols: ["tenant_id", "id"] }),
+        fk({ parent: "awcms_c" }),
+        fk({ child: "awcms_c" }),
+        fk({ cols: ["tenant_id", "b_id"], refCols: ["tenant_id", "code"] }),
+        // does not pair tenant_id with tenant_id
+        fk({ cols: ["x_id", "b_id"], refCols: ["id", "id"] }),
+        // three columns is not the (tenant_id, col) shape
+        fk({
+          cols: ["tenant_id", "b_id", "c_id"],
+          refCols: ["tenant_id", "id", "c_id"]
+        })
+      ]) {
+        expect(hasValidatedCompositeTwin(single, [single, other])).toBe(false);
+      }
+    });
+
+    test("a ledger entry for a twinned key is stale and refused (the ledger only shrinks)", () => {
+      const problems = findCatalogueProblems(
+        world({ fks: [single, twin], singleColumnLedger: new Set([key]) })
+      ).join("\n");
+
+      expect(problems).toContain(`ledger lists ${key}`);
+      expect(problems).toContain("twin now protects it");
+    });
+
+    test("only a single-column key can be twinned", () => {
+      expect(hasValidatedCompositeTwin(twin, [single, twin])).toBe(false);
+    });
   });
 
   test("a cross-owner pair must be recorded, and a pair without a key is refused", () => {

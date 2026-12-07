@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a65d2d4a8727d9576f63bbaceda09de78ed76d55fa4cb7e3c9fb31190f142716 -->
+<!-- i18n-source-hash: sha256:b3c48c1b1bff18f80c9a45722ec24198424a4e423295e0a82bc9e0aa848c509c -->
 
 # Blog Content
 
@@ -37,6 +37,8 @@ Tujuh tabel persis sesuai doc issue #537 §Database Tables, semuanya tenant-scop
 7. **`awcms_blog_settings`** — satu baris per tenant, `tenant_id` sendiri jadi primary key (pola sama seperti `awcms_tenant_settings`, migration 002), bukan soft-deletable (dikonfigurasi, bukan dihapus).
 
 Tidak ada `GRANT` eksplisit ke `awcms_app` di migration 026 — migration 013 sudah memasang `ALTER DEFAULT PRIVILEGES` yang otomatis meng-grant tabel baru apa pun yang dibuat role pemilik (dipakai ulang oleh migration 025 untuk alasan yang sama).
+
+**Referensi sesama tenant (Issue #1640 fase 2, `sql/780`-`sql/782`).** Setiap referensi antartabel ini (`post_terms.post_id`/`term_id`, `post_institutions.post_id`/`institution_id`, `terms.parent_id`, `pages.parent_page_id`, `menu_items.menu_id`/`parent_item_id`, `ad_placements.ad_id`) punya kembaran komposit `(tenant_id, col) -> parent (tenant_id, id)`, sehingga database menolak baris yang menyebut post, term, halaman, menu, iklan, atau institusi milik tenant lain walaupun RLS terlewati (koneksi admin) atau jalur aplikasi lupa memeriksa tenant. Parent memegang `UNIQUE (tenant_id, id)`. Key ditambahkan `NOT VALID` lalu divalidasi, key satu kolom lama dipertahankan satu rilis, dan tidak ada index baru yang diperlukan. `tests/integration/tenant-scoped-composite-fk-phase2.integration.test.ts` mengunci tiap key.
 
 ## Tabel presentasi (migration `029_awcms_blog_content_presentation_schema.sql`, Issue #542)
 

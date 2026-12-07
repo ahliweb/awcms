@@ -36,6 +36,8 @@ Seven tables exactly as in the issue #537 doc §Database Tables, all tenant-scop
 
 There is no explicit `GRANT` to `awcms_app` in migration 026 — migration 013 already installed `ALTER DEFAULT PRIVILEGES`, which automatically grants any new table created by the owner role (reused by migration 025 for the same reason).
 
+**Same-tenant references (Issue #1640 phase 2, `sql/780`-`sql/782`).** Every reference between these tables (`post_terms.post_id`/`term_id`, `post_institutions.post_id`/`institution_id`, `terms.parent_id`, `pages.parent_page_id`, `menu_items.menu_id`/`parent_item_id`, `ad_placements.ad_id`) has a composite twin `(tenant_id, col) -> parent (tenant_id, id)`, so the database refuses a row that names another tenant's post, term, page, menu, ad or institution even though RLS is bypassed (admin connection) or the application path forgot the tenant check. The parents carry `UNIQUE (tenant_id, id)`. The keys were added `NOT VALID` and then validated, the old single-column keys stay for one release, and no new index was needed. `tests/integration/tenant-scoped-composite-fk-phase2.integration.test.ts` pins each key.
+
 ## Presentation tables (migration `029_awcms_blog_content_presentation_schema.sql`, Issue #542)
 
 Eight schema additions, all tenant-scoped RLS FORCE like migration 026, per the issue #542 doc §Important Scope Control (it does not rebuild the base media library/tenant/RBAC/audit/theme engine):

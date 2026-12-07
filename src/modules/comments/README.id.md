@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:70043750ad933dc33f57ac6589f832d75a3e59ea165bb1d8fb76c7558cece9c9 -->
+<!-- i18n-source-hash: sha256:2e3a68f5b743ee40bee60cb838ef3fc397663ff223f738fc8f87162e0869ec33 -->
 
 # comments
 
@@ -72,6 +72,12 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
    diresolusikan disimpan alih-alih teks polos.
 6. **Isolasi tenant.** Ketujuh tabel membawa RLS `ENABLE` **dan** `FORCE`.
    `ENABLE` saja bersifat inert selama aplikasi terkoneksi sebagai pemilik tabel.
+   Selain RLS, database sendiri menolak baris yang menyebut thread atau komentar
+   tenant lain: setiap referensi antartabel comments (`thread_id`, `parent_id`,
+   `comment_id`) punya kembaran komposit
+   `(tenant_id, col) -> parent (tenant_id, id)` (Issue #1640 fase 2,
+   `sql/780`-`sql/782`), ditambahkan `NOT VALID` lalu divalidasi. Key satu
+   kolom dipertahankan satu rilis dan dihapus oleh tindak lanjut.
 
 ## Tata letak
 
