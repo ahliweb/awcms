@@ -763,7 +763,11 @@ function quota(health: AccountHealthView): string | null {
                   <label for="channel-account-cap-select">
                     {t("Capability")}
                   </label>
-                  <select id="channel-account-cap-select" required>
+                  <select
+                    id="channel-account-cap-select"
+                    aria-describedby="channel-account-cap-hint"
+                    required
+                  >
                     <option value="">{t("Choose a capability")}</option>
                     {formRows.map((row) => (
                       <option
@@ -847,7 +851,7 @@ function quota(health: AccountHealthView): string | null {
                 </div>
               </div>
               <div id="channel-account-cap-review" hidden>
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t("Check what will be recorded, then confirm.")}
                 </p>
                 <dl class="admin-detail-list">
@@ -1130,7 +1134,10 @@ function quota(health: AccountHealthView): string | null {
                 </div>
                 <div class="admin-field">
                   <label for="channel-account-assign-kind">{t("Role")}</label>
-                  <select id="channel-account-assign-kind">
+                  <select
+                    id="channel-account-assign-kind"
+                    aria-describedby="channel-account-assign-kind-hint"
+                  >
                     <option value="operator" selected>
                       {ASSIGNMENT_KIND_LABELS.operator}
                     </option>
@@ -1141,7 +1148,10 @@ function quota(health: AccountHealthView): string | null {
                       {ASSIGNMENT_KIND_LABELS.owner}
                     </option>
                   </select>
-                  <p class="admin-field-hint">
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-assign-kind-hint"
+                  >
                     {t(
                       "An owner answers for the account and can change who has access. An operator uses it. A viewer only sees it."
                     )}

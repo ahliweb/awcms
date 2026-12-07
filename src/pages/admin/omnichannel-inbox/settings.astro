@@ -322,7 +322,7 @@ function weekText(policy: SlaPolicyView): string {
             >
               {t("New policy")}
             </h3>
-            <p class="admin-field-hint">
+            <p class="admin-card-hint">
               {t(
                 "Replaces the active policy for the scope you pick. A policy for one business scope applies to the conversations of that scope's channel accounts; the whole-tenant default applies to the rest."
               )}
@@ -335,6 +335,11 @@ function weekText(policy: SlaPolicyView): string {
                 class="field-input"
                 id="omnichannel-policy-scope"
                 name="scope"
+                aria-describedby={
+                  policyScopes.confined && policyScopes.options.length === 0
+                    ? "omnichannel-policy-scope-none"
+                    : undefined
+                }
               >
                 {!policyScopes.confined && (
                   <option value="">{t("Whole tenant (default)")}</option>

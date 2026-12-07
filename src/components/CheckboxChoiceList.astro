@@ -54,6 +54,8 @@ type Props = {
   /** Already-translated message for `requireChoice()` when `required`. */
   requiredMessage?: string;
   searchThreshold?: number;
+  /** Id of a `.admin-field-hint` that explains the whole list (Issue #1725). */
+  describedby?: string;
 };
 
 const {
@@ -64,7 +66,8 @@ const {
   groups,
   required = false,
   requiredMessage = "",
-  searchThreshold = 8
+  searchThreshold = 8,
+  describedby
 } = Astro.props;
 
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -88,6 +91,7 @@ let counter = 0;
   data-choice-name={name}
   data-required-message={required ? requiredMessage : undefined}
   data-status-template={t("{shown} of {total} shown")}
+  aria-describedby={describedby}
 >
   <legend>{legend}</legend>
 
