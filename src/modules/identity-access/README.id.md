@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3951f2d0b9f97b168cdabd79bc60cf881939beeb0832e85221f2bfe0fe7ae755 -->
+<!-- i18n-source-hash: sha256:178352768f8a0d8c4ab3f928ceaf95a73ba33ea98995e297bf162a5f3d78b0e2 -->
 
 # Identity & Access
 
@@ -17,6 +17,17 @@ Login identity, sesi, tenant user membership, dan RBAC/ABAC dasar.
 - `awcms_abac_decision_logs` — setiap keputusan allow/deny tercatat.
 
 Skema: `sql/004_awcms_identity_login_schema.sql`, `sql/005_awcms_abac_access_control_schema.sql`.
+
+## Retensi tabel identitas dan tata kelola (Issue #1687, epik #1397)
+
+Keputusan pemilik 6 Desember 2026 (komentar di #1397). Tujuh tabel di bawah **tidak dihapus berdasarkan umur**; masing-masing membawa pengecualian beralasan di `module.ts` (`exemptions.boundedByDesign`) yang menyatakan kelas dan dasarnya, dan sudah keluar dari ledger retensi warisan.
+
+| Kelas              | Tabel                                                                                                                              | Kebijakan                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Identitas dan akun | `awcms_identities`, `awcms_tenant_users`, `awcms_external_identities`                                                              | Ditahan selama akun aktif; dianonimkan 90 hari setelah dinonaktifkan (ADR-0094).                                                          |
+| Bukti tata kelola  | `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` | Bukti retensi audit, pengecualian beralasan, tanpa purge berbasis umur. Pertumbuhan log evaluasi SoD tanpa batas waktu, sesuai keputusan. |
+
+**Yang belum otomatis:** anonimisasi 90 hari setelah penonaktifan. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu akun nonaktif, dan itu perlu sub-isu sendiri. Juga tidak tercakup di sini dan masih di ledger warisan: `awcms_sessions`, `awcms_mfa_challenges`, `awcms_session_handoff_codes` dan `awcms_oidc_auth_requests` (kredensial sementara, hapus 30 hari setelah kedaluwarsa: jalur purge belum ada) serta `awcms_tenant_auth_policies` (tidak punya kelas di tabel pemilik).
 
 ## Access-management reads (admin, read-only — Issue #166)
 
