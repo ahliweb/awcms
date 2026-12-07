@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:abcfd8e202b4cd24a4e11c9e2f4c8a3add8d5b157172d077f0d88bd8a18c9bcf -->
+<!-- i18n-source-hash: sha256:ebeb13b4216d0d6d64385fbc86cd73451c34ab4bb8b4d4d6bcc29768401b9d63 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-297 titik masuk di 96 berkas; 282 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-282 itu dijaga `lockElement`/`mutateAndReload` pada 263, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 293 dari 297 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+299 titik masuk di 96 berkas; 284 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-284 itu dijaga `lockElement`/`mutateAndReload` pada 265, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 295 dari 299 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -181,6 +181,8 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/crm-follow-up/rules.astro`        | `.js-rule-archive`                             | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/rules.astro`        | `.js-rule-simulate`                            | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/crm-leads/[id].astro`             | `crm-lead-move-form`                           | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/crm-leads/[id].astro`             | `crm-lead-note-form`                           | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-note-erase`                          | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-assign-me`                           | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-unassign`                            | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-leads/[id].astro`             | `.js-lead-load-owners`                         | onAction                | tanpa request                                                                                                                              | single-flight (helper)    | —                       |

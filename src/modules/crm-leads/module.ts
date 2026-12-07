@@ -11,6 +11,7 @@ import {
   LEADS_ACTIVITY_CODE,
   MANUAL_CONVERSIONS_ACTIVITY_CODE,
   MERGES_ACTIVITY_CODE,
+  NOTES_ACTIVITY_CODE,
   PIPELINES_ACTIVITY_CODE,
   STAGES_ACTIVITY_CODE
 } from "./domain/crm-leads-constants";
@@ -85,10 +86,18 @@ export const crmLeadsModule = defineModule({
   // Issue #1671: the erasure screen's script (acknowledgement box, confirm
   // dialog, the idempotent POST and the text-only result) adds +1,702 B
   // (1,562 B over the budget + 140 B margin) on top: 1,229 + 1,702.
+  // Issue #1677: the lead screen's staff-notes section (an add form and an
+  // erase button routed through the shared helpers, the erase behind the shared
+  // confirm dialog). NOT measured on a build (the astro build is over the local
+  // 60 s CI limit, EKS-22): estimated from a minified bundle of the page script,
+  // +1,061 B with the confirm dialog counted as if it were new to the page
+  // (819 B of that is the dialog, already shipped by the edit and erasure
+  // screens, so the real delta is smaller), rounded to +1,200 B. Tighten to the
+  // value CI measures (+140 B margin) once the build reports it.
   clientAssetAllowance: {
-    appBytes: 2_931,
+    appBytes: 4_131,
     reason:
-      "Lead screen's eligible-owner picker (#1672) and the data-subject erasure screen's script (#1671)."
+      "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671) and the staff-notes section's add and erase handlers (#1677)."
   },
   description:
     "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion. Contact link evidence (Issue #1500, ADR-0148 section 6) is the ONE audited path by which a platform contact is linked to a lead: a method from a CLOSED deterministic list, opaque references only, soft revocation, no deletion.",
@@ -198,6 +207,24 @@ export const crmLeadsModule = defineModule({
       action: "revoke",
       description:
         "Revoke a contact link; the evidence row is kept (high-risk, audited at warning)"
+    },
+    {
+      activityCode: NOTES_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read the free-text staff notes of the leads the caller may see"
+    },
+    {
+      activityCode: NOTES_ACTIVITY_CODE,
+      action: "create",
+      description:
+        "Add a free-text staff note to an open lead the caller may see (audited; the text is never in the audit row)"
+    },
+    {
+      activityCode: NOTES_ACTIVITY_CODE,
+      action: "delete",
+      description:
+        "Erase a staff note: the text is removed for good and a tombstone remains (audited at warning)"
     }
   ],
   navigation: [
@@ -289,6 +316,12 @@ export const crmLeadsModule = defineModule({
       table: "awcms_crm_lead_merges",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_crm_lead_notes",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/790 (Issue #1677). DELETE is removed (a note is erased in place, its text removed, and the row kept as a tombstone). UPDATE stays because the erasure is an UPDATE, but the guard trigger of sql/790 allows only live -> erased and binds the owner as well."
     }
   ],
   // Issue #1467: reasoned refusals this module owns, moved verbatim from the
@@ -314,6 +347,11 @@ export const crmLeadsModule = defineModule({
         table: "awcms_crm_pipeline_stages",
         reason:
           "ADR-0153 / Issue #1166. At most 50 rows per revision (validator and CHECK), written only in the transaction that publishes the revision; bounded by revisions times 50. Immutable by trigger."
+      },
+      {
+        table: "awcms_crm_lead_notes",
+        reason:
+          "Issue #1677. At most 200 LIVE notes per lead (counted under the lead's row lock) and each row a deliberate act of a holder of `notes.create`; an erased note is a tombstone without text (the only change the sql/790 trigger allows). Retention is the lead's (owner decision of 6 December 2026): the retention sweep of ADR-0153 O4 will cover the lead tables and this one together, so an age-based generic purge is not added here. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
       },
       {
         table: "awcms_crm_pipeline_transitions",
@@ -413,6 +451,13 @@ export const crmLeadsModule = defineModule({
       columns: ["merged_by", "reverted_by"],
       rationale: `A merge record for undo, with a non-personal snapshot (ids, stage, version). The tenant-user columns are the reviewer stamps; the free-text note is erased on the prospect's erasure. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["note"]
+    }),
+    stamps({
+      key: "lead_notes",
+      tableName: "awcms_crm_lead_notes",
+      columns: ["created_by", "erased_by"],
+      rationale: `A staff note on a lead: free text a staff member wrote about a prospect. The tenant-user columns are the stamps of the author and of whoever erased it; the free-text body is erased (the row kept as a tombstone) when staff delete the note and when the lead is anonymised. ${LEAD_PERSON_NOTE}`,
+      redactedColumns: ["body"]
     }),
     stamps({
       key: "contact_link_evidence",

@@ -105,6 +105,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_crm_lead_contact_points",
     "awcms_crm_lead_conversions",
     "awcms_crm_lead_merges",
+    "awcms_crm_lead_notes",
     "awcms_crm_lead_source_touches",
     "awcms_crm_lead_transitions",
     "awcms_crm_leads",

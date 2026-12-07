@@ -26,6 +26,13 @@
  *   - assign to me / unassign need `leads.assign` (high-risk,
  *     Idempotency-Key).
  *
+ * The staff notes (Issue #1677) are free text, so they sit behind their own
+ * permissions (`notes.read` to see them, `notes.create` to add one,
+ * `notes.delete` to erase one) and the lead's business scope. They are not
+ * part of the lead: the page reads them through `loadLeadDetail`'s own guard
+ * and no other response, event or audit row carries the text. An erased note
+ * is gone for good (no restore), so the erase button asks first.
+ *
  * "Assign to another person" is a picker over
  * `GET .../leads/{id}/eligible-owners` (Issue #1672): only people the owner rule
  * accepts are listed, and the pick goes through the SAME assign call
@@ -105,6 +112,21 @@ const MANUAL_GUARD = {
   activityCode: "manual_conversions",
   action: "create"
 } as const;
+const NOTES_READ_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "read"
+} as const;
+const NOTES_CREATE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "create"
+} as const;
+const NOTES_DELETE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "delete"
+} as const;
 
 const screen = await loadAdminScreen({
   ssr,
@@ -136,6 +158,11 @@ const screen = await loadAdminScreen({
         approve: APPROVE_GUARD,
         manual: MANUAL_GUARD
       },
+      noteGuards: {
+        read: NOTES_READ_GUARD,
+        create: NOTES_CREATE_GUARD,
+        delete: NOTES_DELETE_GUARD
+      },
       can
     }),
   onError: (error) => {
@@ -156,6 +183,7 @@ const notFound = data !== null && data.enabled && !data.found;
 const lead = detail?.lead ?? null;
 const history = detail?.history ?? null;
 const revision = detail?.revision ?? null;
+const notes = detail?.notes ?? null;
 
 /** Writes need a live lead, the tenant switch on, and a lead that is still `open`. */
 const writable =
@@ -215,6 +243,12 @@ const messages = {
     "That stage is no longer part of the pipeline. Reload the page and try again."
   ),
   OWNER_NOT_FOUND: t("You cannot be made the owner of this lead."),
+  LEAD_NOTES_LIMIT_REACHED: t(
+    "This lead already has the most notes it can hold. Erase one first."
+  ),
+  confirmEraseNote: t(
+    "Erase this note? Its text is removed for good and cannot be restored."
+  ),
   LEAD_NOT_OPEN: t("This lead can no longer be changed."),
   CRM_LEADS_TENANT_DISABLED: t(
     "The lead pipeline is switched off for this tenant."
@@ -503,6 +537,113 @@ const messages = {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {notes !== null && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="crm-lead-notes-title"
+          id="crm-lead-notes"
+        >
+          <h2 class="admin-section-title" id="crm-lead-notes-title">
+            {t("Notes")}
+          </h2>
+          <p class="cell-muted">
+            {t(
+              "Staff notes are internal free text. They are erased for good when the lead is anonymised."
+            )}
+          </p>
+
+          {detail.canAddNote && (
+            <form id="crm-lead-note-form" class="admin-form">
+              <label class="field-label" for="crm-lead-note-body">
+                {t("Add a note")}
+              </label>
+              <textarea
+                class="field-input"
+                id="crm-lead-note-body"
+                name="body"
+                rows="3"
+                maxlength="2000"
+                required
+                disabled={!writable}
+              />
+              <button
+                class="btn btn-primary"
+                type="submit"
+                disabled={!writable}
+              >
+                {t("Add note")}
+              </button>
+            </form>
+          )}
+
+          <div
+            class="data-table-scroll"
+            role="region"
+            tabindex="0"
+            aria-labelledby="crm-lead-notes-caption"
+          >
+            <table
+              class="data-table data-table--stack"
+              id="crm-lead-notes-table"
+            >
+              <caption id="crm-lead-notes-caption">
+                {tn("{count} note", "{count} notes", notes.length, {
+                  count: notes.length
+                })}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("When")}</th>
+                  <th scope="col">{t("By")}</th>
+                  <th scope="col">{t("Note")}</th>
+                  {detail.canDeleteNote && (
+                    <th scope="col">
+                      <span class="visually-hidden">{t("Actions")}</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {notes.length === 0 ? (
+                  <tr>
+                    <td colspan={detail.canDeleteNote ? 4 : 3}>
+                      <span class="cell-muted">{t("No notes yet.")}</span>
+                    </td>
+                  </tr>
+                ) : (
+                  notes.map((note) => (
+                    <tr data-note-id={note.id}>
+                      <td data-label={t("When")}>
+                        {formatUtcMinute(note.createdAt)}
+                      </td>
+                      <td data-label={t("By")}>
+                        {note.createdBy === null
+                          ? "—"
+                          : actorText(note.createdBy)}
+                      </td>
+                      <td data-label={t("Note")}>
+                        <span class="admin-reveal-message">{note.body}</span>
+                      </td>
+                      {detail.canDeleteNote && (
+                        <td data-label={t("Actions")}>
+                          <button
+                            class="btn btn-secondary js-lead-note-erase"
+                            type="button"
+                            data-note-id={note.id}
+                          >
+                            {t("Erase note")}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
@@ -807,6 +948,7 @@ const messages = {
     sendJson
   } from "../../../lib/ui/admin-form-client";
   import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
+  import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("crm-lead-error-box");
   const root = document.getElementById("crm-lead");
@@ -848,6 +990,38 @@ const messages = {
       () =>
         sendJson("POST", `${base}/move`, body, {
           "Idempotency-Key": keyFor({ url: `${base}/move`, body })
+        }),
+      failure
+    );
+  });
+
+  // Staff notes (Issue #1677). The text is sent in the body and never echoed
+  // back; an erase is irreversible, so it asks first.
+  onSubmit("crm-lead-note-form", async ({ data, submit }) => {
+    const body = { body: String(data.get("body") ?? "").trim() };
+
+    await mutateAndReload(
+      submit,
+      actionError,
+      () =>
+        sendJson("POST", `${base}/notes`, body, {
+          "Idempotency-Key": keyFor({ url: `${base}/notes`, body })
+        }),
+      failure
+    );
+  });
+
+  onAction(".js-lead-note-erase", async (button) => {
+    if (!(await confirmAction(messages.confirmEraseNote ?? ""))) return;
+
+    const url = `${base}/notes/${button.dataset.noteId ?? ""}`;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () =>
+        sendJson("DELETE", url, undefined, {
+          "Idempotency-Key": keyFor({ url })
         }),
       failure
     );

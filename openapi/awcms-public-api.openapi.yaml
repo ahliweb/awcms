@@ -13680,7 +13680,7 @@ paths:
       tags:
         - CRM Leads
       summary: Anonymising erasure of a lead
-      description: Erases the display name, every contact point and every free-text reason and note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
+      description: Erases the display name, every contact point, every free-text reason and note and the text of every staff note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13712,6 +13712,9 @@ paths:
                         type: boolean
                       erasedContactPoints:
                         type: integer
+                      erasedNotes:
+                        type: integer
+                        description: "How many staff notes had their text erased with the lead (Issue #1677)."
                       survivorOfLeadIds:
                         type: array
                         items:
@@ -14126,6 +14129,184 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmMoveRequest"
+  /api/v1/crm-leads/leads/{id}/notes:
+    get:
+      operationId: listCrmLeadNotes
+      tags:
+        - CRM Leads
+      summary: The live staff notes of a lead
+      description: "Issue #1677. The ONE response that carries the free text staff wrote about a prospect: `GET /leads/{id}` and every write answer without it, and no event, audit row or log ever holds it. Newest first, at most `limit` (200) live notes, so there is no cursor; an erased note (deleted by staff, or erased with the lead) is not listed. Requires `crm_leads.notes.read`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Business scope, the same uniform `404` as a lead that does not exist (ADR-0181)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The live notes of the lead.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadNoteList"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: addCrmLeadNote
+      tags:
+        - CRM Leads
+      summary: Add a staff note to a lead
+      description: "Issue #1677. Free text, trimmed, 1 to 2000 characters. The answer carries ids and the time only, never the text, so the stored replay body holds none of it; the audit row carries ids only. `409 LEAD_NOTES_LIMIT_REACHED` once the lead holds 200 live notes. Needs an open lead (`409 LEAD_NOT_OPEN` otherwise) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.notes.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: The note was added.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadNoteResult"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `LEAD_NOTES_LIMIT_REACHED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - body
+              properties:
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                  description: The note. Free text; trimmed; a NUL character is refused.
+  /api/v1/crm-leads/leads/{id}/notes/{noteId}:
+    delete:
+      operationId: eraseCrmLeadNote
+      tags:
+        - CRM Leads
+      summary: Erase a staff note
+      description: "Issue #1677. The text is removed for good (there is no restore) and a tombstone stays. A note that is unknown, another lead's, or already erased is one `404`. Needs the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). High-risk, audited at warning with ids only. Requires `crm_leads.notes.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The note was erased.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      leadId:
+                        type: string
+                        format: uuid
+                      noteId:
+                        type: string
+                        format: uuid
+                      erased:
+                        type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/restore:
     post:
       operationId: restoreCrmLead
@@ -44232,6 +44413,46 @@ components:
             - nextCursor
         meta:
           type: object
+    CrmLeadNote:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          description: The free text. Returned by the notes list only.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+          description: The author's tenant-user id, or null once that staff identity was severed.
+    CrmLeadNoteList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CrmLeadNote"
+        limit:
+          type: integer
+          description: The most live notes a lead can hold; the list is complete, there is no cursor.
+    CrmLeadNoteResult:
+      type: object
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        noteId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
     CrmLeadsSettings:
       type: object
       properties:

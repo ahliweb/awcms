@@ -132,11 +132,13 @@ describe("each screen gates on the permission of the endpoint behind its control
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    // The catalogue is seeded by two migrations: the lead pipeline (sql/343)
-    // and the contact-link evidence follow-up (sql/465, Issue #1500).
+    // The catalogue is seeded by three migrations: the lead pipeline (sql/343),
+    // the contact-link evidence follow-up (sql/465, Issue #1500) and the staff
+    // notes (sql/791, Issue #1677).
     const seed = [
       "sql/343_awcms_crm_leads_permissions.sql",
-      "sql/465_awcms_contact_link_evidence_permissions.sql"
+      "sql/465_awcms_contact_link_evidence_permissions.sql",
+      "sql/791_awcms_crm_lead_notes_permissions.sql"
     ]
       .map(read)
       .join("\n");

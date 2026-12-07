@@ -18,6 +18,7 @@ export const PIPELINES_ACTIVITY_CODE = "pipelines";
 export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
+export const NOTES_ACTIVITY_CODE = "notes";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -103,6 +104,21 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
+  },
+  readNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  deleteNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "delete" as const
   }
 } as const;
 
@@ -208,6 +224,10 @@ export const MAX_TRANSITIONS_PER_REVISION = 400;
 export const MAX_CONTACT_POINTS_PER_REQUEST = 10;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_NOTE_LENGTH = 1000;
+/** A staff note on a lead (Issue #1677): free text, so bounded; `sql/790` repeats the limit as a CHECK. */
+export const MAX_LEAD_NOTE_LENGTH = 2000;
+/** Live notes per lead (Issue #1677): the bound of the list, enforced under the lead's row lock. */
+export const MAX_LIVE_NOTES_PER_LEAD = 200;
 export const MAX_DISPLAY_NAME_LENGTH = 120;
 export const CRM_LEADS_BODY_LIMIT_BYTES = 32 * 1024;
 export const MAX_CANDIDATES = 50;

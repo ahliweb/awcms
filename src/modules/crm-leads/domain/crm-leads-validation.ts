@@ -14,6 +14,7 @@ import {
   LEGAL_BASES,
   MAX_CONTACT_POINTS_PER_REQUEST,
   MAX_DISPLAY_NAME_LENGTH,
+  MAX_LEAD_NOTE_LENGTH,
   MAX_NOTE_LENGTH,
   MAX_REASON_LENGTH,
   MAX_STAGES_PER_REVISION,
@@ -1109,6 +1110,31 @@ export function validateReverseConversion(
     reason: reason ?? null,
     occurredAt: occurredAt ?? now
   }));
+}
+
+export type AddLeadNoteInput = { body: string };
+
+/**
+ * A staff note on a lead (Issue #1677): free text, trimmed, at most
+ * `MAX_LEAD_NOTE_LENGTH` characters, never empty. A NUL character is refused
+ * here because PostgreSQL cannot store it (it would be a 500, not a 400). The
+ * error text never echoes the note.
+ */
+export function validateAddLeadNote(raw: unknown): Validated<AddLeadNoteInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["body"]);
+  const body = reader.text("body", {
+    required: true,
+    max: MAX_LEAD_NOTE_LENGTH
+  });
+
+  if (typeof body === "string" && body.includes("\u0000")) {
+    reader.error("body", "body is malformed.");
+  }
+
+  return result(reader, () => ({ body: body as string }));
 }
 
 export type ExpectedVersionInput = { expectedVersion: number };

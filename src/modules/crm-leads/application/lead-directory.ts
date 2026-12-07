@@ -1140,6 +1140,8 @@ export type AnonymizeResult =
   | {
       outcome: "anonymized";
       erasedContactPoints: number;
+      /** The staff notes whose text was erased with the lead (Issue #1677). */
+      erasedNotes: number;
       survivorOfLeadIds: string[];
     }
   | { outcome: "already_anonymized" }
@@ -1147,8 +1149,8 @@ export type AnonymizeResult =
 
 /**
  * Anonymising erasure (ADR-0153 section 7, ADR-0094): the display name, every
- * contact point (ciphertext, hash, masked form) and every free-text reason and
- * note are erased; the lead row, its stage, its source touches, its transition
+ * contact point (ciphertext, hash, masked form), every free-text reason and
+ * note, and the text of every staff note (Issue #1677) are erased; the lead row, its stage, its source touches, its transition
  * facts and its conversion facts are KEPT, so a reported funnel does not change.
  * A lead this one absorbed by merge keeps its own data and is named in the
  * result, so the controller can erase it too when it is the same person.
@@ -1183,6 +1185,16 @@ export async function anonymizeLead(
     UPDATE awcms_crm_lead_conversions SET note = NULL
     WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND note IS NOT NULL
   `;
+  // The staff notes on this lead (Issue #1677): free text, so erased with the
+  // person. The rows stay as tombstones (who wrote, when, erased with the lead).
+  const erasedNotes = (await tx`
+    UPDATE awcms_crm_lead_notes
+    SET body = NULL, erased_at = now(), erased_by = ${actor},
+        erase_reason = 'lead_anonymized'
+    WHERE tenant_id = ${tenantId} AND lead_id = ${leadId}
+      AND erased_at IS NULL
+    RETURNING id
+  `) as { id: string }[];
   await tx`
     UPDATE awcms_crm_lead_merges SET note = NULL
     WHERE tenant_id = ${tenantId}
@@ -1212,6 +1224,7 @@ export async function anonymizeLead(
   return {
     outcome: "anonymized",
     erasedContactPoints: erased.length,
+    erasedNotes: erasedNotes.length,
     survivorOfLeadIds: absorbed.map((row) => row.absorbed_lead_id)
   };
 }
