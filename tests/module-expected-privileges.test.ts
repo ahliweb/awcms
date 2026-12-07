@@ -207,11 +207,11 @@ describe("the readiness policy keeps the central matrix the winner", () => {
     );
   });
 
-  test("the crm_leads narrowing moved verbatim: twelve tables, DELETE nowhere, every verb set a proper subset", () => {
+  test("the crm_leads narrowing moved verbatim: thirteen tables (twelve moved, one added by the notes slice), DELETE nowhere, every verb set a proper subset", () => {
     const crm = listModules().find((module) => module.key === "crm_leads")!;
     const policy = defaultRuntimeRoleGrantsPolicy();
 
-    expect(crm.expectedPrivileges).toHaveLength(12);
+    expect(crm.expectedPrivileges).toHaveLength(13);
 
     for (const entry of crm.expectedPrivileges!) {
       expect(entry.appMay).not.toContain("DELETE");
