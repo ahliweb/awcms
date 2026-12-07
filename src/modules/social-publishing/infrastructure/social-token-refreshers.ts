@@ -18,6 +18,9 @@
  *
  *   - declare `allowedScopes`, the per-provider OAuth scope allow-list (audit
  *     L4): the scopes the connector may ever hold, never empty;
+ *   - declare `failureCodes`, the closed vocabulary of failure codes it may
+ *     ever return (issue #1778, audit L3): the job audits a code only when it is
+ *     in that set and replaces any other with `REFRESH_CODE_UNDECLARED`;
  *   - declare `rotatesRefreshToken` truthfully (a lost answer of a rotating
  *     refresh ends the grant instead of looping on a dead credential);
  *   - build its client secret from the job-only secret file
@@ -35,6 +38,7 @@ import {
   MAX_REFRESH_WINDOW_SECONDS,
   MIN_REFRESH_RETRY_SECONDS,
   MIN_REFRESH_WINDOW_SECONDS,
+  failureCodesProblem,
   parseBoundedSeconds,
   type ChannelTokenRefresher
 } from "../../channel-accounts/domain/channel-token-refresh";
@@ -123,7 +127,11 @@ export function composeTokenRefreshers(
         `${factory.provider}: the refresher declares no scope allow-list (audit L4)`
       );
     } else {
-      const problem = timingProblem(outcome.refresher);
+      // Issue #1778, audit L3: the failure vocabulary is declared, not
+      // inferred, and checked here where the connector is composed.
+      const problem =
+        failureCodesProblem(outcome.refresher.failureCodes) ??
+        timingProblem(outcome.refresher);
 
       if (problem) {
         composed.refused.push(`${factory.provider}: ${problem}`);

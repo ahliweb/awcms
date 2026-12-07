@@ -25,6 +25,11 @@
  * take its own lease and then move the pointer (ADR-0174 section 1, residual
  * risk), so the refused attempts below are the buggy-job shapes.
  *
+ * sql/830 (Issue #1778, audit L1 and L2): the expiry of a live grant changes
+ * only together with the refreshed access token, and an audit row names a
+ * connection of its own tenant, provider and state, with at most the 50
+ * Pages the exchange derives; each is probed below with a positive control.
+ *
  * When the checking connection cannot assume the role (not a superuser and not
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
@@ -110,11 +115,23 @@ export async function probeSocialTokenRole(
         access: liveAccess,
         refresh: liveRefresh
       });
+      // sql/830 (L1) probes a lengthened and a cleared expiry, so the live
+      // grant needs an expiry to lengthen or clear.
+      await tx`
+        UPDATE awcms_channel_provider_connections
+        SET expires_at = now() + interval '2 days'
+        WHERE id = ${live}
+      `;
       const expiredAccess = await secret(tenantA, "provider_access_token");
 
-      await connection(tenantA, "instagram", "expired", {
-        access: expiredAccess
-      });
+      const expiredConnection = await connection(
+        tenantA,
+        "instagram",
+        "expired",
+        {
+          access: expiredAccess
+        }
+      );
 
       // Canaries that must stay hidden.
       const failedAccess = await secret(tenantA, "provider_access_token");
@@ -176,7 +193,14 @@ export async function probeSocialTokenRole(
 
       const otherAccess = await secret(tenantB, "provider_access_token");
 
-      await connection(tenantB, "facebook", "active", { access: otherAccess });
+      const otherTenantConnection = await connection(
+        tenantB,
+        "facebook",
+        "active",
+        {
+          access: otherAccess
+        }
+      );
 
       // sql/482 (slice S2) fixtures: Page connections for the unclaimed
       // sweep, one claimed by an account, one too young, one old and free.
@@ -557,7 +581,7 @@ export async function probeSocialTokenRole(
             (tenant_id, module_key, action, resource_type, resource_id,
              severity, message, attributes)
           VALUES (${tenantA}, 'channel_accounts', 'channel_accounts.account.delete',
-                  'channel_provider_connection', ${crypto.randomUUID()}, 'info',
+                  'channel_provider_connection', ${live}, 'info',
                   'A provider connection hand-off was exchanged and its tokens stored.',
                   '{}'::jsonb)
         `;
@@ -572,7 +596,7 @@ export async function probeSocialTokenRole(
              severity, message, attributes)
           VALUES (${tenantA}, 'channel_accounts',
                   'channel_accounts.connection.exchange_failed',
-                  'channel_provider_connection', ${crypto.randomUUID()}, 'warning',
+                  'channel_provider_connection', ${live}, 'warning',
                   'A provider connection hand-off could not be exchanged; the person must authorise again.',
                   ${{ code: "EAAGtokenvalue" }}::jsonb)
         `;
@@ -816,7 +840,7 @@ export async function probeSocialTokenRole(
                severity, message, attributes)
             VALUES (${tenantA}, 'channel_accounts',
                     'channel_accounts.connection.refresh_failed',
-                    'channel_provider_connection', ${crypto.randomUUID()}, 'warning',
+                    'channel_provider_connection', ${live}, 'warning',
                     'A provider connection token refresh failed; the next attempt follows after the retry interval.',
                     ${{ provider: "youtube", code: "invalid token EAAGtokenvalue" }}::jsonb)
           `;
@@ -833,13 +857,152 @@ export async function probeSocialTokenRole(
                severity, message, attributes)
             VALUES (${tenantA}, 'channel_accounts',
                     'channel_accounts.connection.reauthorisation_required',
-                    'channel_provider_connection', ${crypto.randomUUID()}, 'info',
+                    'channel_provider_connection', ${expiredConnection}, 'info',
                     'A provider connection could not be refreshed and is no longer usable; the person must authorise again.',
-                    ${{ provider: "youtube", code: "INVALID_GRANT" }}::jsonb)
+                    ${{ provider: "instagram", code: "INVALID_GRANT" }}::jsonb)
           `;
 
           return ["inserted"];
         }
+      );
+
+      // sql/830 (Issue #1778, audit L2): an audit row names a connection of
+      // its own tenant, of its own provider, in the state its action implies,
+      // and counts at most the 50 Pages the exchange derives. Every attempt
+      // below is otherwise well-formed, so only that bound can refuse it.
+      const audit = (
+        sp: Bun.SQL,
+        resourceId: string,
+        action: string,
+        severity: string,
+        message: string,
+        attributes: Record<string, unknown>
+      ) => sp`
+        INSERT INTO awcms_audit_events
+          (tenant_id, module_key, action, resource_type, resource_id,
+           severity, message, attributes)
+        VALUES (${tenantA}, 'channel_accounts', ${action},
+                'channel_provider_connection', ${resourceId}, ${severity},
+                ${message}, ${attributes}::jsonb)
+      `;
+      const FAILED_MESSAGE =
+        "A provider connection token refresh failed; the next attempt follows after the retry interval.";
+      const REAUTH_MESSAGE =
+        "A provider connection could not be refreshed and is no longer usable; the person must authorise again.";
+      const COMPLETED_MESSAGE =
+        "A provider connection hand-off was exchanged and its tokens stored.";
+
+      await refused(
+        "write an audit row for a uuid that is no connection",
+        async (sp) => {
+          await audit(
+            sp,
+            crypto.randomUUID(),
+            "channel_accounts.connection.refresh_failed",
+            "warning",
+            FAILED_MESSAGE,
+            { provider: "youtube", code: "PROVIDER_DOWN" }
+          );
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write an audit row for another tenant's connection",
+        async (sp) => {
+          await audit(
+            sp,
+            otherTenantConnection,
+            "channel_accounts.connection.refresh_failed",
+            "warning",
+            FAILED_MESSAGE,
+            { provider: "facebook", code: "PROVIDER_DOWN" }
+          );
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write a reauthorisation row for a grant that is still active",
+        async (sp) => {
+          await audit(
+            sp,
+            live,
+            "channel_accounts.connection.reauthorisation_required",
+            "warning",
+            REAUTH_MESSAGE,
+            { provider: "youtube", code: "INVALID_GRANT" }
+          );
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write a refresh_failed row for a grant that already ended",
+        async (sp) => {
+          await audit(
+            sp,
+            expiredConnection,
+            "channel_accounts.connection.refresh_failed",
+            "warning",
+            FAILED_MESSAGE,
+            { provider: "instagram", code: "PROVIDER_DOWN" }
+          );
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write an audit row naming another provider than the connection's",
+        async (sp) => {
+          await audit(
+            sp,
+            live,
+            "channel_accounts.connection.refresh_failed",
+            "warning",
+            FAILED_MESSAGE,
+            { provider: "tiktok", code: "PROVIDER_DOWN" }
+          );
+
+          return ["inserted"];
+        }
+      );
+      await refused(
+        "write derivedConnections above the 50 the exchange derives",
+        async (sp) => {
+          await audit(
+            sp,
+            live,
+            "channel_accounts.connection.exchange_completed",
+            "info",
+            COMPLETED_MESSAGE,
+            { provider: "youtube", derivedConnections: 99 }
+          );
+
+          return ["inserted"];
+        }
+      );
+
+      // sql/830 (Issue #1778, audit L1): the expiry of a live grant changes
+      // only together with the refreshed access token. Neither attempt
+      // moves the pointer, so only that clause can refuse it (the one-year
+      // bound allows both).
+      await refused(
+        "lengthen the expiry of a live grant without a refresh",
+        (sp) => sp`
+          UPDATE awcms_channel_provider_connections
+          SET expires_at = now() + interval '90 days',
+              version = version + 1, updated_at = now()
+          WHERE id = ${live} RETURNING id
+        `
+      );
+      await refused(
+        "clear the expiry of a live grant without a refresh",
+        (sp) => sp`
+          UPDATE awcms_channel_provider_connections
+          SET expires_at = NULL, version = version + 1, updated_at = now()
+          WHERE id = ${live} RETURNING id
+        `
       );
 
       // Positive write controls: the legitimate statements still succeed.
@@ -883,6 +1046,41 @@ export async function probeSocialTokenRole(
       } catch (error) {
         findings.push(
           `the token role cannot make its legitimate writes (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
+        );
+      }
+
+      // sql/830: the audit rows of a refresh and of an exchange, as the jobs
+      // write them, still succeed (the positive control of the L2 bounds).
+      try {
+        await tx.savepoint(async (sp) => {
+          await audit(
+            sp,
+            live,
+            "channel_accounts.connection.refresh_failed",
+            "warning",
+            FAILED_MESSAGE,
+            { provider: "youtube", code: "PROVIDER_DOWN" }
+          );
+          await audit(
+            sp,
+            expiredConnection,
+            "channel_accounts.connection.reauthorisation_required",
+            "warning",
+            REAUTH_MESSAGE,
+            { provider: "instagram", code: "INVALID_GRANT" }
+          );
+          await audit(
+            sp,
+            live,
+            "channel_accounts.connection.exchange_completed",
+            "info",
+            COMPLETED_MESSAGE,
+            { provider: "youtube", derivedConnections: 50 }
+          );
+        });
+      } catch (error) {
+        findings.push(
+          `the token role cannot write the audit rows of a refresh or an exchange (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
         );
       }
 

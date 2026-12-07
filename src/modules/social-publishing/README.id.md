@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d2c13d9093da147a053b255f6896f942a4d7a93817e30355170e2faadfa4611f -->
+<!-- i18n-source-hash: sha256:0448fa0e6f28615f0dc90157aa5e253dce129a7d0f5b96eeb5b0f3fd2458ce05 -->
 
 # `social_publishing`
 
@@ -124,7 +124,7 @@ Izin-izin itu memerlukan **Meta App Review**: langkah bisnis, bukan kode. Tidak 
 
 `scripts/social-publishing-token-exchange.ts` (`social-publishing:token-exchange`, tiap menit) menyelesaikan hand-off OAuth sebagai role token `awcms_social_token` (`SOCIAL_TOKEN_DATABASE_URL`, tanpa fallback, job dedicated-role). Modul ini hanya memiliki I/O penyedia (keputusan pemilik Q8 (a)): `infrastructure/facebook-token-exchange.ts` menukar kode menjadi satu token Page per Page yang dapat diterbitkan lewat `ssrfSafeFetch` (tanpa redirect, anggaran 15 dtk, batas 1 MB), menyimpan token pengguna hanya di variabelnya sendiri lalu membuangnya (Q2), mengirim app secret hanya di badan form dan tidak pernah `appsecret_proof` (Q6). Mesin status, grant dan baris audit ada di `channel_accounts` (README-nya, "Job pertukaran token"). Mati secara bawaan di balik `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED`, ditolak di produksi sampai Meta app review dan business verification (Q10); setiap panggilan penyedianya ditandai **needs verification** di ADR-0174. Dispatcher penerbitan kini menolak mulai bila app secret atau login job token ada di lingkungannya.
 
-`scripts/social-publishing-token-refresh.ts` (`social-publishing:token-refresh`, tiap jam; ADR-0174 slice S3) menjaga koneksi yang hidup tetap di depan masa kedaluwarsa sebagai role token yang sama. Modul ini hanya memiliki sisi penyedia: `infrastructure/social-token-refreshers.ts` (penyusunan dan `resolveRefreshPolicy`, jendela dan interval retry keputusan pemilik Q7) dan `infrastructure/social-token-http.ts` (`ssrfSafeFetch`, tanpa redirect, 15 dtk, 1 MB, dan penghitung kelas status HTTP penyedia). **Tidak ada refresher yang didaftarkan slice ini** (token Page Facebook tidak punya refresh): job ini no-op sampai isu konektor menambahkan pabriknya, yang wajib mendeklarasikan allow-list scope per penyedia (audit L4) dan apakah penyedia merotasi refresh token. Mesin, penukaran atomik, dan kontrolnya ada di `channel_accounts` (README-nya, "Job refresh token").
+`scripts/social-publishing-token-refresh.ts` (`social-publishing:token-refresh`, tiap jam; ADR-0174 slice S3) menjaga koneksi yang hidup tetap di depan masa kedaluwarsa sebagai role token yang sama. Modul ini hanya memiliki sisi penyedia: `infrastructure/social-token-refreshers.ts` (penyusunan dan `resolveRefreshPolicy`, jendela dan interval retry keputusan pemilik Q7) dan `infrastructure/social-token-http.ts` (`ssrfSafeFetch`, tanpa redirect, 15 dtk, 1 MB, dan penghitung kelas status HTTP penyedia). **Tidak ada refresher yang didaftarkan slice ini** (token Page Facebook tidak punya refresh): job ini no-op sampai isu konektor menambahkan pabriknya, yang wajib mendeklarasikan allow-list scope per penyedia (audit L4), kosakata `failureCodes` tertutupnya (Issue #1778, L3: job tidak mengaudit kode lain) dan apakah penyedia merotasi refresh token, serta harus menjawab tiap panggilan dalam 20 dtk (job memotongnya, L5). Mesin, penukaran atomik, dan kontrolnya ada di `channel_accounts` (README-nya, "Job refresh token").
 
 ## Composition root
 
