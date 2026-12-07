@@ -1,6 +1,6 @@
 import {
   buildBlockFromEditable,
-  blockToEditableHtml,
+  blockToEditableNodes,
   nextEditorKey
 } from "./portable-text-editor";
 import { sendJson } from "./admin-form-client";
@@ -221,7 +221,7 @@ export function mountBlogPreviewOverlay(doc: Document): void {
   let editing: {
     element: HTMLElement;
     index: number;
-    original: string;
+    original: Node[];
   } | null = null;
 
   const blocks = [
@@ -239,7 +239,7 @@ export function mountBlogPreviewOverlay(doc: Document): void {
     if (!editing) {
       return;
     }
-    editing.element.innerHTML = editing.original;
+    editing.element.replaceChildren(...editing.original);
     finishEditing(editing.element);
   };
 
@@ -322,8 +322,8 @@ export function mountBlogPreviewOverlay(doc: Document): void {
       return;
     }
 
-    editing = { element, index, original: element.innerHTML };
-    element.innerHTML = blockToEditableHtml(block);
+    editing = { element, index, original: Array.from(element.childNodes) };
+    element.replaceChildren(...blockToEditableNodes(block, doc));
     element.contentEditable = "true";
     element.style.outline = OUTLINE_EDITING;
     element.focus();
