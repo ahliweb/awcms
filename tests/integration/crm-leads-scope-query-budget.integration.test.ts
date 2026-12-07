@@ -372,7 +372,9 @@ suite(
       // more, measured: 10) so a partial index can see them as literals. It is
       // still a ceiling that depends on the code and not on the 100 rows of the
       // page: an N+1 would blow through it.
-      expect(wide.queries).toBeLessThanOrEqual(10);
+      // 11 since Issue #1820: the page statement gained two more fragments
+      // (the per-state predicate of `includeDeleted`); none is sent.
+      expect(wide.queries).toBeLessThanOrEqual(12);
     });
 
     test("the real page statement does not scan the table and reads few index entries although the covered leads are the oldest", async () => {

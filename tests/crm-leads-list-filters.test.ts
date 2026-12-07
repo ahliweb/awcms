@@ -185,7 +185,9 @@ describe("the contract and the plan prerequisites", () => {
       /\n {2}pipelineIds: readonly string\[\] \| null;/
     );
     // The shared function resolves the cover itself and builds the filter field by field.
-    expect(shared).toContain("await coveredPipelineIds(actor, guard)");
+    expect(shared).toContain(
+      "await coveredPipelineIds(actor, guard, filter.pipelineId)"
+    );
     expect(shared).toContain("pipelineIds: covered");
     expect(shared).not.toContain("...filter");
     // The route and the list screen call it, and neither calls the raw counter.

@@ -34,10 +34,13 @@
  *
  * A confined list is never post-filtered. The covered scopes are resolved ONCE
  * per request (held assignments and scoped grants plus descendants through the
- * port, at most 200 candidates, memoised, and the pipelines under them capped at {@link MAX_COVERED_PIPELINES}), the pipelines under them are fetched
- * in one statement, each DISTINCT pipeline scope is decided once (never per
- * lead), and the page query then carries `pipeline_id = ANY(covered)`. The
- * statement count does not grow with the number of leads.
+ * port, at most 200 candidates, memoised), the pipelines under them are fetched
+ * in one statement (active first, then by id, at most {@link MAX_COVERED_PIPELINES};
+ * a truncation is logged once per request), each DISTINCT pipeline scope is
+ * decided once (never per lead), and the page query then carries
+ * `pipeline_id = ANY(covered)`. A list that NAMES a pipeline decides that
+ * pipeline directly instead, so the cap never hides a named, covered pipeline.
+ * The statement count does not grow with the number of leads.
  *
  * ## The rollback switch
  *
@@ -624,9 +627,34 @@ export async function refuseUnlessLeadsVisible(
  */
 export async function coveredPipelineIds(
   actor: LeadScopeActor,
-  guard: LeadScopeGuard
+  guard: LeadScopeGuard,
+  requestedPipelineId: string | null = null
 ): Promise<string[] | null> {
   if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  // A list that NAMES a pipeline decides that pipeline directly (Issue #1820):
+  // the question is the same chokepoint decision for the pipeline's scope, but
+  // it does not depend on the (possibly truncated) covered set, so a covered
+  // pipeline beyond MAX_COVERED_PIPELINES is still listed when it is named.
+  // A pipeline that is missing, tenant-wide or uncovered is `[]`: an empty page,
+  // like a pipeline with no leads.
+  if (requestedPipelineId !== null) {
+    const id = requestedPipelineId.toLowerCase();
+
+    return once(actor, `covered-named:${guardKey(guard)}:${id}`, async () => {
+      if (!UUID.test(id)) return [];
+
+      const named = await fetchPipelineScope(actor.tx, actor.tenantId, id);
+
+      if (!named.found || named.scope === null) return [];
+
+      return (await scopeCovered(actor, guard, named.scope, {
+        recordDecision: false
+      }))
+        ? [id]
+        : [];
+    });
+  }
 
   return once(actor, `covered-pipelines:${guardKey(guard)}`, async () => {
     const candidates = (
@@ -660,10 +688,26 @@ export async function coveredPipelineIds(
            ) AS c(scope_type, scope_id)
         ON p.scope_type = c.scope_type AND p.scope_id = c.scope_id
       WHERE p.tenant_id = ${actor.tenantId}
-      ORDER BY p.id
-      LIMIT ${MAX_COVERED_PIPELINES}
+      ORDER BY (p.status <> 'active'), p.id
+      LIMIT ${MAX_COVERED_PIPELINES + 1}
     `) as { id: string; scope_type: string; scope_id: string }[];
     const covered: string[] = [];
+
+    // One more than the cap is fetched only to KNOW the answer is truncated.
+    // Archived pipelines sort after active ones, so the cut falls on them first
+    // (their leads stay readable; they are just the last to be listed).
+    if (pipelines.length > MAX_COVERED_PIPELINES) {
+      pipelines.length = MAX_COVERED_PIPELINES;
+      await once(actor, "covered-truncated-logged", async () => {
+        log("warning", "crm_leads.scope.covered_truncated", {
+          tenantId: actor.tenantId,
+          cap: MAX_COVERED_PIPELINES,
+          candidateScopes: candidates.length,
+          reason:
+            "A confined caller holds more pipelines than the list covers; the list and the stage counts see the first cap (active first, by id). A named pipeline is decided directly and is not affected."
+        });
+      });
+    }
 
     // Sequential: `tx` is one connection. One decision per DISTINCT scope.
     // The ALLOW rows of these candidate probes are not logged
@@ -710,7 +754,10 @@ export async function scopedStageCounts(
   guard: LeadScopeGuard,
   filter: Omit<StageCountsFilter, "pipelineIds">
 ): Promise<StageCounts> {
-  const covered = await coveredPipelineIds(actor, guard);
+  // A named pipeline is decided directly (so the count of a pipeline beyond the
+  // cap is exact); without one the counts cover the same truncated set as the
+  // list (an under-count for a caller above MAX_COVERED_PIPELINES, logged).
+  const covered = await coveredPipelineIds(actor, guard, filter.pipelineId);
 
   return countLeadsByStage(actor.tx, actor.tenantId, {
     pipelineId: filter.pipelineId,

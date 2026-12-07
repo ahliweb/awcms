@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md)
 
-<!-- i18n-source-hash: sha256:039a8c4a834ed11de33f0841aaa66fd1b6dd2a2d61ab1124073b540a9abe4607 -->
+<!-- i18n-source-hash: sha256:a68f56e0e86ea3fa74829dfcf3651bc58135d4fc1f5c0af88b71174fa4bfc0de -->
 
 # ADR-0181 — Akses lead CRM dibatasi oleh business scope pipeline-nya, dievaluasi di chokepoint, dengan penolakan seragam
 
@@ -159,3 +159,13 @@ Diimplementasikan di branch `security/1739-crm-leads-business-scope`; keputusan 
 - **Terbatas, dengan dua biaya jujur.** Batas 200 membatasi DAFTAR (pemotongan hanya menyembunyikan); satu lead diputuskan chokepoint tanpa batas. Jumlah pernyataan daftar terbatas tidak tumbuh menurut jumlah lead tetapi tumbuh lebih dari linear menurut scope yang dipegang dan punya pipeline (setiap keputusan scope adalah panggilan chokepoint penuh; fakta business scope sengaja tidak dimemo). Terukur: 30 pernyataan untuk satu scope, 75 untuk tiga.
 - **Tindak lanjut, tidak dikerjakan di sini (keputusan pemilik 2):** `crm_follow_up` mewarisi scope lead adalah ADR-nya sendiri (dilacak di isu terpisah).
 - **Satu rilis.** `CRM_LEADS_SCOPE_ENFORCED` dan tiga suaranya (`security:readiness`, `config:validate`, log error pada pemakaian pertama) dihapus pada rilis setelah ini terbit.
+
+## Adendum (Issue #1820, 8 Desember 2026): batasnya 25, dan arti pemotongan
+
+Keputusan pemilik 8 Desember 2026 (mitigasi sekarang, memoisasi nanti). "Batas 200" pada butir di atas **digantikan oleh 25** (`MAX_COVERED_PIPELINES`): daftar terkurung mempertimbangkan paling banyak 200 kandidat scope yang dipegang tetapi menyaring pada paling banyak **25 pipeline tercakup** (yang aktif lebih dulu, lalu menurut id). Terukur sebagai pernyataan yang dieksekusi, biaya daftar sekitar keputusan x scope dipegang x 3,2: 401 untuk sepuluh scope, 2.501 untuk tiga puluh dan 4.841 untuk enam puluh setelah dibatasi; kasus terburuk sekitar 16.000 (25 keputusan x 200 kandidat), dibanding sekitar 10^5 pada batas lama. Semantiknya, agar pembaca berikutnya tidak menebak:
+
+- Pemotongan hanya MENYEMBUNYIKAN lead dari daftar dan dari hitungan per tahap (keduanya memakai himpunan tercakup yang sama); tidak pernah menampilkan lebih, dan dicatat sekali per permintaan (`crm_leads.scope.covered_truncated`: id tenant, batas, jumlah kandidat, tanpa orang).
+- Daftar yang MENYEBUT pipeline (`?pipelineId=`, filter pipeline di layar, dan hitungan per tahap pipeline bernama) memutuskan pipeline itu langsung lewat keputusan chokepoint yang sama, sehingga pipeline tercakup di luar batas tetap terdaftar dan terhitung tepat. Satu lead diputuskan chokepoint tanpa batas, seperti sebelumnya.
+- Baris ALLOW dari probe kandidat daftar tidak ditulis ke decision log (`recordDecision: false`); deny selalu ditulis, dan keputusan satu-lead tetap mencatat keduanya.
+- `includeDeleted`: setiap baris dinilai menurut keadaannya sendiri. Baris hidup mengikuti cakupan `leads.read`; baris terhapus mengikuti key yang membuka daftar terhapus (`leads.restore`, atau `leads.delete`). Key yang membuka pintu tidak pernah memperluas apa yang ditampilkan `leads.read` dan tidak melangkahi deny ABAC-nya (butir 3).
+- Memoisasi fakta scope pemanggil di chokepoint (yang akan menghapus ketergantungan pada scope yang dipegang) adalah perubahan chokepoint dan butuh ADR sendiri; TIDAK diputuskan di sini.

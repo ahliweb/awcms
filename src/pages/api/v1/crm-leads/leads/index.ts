@@ -96,14 +96,24 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
     // A confined caller's page is filtered by the covered pipelines in the
     // query itself (ADR-0181 section 5), after `includeDeleted` is decided: the
     // cursor and "more" are over the same filtered set, and nothing is counted
-    // that the caller may not see.
+    // that the caller may not see. LIVE rows are always judged by the cover of
+    // `leads.read`; with `includeDeleted`, DELETED rows are judged by the key
+    // that opened it (Issue #1820 L5), per row state in the query. A named
+    // pipeline is decided directly, so the cap never hides it.
+    const scopeActor = leadScopeActorFor(context);
+    const named = context.prepared.pipelineId;
     const pipelineIds = await coveredPipelineIds(
-      leadScopeActorFor(context),
-      scopeGuard
+      scopeActor,
+      CRM_LEADS_GUARDS.readLeads,
+      named
     );
+    const deletedPipelineIds = context.prepared.includeDeleted
+      ? await coveredPipelineIds(scopeActor, scopeGuard, named)
+      : undefined;
     const page = await listLeads(context.tx, context.tenantId, {
       ...context.prepared,
-      pipelineIds
+      pipelineIds,
+      ...(deletedPipelineIds !== undefined ? { deletedPipelineIds } : {})
     });
 
     return ok({

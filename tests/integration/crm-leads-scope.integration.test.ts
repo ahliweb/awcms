@@ -32,6 +32,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test
 } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -72,6 +73,7 @@ import {
   type LeadScopeActor
 } from "../../src/modules/crm-leads/application/lead-scope";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { invalidatePolicyCache } from "../../src/modules/identity-access/application/policy-cache";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { crmLeadsModule } from "../../src/modules/crm-leads/module";
 import { buildScopeImpactReport } from "../../src/modules/crm-leads/application/scope-impact-report";
@@ -85,6 +87,7 @@ import {
   GET as listLeads,
   POST as createLead
 } from "../../src/pages/api/v1/crm-leads/leads/index";
+import { GET as stageCountsRoute } from "../../src/pages/api/v1/crm-leads/leads/stage-counts";
 import { POST as lookupLeads } from "../../src/pages/api/v1/crm-leads/leads/lookup";
 import { POST as mergeLeads } from "../../src/pages/api/v1/crm-leads/leads/merge";
 import {
@@ -1302,8 +1305,8 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
   });
 
-  describe("includeDeleted decides the scope with the key that opened it (Issue #1820 L5)", () => {
-    test("restore held only through a scoped grant confines the deleted listing, although leads.read is tenant-wide", async () => {
+  describe("includeDeleted: live rows follow leads.read, deleted rows follow the key that opened it (Issue #1820 L5)", () => {
+    test("restore held only through a scoped grant confines the DELETED rows; leads.read, tenant-wide, still decides the live ones", async () => {
       const restorer = await seedCaller(
         world.tenantId,
         world.owner.tenantUserId,
@@ -1316,25 +1319,100 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
           }
         }
       );
-      const live = await call(listLeads, {
+      const withDeleted = await call(listLeads, {
         path: `${BASE}/leads`,
+        query: "includeDeleted=true&limit=100",
         token: restorer.token
+      });
+      const found = pageIds(withDeleted);
+
+      expect(withDeleted.status).toBe(200);
+      // Live: `read` is tenant-wide, so every live lead.
+      expect(found).toContain(world.lead.b.id);
+      expect(found).toContain(world.lead.wide.id);
+      // Deleted: the scope of `restore` (office A) only.
+      expect(found).toContain(world.lead.deletedA.id);
+      expect(found).not.toContain(world.lead.deletedB.id);
+    });
+
+    test("scenario A: leads.read confined to office A, leads.restore tenant-wide: includeDeleted must not open the LIVE leads of the rest of the tenant", async () => {
+      const caller = await seedCaller(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "read-a-restore-wide",
+        {
+          tenantWideKeys: ["crm_leads.leads.restore"],
+          scopedGrant: {
+            officeId: world.office.a,
+            keys: ["crm_leads.leads.read"]
+          }
+        }
+      );
+      const plain = await call(listLeads, {
+        path: `${BASE}/leads`,
+        query: "limit=100",
+        token: caller.token
       });
       const withDeleted = await call(listLeads, {
         path: `${BASE}/leads`,
-        query: "includeDeleted=true",
-        token: restorer.token
+        query: "includeDeleted=true&limit=100",
+        token: caller.token
       });
+      const found = pageIds(withDeleted);
 
-      // Live leads: `leads.read` is held tenant-wide, so every lead.
-      expect(pageIds(live)).toContain(world.lead.b.id);
-      expect(pageIds(live)).toContain(world.lead.wide.id);
-      // The deleted listing is the scope of the key that allowed it
-      // (`restore`, confined to office A): never B's, never a tenant-wide one.
+      expect(pageIds(plain)).toContain(world.lead.a.id);
+      expect(pageIds(plain)).not.toContain(world.lead.b.id);
       expect(withDeleted.status).toBe(200);
-      expect(pageIds(withDeleted)).toEqual(
-        [world.lead.a.id, world.lead.a2.id, world.lead.deletedA.id].sort()
+      // Live rows: exactly what the plain list shows.
+      expect(found).toContain(world.lead.a.id);
+      expect(found).not.toContain(world.lead.b.id);
+      expect(found).not.toContain(world.lead.wide.id);
+      expect(found).not.toContain(world.lead.region.id);
+      // Deleted rows: `restore` is tenant-wide.
+      expect(found).toContain(world.lead.deletedA.id);
+      expect(found).toContain(world.lead.deletedB.id);
+    });
+
+    test("scenario B: an ABAC deny on leads.read for crm_lead resources is not stepped over by a holder of restore", async () => {
+      const caller = await seedCaller(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "read-denied-restore",
+        {
+          tenantWideKeys: ["crm_leads.leads.read", "crm_leads.leads.restore"],
+          assignments: [{ officeId: world.office.a }]
+        }
       );
+      const code = `test.deny-crm-lead-read-${crypto.randomUUID().slice(0, 8)}`;
+
+      await admin()`
+        INSERT INTO awcms_abac_policies
+          (tenant_id, policy_code, effect, module_key, activity_code, action,
+           conditions, is_dsl_managed, is_active)
+        VALUES (${world.tenantId}, ${code}, 'deny', 'crm_leads', 'leads', 'read',
+                '{"attr": "resource.resourceType", "op": "eq", "value": "crm_lead"}'::jsonb,
+                true, true)
+      `;
+      invalidatePolicyCache(world.tenantId);
+
+      try {
+        const withDeleted = await call(listLeads, {
+          path: `${BASE}/leads`,
+          query: "includeDeleted=true&limit=100",
+          token: caller.token
+        });
+        const found = pageIds(withDeleted);
+
+        expect(withDeleted.status).toBe(200);
+        // The deny covers every scope for `read`: no LIVE lead at all.
+        expect(found).not.toContain(world.lead.a.id);
+        expect(found).not.toContain(world.lead.a2.id);
+        // `restore` is not denied: the deleted lead of the covered office stays.
+        expect(found).toContain(world.lead.deletedA.id);
+      } finally {
+        await admin()`DELETE FROM awcms_abac_policies WHERE tenant_id = ${world.tenantId} AND policy_code = ${code}`;
+        invalidatePolicyCache(world.tenantId);
+      }
     });
   });
 
@@ -1857,20 +1935,76 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         made.push({ pipelineId, leadId: made1.id });
       }
 
-      // `ORDER BY p.id LIMIT cap`: the covered set is the lowest ids.
+      // `ORDER BY (archived), p.id LIMIT cap`: the covered set is the lowest active ids.
       const sorted = [...made].sort((x, y) =>
         x.pipelineId.localeCompare(y.pipelineId)
       );
-      const inside = sorted.slice(0, MAX_COVERED_PIPELINES);
-      const beyond = sorted.slice(MAX_COVERED_PIPELINES);
+      // The three lowest ids are ARCHIVED: archived pipelines sort after active
+      // ones, so the cut falls on them first and the active ones stay listed.
+      const archived = sorted.slice(0, 3);
+
+      await sql`
+        UPDATE awcms_crm_pipelines SET status = 'archived'
+        WHERE tenant_id = ${world.tenantId}
+          AND id IN ${sql(archived.map((row) => row.pipelineId))}
+      `;
+
+      const active = sorted.slice(3);
+      const inside = active.slice(0, MAX_COVERED_PIPELINES);
+      const beyond = [...active.slice(MAX_COVERED_PIPELINES), ...archived];
 
       await sql`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
 
-      const page = await call(listLeads, {
+      const lines: string[] = [];
+      const spy = spyOn(console, "log").mockImplementation((...args) => {
+        lines.push(args.map(String).join(" "));
+      });
+      let page: Awaited<ReturnType<typeof call>>;
+
+      try {
+        page = await call(listLeads, {
+          path: `${BASE}/leads`,
+          query: "limit=100",
+          token: caller.token
+        });
+      } finally {
+        spy.mockRestore();
+      }
+
+      // The truncation is said ONCE per request, with the tenant and the cap and
+      // nothing about a person.
+      const warnings = lines.filter((line) =>
+        line.includes("crm_leads.scope.covered_truncated")
+      );
+
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(world.tenantId);
+
+      // A NAMED pipeline beyond the cap is decided directly and is listed.
+      const named = await call(listLeads, {
         path: `${BASE}/leads`,
-        query: "limit=100",
+        query: `limit=100&pipelineId=${beyond[0]!.pipelineId}`,
         token: caller.token
       });
+
+      expect(pageIds(named)).toEqual([beyond[0]!.leadId]);
+      // ...and the per-stage counts of that named pipeline are exact too.
+      const counts = await call(stageCountsRoute, {
+        path: `${BASE}/leads/stage-counts`,
+        query: `pipelineId=${beyond[0]!.pipelineId}`,
+        token: caller.token
+      });
+
+      expect(counts.body.data.total).toBe(1);
+
+      // Another scope's pipeline named by the same caller is an empty page.
+      const foreign = await call(listLeads, {
+        path: `${BASE}/leads`,
+        query: `limit=100&pipelineId=${world.pipe.b}`,
+        token: caller.token
+      });
+
+      expect(pageIds(foreign)).toEqual([]);
 
       expect(page.status).toBe(200);
       expect(pageIds(page)).toEqual(inside.map((row) => row.leadId).sort());
