@@ -84,7 +84,8 @@ const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
 // CURRENT text, which is sql/830's.
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy once more.
-const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
+// sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
+const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 const REDIRECT =
   "https://budget.example/api/v1/channel-accounts/oauth/callback";
 const CORRELATION = "a1473c02-0000-4000-8000-0000000000cc";
@@ -1221,9 +1222,12 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     test("audit rows carry only the closed values; account ids stay unreadable", async () => {
       // sql/830 (Issue #1778, audit L2): a row names a connection of its own
       // tenant and provider, so these well-formed rows name a real one and
-      // only their CONTENT decides. sql/831 (Issue #1825): `exchange_failed`
-      // names a connection that is `failed`, so that is the state it is in.
-      const page = await seedPage(TENANT_A, "audit-1778", "1 hour", "failed");
+      // only their CONTENT decides. sql/900 (Issue #1839): the actions that
+      // move a state also need THIS transaction to have written the
+      // connection, which a row seeded earlier never satisfies, so the content
+      // is probed with `unclaimed_revoke_failed` (the state did not move; it
+      // names an `active` or `expired` connection, sql/831).
+      const page = await seedPage(TENANT_A, "audit-1778", "1 hour", "active");
       const insert = (
         action: string,
         severity: string,
@@ -1241,12 +1245,12 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
                   ${severity}, ${message}, ${attributes}::jsonb)`
         );
       const failedMessage =
-        "A provider connection hand-off could not be exchanged; the person must authorise again.";
+        "An unclaimed provider connection could not be revoked; the next sweep retries it.";
 
       expect(
         await sqlState(() =>
           insert(
-            "channel_accounts.connection.exchange_failed",
+            "channel_accounts.connection.unclaimed_revoke_failed",
             "warning",
             failedMessage,
             {
@@ -1261,7 +1265,7 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
         [
           "provider text in the code",
           [
-            "channel_accounts.connection.exchange_failed",
+            "channel_accounts.connection.unclaimed_revoke_failed",
             "warning",
             failedMessage,
             { code: "invalid code AQ-123" }
@@ -1270,7 +1274,7 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
         [
           "an extra attribute",
           [
-            "channel_accounts.connection.exchange_failed",
+            "channel_accounts.connection.unclaimed_revoke_failed",
             "warning",
             failedMessage,
             { token: "EAA" }
@@ -1279,7 +1283,7 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
         [
           "a free message",
           [
-            "channel_accounts.connection.exchange_failed",
+            "channel_accounts.connection.unclaimed_revoke_failed",
             "warning",
             "EAA token leaked",
             {}

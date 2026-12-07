@@ -71,7 +71,8 @@ const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
 // sql/830's text is the current one, the one to restore.
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
-const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
+// sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
+const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>

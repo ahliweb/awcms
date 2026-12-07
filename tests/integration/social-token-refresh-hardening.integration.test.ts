@@ -68,7 +68,8 @@ const ROLE_PASSWORD = "t1778-fixture-password";
 const HARDENING_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy of sql/830 with a
 // state for EVERY action; the mutations below restore the CURRENT text.
-const STATE_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
+// sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
+const STATE_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 const CORRELATION = "a1778c01-0000-4000-8000-0000000000cc";
 const OLD_ACCESS = "OLDaccessTOKEN-0000000000000001";
 const OLD_REFRESH = "OLDrefreshTOKEN-000000000000002";
@@ -488,38 +489,52 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
       "A provider connection could not be refreshed and is no longer usable; the person must authorise again.";
     const COMPLETED =
       "A provider connection hand-off was exchanged and its tokens stored.";
+    // sql/900 (Issue #1839): an action that moves a state also needs THIS
+    // transaction to have written the connection. The seeded row is from an
+    // earlier transaction, so `touch` makes the role's own legitimate
+    // `active -> active` write (version + 1, the transaction clock) first, as
+    // the lease and backoff statements do; what is then probed is the CONTENT.
     const insert = (
       tenantId: string,
       resourceId: string,
       action: string,
       message: string,
       attributes: unknown,
-      severity = "warning"
+      severity = "warning",
+      touch = false
     ) =>
-      asRole(
-        tenantId,
-        (tx) => tx`
+      asRole(tenantId, async (tx) => {
+        if (touch) {
+          await tx`
+            UPDATE awcms_channel_provider_connections
+            SET version = version + 1, updated_at = now()
+            WHERE id = ${resourceId}`;
+        }
+
+        return tx`
           INSERT INTO awcms_audit_events
             (tenant_id, module_key, action, resource_type, resource_id,
              severity, message, attributes)
           VALUES (${tenantId}, 'channel_accounts', ${action},
                   'channel_provider_connection', ${resourceId},
-                  ${severity}, ${message}, ${attributes}::jsonb)`
-      );
+                  ${severity}, ${message}, ${attributes}::jsonb)`;
+      });
 
     test("a row for a uuid that is no connection, or for another tenant's connection, is refused", async () => {
       const mine = await seedLive(TENANT_A);
       const theirs = await seedLive(TENANT_B);
-      const failure = (resourceId: string) =>
+      const failure = (resourceId: string, touch = false) =>
         insert(
           TENANT_A,
           resourceId,
           "channel_accounts.connection.refresh_failed",
           FAILED,
-          { provider: "youtube", code: "PROVIDER_DOWN" }
+          { provider: "youtube", code: "PROVIDER_DOWN" },
+          "warning",
+          touch
         );
 
-      expect(await sqlState(() => failure(mine.id))).toBeNull();
+      expect(await sqlState(() => failure(mine.id, true))).toBeNull();
       expect(await sqlState(() => failure(crypto.randomUUID()))).toBe("42501");
       expect(await sqlState(() => failure(theirs.id))).toBe("42501");
     });
@@ -535,19 +550,54 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
           REAUTH,
           { provider: "youtube", code: "INVALID_GRANT" }
         );
-      const failure = (id: string) =>
+      const failure = (id: string, touch = false) =>
         insert(
           TENANT_A,
           id,
           "channel_accounts.connection.refresh_failed",
           FAILED,
-          { provider: "youtube", code: "PROVIDER_DOWN" }
+          { provider: "youtube", code: "PROVIDER_DOWN" },
+          "warning",
+          touch
         );
+      // The positive control of the reauthorisation row is the real thing: the
+      // grant ENDS in the same transaction (active -> expired), as failRefresh
+      // does it (an `expired` row cannot be touched, so seeding one earlier
+      // could never satisfy the moment).
+      const ending = await seedLive(TENANT_A);
 
       expect(await sqlState(() => reauth(active.id))).toBe("42501");
       expect(await sqlState(() => failure(expired.id))).toBe("42501");
-      expect(await sqlState(() => reauth(expired.id))).toBeNull();
-      expect(await sqlState(() => failure(active.id))).toBeNull();
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, async (tx) => {
+            await failRefresh(
+              tx,
+              TENANT_A,
+              ending.id,
+              1,
+              {
+                permanent: true,
+                degradeAccounts: false,
+                retryAfterSeconds: 60,
+                maxFailures: 5
+              },
+              new Date()
+            );
+
+            return tx`
+              INSERT INTO awcms_audit_events
+                (tenant_id, module_key, action, resource_type, resource_id,
+                 severity, message, attributes)
+              VALUES (${TENANT_A}, 'channel_accounts',
+                      'channel_accounts.connection.reauthorisation_required',
+                      'channel_provider_connection', ${ending.id},
+                      'warning', ${REAUTH},
+                      ${{ provider: "youtube", code: "INVALID_GRANT" }}::jsonb)`;
+          })
+        )
+      ).toBeNull();
+      expect(await sqlState(() => failure(active.id, true))).toBeNull();
     });
 
     test("a provider that is not the connection's own is refused", async () => {
@@ -560,7 +610,9 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
             live.id,
             "channel_accounts.connection.refresh_failed",
             FAILED,
-            { provider: "tiktok", code: "PROVIDER_DOWN" }
+            { provider: "tiktok", code: "PROVIDER_DOWN" },
+            "warning",
+            true
           )
         )
       ).toBe("42501");
@@ -575,7 +627,8 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
           "channel_accounts.connection.exchange_completed",
           COMPLETED,
           { provider: "youtube", derivedConnections: derived },
-          "info"
+          "info",
+          true
         );
 
       for (const ok of [0, 1, 9, 10, 49, 50]) {

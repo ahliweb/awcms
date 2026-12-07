@@ -76,7 +76,8 @@ const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473s3-fixture-password";
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
-const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
+// sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
+const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
 const CORRELATION = "a1473c03-0000-4000-8000-0000000000cc";
 const NEW_ACCESS = "NEWaccessTOKEN-0000000000000001";
 const NEW_REFRESH = "NEWrefreshTOKEN-000000000000002";
