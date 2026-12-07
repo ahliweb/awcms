@@ -23,6 +23,20 @@ Content modules declare **pure-data** `SearchSourceDescriptor`s in their own `mo
 - **reindex** (`reindexSearchResource`): re-extract one resource; public → upsert, no longer public → remove. The event-shaped incremental primitive.
 - **Job:** `bun run site-search:reconcile` (scheduled backbone; `--rebuild`, `--tenant=<id>`). Because `blog_content` publishes lifecycle as log lines (not real outbox events), this scheduled sweep is the deterministic backbone; the reindex primitive + a future domain-event consumer are the low-latency path once a content module emits real lifecycle events.
 
+- **Retention: the index follows its source (Issue #1697, owner decision of 6 Dec 2026).**
+  `awcms_site_search_documents` is a derived copy that can be rebuilt, so it has
+  no clock of its own and no age-based `dataLifecycle` descriptor: it is a
+  reasoned refusal declared by this module (`exemptions.boundedByDesign`). A
+  document leaves with its source row (`removeSearchResource`, the 15-minute
+  reconcile sweep, or a tenant rebuild), and the unique index keeps it to one
+  document per resource and locale. **Open decisions, recorded and not guessed:**
+  the PII verdict of `title`, `summary`, `body_text` and `tags` stays `unknown`
+  (does any registered source index text about a named person that is not
+  already public?), and documents of a `source_key` that is no longer registered
+  are reached by no sweep and are kept.
+  `tests/site-search-documents-retention.test.ts` fails if a `DELETE` keyed by age
+  appears or the public-only CHECK is loosened.
+
 ## Security spine
 
 - **Publication-state** enforced at the source→index boundary — the index holds public content only and is NEVER an authorization source.

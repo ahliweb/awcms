@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:52e414a343b0f83fd772ed3be7f1321cbde5ce030500e6a48a3d777c7ae1e68b -->
+<!-- i18n-source-hash: sha256:29cd980401f49d38ebd08ad57141ed7989c5b02a09212a16234cf2a5b27d54a4 -->
 
 # site_search
 
@@ -24,6 +24,21 @@ Modul konten mendeklarasikan `SearchSourceDescriptor` **data-murni** di `module.
 - **rebuild** (idempoten): hapus dokumen milik tenant untuk sumber yang diberikan, lalu reconcile — keadaan akhir identik apa pun keadaan sebelumnya.
 - **reindex** (`reindexSearchResource`): ekstrak ulang satu sumber daya; publik → upsert, tidak lagi publik → dihapus. Primitif inkremental berbentuk-event.
 - **Job:** `bun run site-search:reconcile` (tulang punggung terjadwal; `--rebuild`, `--tenant=<id>`). Karena `blog_content` menerbitkan lifecycle sebagai baris log (bukan event outbox sungguhan), sapuan terjadwal inilah tulang punggung deterministiknya; primitif reindex + konsumen domain-event di masa depan adalah jalur latensi-rendahnya begitu sebuah modul konten memancarkan event lifecycle sungguhan.
+
+- **Retensi: indeks mengikuti sumbernya (Issue #1697, keputusan pemilik 6 Des 2026).**
+  `awcms_site_search_documents` adalah salinan turunan yang dapat dibangun ulang,
+  jadi ia tidak punya jam sendiri dan tidak punya deskriptor `dataLifecycle`
+  berbasis umur: ini penolakan beralasan yang dinyatakan modul ini
+  (`exemptions.boundedByDesign`). Sebuah dokumen keluar bersama baris sumbernya
+  (`removeSearchResource`, sapuan reconcile 15 menit, atau rebuild tenant), dan
+  indeks unik membatasinya satu dokumen per resource dan locale. **Keputusan
+  terbuka, dicatat dan tidak ditebak:** vonis PII untuk `title`, `summary`,
+  `body_text`, dan `tags` tetap `unknown` (apakah ada sumber terdaftar yang
+  mengindeks teks tentang orang bernama yang belum publik?), dan dokumen dengan
+  `source_key` yang tidak lagi terdaftar tidak dijangkau sapuan mana pun sehingga
+  disimpan.
+  `tests/site-search-documents-retention.test.ts` memerah bila muncul `DELETE`
+  berbasis umur atau CHECK hanya-publik dilonggarkan.
 
 ## Tulang punggung keamanan
 
