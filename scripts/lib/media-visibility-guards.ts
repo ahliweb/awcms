@@ -30,7 +30,7 @@ export const MEDIA_VISIBILITY_CHECKS: readonly {
       "CHECK ((visibility = ANY (ARRAY['public'::text, 'private'::text])))"
   },
   {
-    name: "awcms_news_media_objects_public_url_visibility_check",
+    name: "awcms_news_media_objects_visibility_public_url_check",
     definition:
       "CHECK ((((visibility = 'public'::text) AND (public_url IS NOT NULL)) OR ((visibility = 'private'::text) AND (public_url IS NULL))))"
   },
@@ -40,6 +40,13 @@ export const MEDIA_VISIBILITY_CHECKS: readonly {
       "CHECK (((visibility = 'public'::text) OR (status <> 'attached'::text)))"
   }
 ];
+
+/** The partial index of sql/890 (the issuance lookup), as `pg_indexes.indexdef` prints it. */
+export const MEDIA_PRIVATE_INDEX = {
+  name: "idx_awcms_news_media_objects_tenant_private",
+  definition:
+    "CREATE INDEX idx_awcms_news_media_objects_tenant_private ON public.awcms_news_media_objects USING btree (tenant_id, id) WHERE ((deleted_at IS NULL) AND (visibility = 'private'::text))"
+} as const;
 
 export const MEDIA_VISIBILITY_SET_ONCE_TRIGGER = {
   table: TABLE,
@@ -131,10 +138,27 @@ export async function pinMediaVisibilityGuards(
     }
   }
 
+  const indexes = (await sql`
+    SELECT indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = ${TABLE}
+      AND indexname = ${MEDIA_PRIVATE_INDEX.name}
+  `) as { indexdef: string }[];
+
+  if (!indexes[0]) {
+    findings.push(`${MEDIA_PRIVATE_INDEX.name} is missing`);
+  } else if (
+    normalise(indexes[0].indexdef) !== normalise(MEDIA_PRIVATE_INDEX.definition)
+  ) {
+    findings.push(
+      `${MEDIA_PRIVATE_INDEX.name} no longer equals its reviewed definition (got: ${indexes[0].indexdef.slice(0, 200)})`
+    );
+  }
+
   const pin = MEDIA_VISIBILITY_SET_ONCE_TRIGGER;
   const triggers = (await sql`
     SELECT t.tgenabled AS enabled, t.tgtype AS tgtype,
            t.tgfoid = to_regproc(${pin.fn}) AS fn_ok,
+           t.tgqual IS NULL AS unconditional,
            ARRAY(
              SELECT att.attname FROM unnest(t.tgattr) AS k(attnum)
              JOIN pg_attribute att
@@ -149,6 +173,7 @@ export async function pinMediaVisibilityGuards(
     enabled: string;
     tgtype: number;
     fn_ok: boolean;
+    unconditional: boolean;
     update_of: string[];
     definer: boolean;
     config: string[] | null;
@@ -168,6 +193,8 @@ export async function pinMediaVisibilityGuards(
     if (trigger.tgtype !== pin.tgtype)
       differences.push("fires on other events");
     if (!trigger.fn_ok) differences.push("runs another function");
+    // A WHEN clause lets an UPDATE that flips the class skip the function.
+    if (!trigger.unconditional) differences.push("has a WHEN condition");
     if (trigger.update_of.join() !== pin.updateOf) {
       differences.push("its UPDATE OF column list changed");
     }

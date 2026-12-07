@@ -6679,6 +6679,7 @@ export const SOCIAL_SOURCE_CHECK_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "tenant_id",
       "id",
       "status",
+      "visibility",
       "deleted_at",
       "rights_verification_status",
       "copyright_status"
@@ -6721,7 +6722,7 @@ export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     signature: "awcms_social_source_media_state(uuid,uuid)",
     owner: SOCIAL_SOURCE_CHECK_ROLE,
     executors: [SOCIAL_DISPATCH_ROLE],
-    body: "DECLARE v_status text; v_rights text; v_copyright text; BEGIN IF p_tenant_id IS NULL OR p_media_object_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_source_media_state: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT m.status, m.rights_verification_status, m.copyright_status INTO v_status, v_rights, v_copyright FROM awcms_news_media_objects AS m WHERE m.tenant_id = p_tenant_id AND m.id = p_media_object_id AND m.deleted_at IS NULL; IF NOT FOUND OR v_status IS NULL OR v_status NOT IN ('verified', 'attached') THEN RETURN 'MEDIA_UNAVAILABLE'; END IF; IF v_rights IS DISTINCT FROM 'verified' OR v_copyright IS NULL OR v_copyright NOT IN ( 'owned', 'licensed', 'public_domain', 'permission_granted', 'fair_use' ) THEN RETURN 'MEDIA_RIGHTS_REVOKED'; END IF; RETURN 'AVAILABLE'; END;"
+    body: "DECLARE v_status text; v_visibility text; v_rights text; v_copyright text; BEGIN IF p_tenant_id IS NULL OR p_media_object_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_source_media_state: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT m.status, m.visibility, m.rights_verification_status, m.copyright_status INTO v_status, v_visibility, v_rights, v_copyright FROM awcms_news_media_objects AS m WHERE m.tenant_id = p_tenant_id AND m.id = p_media_object_id AND m.deleted_at IS NULL; IF NOT FOUND OR v_status IS NULL OR v_status NOT IN ('verified', 'attached') OR v_visibility IS DISTINCT FROM 'public' THEN RETURN 'MEDIA_UNAVAILABLE'; END IF; IF v_rights IS DISTINCT FROM 'verified' OR v_copyright IS NULL OR v_copyright NOT IN ( 'owned', 'licensed', 'public_domain', 'permission_granted', 'fair_use' ) THEN RETURN 'MEDIA_RIGHTS_REVOKED'; END IF; RETURN 'AVAILABLE'; END;"
   }
 ];
 
@@ -7334,6 +7335,8 @@ export async function probeSocialSourceRecheck(
           rights: "unverified" | "verified" | "rejected";
           copyright: string;
           deleted?: boolean;
+          /** ADR-0186: a private object has no URL. Default public. */
+          private?: boolean;
         }
       ): Promise<string> => {
         await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
@@ -7344,13 +7347,15 @@ export async function probeSocialSourceRecheck(
 
         await tx`
           INSERT INTO awcms_news_media_objects
-            (id, tenant_id, bucket_name, object_key, public_url, mime_type,
+            (id, tenant_id, bucket_name, object_key, public_url, visibility,
+             mime_type,
              status, created_by_tenant_user_id, copyright_status,
              rights_verification_status, rights_verified_by, rights_verified_at,
              owner_resource_type, owner_resource_id, deleted_at)
           VALUES (${id}, ${tenantId}, 'probe',
                   ${`news-media/${tenantId}/2026/11/${id}.jpg`},
-                  ${`https://media.example/${id}.jpg`}, 'image/jpeg',
+                  ${input.private ? null : `https://media.example/${id}.jpg`},
+                  ${input.private ? "private" : "public"}, 'image/jpeg',
                   ${input.status}, ${actor}, ${input.copyright}, ${input.rights},
                   ${adjudicated ? actor : null},
                   ${adjudicated ? new Date() : null},
@@ -7444,6 +7449,16 @@ export async function probeSocialSourceRecheck(
         }
       ];
       const medias: { id: string; expected: string; label: string }[] = [
+        {
+          id: await media(tenant, {
+            status: "verified",
+            rights: "verified",
+            copyright: "owned",
+            private: true
+          }),
+          expected: "MEDIA_UNAVAILABLE",
+          label: "a private object (ADR-0186), otherwise fully cleared"
+        },
         {
           id: await media(tenant, {
             status: "verified",

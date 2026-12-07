@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d265ba698739f95bca62d63754559aedd638efc02aef642020318e6d17d21f8c -->
+<!-- i18n-source-hash: sha256:6481cfe143502193a7c8f907b3cb69318f3be54baa85564e83c00e618aa2ddfd -->
 
 # media_library
 
@@ -167,17 +167,18 @@ media-library/
 
 ## Migrations
 
-| Migration | What                                                                                                                                                                                                            |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                        |
-| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                       |
-| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                               |
-| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                    |
-| `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, indeks kolom rujukan, UPDATE worker dipersempit, guard status, lantai DELETE, tombstone purge (jendela byte 30 hari) |
-| `890`     | Kelas `visibility` (`public`/`private`, bawaan `public`), `public_url` boleh null dan diikat ke kelas oleh satu CHECK (Isu #1745, ADR-0186 S1)                                                                  |
-| `891`     | Baris katalog izin `media_library.media.download` (cakupan tenant, tanpa backfill, seperti `sql/152`)                                                                                                           |
-| `892`     | Trigger `visibility` set-sekali (semua role) dan `CHECK (visibility = 'public' OR status <> 'attached')`                                                                                                        |
-| `920`     | Guard status worker kini juga mengikat UMUR sesi unggah: hanya baris berumur lebih dari satu jam yang boleh di-fail-kan (Issue #1841)                                                                           |
+| Migration | What                                                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                                      |
+| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                                     |
+| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                             |
+| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                                  |
+| `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, indeks kolom rujukan, UPDATE worker dipersempit, guard status, lantai DELETE, tombstone purge (jendela byte 30 hari)               |
+| `890`     | Kelas `visibility`, `public_url` boleh null dan diikat ke kelas oleh satu CHECK, indeks parsial privat (Isu #1745, ADR-0186). IDENTIK BYTE dengan `880` hilir (sha256 `d45f7131...7116`)                                      |
+| `891`     | Baris katalog izin `media_library.media.download` (cakupan tenant, tanpa backfill, seperti `sql/152`). IDENTIK BYTE dengan `881` hilir (sha256 `94a2dafa...45fb`)                                                             |
+| `892`     | Trigger `visibility` set-sekali (semua role), `CHECK (visibility = 'public' OR status <> 'attached')`, deskripsi katalog `891` diluruskan ke ADR-0186. PRASYARAT untuk DB hilir: tak boleh ada baris `private` DAN `attached` |
+| `893`     | Cek-ulang dispatch sosial (`awcms_social_source_media_state`, `sql/386`) menjawab `MEDIA_UNAVAILABLE` untuk objek non-publik; `GRANT SELECT (visibility)` ke pemiliknya                                                       |
+| `920`     | Guard status worker kini juga mengikat UMUR sesi unggah: hanya baris berumur lebih dari satu jam yang boleh di-fail-kan (Issue #1841)                                                                                         |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -662,10 +663,13 @@ Yang dikirim S1, dan yang tidak:
   kode yang membuat baris privat; `createPendingNewsMediaObject` masih menulis
   baris publik.
 
-**Keputusan terbuka dan batas.** `sql/890`/`891` ditulis dari ADR-0186 bagian 1,
-2 dan 5; kesamaan byte dengan berkas hilir tidak dapat diverifikasi dari
-repositori ini, dan ADR menyatakan byte hilir menang untuk dua berkas itu. Fungsi
-cek-ulang sosial saat dispatch (`awcms_social_source_media_state`, `sql/386`)
-tidak membaca `visibility`: objek privat tidak dapat mencapai publikasi sosial
-karena pembuatannya lewat port, tetapi cek-ulang itu sendiri belum menjadi
-pertahanan berlapis baginya.
+**Identik byte (terverifikasi).** `sql/890` dan `sql/891` adalah salinan
+byte-per-byte berkas hilir (hanya nama berkas yang berbeda): `cmp` bersih, sha256
+`d45f7131712ca7cdd137e8bcc8d42fb68bf097453120d3aa2858426cdfda7116` dan
+`94a2dafac7a36d936e79d8b5e86b23394026454d9252b95a0c0130f235b245fb`, di-pin oleh
+`tests/media-private-visibility.test.ts` karena runner migrasi membandingkan
+checksum (baris ledger yang di-rename dengan berkas berbeda = `Checksum
+mismatch`). Koreksi masuk ke `892` atau lebih baru, tidak pernah di tempat.
+Berkas hilir juga membuat `idx_awcms_news_media_objects_tenant_private`;
+`security:readiness` mem-pin-nya. Cek-ulang sosial (`sql/893`) kini menolak objek
+non-publik, sehingga menjadi pertahanan berlapis di belakang port.

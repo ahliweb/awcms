@@ -1589,9 +1589,18 @@ suite("the Facebook Pages connector against PostgreSQL", () => {
 
     const MIGRATION = "sql/386_awcms_social_dispatch_source_recheck.sql";
 
-    /** Re-applies sql/386 verbatim (it is idempotent): the reviewed state. */
+    /**
+     * Re-applies sql/386 verbatim (it is idempotent) and then sql/893, which
+     * replaces the media function with the reviewed one (ADR-0186): the reviewed
+     * state.
+     */
     async function restore(local: Bun.SQL) {
       await local.unsafe(await Bun.file(MIGRATION).text());
+      await local.unsafe(
+        await Bun.file(
+          "sql/893_awcms_social_source_media_state_private.sql"
+        ).text()
+      );
     }
 
     const FUNCTION_MUTATIONS: [string, string, (body: string) => string][] = [

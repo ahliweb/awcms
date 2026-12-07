@@ -445,17 +445,17 @@ suite("private media objects (ADR-0186 S1)", () => {
           "drop the URL binding CHECK",
           (tx) =>
             tx.unsafe(
-              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_public_url_visibility_check"
+              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_visibility_public_url_check"
             )
         ],
         [
           "loosen the URL binding with a true OR",
           async (tx) => {
             await tx.unsafe(
-              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_public_url_visibility_check"
+              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_visibility_public_url_check"
             );
             await tx.unsafe(
-              "ALTER TABLE awcms_news_media_objects ADD CONSTRAINT awcms_news_media_objects_public_url_visibility_check CHECK (true OR (visibility = 'public' AND public_url IS NOT NULL) OR (visibility = 'private' AND public_url IS NULL))"
+              "ALTER TABLE awcms_news_media_objects ADD CONSTRAINT awcms_news_media_objects_visibility_public_url_check CHECK (true OR (visibility = 'public' AND public_url IS NOT NULL) OR (visibility = 'private' AND public_url IS NULL))"
             );
           }
         ],
@@ -486,7 +486,7 @@ suite("private media objects (ADR-0186 S1)", () => {
               "DELETE FROM awcms_news_media_objects WHERE visibility = 'private'"
             );
             await tx.unsafe(
-              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_public_url_visibility_check"
+              "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_visibility_public_url_check"
             );
             await tx.unsafe(
               "ALTER TABLE awcms_news_media_objects ALTER COLUMN public_url SET NOT NULL"
@@ -520,6 +520,33 @@ suite("private media objects (ADR-0186 S1)", () => {
             tx.unsafe(
               `CREATE OR REPLACE FUNCTION awcms_news_media_objects_visibility_set_once_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $f$ BEGIN RETURN NEW; END; $f$`
             )
+        ],
+        [
+          "give the set-once trigger a WHEN condition that never holds",
+          async (tx) => {
+            await tx.unsafe(
+              "DROP TRIGGER awcms_news_media_objects_visibility_set_once ON awcms_news_media_objects"
+            );
+            await tx.unsafe(
+              "CREATE TRIGGER awcms_news_media_objects_visibility_set_once BEFORE UPDATE OF visibility ON awcms_news_media_objects FOR EACH ROW WHEN (false) EXECUTE FUNCTION awcms_news_media_objects_visibility_set_once_guard()"
+            );
+          }
+        ],
+        [
+          "drop the partial private index",
+          (tx) =>
+            tx.unsafe("DROP INDEX idx_awcms_news_media_objects_tenant_private")
+        ],
+        [
+          "widen the private index to every row",
+          async (tx) => {
+            await tx.unsafe(
+              "DROP INDEX idx_awcms_news_media_objects_tenant_private"
+            );
+            await tx.unsafe(
+              "CREATE INDEX idx_awcms_news_media_objects_tenant_private ON awcms_news_media_objects (tenant_id, id)"
+            );
+          }
         ],
         [
           "fire the set-once trigger on every update column",
@@ -571,7 +598,7 @@ suite("private media objects (ADR-0186 S1)", () => {
       try {
         await getAdminSql().begin(async (tx) => {
           await tx.unsafe(
-            "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_public_url_visibility_check"
+            "ALTER TABLE awcms_news_media_objects DROP CONSTRAINT awcms_news_media_objects_visibility_public_url_check"
           );
           findings = (await probeMediaVisibilityGuards(tx)) ?? [];
           throw new Rollback();
