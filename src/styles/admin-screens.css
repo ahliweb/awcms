@@ -385,7 +385,8 @@
     width: 100%;
   }
 
-  .data-table td .btn-inline {
+  .data-table td .btn-inline,
+  .data-table td .admin-row-primary {
     width: auto;
   }
 }

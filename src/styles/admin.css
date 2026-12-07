@@ -2111,6 +2111,78 @@
   align-self: flex-end;
 }
 
+/* Row actions (Issue #1728): one small primary action, the rest in a "more"
+   menu with the destructive items last. `nowrap` keeps the cell on one line. */
+.admin-row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: var(--sp-2);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.admin-row-primary {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+}
+
+.admin-row-menu {
+  display: inline-flex;
+}
+
+.admin-row-menu-list {
+  inset: auto;
+  min-width: 11rem;
+  margin: 0;
+  padding: var(--sp-1);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-row-menu-list:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-row-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  background: transparent;
+  color: var(--color-text);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.admin-row-menu-item:hover,
+.admin-row-menu-item:focus-visible {
+  background: var(--color-surface-2);
+}
+
+.admin-row-menu-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.admin-row-menu-item--danger {
+  color: var(--color-danger);
+}
+
+.admin-row-menu-item--danger:hover,
+.admin-row-menu-item--danger:focus-visible {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+}
+
 /* Form card (Issue #1726): a titled card with a footer for the action, and an
    optional aside that explains what the action does. One column until there is
    room for both. */

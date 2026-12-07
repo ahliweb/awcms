@@ -13232,3 +13232,6 @@ msgstr "Hapus catatan"
 msgid "{count} note"
 msgid_plural "{count} notes"
 msgstr[0] "{count} catatan"
+
+msgid "More actions for {name}"
+msgstr "Aksi lainnya untuk {name}"

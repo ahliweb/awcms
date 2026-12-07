@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 
 /** Classes that give a button its look (admin.css / admin-screens.css). */
 const STYLED_CLASS =
-  /(^|[\s"'`])(btn|btn-primary|btn-secondary|btn-danger|btn-inline|module-toggle|link-button|admin-secondary|omes-mc-obj|pt-[a-z]+)($|[\s"'`])/;
+  /(^|[\s"'`])(btn|btn-primary|btn-secondary|btn-danger|btn-inline|module-toggle|link-button|admin-secondary|admin-row-menu-item|omes-mc-obj|pt-[a-z]+)($|[\s"'`])/;
 
 /** Ancestors that style every descendant button on their own. */
 const STYLING_ANCESTOR = /admin-create-form|pt-toolbar|login-form/;
