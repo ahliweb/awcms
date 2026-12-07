@@ -7,7 +7,9 @@
  * that goes red when the control is removed.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   build,
@@ -15,7 +17,11 @@ import {
   loadFragments,
   routeTemplates
 } from "../scripts/api-session-free-generate";
-import { ALLOWED_PUBLIC_OPERATIONS } from "../scripts/api-spec-check";
+import {
+  ALLOWED_PUBLIC_OPERATIONS,
+  catchAllRouteProblems,
+  discoverRouteFiles
+} from "../scripts/api-spec-check";
 import {
   SESSION_FREE_APPROVED_OPERATIONS,
   SESSION_FREE_FRAGMENTS,
@@ -422,5 +428,63 @@ describe("the real registry", () => {
     expect(
       requiresAuthenticatedCallerBeforeBody("POST", "/api/v1/auth/login")
     ).toBe(false);
+  });
+});
+
+describe("route discovery fails closed (Issue #1750)", () => {
+  const scratch = (): string =>
+    mkdtempSync(path.join(tmpdir(), "awcms-route-discovery-"));
+
+  test("the derivation throws on an EMPTY route list instead of skipping the own-route and swallow guards", () => {
+    expect(() =>
+      derive([frag("/api/v1/comments", op())], ALLOWED, new Set(), {
+        routeTemplates: []
+      })
+    ).toThrow(/route discovery returned no route/i);
+  });
+
+  test("routeTemplates() throws when the directory holds no route file", async () => {
+    await expect(routeTemplates(scratch())).rejects.toThrow(
+      /route discovery returned no route/i
+    );
+  });
+
+  test("routeTemplates() throws when the route tree is unreadable (moved directory)", async () => {
+    await expect(
+      routeTemplates(path.join(scratch(), "moved-away"))
+    ).rejects.toThrow();
+  });
+
+  test("routeTemplates() refuses a catch-all route and names the file", async () => {
+    const dir = scratch();
+
+    mkdirSync(path.join(dir, "comments"), { recursive: true });
+    writeFileSync(path.join(dir, "comments", "index.ts"), "export {};\n");
+    writeFileSync(path.join(dir, "comments", "[...rest].ts"), "export {};\n");
+
+    await expect(routeTemplates(dir)).rejects.toThrow(
+      /\[\.\.\.rest\]\.ts is a catch-all route/
+    );
+  });
+
+  test("catchAllRouteProblems flags [...x] and [[...x]] files and nothing else", () => {
+    expect(
+      catchAllRouteProblems([
+        "/r/api/v1/a/[id].ts",
+        "/r/api/v1/a/[...rest].ts",
+        "/r/api/v1/[[...opt]]/index.ts",
+        "/r/api/v1/b/index.ts"
+      ])
+    ).toHaveLength(2);
+    expect(
+      catchAllRouteProblems(["/r/api/v1/a/[id].ts", "/r/api/v1/b/index.ts"])
+    ).toEqual([]);
+  });
+
+  test("the real src/pages/api/v1 tree has no catch-all route and a non-empty discovery", async () => {
+    const files = await discoverRouteFiles(path.resolve("src/pages/api/v1"));
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(catchAllRouteProblems(files)).toEqual([]);
   });
 });
