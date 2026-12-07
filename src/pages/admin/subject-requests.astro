@@ -33,6 +33,7 @@
  * check (Issue #1018). The page says so rather than claiming "never stored".
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -272,40 +273,42 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
       )}
 
       {canRequestErasure && (
-        <section class="fade-in-up" aria-labelledby="subject-erase-heading">
-          <h2 id="subject-erase-heading">{t("Request an erasure")}</h2>
+        <AdminFormCard
+          formId="subject-erase-form"
+          headingId="subject-erase-heading"
+          title={t("Request an erasure")}
+        >
+          <p class="admin-card-hint">
+            {t(
+              "Requesting does not erase anything. A DIFFERENT person holding the approval permission must decide — the two permissions are a segregation-of-duties conflict, so you will not normally be able to do both."
+            )}
+          </p>
 
-          <form id="subject-erase-form" class="admin-form">
-            <p class="admin-card-hint">
-              {t(
-                "Requesting does not erase anything. A DIFFERENT person holding the approval permission must decide — the two permissions are a segregation-of-duties conflict, so you will not normally be able to do both."
-              )}
-            </p>
+          <label for="subject-erase-user">{t("Tenant user id")}</label>
+          <input
+            id="subject-erase-user"
+            name="tenantUserId"
+            type="text"
+            required
+            autocomplete="off"
+          />
 
-            <label for="subject-erase-user">{t("Tenant user id")}</label>
-            <input
-              id="subject-erase-user"
-              name="tenantUserId"
-              type="text"
-              required
-              autocomplete="off"
-            />
+          <label for="subject-erase-reason">{t("Ground for erasure")}</label>
+          <input
+            id="subject-erase-reason"
+            name="reason"
+            type="text"
+            required
+            minlength="8"
+            placeholder="Erasure request received 2026-08-13, no retention obligation"
+          />
 
-            <label for="subject-erase-reason">{t("Ground for erasure")}</label>
-            <input
-              id="subject-erase-reason"
-              name="reason"
-              type="text"
-              required
-              minlength="8"
-              placeholder="Erasure request received 2026-08-13, no retention obligation"
-            />
-
+          <Fragment slot="actions">
             <button class="btn-primary" id="subject-erase-submit" type="submit">
               {t("Request erasure")}
             </button>
-          </form>
-        </section>
+          </Fragment>
+        </AdminFormCard>
       )}
 
       <section class="fade-in-up" aria-labelledby="subject-pending-heading">
