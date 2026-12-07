@@ -50,16 +50,19 @@
 /*
  * The brand half.
  *
- * A fixed dark gradient in BOTH themes, using literal colours rather than
- * tokens — the one place in this repo that does, and it is deliberate. This
- * panel is a brand surface, not a UI surface: it carries no control, its text
- * is `aria-hidden`, and it must look the same to someone who signs in on a
- * light laptop and a dark phone. Driving it from `--color-*` would make the
- * product's front door change identity with an OS setting.
+ * A dark gradient read from brand tokens (Issue #1784). The two sidebar
+ * tokens are the same dark navy in BOTH themes, so the panel does not flip
+ * with an OS setting; `--color-primary-strong` is the lightest point and the
+ * tile fill. A deployment that overrides its brand tokens
+ * (`brand/tokens.override.json`) gets its own colours here instead of the
+ * platform blue. This is a brand surface, not a UI surface: it carries no
+ * control and its text is `aria-hidden`.
  *
- * The white text is on `#101b33`-to-`#1d4ed8`; the lightest point of that
- * gradient measures 8.1:1 against white, so the panel would pass AA even
- * though nothing in it is announced.
+ * The white text is measured against `--color-primary-strong` by the
+ * `design:token-contrast:check` pairing (white on `-strong` >= 4.5:1), and
+ * that is the lightest colour the gradient reaches, so every point under the
+ * text passes. `tests/auth-brand-panel-tokens.test.ts` goes red when a literal
+ * colour returns to the panel or tile blocks.
  */
 .auth-brand-panel {
   display: none;
@@ -69,7 +72,12 @@
   justify-content: space-between;
   gap: var(--sp-6);
   padding: var(--sp-7) 60px;
-  background: linear-gradient(160deg, #101b33 0%, #16294d 55%, #1d4ed8 140%);
+  background: linear-gradient(
+    160deg,
+    var(--color-sidebar-bg) 0%,
+    var(--color-sidebar-surface) 55%,
+    var(--color-primary-strong) 140%
+  );
   color: #ffffff;
 }
 
@@ -91,7 +99,7 @@
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: #2563eb;
+  background: var(--color-primary-strong);
   font-size: var(--fs-base);
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -192,8 +200,6 @@
 .auth-head {
   margin-bottom: var(--sp-5);
 }
-
-
 
 .auth-brand {
   display: flex;
