@@ -4268,6 +4268,7 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 | 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 409    | Idempotency-Key reused with a different request.                                                                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
 | 422    | SENDER_UNAVAILABLE - the sender is unknown, another tenant's, not verified, disabled, out of scope, or not one the caller may use (one answer for all). TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`); security mail is sent only by the system, never as an announcement. | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/email/announcements/preview` — Dry-run announcement targeting — recipient count + synthetic sample only.
 
@@ -4284,14 +4285,15 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                                                                                                                                                       | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Preview (count + sample render).                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 422    | TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Preview (count + sample render).                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement.                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/messages` — Email delivery-queue diagnostics (masked recipient only, keyset-paginated).
 
@@ -4430,15 +4432,16 @@ Issue #1161, ADR-0151 section 5 `strict`. The ONLY path by which a provider repo
 
 **Responses**
 
-| Status | Description                                                            | Schema                                 |
-| ------ | ---------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Reviewed.                                                              | object                                 |
-| 400    | Validation error.                                                      | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                            | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                            | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                    | [`ApiError`](#standard-error-envelope) |
-| 409    | ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD or IDEMPOTENCY_CONFLICT. | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                                        | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                           | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Reviewed.                                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD, IDEMPOTENCY_CONFLICT or ADDRESS_UNAVAILABLE (an event recorded before the keyed hash whose message was purged; confirming it would write a new unkeyed hash, so the address is added by hand instead). | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/email/sender-policy` — Set the default email sender of a business scope (prospective, high-risk).
 
@@ -4545,12 +4548,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                   | Schema                                 |
-| ------ | --------------------------------------------- | -------------------------------------- |
-| 200    | Recipient suppressed (or already suppressed). | object                                 |
-| 400    | Validation error.                             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                   | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Recipient suppressed (or already suppressed).                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/email/suppressions/{id}` — Remove a suppression entry (hard delete, audited).
 

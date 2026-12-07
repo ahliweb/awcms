@@ -117,10 +117,15 @@ export const POST = defineTenantRoute<Prepared>({
       EMAIL_TEST_RECIPIENT_ADD_SCOPE,
       prepared.idempotencyKey,
       actor,
-      // The KEYED lookup hash, never the address: the request hash is stored,
-      // and an unkeyed hash here would put a dictionary-recoverable value back
-      // into the idempotency table.
-      { recipientHash: hashes.primary },
+      // The NORMALISED address, not a recipient hash (audit F-4 of #1775). What
+      // is stored is `keyedRequestHash(payload)`: an HMAC under
+      // IDEMPOTENCY_HMAC_SECRET (a real secret in production, a per-process
+      // random key otherwise), so the address is not recoverable from it. A
+      // keyed recipient hash here changed with every ring rotation, and a replay
+      // of an old key with the same body then answered 409.
+      {
+        recipient: normalizeIdentifierValue("email", validation.value.recipient)
+      },
       async () => {
         const result = await createEmailTestRecipient(
           tx,

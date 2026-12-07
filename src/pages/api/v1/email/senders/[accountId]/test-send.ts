@@ -212,8 +212,11 @@ export const POST = defineTenantRoute<Prepared>({
       EMAIL_TEST_SEND_IDEMPOTENCY_SCOPE,
       prepared.idempotencyKey,
       actor,
-      // The hash, never the address: the request hash is stored.
-      { accountId, recipientHash: recipient.hash },
+      // The normalised address: what is stored is `keyedRequestHash(payload)`,
+      // an HMAC under IDEMPOTENCY_HMAC_SECRET, so the address is not recoverable
+      // from it, and (unlike a recipient hash) it does not change when the
+      // recipient-hash ring is rotated.
+      { accountId, recipient: recipient.normalized },
       async () => {
         const rate = await checkEmailTestSendRate(tx, tenantId, accountId);
 

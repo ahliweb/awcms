@@ -8,7 +8,7 @@
  * back to a plain `sha256(address)`.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   keyedHash,
@@ -19,14 +19,28 @@ import {
   buildEmailRecipientHashes,
   emailRecipientHashListParam,
   emailRecipientHashesFor,
+  emailRecipientHashKeyId,
   EMAIL_RECIPIENT_HASH_PURPOSE,
   isLegacyEmailRecipientHash,
-  resolveEmailRecipientRing
+  matchesAnyRecipientForm,
+  requireEmailRecipientRing
 } from "../src/modules/email/domain/email-recipient-hash";
 import {
+  installEmailRecipientRingFromEnv,
+  resolveEmailRecipientRing
+} from "../src/modules/email/domain/email-recipient-ring-env";
+import {
+  installEmailRecipientRingSource,
+  uninstallEmailRecipientRingSourceForTests
+} from "../src/modules/email/domain/email-recipient-ring-source";
+import {
+  emailRecipientForeignKeyVariables,
   emailRecipientKeyProblems,
   validateEnv
 } from "../scripts/validate-env";
+import { RULES } from "../scripts/lib/env-rules";
+import { descriptorEnvironmentRules } from "../scripts/lib/module-environment";
+import { listModules } from "../src/modules";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
@@ -172,13 +186,29 @@ describe("rotation and dual-read", () => {
 });
 
 describe("no usable ring fails closed", () => {
+  /** What the preload installed: put back after each test that swaps the source. */
+  afterEach(() => installEmailRecipientRingFromEnv());
+
+  /** Installs a source resolving from `env`, as a composition root does from `process.env`. */
+  const withEnv = (env: NodeJS.ProcessEnv) =>
+    installEmailRecipientRingSource(() => resolveEmailRecipientRing(env));
+
   test("no ring: no hashes at all, never an unkeyed fallback", () => {
-    expect(emailRecipientHashesFor(TENANT_A, ADDRESS, {})).toBeNull();
-    expect(
-      emailRecipientHashesFor(TENANT_A, ADDRESS, {
-        EMAIL_RECIPIENT_HASH_KEYS: "   "
-      })
-    ).toBeNull();
+    withEnv({});
+    expect(emailRecipientHashesFor(TENANT_A, ADDRESS)).toBeNull();
+    expect(() => requireEmailRecipientRing()).toThrow(
+      "EMAIL_RECIPIENT_HASH_KEYS"
+    );
+
+    withEnv({ EMAIL_RECIPIENT_HASH_KEYS: "   " });
+    expect(emailRecipientHashesFor(TENANT_A, ADDRESS)).toBeNull();
+  });
+
+  test("a process that installed no source (a job that does not enqueue) has no ring either", () => {
+    uninstallEmailRecipientRingSourceForTests();
+
+    expect(emailRecipientHashesFor(TENANT_A, ADDRESS)).toBeNull();
+    expect(() => requireEmailRecipientRing()).toThrow();
   });
 
   test("a malformed, short, placeholder or duplicate ring is refused", () => {
@@ -195,16 +225,46 @@ describe("no usable ring fails closed", () => {
       const env = { EMAIL_RECIPIENT_HASH_KEYS: value };
 
       expect(resolveEmailRecipientRing(env).ok).toBe(false);
-      expect(emailRecipientHashesFor(TENANT_A, ADDRESS, env)).toBeNull();
+      withEnv(env);
+      expect(emailRecipientHashesFor(TENANT_A, ADDRESS)).toBeNull();
     }
   });
 
   test("a valid ring hashes", () => {
-    const hashes = emailRecipientHashesFor(TENANT_A, ADDRESS, {
-      EMAIL_RECIPIENT_HASH_KEYS: `k1:${newKey()}`
-    });
+    withEnv({ EMAIL_RECIPIENT_HASH_KEYS: `k1:${newKey()}` });
 
-    expect(hashes?.primary).toMatch(/^k1:[0-9a-f]{64}$/);
+    expect(emailRecipientHashesFor(TENANT_A, ADDRESS)?.primary).toMatch(
+      /^k1:[0-9a-f]{64}$/
+    );
+  });
+});
+
+describe("what a stored value says about itself, and matching every form", () => {
+  const ring = ringOf(`k2:${newKey()},k1:${newKey()}`);
+  const hashes = buildEmailRecipientHashes(TENANT_A, ADDRESS, ring);
+
+  test("the key id, the legacy marker, and nothing for a sentinel", () => {
+    expect(emailRecipientHashKeyId(hashes.primary)).toBe("k2");
+    expect(emailRecipientHashKeyId(hashes.keyed[1]!)).toBe("k1");
+    expect(emailRecipientHashKeyId(hashes.legacy)).toBe("legacy");
+    expect(emailRecipientHashKeyId("[erased]-1234")).toBeNull();
+    expect(emailRecipientHashKeyId("k1:short")).toBeNull();
+    expect(emailRecipientHashKeyId("K1:" + "a".repeat(64))).toBeNull();
+  });
+
+  test("a stored set matches the address under ANY of its forms, and under none of another address's", () => {
+    const other = buildEmailRecipientHashes(
+      TENANT_A,
+      "other@example.com",
+      ring
+    );
+
+    for (const form of hashes.all) {
+      expect(matchesAnyRecipientForm(new Set([form]), hashes)).toBe(true);
+    }
+
+    expect(matchesAnyRecipientForm(new Set(other.all), hashes)).toBe(false);
+    expect(matchesAnyRecipientForm(new Set(), hashes)).toBe(false);
   });
 });
 
@@ -268,5 +328,75 @@ describe("config:validate on EMAIL_RECIPIENT_HASH_KEYS", () => {
     expect(problems.some((p) => p.includes("EMAIL_RECIPIENT_HASH_KEYS"))).toBe(
       true
     );
+  });
+
+  test("F-3: the foreign-secret list is DERIVED from every rule marked `secret: true`, so the secrets the hand-kept list missed are covered", () => {
+    const declared = [...RULES, ...descriptorEnvironmentRules(listModules())]
+      .filter((rule) => rule.secret === true)
+      .map((rule) => rule.name)
+      .filter((name) => name !== "EMAIL_RECIPIENT_HASH_KEYS");
+    const derived = emailRecipientForeignKeyVariables();
+
+    expect([...derived].sort()).toEqual([...new Set(declared)].sort());
+    // The three the audit's probe found missing (`[]`), and a ring of another module.
+    for (const name of [
+      "IDEMPOTENCY_HMAC_SECRET",
+      "AWCMS_SYNC_HMAC_SECRET",
+      "COMMENTS_TIMING_SECRET",
+      "CRM_LEADS_HASH_KEYS"
+    ]) {
+      expect(derived).toContain(name);
+    }
+    expect(derived).not.toContain("EMAIL_RECIPIENT_HASH_KEYS");
+  });
+
+  test("F-3: a ring that shares key material with ANY secret rule is refused, whatever shape that secret has", () => {
+    for (const other of emailRecipientForeignKeyVariables()) {
+      const shared = newKey();
+      // A ring-shaped secret carries `id:base64`; a single-key secret is the
+      // bare base64 (the shape `keyMaterialOf` reads both ways).
+      const value = other.endsWith("_KEYS") ? `x1:${shared}` : shared;
+      const problems = emailRecipientKeyProblems({
+        EMAIL_RECIPIENT_HASH_KEYS: `k1:${shared}`,
+        [other]: value
+      });
+
+      expect(
+        problems.some((problem) => problem.includes(other)),
+        `${other} shares the ring's key and nothing noticed`
+      ).toBe(true);
+    }
+  });
+
+  test("slice 2b: the ring is REQUIRED in production when email is on, and only then", () => {
+    const required = (env: Record<string, string>) =>
+      emailRecipientKeyProblems(env).some((p) =>
+        p.includes("EMAIL_RECIPIENT_HASH_KEYS wajib diisi")
+      );
+
+    expect(required({ APP_ENV: "production", EMAIL_ENABLED: "true" })).toBe(
+      true
+    );
+    expect(required({ APP_ENV: "production", EMAIL_ENABLED: "false" })).toBe(
+      false
+    );
+    expect(required({ APP_ENV: "production" })).toBe(false);
+    expect(required({ APP_ENV: "development", EMAIL_ENABLED: "true" })).toBe(
+      false
+    );
+    expect(
+      required({
+        APP_ENV: "production",
+        EMAIL_ENABLED: "true",
+        EMAIL_RECIPIENT_HASH_KEYS: `k1:${newKey()}`
+      })
+    ).toBe(false);
+
+    // ... and validateEnv (what `config:validate` runs) reaches it.
+    expect(
+      validateEnv({ APP_ENV: "production", EMAIL_ENABLED: "true" }).some((p) =>
+        p.includes("EMAIL_RECIPIENT_HASH_KEYS wajib diisi")
+      )
+    ).toBe(true);
   });
 });

@@ -27,8 +27,14 @@ import {
   runJob,
   writeJobTelemetry
 } from "../src/lib/jobs/job-runner";
+import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
 import { runCrmFollowUpDispatch } from "../src/modules/crm-follow-up/application/follow-up-dispatch";
 import { createEmailWorkflowNotificationAdapter } from "../src/modules/email/application/workflow-notification-port-adapter";
+
+// Composition root (ADR-0179 section 2, amended by slice 2b): this process
+// enqueues e-mail through the workflow port, which hashes the recipient under
+// EMAIL_RECIPIENT_HASH_KEYS, so it installs the ring source itself.
+installEmailRecipientRingFromEnv();
 
 async function main() {
   const sql = getWorkerDatabaseClient();

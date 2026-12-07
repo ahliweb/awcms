@@ -36,6 +36,7 @@ import {
   writeJobTelemetry,
   type JobContext
 } from "../src/lib/jobs/job-runner";
+import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
 import {
   collectDomainEventBacklogRows,
   dispatchDomainEventsForTenant,
@@ -155,6 +156,12 @@ export async function runDomainEventsDispatch(
     ...aggregated
   };
 }
+
+// Composition root (ADR-0179 section 2, amended by slice 2b): a domain-event
+// consumer may enqueue e-mail (hr_workforce's attendance-correction settler
+// does), which hashes the recipient under EMAIL_RECIPIENT_HASH_KEYS, so this
+// process installs the ring source itself.
+installEmailRecipientRingFromEnv();
 
 async function main() {
   const sql = getWorkerDatabaseClient();

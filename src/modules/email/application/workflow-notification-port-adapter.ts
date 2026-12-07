@@ -26,6 +26,8 @@
  * an Indonesian subject over an Indonesian body.
  */
 import { enqueueAnnouncement } from "./announcement-directory";
+import { isEmailRecipientRingAvailable } from "../domain/email-recipient-hash";
+import { logRecipientRingUnavailable } from "./recipient-ring-guard";
 import type {
   WorkflowNotificationOutcome,
   WorkflowNotificationPort,
@@ -40,6 +42,14 @@ export function createEmailWorkflowNotificationAdapter(): WorkflowNotificationPo
       tx: Bun.SQL,
       request: WorkflowNotificationRequest
     ): Promise<WorkflowNotificationOutcome> {
+      // No recipient-hash ring (Issue #1663, ADR-0179): nothing is queued, the
+      // job that called us goes on, the operator reads the error log.
+      if (!isEmailRecipientRingAvailable()) {
+        logRecipientRingUnavailable(request.tenantId);
+
+        return { queued: 0 };
+      }
+
       // `awcms_tenants` has no RLS (the root table), as in `email-dispatch.ts`.
       const locales = (await tx`
         SELECT default_locale FROM awcms_tenants WHERE id = ${request.tenantId}

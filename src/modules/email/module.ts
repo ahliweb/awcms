@@ -304,22 +304,51 @@ export const emailModule = defineModule({
       // The HMAC ring that keys the hash of a recipient address stored without
       // the address (Issue #1663, ADR-0179 section 2): `keyId:base64` pairs, the
       // first key writes, all keys read, exactly 32 random bytes each. Held by
-      // the request role only; read by domain/email-recipient-hash.ts, never by
-      // a job. No default and no unkeyed fallback for a new row.
+      // the request role and the enqueuing jobs only (jobScoped below); read by
+      // domain/email-recipient-ring-env.ts alone, never by email:dispatch. No
+      // default and no unkeyed fallback for a new row.
       { name: "EMAIL_RECIPIENT_HASH_KEYS", type: "string", secret: true }
     ],
+    // The recipient-hash ring is handed ONLY to the jobs that reach it (ADR-0179
+    // section 2, amended by slice 2b); every other job stays key-free, and
+    // `jobs:env-allowlist:check` proves both directions.
+    jobScoped: [
+      {
+        name: "EMAIL_RECIPIENT_HASH_KEYS",
+        reason:
+          "the HMAC ring that keys the hash of an email recipient address, two of whose tables store no address at all (ADR-0179, ADR-0137 section 3, Issue #1663); whoever holds it can test an address against a database copy. email:dispatch, the job that SENDS, is deliberately NOT here: it compares stored hashes by equality and the cancel-on-suppress guard runs in the request transaction (ADR-0179 section 4.4)",
+        jobs: [
+          {
+            target: "crm-follow-up:dispatch",
+            reason:
+              "enqueues follow-up reminder email through the workflow notification port, which writes the keyed hash and checks the suppression list under every form"
+          },
+          {
+            target: "omnichannel-inbox:sla",
+            reason:
+              "enqueues SLA breach notices and the daily summary through the workflow notification port (keyed hash, suppression checked under every form)"
+          },
+          {
+            target: "domain-events:dispatch",
+            reason:
+              "runs domain-event consumers, and hr_workforce's attendance-correction settler enqueues the requester's outcome email through the workflow notification port"
+          }
+        ]
+      }
+    ],
     exampleFragment: `# Recipient-address hash ring (Issue #1663, ADR-0179). The \`email\` tables that
-# store a HASH of a recipient address (the test-recipient allow-list now; the
-# suppression list, provider events and the outbox in the next slices) key it
-# with HMAC-SHA256 under this ring. \`keyId:base64\` pairs separated by commas,
-# exactly 32 random bytes each (\`openssl rand -base64 32\`); the FIRST key
-# writes, ALL keys read, the key id is stored inside the hash so rotation needs no
-# schema change. Never reuse a key from another ring (config:validate refuses it).
-# No default: with no ring a new allow-list entry is refused (503
-# KEY_RING_UNAVAILABLE) and the allow-list answers "not listed"; nothing is ever
-# stored under an unkeyed hash. Back it up with the other rings: a lost key makes
-# a hash-only row unmatchable. A key id is retired only when no row (and no
-# retained backup) still carries it (ADR-0179 section 3).
+# store a HASH of a recipient address (the outbox, the suppression list, provider
+# events and the test-recipient allow-list) key it with HMAC-SHA256 under this
+# ring. \`keyId:base64\` pairs separated by commas, exactly 32 random bytes each
+# (\`openssl rand -base64 32\`); the FIRST key writes, ALL keys read, the key id
+# is stored inside the hash so rotation needs no schema change. Never reuse a key
+# from another ring or secret (config:validate refuses it).
+# REQUIRED in production when EMAIL_ENABLED=true (config:validate fails without
+# it). No default: with no ring nothing is ever stored under an unkeyed hash;
+# enqueueing, suppression writes and the provider callback refuse (503
+# KEY_RING_UNAVAILABLE) or queue nothing. Back it up with the other rings: a lost
+# key makes a hash-only row (a suppression!) unmatchable. A key id is retired only
+# when no row (and no retained backup) still carries it (ADR-0179 section 3).
 # EMAIL_RECIPIENT_HASH_KEYS=k1:<base64 of 32 random bytes>
 `
   },

@@ -26,7 +26,7 @@ import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/do
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
-import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-hash";
+import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -362,39 +362,53 @@ export function crmLeadsKeyProblems(env: EnvBag): string[] {
   return problems;
 }
 
-/** Every OTHER secret key the email recipient-hash ring must not share material with. */
-export const EMAIL_RECIPIENT_FOREIGN_KEY_VARIABLES = [
-  "CRM_LEADS_ENCRYPTION_KEYS",
-  "CRM_LEADS_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
-  "WEBSITE_ENGAGEMENT_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_KEYS",
-  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_HASH_KEYS",
-  "TELEGRAM_ENGAGEMENT_KEYS",
-  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
-  "WHATSAPP_RECIPIENT_HASH_KEYS",
-  // Single-key secrets (one base64 value, not a ring).
-  "AUTH_IP_HASH_SECRET",
-  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
-  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
-  "AUTH_URL_PARAM_ENCRYPTION_KEY",
-  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
-] as const;
+/**
+ * Every OTHER secret variable the email recipient-hash ring must not share key
+ * material with, DERIVED from the rules that declare themselves `secret: true`
+ * (the central `RULES` and every module descriptor's `environment.rules`) rather
+ * than kept by hand (audit F-3 of #1775). The hand-kept list had no
+ * `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET` or `COMMENTS_TIMING_SECRET`,
+ * and a new secret would have joined that gap silently: a rule that is
+ * `secret: true` is now covered the day it is declared. A variable that holds no
+ * decodable key (a connection URL) simply never matches.
+ */
+export function emailRecipientForeignKeyVariables(
+  ownName = "EMAIL_RECIPIENT_HASH_KEYS"
+): string[] {
+  const rules: readonly Rule[] = [
+    ...RULES,
+    ...descriptorEnvironmentRules(listModules())
+  ];
+
+  return [
+    ...new Set(
+      rules
+        .filter((rule) => rule.secret === true && rule.name !== ownName)
+        .map((rule) => rule.name)
+    )
+  ];
+}
 
 /**
  * The email recipient-hash ring problems (ADR-0179 section 2, ADR-0137 section
- * 3, Issue #1663). Optional as a whole: with no ring the allow-list refuses to
- * add and answers "not listed" (fail closed), and `collectEnvWarnings` says so
- * when email is on. A PRESENT ring must parse strictly (exactly 32 random bytes,
- * canonical base64, no placeholder) and share no key with any other ring or
- * single-key secret of the deployment: a leaked hash key must expose one dataset
- * only. No value is ever echoed.
+ * 3, Issue #1663). REQUIRED in production when email is on (slice 2b, owner
+ * decision of 2026-12-07): the outbox, the suppression list and provider events
+ * all hash the recipient under it, and with no ring those paths refuse, so a
+ * production deployment that sends mail without one is mis-configured, not
+ * degraded. Elsewhere it stays optional and `collectEnvWarnings` says so. A
+ * PRESENT ring must parse strictly (exactly 32 random bytes, canonical base64,
+ * no placeholder) and share no key with any other ring or secret of the
+ * deployment: a leaked hash key must expose one dataset only. No value is ever
+ * echoed.
  */
 export function emailRecipientKeyProblems(env: EnvBag): string[] {
-  if ((env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === "") return [];
+  if ((env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === "") {
+    return env.APP_ENV === "production" && env.EMAIL_ENABLED === "true"
+      ? [
+          "EMAIL_RECIPIENT_HASH_KEYS wajib diisi di produksi saat EMAIL_ENABLED=true (cincin kunci HMAC untuk hash penerima surel: outbox, daftar suppression, dan provider events menolak menulis tanpa cincin ini; tidak ada fallback hash tanpa kunci; buat dengan `openssl rand -base64 32`, ADR-0179, Issue #1663)."
+        ]
+      : [];
+  }
 
   const ring = resolveEmailRecipientRing(env as NodeJS.ProcessEnv);
 
@@ -406,7 +420,7 @@ export function emailRecipientKeyProblems(env: EnvBag): string[] {
 
   const problems: string[] = [];
 
-  for (const other of EMAIL_RECIPIENT_FOREIGN_KEY_VARIABLES) {
+  for (const other of emailRecipientForeignKeyVariables()) {
     const shares = keyMaterialOf(env, other).some((material) =>
       ring.keys.some((key) => key.key.equals(material))
     );
@@ -775,7 +789,7 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     (env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === ""
   ) {
     warnings.push(
-      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: daftar penerima uji menolak entri baru (503 KEY_RING_UNAVAILABLE) dan menjawab 'tidak terdaftar' (ADR-0179, Issue #1663). Tabel hash-penerima lain (suppression, provider events, outbox) ikut memerlukannya pada irisan berikutnya; siapkan cincin ini sekarang (openssl rand -base64 32)."
+      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE) dan surel otentikasi/workflow tidak diantrekan (ADR-0179, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
     );
   }
 

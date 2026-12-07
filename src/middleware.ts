@@ -7,6 +7,7 @@ import { defineMiddleware } from "astro:middleware";
 import type { MiddlewareHandler } from "astro";
 
 import { installExtensionPointSource } from "./modules/_shared/extension-point-source";
+import { installEmailRecipientRingFromEnv } from "./modules/email/domain/email-recipient-ring-env";
 import { listModules } from "./modules";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
@@ -51,6 +52,11 @@ import {
 // Web composition root (ADR-0164): declared e-mail categories and WhatsApp
 // templates resolve from the descriptors installed here.
 installExtensionPointSource(listModules);
+
+// Web composition root of the email recipient hash (ADR-0179 section 2, Issue
+// #1663): the outbox, the suppression list and the provider-event intake hash
+// under EMAIL_RECIPIENT_HASH_KEYS, which only a composition root reads.
+installEmailRecipientRingFromEnv();
 
 const PROTECTED_PREFIX = "/admin";
 const API_PREFIX = "/api/";

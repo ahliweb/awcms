@@ -13,6 +13,7 @@ import {
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
 import { previewAnnouncement } from "../../../../../modules/email/application/announcement-directory";
+import { isEmailRecipientRingAvailable } from "../../../../../modules/email/domain/email-recipient-hash";
 import { validateAnnouncementInput } from "../../../../../modules/email/domain/announcement-validation";
 import {
   isRequestReservedEmailCategory,
@@ -112,6 +113,16 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       if (!bulkAuth.allowed) {
         return bulkAuth.denied;
       }
+    }
+
+    // No usable recipient-hash ring: the suppression filter cannot be applied,
+    // so no count is offered (Issue #1663, ADR-0179).
+    if (!isEmailRecipientRingAvailable()) {
+      return fail(
+        503,
+        "KEY_RING_UNAVAILABLE",
+        "Recipient hash keys are not configured on this deployment."
+      );
     }
 
     const preview = await previewAnnouncement(

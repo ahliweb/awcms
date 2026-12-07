@@ -1,0 +1,161 @@
+/**
+ * Who may hold the email recipient-hash ring (Issue #1663, ADR-0179 section 2 as
+ * amended by slice 2b). Source-text only.
+ *
+ * The ring is read in ONE file (`email-recipient-ring-env.ts`) that only a
+ * composition root imports, and a composition root installs the source the
+ * hashing code resolves from. Three properties hold that together, and each test
+ * below goes RED when the property is broken:
+ *
+ * 1. no other file in `src/` names the variable (a second reader would make every
+ *    job that reaches it look like a holder of the ring, or hide one that is);
+ * 2. only the listed composition roots import the env file;
+ * 3. every job script that can ENQUEUE mail installs the source and is granted the
+ *    ring, and `email:dispatch` (the job that SENDS) does neither: it compares
+ *    stored hashes by equality and stays key-free (ADR-0179 section 4.4).
+ *
+ * `jobs:env-allowlist:check` / `tests/jobs-env-scoped-reach.test.ts` prove the
+ * same from the import graph; this file proves the part the graph cannot: that a
+ * job which enqueues really installs a source (without one it fails closed, and
+ * only a log line says why).
+ */
+import { describe, expect, test } from "bun:test";
+import { Glob } from "bun";
+import { readFileSync } from "node:fs";
+
+import { stripEnvironmentDeclaration } from "../scripts/lib/module-environment";
+import { stripComments } from "../scripts/lib/source-text";
+import { listModules } from "../src/modules";
+
+const ENV_FILE = "src/modules/email/domain/email-recipient-ring-env.ts";
+const INSTALL = "installEmailRecipientRingFromEnv";
+
+/** The composition roots that may import the env file (outside tests). */
+const COMPOSITION_ROOTS: readonly string[] = [
+  "src/middleware.ts",
+  "scripts/crm-follow-up-dispatch.ts",
+  "scripts/domain-events-dispatch.ts",
+  "scripts/omnichannel-inbox-sla.ts",
+  // Operator tooling that validates or inspects the ring; neither is a job.
+  "scripts/security-readiness.ts",
+  "scripts/validate-env.ts"
+];
+
+/** Files whose import means "this script enqueues email". */
+const ENQUEUE_ENTRY_POINTS = [
+  "email/application/workflow-notification-port-adapter",
+  "email/application/auth-notification-port-adapter",
+  "email/application/announcement-directory",
+  "email/application/direct-address-notification"
+];
+
+const READ =
+  /["'`]EMAIL_RECIPIENT_HASH_KEYS["'`]|\.EMAIL_RECIPIENT_HASH_KEYS\b|\bEMAIL_RECIPIENT_HASH_KEYS\s*:/;
+
+const code = (file: string) => stripComments(readFileSync(file, "utf8"));
+
+function files(pattern: string): string[] {
+  return [...new Glob(pattern).scanSync(".")].sort();
+}
+
+describe("the ring is read in one file, imported by composition roots only", () => {
+  test("no file in src/ other than the env file names the variable (descriptor declarations aside)", () => {
+    const offenders = files("src/**/*.ts").filter((file) => {
+      if (file === ENV_FILE) return false;
+
+      const source = file.endsWith("/module.ts")
+        ? stripEnvironmentDeclaration(code(file))
+        : code(file);
+
+      // A READ of the variable, in the shapes the job env guard counts: the
+      // name as a string literal, `env.NAME`, or an object key. A sentence that
+      // merely names it (an error message) is not a read.
+      return READ.test(source);
+    });
+
+    expect(offenders).toEqual([]);
+  });
+
+  test("only the listed composition roots import the env file", () => {
+    const importers = [
+      ...files("src/**/*.ts"),
+      ...files("scripts/**/*.ts")
+    ].filter(
+      (file) => file !== ENV_FILE && /email-recipient-ring-env/.test(code(file))
+    );
+
+    expect([...importers].sort()).toEqual([...COMPOSITION_ROOTS].sort());
+  });
+});
+
+describe("the jobs that enqueue install the source and hold the ring; the job that sends does neither", () => {
+  const scripts = files("scripts/*.ts");
+
+  test("every script that imports an enqueue entry point installs the source", () => {
+    const enqueuing = scripts.filter((file) =>
+      ENQUEUE_ENTRY_POINTS.some((entry) => code(file).includes(entry))
+    );
+
+    expect(enqueuing.length).toBeGreaterThanOrEqual(2);
+
+    for (const file of enqueuing) {
+      expect(code(file).includes(`${INSTALL}(`), `${file} enqueues mail`).toBe(
+        true
+      );
+    }
+  });
+
+  test("the installing scripts are exactly the jobs the email descriptor grants the ring", () => {
+    const installing = scripts.filter((file) =>
+      code(file).includes(`${INSTALL}(`)
+    );
+    const packageScripts: Record<string, string> = JSON.parse(
+      readFileSync("package.json", "utf8")
+    ).scripts;
+    const targetsOf = (file: string) =>
+      Object.entries(packageScripts)
+        .filter(([, command]) => command.trim() === `bun ${file}`)
+        .map(([target]) => target);
+    const installingTargets = installing.flatMap(targetsOf).sort();
+    const email = listModules().find((module) => module.key === "email")!;
+    const granted = (email.environment?.jobScoped ?? [])
+      .filter((entry) => entry.name === "EMAIL_RECIPIENT_HASH_KEYS")
+      .flatMap((entry) => entry.jobs.map((job) => job.target))
+      .sort();
+
+    expect(installingTargets.length).toBeGreaterThanOrEqual(3);
+    expect(granted).toEqual(installingTargets);
+  });
+
+  test("email:dispatch (the job that SENDS) installs no source, imports no env file and is granted no ring", () => {
+    const source = code("scripts/email-dispatch.ts");
+
+    expect(source.includes(INSTALL)).toBe(false);
+    expect(/email-recipient-ring/.test(source)).toBe(false);
+
+    const email = listModules().find((module) => module.key === "email")!;
+    const granted = (email.environment?.jobScoped ?? []).flatMap((entry) =>
+      entry.name === "EMAIL_RECIPIENT_HASH_KEYS"
+        ? entry.jobs.map((job) => job.target)
+        : []
+    );
+
+    expect(granted).not.toContain("email:dispatch");
+  });
+
+  test("the dispatcher's suppression read imports nothing from the ring", () => {
+    const index = code("src/modules/email/application/suppression-index.ts");
+
+    expect(/email-recipient/.test(index)).toBe(false);
+    expect(
+      /from "\.\/suppression-index"/.test(
+        code("src/modules/email/application/email-dispatch.ts")
+      )
+    ).toBe(true);
+    expect(
+      /from "\.\/suppression-directory"/.test(
+        code("src/modules/email/application/email-dispatch.ts")
+      )
+    ).toBe(false);
+  });
+});

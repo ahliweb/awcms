@@ -31,6 +31,15 @@
  * matches on and a suppression that missed `Foo@x.com` while catching
  * `foo@x.com` would be no suppression at all.
  *
+ * The hash is KEYED (Issue #1663, ADR-0179): the row carries the active key's
+ * form, and the suppression check matches EVERY form of the address (each ring
+ * key and the pre-#1663 unkeyed value), so a suppression written before the
+ * ring existed, or under an older key, still holds back this mail. With no
+ * usable ring this throws {@link EmailRecipientRingUnavailableError}; it never
+ * falls back to an unkeyed hash. Callers that must not reveal anything to the
+ * requester (the public newsletter form, the auth ports) catch it, log it and
+ * answer as if nothing was queued.
+ *
  * `to_address` is stored normalized too, matching what `enqueueAnnouncement`
  * writes for every other message — this column is what the SMTP envelope uses,
  * and mail domains are case-insensitive.
@@ -41,10 +50,14 @@
  * `identity-access/domain/invitation-policy.ts`.
  */
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  buildEmailRecipientHashes,
+  matchesAnyRecipientForm,
+  requireEmailRecipientRing
+} from "../domain/email-recipient-hash";
 import { purposeForEmailCategory } from "../domain/email-sender";
 import { renderEmailTemplate } from "../domain/email-template-render";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
@@ -86,7 +99,11 @@ export async function enqueueDirectAddressEmail(
   }
 
   const normalized = normalizeIdentifierValue("email", toAddress);
-  const addressHash = hashIdentifierValue(normalized);
+  const hashes = buildEmailRecipientHashes(
+    tenantId,
+    normalized,
+    requireEmailRecipientRing()
+  );
 
   // Issue #1161: an invitation or security notice is `security` mail, which a
   // marketing opt-out or an unauthenticated provider report does not hold back.
@@ -95,7 +112,7 @@ export async function enqueueDirectAddressEmail(
     tenantId,
     purposeForEmailCategory(templateKey)
   );
-  if (suppressedHashes.has(addressHash)) {
+  if (matchesAnyRecipientForm(suppressedHashes, hashes)) {
     return { enqueued: false };
   }
 
@@ -116,7 +133,7 @@ export async function enqueueDirectAddressEmail(
        purpose)
     VALUES
       (${tenantId}, ${correlationId}, ${templateKey}, ${templateKey},
-       ${normalized}, ${addressHash}, ${maskIdentifierValue(normalized)},
+       ${normalized}, ${hashes.primary}, ${maskIdentifierValue(normalized)},
        ${rendered.subject}, ${variables}::jsonb, 'high',
        ${purposeForEmailCategory(templateKey)})
   `;

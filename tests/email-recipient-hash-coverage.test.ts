@@ -1,34 +1,30 @@
 /**
  * Coverage of the keyed recipient hash (Issue #1663, ADR-0179 section 5): the
  * `email` module may not compute an UNKEYED hash of an address for a table the
- * keyed hash covers.
+ * keyed hash covers. Since slice 2b ALL FOUR tables are covered (the outbox, the
+ * suppression list, provider events and the test-recipient allow-list), so no
+ * file is pending any more.
  *
- * `PENDING_UNKEYED_FILES` is the set of files that still hash a recipient
- * without a key because their table is in a later slice (the outbox, the
- * suppression list, provider events: ADR-0179 follow-up slice 2). It can only
- * SHRINK: a file outside it that imports the unkeyed function fails, and a file
- * inside it that no longer does fails too (delete the line, so the gate tightens
- * with the code instead of being quietly loose).
+ * `PENDING_UNKEYED_FILES` stays as the shrink-only list it was (empty now): a
+ * file outside it that names an unkeyed spelling fails, and a file inside it that
+ * no longer does fails too, so a future table slice can only ever tighten it.
  *
- * Three ways round the gate are closed here (audit finding F-1):
+ * Three ways round the gate are closed here (audit finding F-1 of #1775):
  *
  * - the unkeyed value has THREE spellings, not one: `hashIdentifierValue`, the
- *   wrapper's `legacyUnkeyedEmailRecipientHash`, and the `legacy` member of
- *   {@link EmailRecipientHashes}. Any of them, in any covered file, under any
+ *   wrapper's `legacy` member of {@link EmailRecipientHashes}, and the word
+ *   `legacy` itself used as a value. Any of them, in any covered file, under any
  *   import alias, is the unkeyed value (an alias still names the symbol in the
  *   import);
  * - a raw digest (`createHash`, `createHmac`, `CryptoHasher`, `sha256`, ...) is
  *   forbidden in EVERY email file, not just the keyed ones, so a new file cannot
  *   invent a fourth way. Only the wrapper, the pending list and the registered
  *   providers below may name one;
- * - the one place a keyed file may still use the alias
- *   (`email-test-send.ts`, for `awcms_email_messages.to_address_hash`, a table
- *   this slice does not key) is pinned to ONE call, and no SQL statement that
- *   names the allow-list table may carry that value.
+ * - no SQL statement that names the allow-list table may carry an unkeyed value.
  *
  * Source-text only, with comments stripped (a docblock that names the function
  * is prose, not a call). The behaviour is `tests/email-recipient-hash.test.ts`
- * and the integration test of the allow-list.
+ * and the integration tests of the four tables.
  */
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
@@ -38,28 +34,20 @@ import { stripComments } from "../scripts/lib/source-text";
 
 const WRAPPER = "src/modules/email/domain/email-recipient-hash.ts";
 
-/** Pending slice 2; shrink-only. */
-const PENDING_UNKEYED_FILES: readonly string[] = [
+/** Files still hashing without a key; shrink-only, and empty since slice 2b. */
+const PENDING_UNKEYED_FILES: readonly string[] = [];
+
+/** Files that hash a recipient KEYED and must stay that way (the gate must not pass vacuously over them). */
+const KEYED_FILES: readonly string[] = [
   "src/modules/email/application/announcement-directory.ts",
   "src/modules/email/application/direct-address-notification.ts",
-  "src/modules/email/application/email-webhook-intake.ts",
-  "src/modules/email/application/suppression-directory.ts"
-];
-
-/** Files that already hash a recipient KEYED and must stay that way. */
-const KEYED_FILES: readonly string[] = [
   "src/modules/email/application/email-test-recipients-directory.ts",
   "src/modules/email/application/email-test-send.ts",
+  "src/modules/email/application/email-webhook-intake.ts",
+  "src/modules/email/application/provider-event-directory.ts",
+  "src/modules/email/application/suppression-directory.ts",
   "src/pages/api/v1/email/test-recipients/index.ts"
 ];
-
-/**
- * The one keyed file that may call the alias: it hands the unkeyed value to
- * `awcms_email_messages.to_address_hash`, a column slice 2 keys (ADR-0179). It
- * never reaches the allow-list table (pinned below). Shrink-only, like the
- * pending list: delete it with slice 2.
- */
-const ALIAS_EXCEPTION_FILE = "src/modules/email/application/email-test-send.ts";
 
 /**
  * Files outside the wrapper that name a raw digest for a reason that is NOT a
@@ -71,12 +59,8 @@ const DIGEST_PROVIDERS: Readonly<Record<string, string>> = {
     "webhook callback-secret hash, link-host hash and the provider-event dedup key (which hashes an already-computed recipient hash); no recipient address"
 };
 
-/** The three spellings of the unkeyed value; see the header. `\blegacy\b` is strict on purpose: a false hit costs a rename, a miss costs the gate. */
-const UNKEYED =
-  /\bhashIdentifierValue\b|\blegacyUnkeyedEmailRecipientHash\b|\blegacy\b/;
-const ALIAS = /\blegacyUnkeyedEmailRecipientHash\b/;
-/** Everything the alias exception does NOT cover. */
-const UNKEYED_EXCEPT_ALIAS = /\bhashIdentifierValue\b|\blegacy\b/;
+/** The spellings of the unkeyed value; see the header. `\blegacy\b` is strict on purpose: a false hit costs a rename, a miss costs the gate. */
+const UNKEYED = /\bhashIdentifierValue\b|\blegacy\b/;
 const DIGEST =
   /createHash|createHmac|CryptoHasher|subtle\.digest|\.digest\(|["'`]sha-?(?:256|512)["'`]/i;
 
@@ -104,10 +88,7 @@ const code = (file: string) => stripComments(readFileSync(file, "utf8"));
 describe("the unkeyed recipient hash is not used for a keyed table", () => {
   test("the covered files exist and do not call the unkeyed function", () => {
     for (const file of KEYED_FILES) {
-      const pattern =
-        file === ALIAS_EXCEPTION_FILE ? UNKEYED_EXCEPT_ALIAS : UNKEYED;
-
-      expect(pattern.test(code(file)), `${file} hashes without a key`).toBe(
+      expect(UNKEYED.test(code(file)), `${file} hashes without a key`).toBe(
         false
       );
     }
@@ -117,7 +98,6 @@ describe("the unkeyed recipient hash is not used for a keyed table", () => {
     const offenders = emailSources().filter(
       (file) =>
         file !== WRAPPER &&
-        file !== ALIAS_EXCEPTION_FILE &&
         !PENDING_UNKEYED_FILES.includes(file) &&
         UNKEYED.test(code(file))
     );
@@ -131,17 +111,6 @@ describe("the unkeyed recipient hash is not used for a keyed table", () => {
     );
 
     expect(stale).toEqual([]);
-  });
-
-  test("the alias exception is exactly one call, assigned to the messages column's value", () => {
-    const source = code(ALIAS_EXCEPTION_FILE);
-    const mentions = source.match(new RegExp(ALIAS.source, "g")) ?? [];
-
-    // The import and the single call.
-    expect(mentions.length).toBe(2);
-    expect(
-      /const hash = legacyUnkeyedEmailRecipientHash\(normalized\);/.test(source)
-    ).toBe(true);
   });
 
   test("no statement that names the allow-list table carries an unkeyed value", () => {
@@ -162,9 +131,7 @@ describe("the unkeyed recipient hash is not used for a keyed table", () => {
         );
 
         expect(
-          /\bhash\b|\blegacy\b|hashIdentifierValue|legacyUnkeyedEmailRecipientHash/.test(
-            statement
-          ),
+          /\bhash\b|\blegacy\b|hashIdentifierValue/.test(statement),
           `${file}: an allow-list statement carries an unkeyed value`
         ).toBe(false);
       }
@@ -217,7 +184,7 @@ describe("the allow-list writers take the per-tenant lock first", () => {
     return source.slice(start, next === -1 ? undefined : next);
   };
 
-  test.each(["upgradeLegacyTestRecipientHash", "removeEmailTestRecipient"])(
+  test.each(["upgradeTestRecipientHash", "removeEmailTestRecipient"])(
     "%s locks before its first statement on the table",
     (name) => {
       const fn = body(code(DIRECTORY), name);

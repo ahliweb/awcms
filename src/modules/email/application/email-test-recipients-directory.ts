@@ -8,8 +8,10 @@
  * The hash is KEYED (Issue #1663, ADR-0179): `keyId:hex` under
  * `EMAIL_RECIPIENT_HASH_KEYS`, the caller hands in the hashes it computed
  * ({@link EmailRecipientHashes}). A row written before #1663 holds the unkeyed
- * value; it still matches, and is rewritten under the active key when it is
- * touched ({@link upgradeLegacyTestRecipientHash}). The request role holds no
+ * value, and a row written under an older ring key holds that key's; both still
+ * match, and are rewritten under the active key when they are touched
+ * ({@link upgradeTestRecipientHash}), so an old key can be retired as soon as
+ * its rows are touched (audit F-5 of #1775). The request role holds no
  * UPDATE on the table (sql/490), so the upgrade is a DELETE and an INSERT of the
  * same row (same id, masked form, author and creation time) in one transaction.
  */
@@ -19,7 +21,6 @@ import {
 } from "../../profile-identity/domain/identifier";
 import {
   emailRecipientHashesFor,
-  isLegacyEmailRecipientHash,
   type EmailRecipientHashes
 } from "../domain/email-recipient-hash";
 import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../domain/email-test-recipients";
@@ -87,29 +88,32 @@ export async function lockEmailTestRecipients(
 }
 
 /**
- * Rewrites a row that still carries the unkeyed hash under the ACTIVE key,
- * keeping its id, masked form, author and creation time. Takes the per-tenant
+ * Rewrites a row that is NOT on the active key (it carries the unkeyed hash or
+ * an older ring key's) under the ACTIVE key, keeping its id, masked form, author
+ * and creation time. Takes the per-tenant
  * allow-list lock first ({@link lockEmailTestRecipients}), so a remove cannot
  * interleave with the DELETE and INSERT. Safe to race: the DELETE names the
- * exact legacy value, so a second caller deletes nothing and inserts nothing;
+ * exact stored value, so a second caller deletes nothing and inserts nothing;
  * and the INSERT is `ON CONFLICT DO NOTHING`, so a keyed row that already exists
  * is never duplicated. Returns whether this call rewrote.
  */
-export async function upgradeLegacyTestRecipientHash(
+export async function upgradeTestRecipientHash(
   tx: Bun.SQL,
   tenantId: string,
   rowId: string,
-  legacyHash: string,
+  storedHash: string,
   hashes: EmailRecipientHashes
 ): Promise<boolean> {
-  if (!isLegacyEmailRecipientHash(legacyHash)) return false;
+  // Already on the active key: nothing to rewrite. Anything else that matched a
+  // candidate is rewritten, whichever old form it is.
+  if (storedHash === hashes.primary) return false;
 
   await lockEmailTestRecipients(tx, tenantId);
 
   const removed = (await tx`
     DELETE FROM awcms_email_test_recipients
     WHERE tenant_id = ${tenantId} AND id = ${rowId}
-      AND recipient_hash = ${legacyHash}
+      AND recipient_hash = ${storedHash}
     RETURNING id, recipient_masked, created_by, created_at
   `) as Row[];
   const old = removed[0];
@@ -166,7 +170,7 @@ export async function createEmailTestRecipient(
 
   if (listed) {
     // Touched with the raw address in hand: this is where a legacy row is upgraded.
-    await upgradeLegacyTestRecipientHash(
+    await upgradeTestRecipientHash(
       tx,
       tenantId,
       listed.id,

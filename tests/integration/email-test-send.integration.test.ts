@@ -468,6 +468,13 @@ suite("email test send (Issue #1521)", () => {
       to_address: env.owner.login
     });
     expect(rows[0]!.id).toBe(res.body.data!.messageId);
+    // The queue row carries the KEYED hash of the address (ADR-0179 slice 2b),
+    // never the plain SHA-256 an earlier version wrote.
+    expect(rows[0]!.to_address_hash).toBe(
+      emailRecipientHashesFor(env.tenantId, env.owner.login.toLowerCase())!
+        .primary
+    );
+    expect(String(rows[0]!.to_address_hash)).toMatch(/^k1:[0-9a-f]{64}$/);
 
     // The raw recipient is in the queue row (the dispatcher needs it) and
     // nowhere else: not the response, not the audit row, not the idempotency
@@ -578,7 +585,7 @@ suite("email test send (Issue #1521)", () => {
     ]);
   });
 
-  test("with no usable recipient-hash ring the allow-list admits nothing, in the SAME refusal, while the caller's own login still sends (Issue #1663)", async () => {
+  test("with no usable recipient-hash ring nobody is admitted, in the SAME refusal, the caller's own login included (the queue row needs the keyed hash; Issue #1663)", async () => {
     if (!handlerReady) return;
 
     const sender = await readySender(env.tenantId);
@@ -608,8 +615,41 @@ suite("email test send (Issue #1521)", () => {
     expect(listed.status).toBe(422);
     expect(listed.body.error?.code).toBe("RECIPIENT_NOT_ALLOWED");
     expect(JSON.stringify(listed.body)).toBe(JSON.stringify(stranger.body));
-    expect(own.status).toBe(202);
-    expect(own.body.data!.recipientSource).toBe("own_login");
+    expect(JSON.stringify(own.body)).toBe(JSON.stringify(stranger.body));
+    expect(own.status).toBe(422);
+    expect(await testMessages(env.tenantId)).toHaveLength(0);
+  });
+
+  test("a suppression written before the ring (unkeyed) or under an older key still holds a test send back: the message is recorded `suppressed`, never queued", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+    const address = env.owner.login.toLowerCase();
+
+    // The pre-#1663 unkeyed suppression for the caller's own address.
+    await admin()`
+      INSERT INTO awcms_email_suppression_list
+        (tenant_id, recipient_hash, recipient_masked, reason)
+      VALUES (${env.tenantId}, ${hashIdentifierValue(address)},
+              ${maskIdentifierValue(address, "email")}, 'manual')
+    `;
+
+    const res = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: env.owner.login
+    });
+
+    expect(res.status).toBe(202);
+
+    const rows = await testMessages(env.tenantId);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: "suppressed",
+      last_error: "Recipient is on the suppression list."
+    });
   });
 
   test("the allowlist is tenant-scoped: another tenant's entry never admits this tenant's caller", async () => {

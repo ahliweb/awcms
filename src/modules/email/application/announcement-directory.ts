@@ -11,10 +11,14 @@
 import { log } from "../../../lib/logging/logger";
 import { activeRoleGrants } from "../../identity-access/application/grant-source";
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  buildEmailRecipientHashes,
+  matchesAnyRecipientForm,
+  requireEmailRecipientRing
+} from "../domain/email-recipient-hash";
 import { buildSyntheticSampleVariables } from "../domain/email-template-preview";
 import { renderEmailTemplate } from "../domain/email-template-render";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
@@ -165,6 +169,11 @@ export async function resolveBoundedAnnouncementTargets(
     return { recipients: [], truncated };
   }
 
+  // Every form of each address is matched (every ring key and the pre-#1663
+  // unkeyed value), so a suppression written before the ring existed still
+  // holds. No usable ring throws: nothing is filtered by a hash that cannot be
+  // computed, and nothing unkeyed is ever written (ADR-0179 section 4.5).
+  const ring = requireEmailRecipientRing();
   const suppressedHashes = await fetchSuppressedRecipientHashes(
     tx,
     tenantId,
@@ -177,7 +186,10 @@ export async function resolveBoundedAnnouncementTargets(
         "email",
         row.login_identifier
       );
-      return !suppressedHashes.has(hashIdentifierValue(normalized));
+      return !matchesAnyRecipientForm(
+        suppressedHashes,
+        buildEmailRecipientHashes(tenantId, normalized, ring)
+      );
     })
     .map((row) => ({
       tenantUserId: row.tenant_user_id,
@@ -318,6 +330,8 @@ export async function enqueueAnnouncement(
   // materialized first and the database is touched only by the batched
   // INSERTs below. No provider call happens here at all — enqueue only
   // (ADR-0006); the dispatcher sends later, outside any transaction.
+  // Only needed (and only required) when there is someone to hash.
+  const ring = recipients.length > 0 ? requireEmailRecipientRing() : null;
   const rows = recipients.map((recipient) => {
     const normalized = normalizeIdentifierValue(
       "email",
@@ -336,7 +350,8 @@ export async function enqueueAnnouncement(
 
     return {
       toAddress: normalized,
-      toAddressHash: hashIdentifierValue(normalized),
+      toAddressHash: buildEmailRecipientHashes(tenantId, normalized, ring!)
+        .primary,
       toAddressMasked: maskIdentifierValue(normalized),
       subject: rendered.subject,
       variables: JSON.stringify(recipientVariables)
@@ -356,7 +371,7 @@ export async function enqueueAnnouncement(
   // workflow port. Anything else (a tenant sender, a business scope, a policy
   // snapshot, security mail) is an `awcms_app` request path and uses the
   // routed statement that also writes the snapshot and the purpose.
-  const legacy =
+  const preRoutingInsert =
     sender.senderAccountId === null &&
     sender.businessScope === null &&
     sender.policyVersion === null &&
@@ -365,7 +380,7 @@ export async function enqueueAnnouncement(
   for (let offset = 0; offset < rows.length; offset += INSERT_BATCH_SIZE) {
     const chunk = rows.slice(offset, offset + INSERT_BATCH_SIZE);
 
-    if (!legacy) {
+    if (!preRoutingInsert) {
       await tx`
         INSERT INTO awcms_email_messages
           (tenant_id, correlation_id, category, template_key, to_address,
