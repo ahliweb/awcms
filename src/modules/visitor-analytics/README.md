@@ -83,6 +83,17 @@ column that could disagree with it.
   (`domain/session-retention-windows.ts`), so a misconfiguration is the stated
   behaviour rather than a failing job. `awcms_app` (on-demand purge endpoint,
   subject erasure) is not bound by the worker guard.
+- **Events and raw detail follow the anonymise window (Issue #1767).**
+  `awcms_visit_events` carries `ip_hash`, `user_agent_hash`, `identity_id`, geo and
+  the link to its session, so `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS` and
+  `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` may not exceed the EFFECTIVE
+  anonymise window (90 by default, or the operator's longer
+  `SESSION_ANONYMIZE_AFTER_DAYS`, itself capped by the delete window). A larger
+  value is **refused by `config:validate`** with a message naming the bound, and
+  the purge clamps it again (`resolveEventRetentionWindows`), so an absurd number
+  never reaches `make_interval`. `ROLLUP_RETENTION_DAYS` is aggregate data and is
+  not bounded by this. Existing deployments with a value above the bound must
+  lower it; there is no migration.
 - **Legal hold.** A hold on either `visitor_analytics.visitor_sessions` or
   `visitor_analytics.visit_events`, or a tenant-wide hold, skips the whole purge.
 - **Clock.** The session stages compare with the database clock, not the

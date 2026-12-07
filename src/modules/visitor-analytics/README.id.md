@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:52b7ed985f5d1b94a199012489ea62b0b1b38083106ab09eddb67f640049ff6a -->
+<!-- i18n-source-hash: sha256:d62d0bef8196b1b58ece2dc2a0f9274e93e7acb446b0774839aba616a3674eb8 -->
 
 # visitor_analytics
 
@@ -88,6 +88,17 @@ penanda yang bisa berselisih dengannya.
   sama (`domain/session-retention-windows.ts`), sehingga salah konfigurasi menjadi
   perilaku yang dinyatakan, bukan job yang gagal. `awcms_app` (endpoint purge
   on-demand, penghapusan subjek) tidak terikat guard worker.
+- **Event dan detail mentah mengikuti jendela anonimisasi (Issue #1767).**
+  `awcms_visit_events` membawa `ip_hash`, `user_agent_hash`, `identity_id`, geo
+  dan tautan ke sesinya, sehingga `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS` dan
+  `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` tidak boleh melebihi jendela
+  anonimisasi EFEKTIF (bawaan 90, atau `SESSION_ANONYMIZE_AFTER_DAYS` yang
+  diperpanjang operator, yang sendiri dibatasi jendela hapus). Nilai yang lebih
+  besar **ditolak `config:validate`** dengan pesan yang menyebut batasnya, dan
+  purge membatasinya lagi (`resolveEventRetentionWindows`), sehingga angka absurd
+  tak pernah sampai ke `make_interval`. `ROLLUP_RETENTION_DAYS` adalah data
+  agregat dan tidak dibatasi di sini. Deployment yang nilainya di atas batas
+  wajib menurunkannya; tidak ada migrasi.
 - **Legal hold.** Hold pada `visitor_analytics.visitor_sessions` atau
   `visitor_analytics.visit_events`, atau hold se-tenant, melewatkan seluruh purge.
 - **Jam.** Tahap sesi membandingkan dengan jam basis data, bukan `now` aplikasi.
