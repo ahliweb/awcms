@@ -620,6 +620,9 @@ export async function addIdentifier(
   // also have hidden a collision on the primary key or the tenant/id key (audit
   // LOW-1 of PR #1787), which is a bug, not a duplicate, and must surface.
   let rows: IdentifierRow[] = [];
+  // A named handle, so `db:transaction-swallow:check` sees the savepoint that
+  // the catch below relies on (it reads `handle.savepoint(`, not a cast).
+  const trx = tx as Bun.TransactionSQL;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (
@@ -637,7 +640,7 @@ export async function addIdentifier(
     }
 
     try {
-      rows = await (tx as Bun.TransactionSQL).savepoint(
+      rows = await trx.savepoint(
         async (sp) =>
           (await sp`
             INSERT INTO awcms_procurement_supplier_identifiers
