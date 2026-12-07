@@ -412,7 +412,14 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // transaction holding the aggregate rows it had advanced. `minItems: 1`
       // in the same schema documents a refusal that already existed.
       "/api/v1/sync/push":
-        "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap"
+        "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap",
+      // ADR-0182 release N (#1704) documents a 503
+      // IDENTIFIER_PROTECTION_UNCONFIGURED for a national_id/tax_id sent to a
+      // deployment without the profile_identity key rings, an operation
+      // description, and the 1..512-byte bound on `value` the handler already
+      // enforced as a 400. Every existing field and response is preserved.
+      "/api/v1/profiles/{id}/identifiers":
+        "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
     };
 
     // Per-operation contract: every pre-migration path is byte-identical now,
