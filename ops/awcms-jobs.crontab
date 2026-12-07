@@ -102,6 +102,15 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # snapshot for every delegated (existing-adopter) descriptor.
 30 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-archive-purge.lock $AWCMS_RUN_JOB data-lifecycle:archive-purge >> $AWCMS_JOB_LOG/data-lifecycle-archive-purge.log 2>&1
 
+# data_lifecycle — Anonymises, 90 days after a soft delete, the names of a
+# profile and the five value columns of an identifier that no account owns
+# (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the
+# owner's decision of 7 December 2026: the permissioned, audited soft delete
+# is the human act and there is no checker. A profile an account refers to is
+# never touched (the account's approved erasure of ADR-0184 covers it), and a
+# legal hold reaching the profile_identity class pauses the whole run.
+50 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1
+
 # data_lifecycle — Opens a pending_approval erasure request (origin
 # retention_sweep, scope account_class) for each account inactive for more
 # than 90 days, the 'Identitas & akun' class of epic #1397 (Issue #1834).

@@ -153,6 +153,21 @@ export const dataLifecycleModule = defineModule({
       environmentNotes:
         "Database-only operation, no external network dependency. The work happens inside awcms_propose_retention_anonymizations (sql/881), a narrow SECURITY DEFINER function: awcms_worker holds EXECUTE on it, no UPDATE on awcms_tenant_users, awcms_identities or awcms_profiles and no INSERT on awcms_subject_requests, so the job cannot anonymise, reactivate or edit anybody and cannot read the deactivation clock; it can only open pending requests for accounts that are due. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run data-lifecycle:retained-profile-anonymization:run",
+      schedule: {
+        mode: "cron",
+        expression: "50 3 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, after the account-proposal pass. Run with --dry-run first to see how many rows are due per tenant.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_anonymize_retained_profiles (sql/940), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_profile_anonymizer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (rows soft-deleted for 90 days only, the erasure sentinel as the only value it can write, no UPDATE on deleted_at). Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+      safeInOfflineLan: true
     }
   ],
   /**

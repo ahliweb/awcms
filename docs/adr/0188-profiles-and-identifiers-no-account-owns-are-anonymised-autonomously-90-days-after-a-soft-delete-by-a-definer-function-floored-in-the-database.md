@@ -1,0 +1,48 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md)
+
+# ADR-0188 — Profiles and identifiers no account owns are anonymised AUTONOMOUSLY, 90 days after a soft delete, by a definer function floored in the database
+
+- **Status:** Accepted (2026-12-08)
+- **Date:** 2026-12-08
+- **Decision maker:** the owner. Policy: class "Identitas & akun" (Issue #1397, 2026-12-06): kept while the record is live, anonymised 90 days after a soft delete. How this sub-issue is built: decided by the owner on 2026-12-07 ±16:00 WIB through a choice dialogue, option "Sub-isu: anonimisasi otonom", recorded in the body of Issue #1843.
+- **Builds on:** [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md) (§Owner decisions 2 left profiles and identifiers with no account to a sub-issue; the clock, the "due" function and the role pattern are reused), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) and [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md) (the columns and the sentinel an erasure writes), [ADR-0182](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.md) (five value columns on the identifier table).
+- **Does not amend** ADR-0184: the account class still PROPOSES and a human checker decides. This ADR records the one class the owner chose to run without a checker, and why the difference is safe.
+- **Related:** Issue [#1843](https://github.com/ahliweb/awcms/issues/1843), epic [#1397](https://github.com/ahliweb/awcms/issues/1397).
+
+## Context
+
+A profile that is soft-deleted (`awcms_profiles.deleted_at`: a customer, supplier or other party) and an identifier soft-deleted on its own (`awcms_profile_identifiers.deleted_at`) are not an account. The ADR-0094 request ledger is keyed on a tenant user, so the account sweep of ADR-0184 cannot reach them. The owner decided: the soft delete (permissioned, audited, restorable) is the human act; after 90 days the anonymisation runs on its own, with no checker.
+
+That is a deliberate difference from the account class, so the build has to make the difference small. Three facts:
+
+1. **The record is already gone from every reader.** A soft-deleted profile is hidden by every query that filters `deleted_at IS NULL`; what remains is the names and identifier values, which this change overwrites. Nobody is erased: no login, session, grant or membership is touched.
+2. **`softDeleteParty` does not cascade.** A deleted party's identifiers stay live (`deleted_at IS NULL`). Identifiers therefore have to follow a due profile, or the identifier values would survive the profile.
+3. **A grant says which columns, not which values.** An autonomous writer must be bounded by the database, not by a function body someone can later edit.
+
+## Decision
+
+1. **"Due" is one SQL function** (`awcms_retained_profile_eligible`, `sql/940`), read by the job, its dry run and the anonymiser, so the three cannot disagree. A **profile** is due when `deleted_at` is at least 90 days old on the DATABASE clock, no `awcms_identities` row refers to it, and its names are not already erased. An **identifier** is due when it was soft-deleted itself at least 90 days ago, or its profile is due by the rule above, and its five value columns are not already erased. An identifier soft-deleted on its own is anonymised even on an account's profile (the owner's policy for the identifier); a profile an account refers to is never touched by this job, because the account's approved erasure of ADR-0184 covers it.
+2. **Rows are matched through the row's own id, never through an actor stamp.** `created_by`, `updated_by`, `deleted_by` and `restored_by` say who touched a row, not whose it is; erasing the member of staff who deleted a supplier must not touch the supplier (the HIGH-1 lesson of #1842, which is why the executor writes `kind: "subject"` columns only). The anonymiser selects by `awcms_profiles.id` and `awcms_profile_identifiers.id`.
+3. **What is written is exactly what the ADR-0094 executor writes.** Profile: `display_name` and `legal_name` become `[erased]`. Identifier: `normalized_value`, `masked_value` and `value_encrypted` become `[erased]`; `value_hash` and `value_hash_keyed` become `[erased]:<uuid>` (each under a partial unique index, ADR-0108). All five columns of ADR-0182 are overwritten together, in one statement, so there is no state with the plaintext gone and the ciphertext beside it. `risk_level` and `verification_status` stay (CHECK-constrained enums that identify nobody once the name is gone). `awcms_profile_entity_links` is not touched: the row is an association with no name or value.
+4. **A legal hold pauses all of it.** Any active hold with no descriptor key, or on a `profile_identity.*` descriptor, makes the due list empty for the tenant (fail closed, per descriptor and not per person, as ADR-0184 Decision 3).
+5. **Privilege: the floor is in the database.** The functions are SECURITY DEFINER, owned by the NOLOGIN, memberless role `awcms_profile_anonymizer`. Its UPDATE is column-scoped to the overwritten columns plus `updated_at`, and does not include `deleted_at`, the clock the floor rests on (the retention floor must not depend on a column the restricted role can write). RESTRICTIVE policies bound it: SELECT/UPDATE only on rows soft-deleted 90 days or more (an identifier also through its profile), and UPDATE WITH CHECK only the sentinel values and `updated_at = now()`. `awcms_worker` gets EXECUTE on the two functions and NO table privilege; `awcms_app` gets neither function. Both functions refuse a tenant other than the transaction's, each with its own guard (an empty target scan would otherwise never evaluate the other function's guard and a wrong tenant id would read as "nothing to do").
+6. **Bounded, without starvation.** Each pass reads at most `p_limit` (clamped to 1000) rows of each kind, oldest first, and filters in SQL only rows that will be processed (an erased row is no longer due), so a backlog above the limit drains over passes. The job loops passes per tenant to a ceiling and reports `partial` if it hits it; a failure in one tenant never stops the others.
+7. **Audit.** One audit row per tenant per pass with the COUNTS of profiles and identifiers overwritten, never a name, address or identifier.
+8. **`security:readiness`** pins both functions exactly (body, owner, executors, `search_path`), the four RESTRICTIVE policies to their exact canonical expressions, and the owner role's privileges to the reviewed column list, and probes the whole behaviour in a rolled-back transaction: 89 versus 91 days, an account's profile, a legal hold and the floor as the owner role, each with a positive control.
+
+## Alternatives considered
+
+- **Propose and let a checker decide, as the account class does.** Rejected by the owner for this class: there is no request in the ledger for a party, and the soft delete is already the human decision. Everything reused from ADR-0184 stays reusable if the owner ever reverses this.
+- **A row-level trigger or a purge by `awcms_worker` directly.** A direct UPDATE grant on the profile tables to the worker would let a compromised worker rewrite every name, whatever the policy; the definer function plus a floored owner role keeps the worker's reach at "call two functions".
+- **Matching through the ADR-0094 subject descriptors.** Those are keyed on a person (a tenant user, an identity or a profile of an account); this class has no person to resolve.
+
+## Consequences
+
+- A soft-deleted party or identifier that was never restored loses its names and values 90 days later, with no human step. A restore inside the 90 days clears `deleted_at`, and the row is no longer due.
+- Rows soft-deleted before the release are anonymised on the first pass after it if they are already past 90 days (their `deleted_at` is an existing, human-set fact, unlike the account clock of ADR-0184 which had to start at the migration). The owner has been told this in Issue #1843; the dry run (`--dry-run`) shows the count first.
+- The behaviour is covered by `tests/integration/retained-profile-anonymization.integration.test.ts` and the readiness probe, and the floors are exercised AS the owner role.
+
+## Open decisions
+
+1. **The release-day backlog (recommendation: run `--dry-run` per tenant before the first scheduled pass).** The clock is `deleted_at`, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before this release is due on the first pass and is overwritten at once and irreversibly. ADR-0184 started the account clock at the migration because that clock did not exist; this one does. The owner's policy ("90 days after a soft delete") reads as intended to apply to them, so this build does not hide them; the open question is whether the owner wants the existing backlog reviewed (the dry run lists the counts per tenant) before the cron line in `ops/awcms-jobs.crontab` is enabled on a production host.
+2. Recommendation recorded and implemented: the 90-day rule applies to an identifier soft-deleted on its own even when its profile belongs to an account, as the policy text reads.

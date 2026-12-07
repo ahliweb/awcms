@@ -3554,6 +3554,131 @@ export const RETENTION_PROPOSER_COLUMN_GRANTS: Readonly<
   awcms_user_groups: { SELECT: ["deleted_at", "id", "tenant_id"], INSERT: [] }
 };
 
+/** sql/940 (Issue #1843): the owner of the two functions that anonymise a profile or an identifier no account owns. */
+export const PROFILE_ANONYMIZER_ROLE = "awcms_profile_anonymizer";
+
+/**
+ * sql/940: "who is due" (read only, STABLE, a set) and the anonymiser (two
+ * counts, VOLATILE). The anonymiser is executable by the worker alone; the due
+ * list by the worker (the job and its dry run). Owned by the NOLOGIN role.
+ */
+export const RETAINED_PROFILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
+  {
+    signature: "awcms_retained_profile_eligible(uuid,integer)",
+    owner: PROFILE_ANONYMIZER_ROLE,
+    executors: [WORKER_ROLE],
+    returns: "set",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) THEN RETURN; END IF; RETURN QUERY ( SELECT 'profile'::text, p.id, p.deleted_at FROM awcms_profiles p WHERE p.tenant_id = p_tenant_id AND p.deleted_at IS NOT NULL AND p.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities i WHERE i.tenant_id = p_tenant_id AND i.profile_id = p.id ) AND ( p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]' ) ORDER BY p.deleted_at, p.id LIMIT p_limit ) UNION ALL ( SELECT 'identifier'::text, d.id, d.due_since FROM ( SELECT i.id, -- No join to awcms_profiles: the owner role sees only profiles past -- the floor, so a join would drop an identifier deleted on its own -- whose profile is live. NULLs are ignored by LEAST. LEAST( i.deleted_at, (SELECT pr.deleted_at FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id) ) AS due_since FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND ( (i.deleted_at IS NOT NULL AND i.deleted_at <= now() - interval '90 days') OR EXISTS ( SELECT 1 FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id AND pr.deleted_at IS NOT NULL AND pr.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities a WHERE a.tenant_id = p_tenant_id AND a.profile_id = pr.id ) ) ) AND ( i.normalized_value IS DISTINCT FROM '[erased]' OR i.masked_value IS DISTINCT FROM '[erased]' OR i.value_encrypted IS DISTINCT FROM '[erased]' OR i.value_hash NOT LIKE '[erased]:%' OR i.value_hash_keyed IS NULL OR i.value_hash_keyed NOT LIKE '[erased]:%' ) ) d ORDER BY d.due_since, d.id LIMIT p_limit ); END;"
+  },
+  {
+    signature: "awcms_anonymize_retained_profiles(uuid,integer)",
+    owner: PROFILE_ANONYMIZER_ROLE,
+    executors: [WORKER_ROLE],
+    volatility: "v",
+    returns: "set",
+    body: "DECLARE v_profiles integer; v_identifiers integer; v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant, checked HERE and not left to the eligible -- function: when the target scan is empty (RLS hides the other tenant's rows) -- the planner never evaluates that function, and a wrong tenant id would read -- as a silent \"nothing to do\" instead of an error. IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are anonymised only for the transaction tenant' USING ERRCODE = '42501'; END IF; WITH due AS ( SELECT e.row_id FROM awcms_retained_profile_eligible(p_tenant_id, p_limit) e WHERE e.kind = 'profile' ), done AS ( UPDATE awcms_profiles p SET display_name = '[erased]', legal_name = '[erased]', updated_at = now() FROM due WHERE p.id = due.row_id AND p.tenant_id = p_tenant_id RETURNING 1 ) SELECT count(*)::integer INTO v_profiles FROM done; WITH due AS ( SELECT e.row_id FROM awcms_retained_profile_eligible(p_tenant_id, p_limit) e WHERE e.kind = 'identifier' ), done AS ( UPDATE awcms_profile_identifiers i SET normalized_value = '[erased]', value_hash = '[erased]:' || gen_random_uuid()::text, masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:' || gen_random_uuid()::text, updated_at = now() FROM due WHERE i.id = due.row_id AND i.tenant_id = p_tenant_id RETURNING 1 ) SELECT count(*)::integer INTO v_identifiers FROM done; RETURN QUERY SELECT v_profiles, v_identifiers; END;"
+  }
+];
+
+/**
+ * sql/940: the four RESTRICTIVE floors that bound the owner role in the
+ * database, each pinned to its EXACT canonical expression. The SELECT and UPDATE
+ * USING floors rest on `deleted_at`, which the role cannot write; the UPDATE
+ * WITH CHECK pins the only VALUES it may write (the erasure sentinel and
+ * `updated_at = now()`).
+ */
+export const RETAINED_PROFILE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_profiles",
+    policy: "awcms_profiles_anonymizer_floor_select",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "r",
+    expression:
+      "((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval)))"
+  },
+  {
+    table: "awcms_profiles",
+    policy: "awcms_profiles_anonymizer_floor_update",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval)))",
+    withCheck:
+      "((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval)) AND (display_name = '[erased]'::text) AND (legal_name = '[erased]'::text) AND (updated_at = now()))"
+  },
+  {
+    table: "awcms_profile_identifiers",
+    policy: "awcms_profile_identifiers_anonymizer_floor_select",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "r",
+    expression:
+      "(((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval))))))"
+  },
+  {
+    table: "awcms_profile_identifiers",
+    policy: "awcms_profile_identifiers_anonymizer_floor_update",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "(((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval))))))",
+    withCheck:
+      "((((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval)))))) AND (normalized_value = '[erased]'::text) AND (value_hash ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (masked_value = '[erased]'::text) AND (value_encrypted = '[erased]'::text) AND (value_hash_keyed ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (updated_at = now()))"
+  }
+];
+
+/**
+ * sql/940: every privilege the owner role holds, EXACTLY. All column-scoped, no
+ * table-level grant, and UPDATE only on the columns an erasure overwrites plus
+ * `updated_at`: never `deleted_at` (the clock the floors rest on), never a
+ * status, never DELETE. A function body that is ever edited to reach further
+ * still cannot, because the role cannot.
+ */
+export const PROFILE_ANONYMIZER_COLUMN_GRANTS: Readonly<
+  Record<string, Readonly<Record<"SELECT" | "UPDATE", readonly string[]>>>
+> = {
+  awcms_data_lifecycle_legal_holds: {
+    SELECT: ["descriptor_key", "status", "tenant_id"],
+    UPDATE: []
+  },
+  awcms_identities: {
+    SELECT: ["profile_id", "tenant_id"],
+    UPDATE: []
+  },
+  awcms_profile_identifiers: {
+    SELECT: [
+      "deleted_at",
+      "id",
+      "masked_value",
+      "normalized_value",
+      "profile_id",
+      "tenant_id",
+      "updated_at",
+      "value_encrypted",
+      "value_hash",
+      "value_hash_keyed"
+    ],
+    UPDATE: [
+      "masked_value",
+      "normalized_value",
+      "updated_at",
+      "value_encrypted",
+      "value_hash",
+      "value_hash_keyed"
+    ]
+  },
+  awcms_profiles: {
+    SELECT: [
+      "deleted_at",
+      "display_name",
+      "id",
+      "legal_name",
+      "tenant_id",
+      "updated_at"
+    ],
+    UPDATE: ["display_name", "legal_name", "updated_at"]
+  }
+};
+
 /**
  * sql/610: the BEFORE UPDATE guard that bounds the VALUES `awcms_worker` may
  * write to `awcms_visitor_sessions` (the raw address and login snapshot only
@@ -5333,6 +5458,423 @@ export async function checkRetentionProposerPrivileges(
   }
 
   return findings;
+}
+
+/**
+ * sql/940: the owner role of the anonymising functions holds EXACTLY the
+ * reviewed column privileges (`PROFILE_ANONYMIZER_COLUMN_GRANTS`), no
+ * table-level privilege, no `UPDATE` on `deleted_at`, and owns exactly the two
+ * reviewed functions, so a function added to it later (which would run with
+ * those reads and writes) is a finding. Returns the findings.
+ */
+export async function checkProfileAnonymizerPrivileges(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+  const held = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tableLevel = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+
+  if (tableLevel.length > 0) {
+    findings.push(
+      `${PROFILE_ANONYMIZER_ROLE} holds table-level privileges (${tableLevel.map((row) => `${row.privilege_type} on ${row.table_name}`).join(", ")}); every privilege must be column-scoped`
+    );
+  }
+
+  const expected = new Set<string>();
+
+  for (const [table, grants] of Object.entries(
+    PROFILE_ANONYMIZER_COLUMN_GRANTS
+  )) {
+    for (const [privilege, columns] of Object.entries(grants)) {
+      for (const column of columns) {
+        expected.add(`${privilege} ${table}.${column}`);
+      }
+    }
+  }
+
+  const actual = new Set(
+    held.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${PROFILE_ANONYMIZER_ROLE} holds ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(
+        `${PROFILE_ANONYMIZER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  const owned = (await db`
+    SELECT p.oid::regprocedure::text AS signature
+    FROM pg_proc p
+    WHERE p.proowner = to_regrole(${PROFILE_ANONYMIZER_ROLE})::oid
+    ORDER BY 1
+  `) as { signature: string }[];
+  const reviewed = new Set(
+    RETAINED_PROFILE_FUNCTIONS.map((pin) => pin.signature)
+  );
+
+  for (const row of owned) {
+    if (!reviewed.has(row.signature)) {
+      findings.push(
+        `function ${row.signature} is owned by ${PROFILE_ANONYMIZER_ROLE} and is not a reviewed pin (it runs with that role's reads and UPDATEs)`
+      );
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * The behavioural half of the sql/940 pins (Issue #1843). In ONE transaction
+ * that is always rolled back, in a throwaway tenant (and a second one):
+ *
+ *   - seed a profile deleted 91 days ago with one identifier (the POSITIVE
+ *     CONTROL: the only profile and the only identifier that may be due), one
+ *     deleted 89 days ago, a live one, one deleted 100 days ago that an account
+ *     refers to, and one deleted 100 days ago in ANOTHER tenant;
+ *   - AS THE OWNER ROLE (`SET LOCAL ROLE awcms_profile_anonymizer`): it sees
+ *     only the due profile, an UPDATE of the 89-day profile touches nothing, an
+ *     UPDATE of `deleted_at` and a write of a name other than the sentinel are
+ *     refused;
+ *   - AS `awcms_worker`: with an active legal hold the due list is empty and
+ *     nothing is anonymised, the worker holds no UPDATE on either table, a
+ *     tenant other than the transaction's is refused, and after the hold is
+ *     released the due list is exactly the 91-day profile and its identifier,
+ *     the anonymiser reports (1, 1) and then (0, 0);
+ *   - afterwards only the 91-day profile and its identifier are overwritten.
+ *
+ * Returns `{ ran: false }` when the checking connection is not a superuser.
+ */
+export async function probeRetainedProfileAnonymization(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+
+      for (const id of [tenant, other]) {
+        await tx`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${`probe-${id.slice(0, 8)}`}, 'probe')
+        `;
+      }
+
+      const profile = async (
+        tenantId: string,
+        label: string,
+        deletedDays?: number
+      ): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_profiles
+            (tenant_id, profile_type, display_name, legal_name, deleted_at)
+          VALUES (${tenantId}, 'person', ${`Probe ${label}`}, ${`Legal ${label}`},
+                  ${
+                    deletedDays === undefined
+                      ? null
+                      : tx`now() - make_interval(days => ${deletedDays}::int)`
+                  })
+          RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      };
+
+      const identifier = async (
+        tenantId: string,
+        profileId: string,
+        label: string
+      ): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_profile_identifiers
+            (tenant_id, profile_id, identifier_type, normalized_value, value_hash, masked_value)
+          VALUES (${tenantId}, ${profileId}, 'email', ${`${label}@example.test`},
+                  ${`hash-${label}-${crypto.randomUUID()}`}, ${`${label[0]}***`})
+          RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      };
+
+      const due = await profile(tenant, "due", 91);
+      const dueMail = await identifier(tenant, due, "due");
+      const young = await profile(tenant, "young", 89);
+      const youngMail = await identifier(tenant, young, "young");
+      const live = await profile(tenant, "live");
+      const owned = await profile(tenant, "owned", 100);
+      const ownedMail = await identifier(tenant, owned, "owned");
+      const foreign = await profile(other, "foreign", 100);
+      const foreignMail = await identifier(other, foreign, "foreign");
+
+      await tx`
+        INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+        VALUES (${tenant}, ${owned}, ${`probe-${crypto.randomUUID()}`}, 'x')
+      `;
+
+      const staffProfile = await profile(tenant, "staff");
+      const staffIdentity = (await tx`
+        INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+        VALUES (${tenant}, ${staffProfile}, ${`probe-${crypto.randomUUID()}`}, 'x')
+        RETURNING id
+      `) as { id: string }[];
+      const staff = (await tx`
+        INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+        VALUES (${tenant}, ${staffIdentity[0]!.id}) RETURNING id
+      `) as { id: string }[];
+
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const attempt = async (
+        run: (savepoint: Bun.SQL) => Promise<unknown>
+      ): Promise<boolean> => {
+        try {
+          await tx.savepoint(async (savepoint) => {
+            await run(savepoint);
+          });
+
+          return true;
+        } catch {
+          // tx-swallow-ok: savepoint — the refusal IS the expected outcome;
+          // only a success is a finding.
+          return false;
+        }
+      };
+
+      // 1. The floors, AS THE OWNER ROLE.
+      await tx.unsafe(`SET LOCAL ROLE ${PROFILE_ANONYMIZER_ROLE}`);
+
+      const seen = (await tx`SELECT id FROM awcms_profiles`) as {
+        id: string;
+      }[];
+
+      if (seen.length !== 2 || !seen.some((row) => row.id === due)) {
+        unexpected.push(
+          `the owner role sees ${seen.length} profile(s) of the throwaway tenant; it must see exactly the 91-day profile and the 100-day one an account refers to (both past the floor), never the 89-day or live one`
+        );
+      }
+
+      const touched = (await tx`
+        UPDATE awcms_profiles
+        SET display_name = '[erased]', legal_name = '[erased]', updated_at = now()
+        WHERE id IN (${young}, ${live}) RETURNING id
+      `) as unknown[];
+
+      if (touched.length !== 0) {
+        unexpected.push(
+          "the owner role updated a profile deleted for less than 90 days or a live one (the RESTRICTIVE floor no longer bounds it)"
+        );
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`UPDATE awcms_profiles SET deleted_at = now() - interval '1000 days' WHERE id = ${due}`
+        )
+      ) {
+        unexpected.push("the owner role can move awcms_profiles.deleted_at");
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`UPDATE awcms_profiles SET display_name = 'Someone Else', legal_name = '[erased]', updated_at = now() WHERE id = ${due}`
+        )
+      ) {
+        unexpected.push(
+          "the owner role wrote a profile name other than the erasure sentinel"
+        );
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`UPDATE awcms_profile_identifiers SET normalized_value = 'x@y.z', value_hash = '[erased]:00000000-0000-0000-0000-000000000000', masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:00000000-0000-0000-0000-000000000000', updated_at = now() WHERE id = ${dueMail}`
+        )
+      ) {
+        unexpected.push(
+          "the owner role wrote an identifier value other than the erasure sentinel"
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      // 2. AS THE WORKER.
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`UPDATE awcms_profiles SET display_name = display_name WHERE false`
+        )
+      ) {
+        unexpected.push("the worker holds UPDATE on awcms_profiles");
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`UPDATE awcms_profile_identifiers SET masked_value = masked_value WHERE false`
+        )
+      ) {
+        unexpected.push("the worker holds UPDATE on awcms_profile_identifiers");
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`SELECT * FROM awcms_retained_profile_eligible(${other}, 10)`
+        )
+      ) {
+        unexpected.push(
+          "the due list answered for a tenant other than the transaction's"
+        );
+      }
+
+      if (
+        await attempt(
+          (sp) =>
+            sp`SELECT * FROM awcms_anonymize_retained_profiles(${other}, 10)`
+        )
+      ) {
+        unexpected.push(
+          "the anonymiser ran for a tenant other than the transaction's"
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      // 3. A legal hold on the class pauses all of it.
+      await tx`
+        INSERT INTO awcms_data_lifecycle_legal_holds
+          (tenant_id, descriptor_key, scope_description, reason, authority_reference, requested_by)
+        VALUES (${tenant}, 'profile_identity.profiles', 'probe', 'probe hold for the readiness check', 'probe-1', ${staff[0]!.id})
+      `;
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const held = (await tx`
+        SELECT * FROM awcms_retained_profile_eligible(${tenant}, 10)
+      `) as unknown[];
+
+      if (held.length !== 0) {
+        unexpected.push(
+          "an active legal hold on a profile_identity descriptor did not empty the due list"
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      // 4. The positive control, then idempotence.
+      const listed = (await tx`
+        SELECT kind, row_id FROM awcms_retained_profile_eligible(${tenant}, 10)
+      `) as { kind: string; row_id: string }[];
+      const wantedList = [`profile:${due}`, `identifier:${dueMail}`].sort();
+      const gotList = listed.map((row) => `${row.kind}:${row.row_id}`).sort();
+
+      if (gotList.join(",") !== wantedList.join(",")) {
+        unexpected.push(
+          `the due list is not exactly the 91-day profile and its identifier (got ${listed.length}: it must exclude 89 days, a live profile, a profile an account refers to and another tenant's)`
+        );
+      }
+
+      const first = (await tx`
+        SELECT profiles_anonymized AS p, identifiers_anonymized AS i
+        FROM awcms_anonymize_retained_profiles(${tenant}, 10)
+      `) as { p: number; i: number }[];
+      const second = (await tx`
+        SELECT profiles_anonymized AS p, identifiers_anonymized AS i
+        FROM awcms_anonymize_retained_profiles(${tenant}, 10)
+      `) as { p: number; i: number }[];
+
+      if (
+        Number(first[0]!.p) !== 1 ||
+        Number(first[0]!.i) !== 1 ||
+        Number(second[0]!.p) !== 0 ||
+        Number(second[0]!.i) !== 0
+      ) {
+        unexpected.push(
+          `the anonymiser reported (${first[0]!.p}, ${first[0]!.i}) then (${second[0]!.p}, ${second[0]!.i}); it must report (1, 1) and then (0, 0)`
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      // 5. Only the due rows changed.
+      const names = (await tx`
+        SELECT id, display_name FROM awcms_profiles
+        WHERE id IN (${due}, ${young}, ${live}, ${owned}, ${foreign})
+      `) as { id: string; display_name: string }[];
+      const erasedProfiles = names
+        .filter((row) => row.display_name === "[erased]")
+        .map((row) => row.id);
+
+      if (erasedProfiles.length !== 1 || erasedProfiles[0] !== due) {
+        unexpected.push(
+          `${erasedProfiles.length} profile(s) were overwritten; exactly the 91-day one must be`
+        );
+      }
+
+      const values = (await tx`
+        SELECT id, normalized_value FROM awcms_profile_identifiers
+        WHERE id IN (${dueMail}, ${youngMail}, ${ownedMail}, ${foreignMail})
+      `) as { id: string; normalized_value: string }[];
+      const erasedIds = values
+        .filter((row) => row.normalized_value === "[erased]")
+        .map((row) => row.id);
+
+      if (erasedIds.length !== 1 || erasedIds[0] !== dueMail) {
+        unexpected.push(
+          `${erasedIds.length} identifier(s) were overwritten; exactly the one of the 91-day profile must be`
+        );
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the retained-profile anonymisation probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `the autonomous profile anonymisation does not behave as sql/940 requires (${unexpected.join("; ")})`
+    };
+  }
+
+  return { ran: true };
 }
 
 /**
@@ -8133,6 +8675,31 @@ export async function checkWorkerSetupRoleGrants(
 
       if (retentionSweepProbe.finding)
         findings.push(retentionSweepProbe.finding);
+
+      // sql/940 (Issue #1843): the AUTONOMOUS anonymisation of profiles and
+      // identifiers no account owns. Both functions and the four RESTRICTIVE
+      // floors are pinned exactly, the owner role is held to its reviewed
+      // column privileges, and the whole behaviour (89 versus 91 days, an
+      // account's profile, a legal hold, the floors AS the owner role) is
+      // PROBED in a rolled-back transaction, with a positive control.
+      for (const pin of RETAINED_PROFILE_FUNCTIONS) {
+        const finding = await pinDefinerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of RETAINED_PROFILE_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      findings.push(...(await checkProfileAnonymizerPrivileges(sql)));
+
+      const retainedProfileProbe = await probeRetainedProfileAnonymization(sql);
+
+      if (retainedProfileProbe.finding)
+        findings.push(retainedProfileProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the

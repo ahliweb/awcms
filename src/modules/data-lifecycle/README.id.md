@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4113bbae9fe2095341928e6897ae9877cfa4d5377895832458fa2a2beb767ce6 -->
+<!-- i18n-source-hash: sha256:6d768d11098de7179ad38e7193f719bd639f7c33a2ff024be5aee80aa00dd90f -->
 
 # Data Lifecycle
 
@@ -315,6 +315,16 @@ Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dia
 - **Checker diperlihatkan apa yang ditulis persetujuan** (tabelnya dan apakah masing-masing dianonimkan, dihapus, atau dicabut) di `/admin/subject-requests`, dan baris audit persetujuan mencatat `origin`, `scope`, dan tabel yang ditulis beserta jumlah barisnya.
 - **Ekspor hanya mengembalikan baris UTUH bila baris itu MILIK orang tersebut.** Baris yang menyebut orang itu HANYA lewat kolom `actor` (undangan yang ia kirim, permintaan registrasi yang ia tinjau, profil pemasok yang ia buat) adalah milik orang lain: ia kembali sebagai METADATA di `actorStampedRows` (id baris, stempel yang cocok, timestamp, dan `actorRowColumns` allow-list deskriptor), tidak pernah di `rows`, sehingga ekspor seorang staf tidak lagi memuat nama atau alamat rekan, pendaftar, atau pemasok (Issue #1845, kontrak 4.23.0). Baris yang cocok lewat kolom `subject` diekspor utuh seperti sebelumnya dan muncul sekali. Kolom yang belum diklasifikasikan dibaca sebagai `actor` (fail-closed) dan `subject-data:registry:check` mewajibkan setiap kolom deskriptor yang dapat diekspor diklasifikasikan. Kedua daftar berbagi satu batas baris, dan replay tabel payroll membaca ulang kedua kelas lewat id.
 - **Penghapusan hanya menulis baris yang MILIK orang itu.** Setiap kolom deskriptor yang menulis diklasifikasikan `kind: "subject"` atau `"actor"` (kontrak 4.22.0, ADR-0184 Keputusan 6); eksekutor menulis lewat kolom subjek saja, baik untuk sapuan maupun permintaan `full` milik seseorang, dan `subject-data:registry:check` gagal pada kolom tak terklasifikasi. Sebelumnya, menghapus orang yang terakhir menyunting seorang pemasok menimpa nama pemasok itu.
+
+## Anonimisasi otonom profil dan pengenal tanpa akun (Issue #1843, ADR-0188)
+
+Kelas yang sama, bagian yang oleh ADR-0184 diserahkan ke sub-isu. Sebuah profil (`awcms_profiles`, pelanggan, pemasok atau pihak lain) atau pengenal (`awcms_profile_identifiers`) yang di-soft-delete 90 hari atau lebih lalu dan tidak dirujuk akun mana pun dianonimkan oleh **`bun run data-lifecycle:retained-profile-anonymization:run`** (harian, `awcms_worker`) **tanpa checker**: pemilik memutuskan pada 2026-12-07 bahwa soft delete yang berizin dan teraudit adalah tindakan manusianya.
+
+- **Satu penulis.** `awcms_anonymize_retained_profiles` (`sql/940`, SECURITY DEFINER, dimiliki role NOLOGIN `awcms_profile_anonymizer`) menimpa `display_name`/`legal_name` dan kelima kolom nilai pengenal (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`) dengan sentinel ADR-0094, dalam satu pernyataan per jenis. `awcms_worker` hanya punya EXECUTE, tanpa hak tabel.
+- **Lantainya di basis data.** Role pemilik punya UPDATE hanya pada kolom itu dan `updated_at` (tidak pernah `deleted_at`), dan policy RESTRICTIVE membatasinya pada baris yang di-soft-delete 90 hari atau lebih dan pada nilai sentinel, sehingga badan fungsi yang diedit pun tidak dapat menjangkau lebih jauh.
+- **"Jatuh tempo" satu fungsi** (`awcms_retained_profile_eligible`): 90 hari menurut jam BASIS DATA, tidak ada baris `awcms_identities` yang merujuk profil, belum dihapus, tidak ada legal hold aktif tanpa descriptor atau pada descriptor `profile_identity.*` (seluruh kelas berhenti). Pengenal milik profil yang jatuh tempo mengikutinya (`softDeleteParty` tidak melakukan cascade). Baris dicocokkan lewat id-nya sendiri, tidak pernah lewat stempel aktor.
+- **Berbatas, tanpa kelaparan.** Paling banyak 100 baris per jenis per putaran, terlama dulu, baris yang sudah dihapus keluar dari predikat; job mengulang putaran per tenant sampai batas dan melapor `partial` bila menyentuhnya. Kegagalan satu tenant tidak menghentikan yang lain. Baris audit hanya memuat hitungan.
+- **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Jalankan sebelum mengaktifkan baris cron: baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama (keputusan terbuka di ADR-0188).
 
 ## Konfigurasi
 
