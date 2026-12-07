@@ -37,6 +37,7 @@
  * in the operator's face after they had composed the whole invitation.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import CheckboxChoiceList from "../../components/CheckboxChoiceList.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -213,19 +214,15 @@ function isPending(invitation: InvitationView): boolean {
 
             {canAssign ? (
               <>
-                <label for="create-invitation-roles">
-                  {t("Roles on acceptance")}
-                </label>
-                <select
-                  id="create-invitation-roles"
+                <CheckboxChoiceList
                   name="roleIds"
-                  multiple
-                  size="6"
-                >
-                  {roles.map((role) => (
-                    <option value={role.id}>{role.roleCode}</option>
-                  ))}
-                </select>
+                  idPrefix="create-invitation-roles"
+                  legend={t("Roles on acceptance")}
+                  options={roles.map((role) => ({
+                    value: role.id,
+                    label: role.roleCode
+                  }))}
+                />
                 <p class="page-description">
                   {t(
                     "System roles are not offered: an invitation cannot grant one, and finding that out after composing the invitation is the worst moment to learn it."
@@ -391,6 +388,9 @@ function isPending(invitation: InvitationView): boolean {
     sendJsonForData,
     showFlash
   } from "../../lib/ui/admin-form-client";
+  import { initChoiceLists } from "../../lib/ui/checkbox-choice-list-client";
+
+  initChoiceLists();
 
   const actionError = messageBox("invitations-action-error");
   const noticeBox = messageBox("invitations-notice");
@@ -414,10 +414,6 @@ function isPending(invitation: InvitationView): boolean {
     if (!submit) return;
     clearBoxes();
 
-    const rolesSelect = document.getElementById(
-      "create-invitation-roles"
-    ) as HTMLSelectElement | null;
-
     const unlock = lockElement(submit, "Please wait…");
     const result = await sendJsonForData<{ delivery?: string }>(
       "POST",
@@ -425,9 +421,10 @@ function isPending(invitation: InvitationView): boolean {
       {
         loginIdentifier: field(data, "loginIdentifier"),
         displayName: field(data, "displayName"),
-        roleIds: rolesSelect
-          ? [...rolesSelect.selectedOptions].map((option) => option.value)
-          : [],
+        // One entry per ticked box (the picker is absent without the assign
+        // permission, which yields []). Same array of ids as the old
+        // `<select multiple>`.
+        roleIds: data.getAll("roleIds").map(String),
         skipEmailConfirmation: data.get("skipEmailConfirmation") === "on"
       },
       // REQUIRED by the endpoint — it answers 400 without one. A fresh id per

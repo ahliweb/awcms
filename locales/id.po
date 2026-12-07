@@ -1055,6 +1055,9 @@ msgstr "Memeriksa peramban ini…"
 msgid "Choose an account…"
 msgstr "Pilih akun…"
 
+msgid "Choose at least one permission."
+msgstr "Pilih setidaknya satu izin."
+
 msgid "Choose one of the reviewed, built-in themes and configure it by data — design tokens, layout slots, media asset ids, section order and nav placement. There is no uploaded code and no raw CSS: every value is validated against the theme's own declared grammar before it can reach the published stylesheet. The lifecycle is draft → validate → preview → publish, with rollback and retire moving the live pointer only; published versions are immutable."
 msgstr "Pilih salah satu tema bawaan yang sudah ditinjau dan konfigurasikan lewat data — token desain, slot tata letak, id aset media, urutan seksi, dan penempatan navigasi. Tidak ada kode yang diunggah dan tidak ada CSS mentah: setiap nilai divalidasi terhadap tata bahasa yang dideklarasikan tema itu sendiri sebelum bisa mencapai stylesheet terbit. Siklus hidupnya draf → validasi → pratinjau → terbitkan, dengan rollback dan pensiun hanya memindahkan penunjuk aktif; versi terbit bersifat tak-berubah."
 
@@ -6085,6 +6088,9 @@ msgstr "Menunggu penukaran"
 msgid "Filter by status"
 msgstr "Saring berdasarkan status"
 
+msgid "Filter the list"
+msgstr "Saring daftar"
+
 msgid "{count} selected"
 msgstr "{count} dipilih"
 
@@ -9313,6 +9319,9 @@ msgstr "Sisa {remaining}"
 
 msgid "{remaining} of {limit} remaining"
 msgstr "Sisa {remaining} dari {limit}"
+
+msgid "{shown} of {total} shown"
+msgstr "{shown} dari {total} ditampilkan"
 
 msgid "Channel account"
 msgstr "Akun kanal"

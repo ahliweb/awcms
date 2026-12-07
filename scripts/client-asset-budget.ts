@@ -1619,8 +1619,34 @@ export const READER_BUDGET_BYTES = 39_000;
  * **Raised for Issue #1722** (`.admin-form` checkbox rules scoped under the
  * form and field): CI measured the APP surface 12 B over the effective budget;
  * +152 B (12 B + the usual 140 B margin).
+ *
+ * **Raised for Issue #1724** (multi-selects become checkbox lists): +1,679 B
+ * (417,283 -> 418,962). CI measured the APP surface at 427,572 B against an
+ * effective budget of 426,033 B (central + module allowances), 1,539 B over;
+ * the cost is the shared `CheckboxChoiceList` component (fieldset, one labelled
+ * checkbox per option, a filter box past eight options) and its client
+ * behaviour `src/lib/ui/checkbox-choice-list-client.ts`, used by the
+ * invitations and machine-credentials screens. It is a core admin component,
+ * not a module screen, so the raise lands here rather than on a descriptor's
+ * `clientAssetAllowance`. Margin 140 B, as above.
+ *
+ * Rebase note: `main` had moved to 424,683 B, so this branch's own raise
+ * (+1,679 B, written against 417,283 B) is stacked on it, giving
+ * 426,362 B; the gate re-measures the combined bundle.
+ *
+ * Rebase note: `main` had moved to 424,835 B, so this branch's own raise
+ * (+1,679 B, written against 424,683 B) is stacked on it, giving
+ * 426,514 B; the gate re-measures the combined bundle.
+ *
+ * Rebase note (2026-12-07): after `main` moved again, CI measured the APP
+ * surface 203 B over the effective budget with this branch's checkbox choice
+ * list; the raise grows by +343 B (203 B + the usual 140 B margin).
+ *
+ * Rebase note: `main` had moved to 426,514 B, so this branch's own raise
+ * (+343 B, written against 426,362 B) is stacked on it, giving
+ * 426,857 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 424_835;
+export const APP_BUDGET_BYTES = 426_857;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
