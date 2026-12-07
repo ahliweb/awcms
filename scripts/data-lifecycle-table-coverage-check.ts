@@ -430,7 +430,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_setup_state",
   "awcms_sidebar_menu_items",
   "awcms_sidebar_menu_types",
-  "awcms_site_search_documents",
   "awcms_site_search_index_runs",
   "awcms_site_search_settings",
   "awcms_sod_conflict_evaluations",
