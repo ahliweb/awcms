@@ -22,6 +22,8 @@ import {
 } from "../src/lib/server/app-process-count";
 import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { listModules } from "../src/modules";
+import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
+import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-hash";
@@ -962,6 +964,28 @@ export function validateEnv(
   // HMAC-SHA256; an empty/placeholder salt would make those hashes trivially
   // correlatable against a precomputed table. Enforced regardless of APP_ENV —
   // an empty salt with the module enabled is a privacy defect at any tier.
+  // Issue #1767: event and raw-detail retention <= the effective session
+  // anonymise window. Checked whether or not the module is enabled, because the
+  // purge job runs regardless. Unparseable values are the per-variable rule's.
+  problems.push(
+    ...eventRetentionBoundProblems({
+      eventRetentionDays: parseVisitorAnalyticsInt(
+        env.VISITOR_ANALYTICS_EVENT_RETENTION_DAYS
+      ),
+      rawDetailRetentionDays: parseVisitorAnalyticsInt(
+        env.VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS
+      ),
+      sessionAnonymizeAfterDays:
+        parseVisitorAnalyticsInt(
+          env.VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS
+        ) ?? 90,
+      sessionRetentionDays:
+        parseVisitorAnalyticsInt(
+          env.VISITOR_ANALYTICS_SESSION_RETENTION_DAYS
+        ) ?? 395
+    })
+  );
+
   if (env.VISITOR_ANALYTICS_ENABLED === "true") {
     const salt = env.VISITOR_ANALYTICS_HASH_SALT?.trim() ?? "";
     if (salt === "" || PLACEHOLDER_SECRETS.has(salt)) {

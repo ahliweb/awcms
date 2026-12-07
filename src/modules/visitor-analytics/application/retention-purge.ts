@@ -71,6 +71,7 @@ import {
 } from "../module";
 import {
   ANONYMIZED_VISITOR_KEY_PREFIX,
+  resolveEventRetentionWindows,
   resolveSessionRetentionWindows
 } from "../domain/session-retention-windows";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
@@ -131,7 +132,11 @@ export async function purgeVisitorAnalyticsData(
   options: PurgeVisitorAnalyticsOptions = {}
 ): Promise<RetentionPurgeResult> {
   const batchLimit = options.batchLimit ?? VISITOR_ANALYTICS_PURGE_BATCH_LIMIT;
-  const eventCutoff = daysAgo(now, config.eventRetentionDays);
+  // Issue #1767: events and raw detail never outlive the anonymise window, and
+  // an absurd value never reaches `make_interval`.
+  const { eventRetentionDays, rawDetailRetentionDays } =
+    resolveEventRetentionWindows(config);
+  const eventCutoff = daysAgo(now, eventRetentionDays);
   const { anonymizeAfterDays, deleteAfterDays } =
     resolveSessionRetentionWindows(config);
   const rollupCutoff = daysAgo(now, config.rollupRetentionDays)
@@ -204,7 +209,7 @@ export async function purgeVisitorAnalyticsData(
     WHERE id IN (
       SELECT id FROM awcms_visitor_sessions
       WHERE tenant_id = ${tenantId}
-        AND last_seen_at < now() - make_interval(days => ${config.rawDetailRetentionDays})
+        AND last_seen_at < now() - make_interval(days => ${rawDetailRetentionDays})
         AND (ip_address IS NOT NULL OR login_identifier_snapshot IS NOT NULL)
       ORDER BY last_seen_at ASC
       LIMIT ${batchLimit}

@@ -64,3 +64,92 @@ export function resolveSessionRetentionWindows(config: {
 
   return { anonymizeAfterDays, deleteAfterDays };
 }
+
+/**
+ * Issue #1767 (audit of #1764, MEDIUM-1 and LOW-3). `awcms_visit_events` carries
+ * `ip_hash`, `user_agent_hash`, `identity_id`, geo and the link to its session
+ * (`visitor_session_id`), so the events are the same class of data the session
+ * anonymise window protects. Before this, `EVENT_RETENTION_DAYS=730` kept that
+ * data two years while the session it points to was anonymised at 90 days (and
+ * a session that still has events is never deleted at 395, only anonymised).
+ *
+ * The rule: the event window and the raw-detail window (`ip_address`, login
+ * snapshot on the session) must not outlive the EFFECTIVE anonymise window,
+ * the one `resolveSessionRetentionWindows` returns (90 by default, up to the
+ * operator's own longer value, itself capped by the delete window). The bounds
+ * are therefore not constants: they follow `SESSION_ANONYMIZE_AFTER_DAYS`.
+ *
+ * Two layers, same numbers:
+ *
+ *   - `eventRetentionBoundProblems` is what `config:validate` calls, so a value
+ *     out of range is refused when the environment is checked, with a message
+ *     that names the bound, instead of nightly in SQL;
+ *   - `resolveEventRetentionWindows` is the defensive clamp the purge applies
+ *     whatever reached it, so an absurd number (3000000 days) never gets to
+ *     `make_interval` and "timestamp out of range" never rolls back every
+ *     tenant's pass every night. NaN, an infinity or a value below one day fall
+ *     to the bound, never past it.
+ */
+export type EventRetentionWindows = {
+  eventRetentionDays: number;
+  rawDetailRetentionDays: number;
+};
+
+export function resolveEventRetentionWindows(config: {
+  eventRetentionDays: number;
+  rawDetailRetentionDays: number;
+  sessionAnonymizeAfterDays: number;
+  sessionRetentionDays: number;
+}): EventRetentionWindows {
+  const { anonymizeAfterDays } = resolveSessionRetentionWindows(config);
+  const bounded = (value: number): number =>
+    Math.min(
+      anonymizeAfterDays,
+      Math.max(1, wholeDays(value, anonymizeAfterDays))
+    );
+
+  return {
+    eventRetentionDays: bounded(config.eventRetentionDays),
+    rawDetailRetentionDays: bounded(config.rawDetailRetentionDays)
+  };
+}
+
+/** The effective anonymise window for the values given (what both layers above compare against). */
+export function effectiveAnonymizeAfterDays(config: {
+  sessionAnonymizeAfterDays: number;
+  sessionRetentionDays: number;
+}): number {
+  return resolveSessionRetentionWindows(config).anonymizeAfterDays;
+}
+
+/**
+ * Problems (Indonesian, like every other `validateEnv` message) for an event or
+ * raw-detail window above the effective anonymise window. Empty when fine.
+ * Values that are not whole positive numbers are left to the per-variable rule.
+ */
+export function eventRetentionBoundProblems(config: {
+  eventRetentionDays: number | undefined;
+  rawDetailRetentionDays: number | undefined;
+  sessionAnonymizeAfterDays: number;
+  sessionRetentionDays: number;
+}): string[] {
+  const bound = effectiveAnonymizeAfterDays(config);
+  const problems: string[] = [];
+  const checks: [string, number | undefined][] = [
+    ["VISITOR_ANALYTICS_EVENT_RETENTION_DAYS", config.eventRetentionDays],
+    [
+      "VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS",
+      config.rawDetailRetentionDays
+    ]
+  ];
+
+  for (const [name, value] of checks) {
+    if (value !== undefined && value > bound) {
+      problems.push(
+        `${name} harus <= ${bound} hari (jendela anonimisasi sesi efektif, VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS; bawaan 90), dapat ${value}: event dan detail mentah membawa hash IP/user-agent dan tautan sesi, tidak boleh lebih lama dari jendela anonimisasi (keputusan pemilik #1397, kelas Telemetri).`
+      );
+    }
+  }
+
+  return problems;
+}
