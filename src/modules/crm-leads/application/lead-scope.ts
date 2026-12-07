@@ -1,0 +1,613 @@
+/**
+ * Business-scope confinement of CRM leads (Issue #1739, ADR-0181).
+ *
+ * A lead has no scope of its own: its scope IS the `(scope_type, scope_id)` of
+ * its pipeline (`awcms_crm_pipelines`), and a pipeline without one is
+ * TENANT-WIDE, so its leads are tenant-wide leads. Whether a caller may reach a
+ * lead is then one question asked at the chokepoint, not a second authorization
+ * path:
+ *
+ * | caller                                                    | scoped pipeline's lead | tenant-wide pipeline's lead |
+ * | --------------------------------------------------------- | ---------------------- | --------------------------- |
+ * | TENANT-WIDE: not confined AND the key held tenant-wide    | yes                    | yes                         |
+ * | CONFINED: anyone else (including a not-yet-started scope) | only if covered        | NEVER                       |
+ *
+ * "Covered" is `exact` or `descendant` (holding an office covers the offices
+ * under it); `ancestor` is never accepted, so a person of a child office cannot
+ * see the parent unit's leads. Every coverage decision is a call of
+ * `authorizeInTransaction` with `requiredScopeType/Id` + the hierarchy port, so
+ * an ABAC `deny` still wins, the decision log records the true reason, and
+ * nothing here can turn a deny into an allow. This file only decides WHERE to
+ * ask and WHAT to do with the answer.
+ *
+ * ## Uniform refusal
+ *
+ * A lead that does not exist, is outside the caller's scope, or belongs to a
+ * tenant-wide pipeline the caller is confined from answers the SAME `404`
+ * (`notFound("Lead")`), after the same lookup-then-decide sequence (a missing
+ * lead still costs the confined caller one decision). `403` is never used for
+ * scope, so it can never mean "it exists, but not for you". Mutations decide
+ * BEFORE their idempotent runner, so a replayed `Idempotency-Key` of a caller
+ * whose scope was since removed gets the `404` and not the stored success.
+ *
+ * ## Lists
+ *
+ * A confined list is never post-filtered. The covered scopes are resolved ONCE
+ * per request (held assignments and scoped grants plus descendants through the
+ * port, at most 200 candidates, memoised), the pipelines under them are fetched
+ * in one statement, each DISTINCT pipeline scope is decided once (never per
+ * lead), and the page query then carries `pipeline_id = ANY(covered)`. The
+ * statement count does not grow with the number of leads.
+ *
+ * ## The rollback switch
+ *
+ * `CRM_LEADS_SCOPE_ENFORCED=false` makes every caller tenant-wide (fail-open,
+ * today's behaviour). It is read before any query and exists for one release.
+ */
+import { log } from "../../../lib/logging/logger";
+import { resolveClientIp } from "../../../lib/security/rate-limit";
+import type { TenantRouteHandlerContext } from "../../_shared/tenant-route";
+import { authorizeInTransaction } from "../../identity-access/application/access-guard";
+import { holdsTenantWidePermissionKey } from "../../identity-access/application/auth-context";
+import {
+  createAuthorizationReadCache,
+  type AuthorizationReadCache
+} from "../../identity-access/application/authorization-read-cache";
+import {
+  queryCallerScopeConfined,
+  queryHeldScopeCandidates,
+  type ConfinementScopeRef
+} from "../../identity-access/application/business-scope-confinement";
+import type { AccessRequest } from "../../identity-access/domain/access-control";
+import { officeScopeHierarchyPortAdapter } from "../../tenant-admin/application/office-scope-hierarchy-port-adapter";
+import {
+  CRM_LEAD_RESOURCE_TYPE,
+  isCrmLeadsScopeEnforced
+} from "../domain/crm-leads-constants";
+import { notFound } from "./route-support";
+
+export type LeadScopeRef = ConfinementScopeRef;
+
+export type LeadScopeGuard = Pick<
+  AccessRequest,
+  "moduleKey" | "activityCode" | "action"
+>;
+
+/**
+ * The relations that satisfy a lead's scope (ADR-0181 section 2). `ancestor` is
+ * deliberately absent and `tests/crm-leads-scope.test.ts` pins that it stays so.
+ */
+export const LEAD_SCOPE_RELATIONS = ["exact", "descendant"] as const;
+
+/** The scope resolver the coverage check consults: the same adapter the business-scope assignment API uses. */
+const HIERARCHY_PORT = officeScopeHierarchyPortAdapter;
+
+/** At most this many covered pipelines are filtered on; past it the answer is truncated, which only ever HIDES rows (fail-closed). */
+export const MAX_COVERED_PIPELINES = 200;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Who is asking. A route handler builds it from its own request context, and an
+ * admin screen from the same fields (`CrmLeadsScreenContext`), so both reach the
+ * chokepoint (`authorizeInTransaction`, the hierarchy port attached) through the
+ * one code path and a screen can never be more generous than its endpoint.
+ */
+export type LeadScopeActor = {
+  tx: Bun.SQL;
+  tenantId: string;
+  tenantUserId: string;
+  now: Date;
+  /** The chokepoint. Every call writes the decision log row of its outcome. */
+  decide: (request: AccessRequest) => Promise<boolean>;
+  /** Per-request answers; a decision is made once per `(key, scope)`. */
+  memo: Map<string, Promise<unknown>>;
+};
+
+type RouteActorContext = Pick<
+  TenantRouteHandlerContext<unknown>,
+  "tx" | "tenantId" | "tokenHash" | "auth" | "now" | "request" | "clientAddress"
+>;
+
+const routeActors = new WeakMap<Request, LeadScopeActor>();
+const readCaches = new WeakMap<Request, AuthorizationReadCache>();
+
+/** The actor of a route handler, one per request so the memo spans every probe of that request. */
+export function leadScopeActorFor(context: RouteActorContext): LeadScopeActor {
+  const existing = routeActors.get(context.request);
+
+  if (existing) return existing;
+
+  let readCache = readCaches.get(context.request);
+
+  if (!readCache) {
+    readCache = createAuthorizationReadCache();
+    readCaches.set(context.request, readCache);
+  }
+
+  const actor: LeadScopeActor = {
+    tx: context.tx,
+    tenantId: context.tenantId,
+    tenantUserId: context.auth.context.tenantUserId,
+    now: context.now,
+    decide: async (request) =>
+      (
+        await authorizeInTransaction(
+          context.tx,
+          context.tenantId,
+          context.tokenHash,
+          context.now,
+          request,
+          {
+            clientIp: resolveClientIp(context.request, context.clientAddress),
+            hierarchyPort: HIERARCHY_PORT,
+            readCache
+          }
+        )
+      ).allowed,
+    memo: new Map()
+  };
+
+  routeActors.set(context.request, actor);
+
+  return actor;
+}
+
+function once<T>(
+  actor: LeadScopeActor,
+  key: string,
+  produce: () => Promise<T>
+): Promise<T> {
+  let pending = actor.memo.get(key) as Promise<T> | undefined;
+
+  if (!pending) {
+    pending = produce();
+    actor.memo.set(key, pending);
+  }
+
+  return pending;
+}
+
+function guardKey(guard: LeadScopeGuard): string {
+  return `${guard.moduleKey}.${guard.activityCode}.${guard.action}`;
+}
+
+/** The question put to the chokepoint for one scope: exact or descendant, never ancestor. */
+export function leadScopeRequest(
+  guard: LeadScopeGuard,
+  scope: LeadScopeRef
+): AccessRequest {
+  return {
+    ...guard,
+    resourceType: CRM_LEAD_RESOURCE_TYPE,
+    resourceAttributes: {
+      requiredScopeType: scope.type,
+      requiredScopeId: scope.id,
+      requiredScopeRelations: [...LEAD_SCOPE_RELATIONS]
+    }
+  };
+}
+
+let warnedNotEnforced = false;
+
+/**
+ * The rollback switch is FAIL-OPEN, so the process says so loudly, once, the
+ * first time it serves a lead request with the switch OFF (the start-time
+ * warning of `config:validate` and `security:readiness` are the other two
+ * voices). Never silent.
+ */
+function warnScopeNotEnforcedOnce(): void {
+  if (warnedNotEnforced) return;
+
+  warnedNotEnforced = true;
+
+  log("error", "crm_leads.scope.not_enforced", {
+    reason:
+      "CRM_LEADS_SCOPE_ENFORCED=false: leads are NOT confined to the business scope of their pipeline; every caller is treated as tenant-wide (ADR-0181 rollback switch, fail-open). Turn it back on."
+  });
+}
+
+/** Test-only: re-arm the once-per-process warning. */
+export function resetScopeNotEnforcedWarningForTests(): void {
+  warnedNotEnforced = false;
+}
+
+export type LeadAudience = "tenant_wide" | "confined";
+
+/**
+ * TENANT-WIDE needs BOTH no business-scope confinement AND the route's own key
+ * held through a TENANT-WIDE grant: ADR-0080 keeps a scoped grant's keys
+ * tenant-level at the chokepoint, so a person whose only grant is confined to
+ * one office, with no assignment, would otherwise see every brand. Anyone else
+ * is CONFINED and sees the scopes they cover, which may be none. With the
+ * rollback switch OFF every caller is tenant-wide.
+ */
+export function audienceFor(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard
+): Promise<LeadAudience> {
+  if (!isCrmLeadsScopeEnforced()) {
+    warnScopeNotEnforcedOnce();
+
+    return Promise.resolve("tenant_wide");
+  }
+
+  return once(actor, `audience:${guardKey(guard)}`, async () => {
+    const confined = await once(actor, "confined", () =>
+      queryCallerScopeConfined(
+        actor.tx,
+        actor.tenantId,
+        actor.tenantUserId,
+        actor.now
+      )
+    );
+
+    if (confined) return "confined";
+
+    return (await holdsTenantWidePermissionKey(
+      actor.tx,
+      actor.tenantId,
+      actor.tenantUserId,
+      guardKey(guard)
+    ))
+      ? "tenant_wide"
+      : "confined";
+  });
+}
+
+/**
+ * Whether the hierarchy port can RESOLVE the pipeline's scope right now (the
+ * office exists, is live, is of this tenant). A scope that stops resolving
+ * (office deactivated or deleted) makes the pipeline's leads invisible to every
+ * confined caller, fail-closed (ADR-0181 section 1, ADR-0060): an assignment
+ * row naming a gone office must not keep covering what that office held. For a
+ * non-high-risk action the evaluator would still accept the EXACT scope of a
+ * stale assignment, so this is asked here, once per scope per request.
+ */
+function scopeResolvable(
+  actor: LeadScopeActor,
+  scope: LeadScopeRef
+): Promise<boolean> {
+  return once(
+    actor,
+    `resolvable:${scope.type}:${scope.id.toLowerCase()}`,
+    async () =>
+      (
+        await HIERARCHY_PORT.resolveScope(
+          actor.tx,
+          actor.tenantId,
+          scope.type,
+          scope.id
+        )
+      ).resolved
+  );
+}
+
+/**
+ * One decision per `(guard, scope)` of a request: the question is about the
+ * SCOPE, never a lead id (a list would write a log row per lead). The decision
+ * is always asked, so the log carries its true reason; a scope that does not
+ * resolve then answers `false` whatever the chokepoint said.
+ */
+function scopeCovered(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  scope: LeadScopeRef
+): Promise<boolean> {
+  return once(
+    actor,
+    `scope:${guardKey(guard)}:${scope.type}:${scope.id.toLowerCase()}`,
+    async () => {
+      const allowed = await actor.decide(leadScopeRequest(guard, scope));
+
+      return allowed && (await scopeResolvable(actor, scope));
+    }
+  );
+}
+
+/**
+ * A lead of a tenant-wide pipeline is never a confined caller's. The refusal is
+ * still routed through the chokepoint, so the decision log carries a real row
+ * (the caller holds no tenant-wide scope), and the answer is `false` whatever
+ * the chokepoint says: a confined caller never reaches such a lead.
+ */
+async function refuseTenantWideLead(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard
+): Promise<false> {
+  await once(actor, `unscoped:${guardKey(guard)}`, () =>
+    actor.decide(
+      leadScopeRequest(guard, { type: "tenant", id: actor.tenantId })
+    )
+  );
+
+  return false;
+}
+
+/** The decision a confined caller costs for an id that names nothing, so a missing lead is not cheaper than a refused one. */
+async function refuseMissing(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard
+): Promise<false> {
+  await once(actor, `missing:${guardKey(guard)}`, () =>
+    actor.decide(
+      leadScopeRequest(guard, { type: "crm_lead_missing", id: NIL_UUID })
+    )
+  );
+
+  return false;
+}
+
+/**
+ * Whether a CONFINED caller may act on something of `scope` (`null` = a
+ * tenant-wide pipeline: never). A tenant-wide caller short-circuits upstream.
+ */
+async function confinedMayReach(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  scope: LeadScopeRef | null
+): Promise<boolean> {
+  return scope === null
+    ? refuseTenantWideLead(actor, guard)
+    : scopeCovered(actor, guard, scope);
+}
+
+/**
+ * The scope of a lead's pipeline: `found: false` when there is no such lead in
+ * this tenant (deleted and anonymised leads still have one: those answer by
+ * their own state downstream, after the scope has been decided).
+ */
+export async function fetchLeadScope(
+  tx: Bun.SQL,
+  tenantId: string,
+  leadId: string
+): Promise<{ found: false } | { found: true; scope: LeadScopeRef | null }> {
+  const rows = (await tx`
+    SELECT p.scope_type, p.scope_id::text AS scope_id
+    FROM awcms_crm_leads l
+    JOIN awcms_crm_pipelines p ON p.tenant_id = l.tenant_id AND p.id = l.pipeline_id
+    WHERE l.tenant_id = ${tenantId} AND l.id = ${leadId}
+  `) as { scope_type: string | null; scope_id: string | null }[];
+  const row = rows[0];
+
+  if (!row) return { found: false };
+
+  return {
+    found: true,
+    scope:
+      row.scope_type && row.scope_id
+        ? { type: row.scope_type, id: row.scope_id }
+        : null
+  };
+}
+
+/** The scope of a pipeline, by its own id (intake names a pipeline, not a lead). */
+export async function fetchPipelineScope(
+  tx: Bun.SQL,
+  tenantId: string,
+  pipelineId: string
+): Promise<{ found: false } | { found: true; scope: LeadScopeRef | null }> {
+  const rows = (await tx`
+    SELECT scope_type, scope_id::text AS scope_id
+    FROM awcms_crm_pipelines
+    WHERE tenant_id = ${tenantId} AND id = ${pipelineId}
+  `) as { scope_type: string | null; scope_id: string | null }[];
+  const row = rows[0];
+
+  if (!row) return { found: false };
+
+  return {
+    found: true,
+    scope:
+      row.scope_type && row.scope_id
+        ? { type: row.scope_type, id: row.scope_id }
+        : null
+  };
+}
+
+/**
+ * Whether the caller may reach this lead: `true` for a tenant-wide caller (a
+ * lead that does not exist is the downstream's `404`, and asking costs nothing),
+ * and for a confined caller only when the lead's pipeline scope is covered.
+ */
+export async function leadVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  leadId: string
+): Promise<boolean> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return true;
+
+  const lead = await fetchLeadScope(actor.tx, actor.tenantId, leadId);
+
+  return lead.found
+    ? confinedMayReach(actor, guard, lead.scope)
+    : refuseMissing(actor, guard);
+}
+
+/** Every lead, or none: a merge names two, and one uncovered lead is the same `404`. */
+export async function leadsVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  leadIds: readonly string[]
+): Promise<boolean> {
+  let visible = true;
+
+  // Every id is asked even after a refusal, so the number of statements does
+  // not tell which of the two was the uncovered one.
+  for (const leadId of leadIds) {
+    if (!(await leadVisible(actor, guard, leadId))) visible = false;
+  }
+
+  return visible;
+}
+
+/**
+ * The scope a lead's prospective OWNER must cover (ADR-0181 section 4): the
+ * lead's pipeline scope, or `null` for a tenant-wide pipeline (which no confined
+ * person is eligible for). With the rollback switch OFF the old rule applies
+ * (`null`, as before ADR-0181), so OFF changes nothing else.
+ */
+export function eligibilityScopeOf(
+  scope: LeadScopeRef | null
+): LeadScopeRef | null {
+  return isCrmLeadsScopeEnforced() ? scope : null;
+}
+
+/** Whether the caller may name this PIPELINE (intake). A missing pipeline costs the confined caller the same decision. */
+export async function pipelineVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  pipelineId: string
+): Promise<boolean> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return true;
+
+  const pipeline = await fetchPipelineScope(
+    actor.tx,
+    actor.tenantId,
+    pipelineId
+  );
+
+  return pipeline.found
+    ? confinedMayReach(actor, guard, pipeline.scope)
+    : refuseMissing(actor, guard);
+}
+
+/**
+ * The leads a MERGE record names (survivor and absorbed), or `null` when there
+ * is no such merge in this tenant. A rollback is addressed by the merge's id, so
+ * its scope is the scope of both leads (one pipeline, hence one scope).
+ */
+export async function fetchMergeLeadIds(
+  tx: Bun.SQL,
+  tenantId: string,
+  mergeId: string
+): Promise<string[] | null> {
+  const rows = (await tx`
+    SELECT survivor_lead_id, absorbed_lead_id FROM awcms_crm_lead_merges
+    WHERE tenant_id = ${tenantId} AND id = ${mergeId}
+  `) as { survivor_lead_id: string; absorbed_lead_id: string }[];
+
+  return rows[0] ? [rows[0].survivor_lead_id, rows[0].absorbed_lead_id] : null;
+}
+
+/** The lead a CONVERSION record belongs to, or `null` when there is no such conversion in this tenant. */
+export async function fetchConversionLeadId(
+  tx: Bun.SQL,
+  tenantId: string,
+  conversionId: string
+): Promise<string | null> {
+  const rows = (await tx`
+    SELECT lead_id FROM awcms_crm_lead_conversions
+    WHERE tenant_id = ${tenantId} AND id = ${conversionId}
+  `) as { lead_id: string }[];
+
+  return rows[0]?.lead_id ?? null;
+}
+
+/**
+ * The uniform refusal for a route addressed by a record that BELONGS to leads
+ * (a merge, a conversion, a contact link). `loadLeadIds` returns the leads the
+ * record names, or `null` when there is no such record, and runs ONLY for a
+ * confined caller (a tenant-wide one never needs it). A confined caller gets the
+ * same `404` whether the record is missing or its leads are out of scope;
+ * `what` is the noun the route's own not-found uses, so the two spell the same.
+ */
+export async function refuseUnlessRecordVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  what: string,
+  loadLeadIds: () => Promise<readonly string[] | null>
+): Promise<Response | null> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  const leadIds = await loadLeadIds();
+  const visible =
+    leadIds === null
+      ? await refuseMissing(actor, guard)
+      : await leadsVisible(actor, guard, leadIds);
+
+  return visible ? null : notFound(what);
+}
+
+/** The uniform refusal of a single-lead route: `null` to go on, else the `404` a missing lead gets. */
+export async function refuseUnlessLeadVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  leadId: string
+): Promise<Response | null> {
+  return (await leadVisible(actor, guard, leadId)) ? null : notFound("Lead");
+}
+
+/** `refuseUnlessLeadVisible` for a route that names several leads. */
+export async function refuseUnlessLeadsVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  leadIds: readonly string[]
+): Promise<Response | null> {
+  return (await leadsVisible(actor, guard, leadIds)) ? null : notFound("Lead");
+}
+
+/**
+ * The pipelines a CONFINED caller's list may filter on, or `null` for "no
+ * restriction" (a tenant-wide caller). `[]` means nothing is covered: the query
+ * is then not run and the page is empty.
+ */
+export async function coveredPipelineIds(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard
+): Promise<string[] | null> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  return once(actor, `covered-pipelines:${guardKey(guard)}`, async () => {
+    const candidates = (
+      await queryHeldScopeCandidates(
+        actor.tx,
+        actor.tenantId,
+        actor.tenantUserId,
+        actor.now,
+        HIERARCHY_PORT,
+        { includeScopedGrants: true }
+      )
+    ).filter((scope) => UUID.test(scope.id));
+
+    if (candidates.length === 0) return [];
+
+    // One statement: the pipelines whose scope is one of the candidates. A
+    // pipeline of no scope (tenant-wide) cannot match a pair, so it is excluded
+    // by construction.
+    const pipelines = (await actor.tx`
+      SELECT p.id, p.scope_type, p.scope_id::text AS scope_id
+      FROM awcms_crm_pipelines p
+      JOIN unnest(
+             ${actor.tx.array(
+               candidates.map((scope) => scope.type),
+               "text"
+             )}::text[],
+             ${actor.tx.array(
+               candidates.map((scope) => scope.id.toLowerCase()),
+               "uuid"
+             )}::uuid[]
+           ) AS c(scope_type, scope_id)
+        ON p.scope_type = c.scope_type AND p.scope_id = c.scope_id
+      WHERE p.tenant_id = ${actor.tenantId}
+      ORDER BY p.id
+      LIMIT ${MAX_COVERED_PIPELINES}
+    `) as { id: string; scope_type: string; scope_id: string }[];
+    const covered: string[] = [];
+
+    // Sequential: `tx` is one connection. One decision per DISTINCT scope.
+    for (const pipeline of pipelines) {
+      if (
+        await scopeCovered(actor, guard, {
+          type: pipeline.scope_type,
+          id: pipeline.scope_id
+        })
+      ) {
+        covered.push(pipeline.id);
+      }
+    }
+
+    return covered;
+  });
+}

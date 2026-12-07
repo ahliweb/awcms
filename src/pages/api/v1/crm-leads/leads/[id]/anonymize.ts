@@ -2,6 +2,10 @@ import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { anonymizeLead } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   auditCrmLeads,
   badId,
@@ -39,6 +43,14 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.deleteLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;

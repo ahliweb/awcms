@@ -44,6 +44,7 @@ const USER_B = "a1166000-0000-4000-8000-0000000000b2";
 let leadId = "";
 let pipelineId = "";
 let savedEnabled: string | undefined;
+let savedScope: string | undefined;
 
 async function seed(): Promise<void> {
   const admin = getAdminSql();
@@ -117,6 +118,28 @@ async function seed(): Promise<void> {
   });
 }
 
+/**
+ * The screen context of a viewer who holds no scope assignment: the loaders ask
+ * the chokepoint only for a CONFINED viewer, and these two are tenant-wide, so
+ * no real session is needed to prove the RLS answer.
+ */
+function fakeContext(
+  tx: Parameters<typeof loadLeadList>[0]["context"]["tx"],
+  tenantId: string,
+  me: string
+): Parameters<typeof loadLeadList>[0]["context"] {
+  return {
+    tx,
+    tenantId,
+    me,
+    tokenHash: "",
+    auth: { context: { tenantUserId: me } } as never,
+    now: new Date(),
+    request: new Request("http://localhost/"),
+    clientAddress: undefined
+  };
+}
+
 const suite = integrationEnabled ? describe : describe.skip;
 const can = async () => true;
 const guard = CRM_LEADS_GUARDS.configurePipelines;
@@ -124,12 +147,21 @@ const guard = CRM_LEADS_GUARDS.configurePipelines;
 suite("crm_leads screens: RLS as awcms_app (#1166 audit L-3)", () => {
   beforeAll(async () => {
     savedEnabled = process.env.CRM_LEADS_ENABLED;
+    savedScope = process.env.CRM_LEADS_SCOPE_ENFORCED;
+    // This suite is about ROW-LEVEL SECURITY between tenants, with viewers that
+    // hold no grant at all (no real session). The business-scope confinement of
+    // ADR-0181 is proven in `crm-leads-scope.integration.test.ts` with real
+    // logins; here it is switched out of the picture so a fixture that holds no
+    // tenant-wide grant does not read as "confined, sees nothing".
+    process.env.CRM_LEADS_SCOPE_ENFORCED = "false";
     await setupIntegrationDatabase();
   });
 
   afterAll(async () => {
     if (savedEnabled === undefined) delete process.env.CRM_LEADS_ENABLED;
     else process.env.CRM_LEADS_ENABLED = savedEnabled;
+    if (savedScope === undefined) delete process.env.CRM_LEADS_SCOPE_ENFORCED;
+    else process.env.CRM_LEADS_SCOPE_ENFORCED = savedScope;
 
     await teardownIntegrationDatabase();
   });
@@ -152,13 +184,13 @@ suite("crm_leads screens: RLS as awcms_app (#1166 audit L-3)", () => {
     // policy's doing and not a broken fixture.
     const own = await withTenantOrThrow(app, TENANT_A, async (tx) => ({
       list: await loadLeadList({
-        context: { tx, tenantId: TENANT_A, me: USER_A },
+        context: fakeContext(tx, TENANT_A, USER_A),
         filters: {},
         configureGuard: guard,
         can
       }),
       detail: await loadLeadDetail({
-        context: { tx, tenantId: TENANT_A, me: USER_A },
+        context: fakeContext(tx, TENANT_A, USER_A),
         leadId,
         moveGuard: guard,
         assignGuard: guard,
@@ -170,7 +202,7 @@ suite("crm_leads screens: RLS as awcms_app (#1166 audit L-3)", () => {
     expect((own.detail as any).found).toBe(true);
 
     const foreign = await withTenantOrThrow(app, TENANT_B, async (tx) => {
-      const context = { tx, tenantId: TENANT_A, me: USER_B };
+      const context = fakeContext(tx, TENANT_A, USER_B);
 
       return {
         list: await loadLeadList({

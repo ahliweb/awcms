@@ -22,8 +22,9 @@ export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
  * owner (Issue #1672): the right to work a lead. A read-only person is never
- * offered, and a person confined to a business scope is never offered a lead
- * (a lead carries no business scope, so unscoped work is not theirs).
+ * offered. A person confined to a business scope is offered a lead only when
+ * their started assignment covers the scope of the lead's PIPELINE (ADR-0181);
+ * a lead of a tenant-wide pipeline is never offered to a confined person.
  */
 export const OWNER_ELIGIBILITY_PERMISSION_KEY = `${CRM_LEADS_MODULE_KEY}.${LEADS_ACTIVITY_CODE}.update`;
 
@@ -249,4 +250,27 @@ export function isCrmLeadsEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
   return env.CRM_LEADS_ENABLED === "true";
+}
+
+/**
+ * The resource type the chokepoint sees for a lead (ADR-0181 section 3), so an
+ * ABAC policy can tell a lead's scope question from any other module's.
+ */
+export const CRM_LEAD_RESOURCE_TYPE = "crm_lead";
+
+/**
+ * The rollback switch of ADR-0181 (Owner decision 1): `CRM_LEADS_SCOPE_ENFORCED`,
+ * default ON. Read BEFORE any query, so OFF costs nothing at all.
+ *
+ * OFF is FAIL-OPEN BY NATURE: every caller is then treated as tenant-wide, which
+ * is exactly today's behaviour before ADR-0181. That is why it exists for ONE
+ * release and is then deleted, why `security:readiness` reports it while it is
+ * OFF, and why the process warns at start (`warnIfCrmLeadsScopeNotEnforced`).
+ * Only the exact string `false` turns it off: a typo keeps the confinement on
+ * (and `config:validate` rejects a non-boolean value outright).
+ */
+export function isCrmLeadsScopeEnforced(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.CRM_LEADS_SCOPE_ENFORCED !== "false";
 }

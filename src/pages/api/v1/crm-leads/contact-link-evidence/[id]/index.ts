@@ -2,6 +2,10 @@ import { ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { fetchContactLink } from "../../../../../../modules/crm-leads/application/contact-link-evidence-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessRecordVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   badId,
   disabledResponse,
@@ -27,6 +31,17 @@ export const GET = defineTenantRoute({
     if (!id) return badId();
 
     const link = await fetchContactLink(context.tx, context.tenantId, id);
+
+    // A confined caller reaches a link only through a covered lead (ADR-0181
+    // section 4); a link of another scope answers like a missing one.
+    const scopeRefusal = await refuseUnlessRecordVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.readContactLinks,
+      "Contact link",
+      async () => (link ? [link.leadId] : null)
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     return link ? ok(link) : notFound("Contact link");
   }

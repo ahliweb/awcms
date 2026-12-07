@@ -1,6 +1,13 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
-import { revokeContactLink } from "../../../../../../modules/crm-leads/application/contact-link-evidence-directory";
+import {
+  fetchContactLinkLeadId,
+  revokeContactLink
+} from "../../../../../../modules/crm-leads/application/contact-link-evidence-directory";
+import {
+  leadScopeActorFor,
+  refuseUnlessRecordVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
 import {
   asUuid,
   auditCrmLeads,
@@ -44,6 +51,22 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+
+    // A confined caller revokes a link only through a covered lead (ADR-0181
+    // section 4), decided BEFORE the idempotent runner; any other link answers
+    // like a missing one.
+    const scopeRefusal = await refuseUnlessRecordVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.revokeContactLinks,
+      "Contact link",
+      async () => {
+        const leadId = await fetchContactLinkLeadId(tx, tenantId, id);
+
+        return leadId === null ? null : [leadId];
+      }
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     return runIdempotent(
       tx,

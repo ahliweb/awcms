@@ -5,6 +5,11 @@ import {
   recordContactLink
 } from "../../../../../modules/crm-leads/application/contact-link-evidence-directory";
 import {
+  coveredPipelineIds,
+  leadScopeActorFor,
+  leadVisible
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   mutationRefusal,
@@ -43,10 +48,16 @@ export const GET = defineTenantRoute<ListContactLinksQuery>({
 
     if (disabled) return disabled;
 
+    // A confined caller lists the links of covered pipelines' leads only, in
+    // the page query itself (ADR-0181 section 5).
     const page = await listContactLinks(
       context.tx,
       context.tenantId,
-      context.prepared
+      context.prepared,
+      await coveredPipelineIds(
+        leadScopeActorFor(context),
+        CRM_LEADS_GUARDS.readContactLinks
+      )
     );
 
     return ok({
@@ -89,6 +100,19 @@ export const POST = defineTenantRoute<{
     if (tenantOff) return tenantOff;
 
     const actor = auth.context.tenantUserId;
+
+    // The lead must be one the caller may reach (ADR-0181 section 4): the same
+    // `404` as a lead (or channel account) that does not exist, decided BEFORE
+    // the idempotent runner.
+    if (
+      !(await leadVisible(
+        leadScopeActorFor(context),
+        CRM_LEADS_GUARDS.createContactLinks,
+        prepared.input.leadId
+      ))
+    ) {
+      return notFound("Lead or channel account");
+    }
 
     return runIdempotent(
       tx,

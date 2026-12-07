@@ -1,6 +1,10 @@
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { handleConversion } from "../../../../../../modules/crm-leads/application/conversion-handler";
 import {
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   badId,
   mutationRefusal,
@@ -37,6 +41,14 @@ export const POST = defineTenantRoute<{
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.confirmConversions,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     const tenantOff = await tenantDisabledResponse(
       context.tx,

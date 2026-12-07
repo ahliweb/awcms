@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md)
 
-<!-- i18n-source-hash: sha256:bc03442e6e41c1aca69a90a13a9f40130411a980eccd18ec7282500e25d07b2c -->
+<!-- i18n-source-hash: sha256:3756a526630dd915211554ee717a822c98ea64f6356d3a3faeadc31aeb52259f -->
 
 # ADR-0181 — Akses lead CRM dibatasi oleh business scope pipeline-nya, dievaluasi di chokepoint, dengan penolakan seragam
 
@@ -143,3 +143,18 @@ Pemilik menjawab kelima pertanyaan terbuka pada 2026-12-07 (dicatat di Issue #17
 3. **Pemisahan permission**: pertahankan key `crm_leads.leads.*` yang ada tanpa backfill; tanpa key "lihat lead tenant-wide" tersendiri.
 4. **Cakupan descendant**: `exact` + `descendant`, bukan `exact` saja.
 5. **Duplikat intake untuk pemanggil terkurung**: `409` seragam tanpa data lead.
+
+## Status implementasi (Issue #1739)
+
+Diimplementasikan di branch `security/1739-crm-leads-business-scope`; keputusan di atas tidak berubah. Yang diselesaikan implementasi, agar pembaca berikutnya tidak perlu menemukannya lagi:
+
+- **Di mana.** `crm-leads/application/lead-scope.ts` adalah satu-satunya tempat; setiap rute beralamat id memanggilnya sebelum pelari idempoten-nya, setiap daftar meneruskan pipeline tercakup ke query halamannya, dan loader admin mencapainya lewat aktor yang sama (`CrmLeadsScreenContext` membawa field bentuk-permintaan, sehingga layar yang melupakannya tidak dapat dikompilasi). Dua pertanyaan yang diajukan setiap modul pembatas baris (terbatas? scope apa yang dipegang, dengan turunannya?) pindah ke `identity_access/application/business-scope-confinement.ts` ("konsumen keempat" pada bagian 2); `channel_accounts` kini memanggilnya, bukan salinannya sendiri, dengan SQL yang sama.
+- **Pemanggil seluruh-tenant tidak ditanya.** Evaluator menolak scope yang dipersyaratkan bila tak ada fakta yang mencakupnya, dan operator seluruh-tenant biasanya tak punya assignment sama sekali, jadi pemanggil seluruh-tenant (tidak terbatas DAN memegang kunci seluruh tenant) melewati pertanyaan scope; setiap pemanggil lain menanyakannya.
+- **Scope pipeline yang tak ter-resolve** menyembunyikan lead-nya dari pemanggil terbatas (bagian 1) lewat resolve eksplisit per scope berbeda, karena evaluator sendirian tetap akan menerima scope tepat dari assignment usang untuk aksi non-berisiko-tinggi.
+- **Pembuatan pipeline** tidak memeriksa scope sebelum perubahan ini (ADR berkata "tetap menolak", yang mengandaikan sudah): kini ia menjawab `422 SCOPE_UNRESOLVED` untuk scope yang tak dapat di-resolve hierarchy port. `sql/740` adalah trigger immutabilitas bagian 1.
+- **Tanpa indeks.** Uji plan (`crm-leads-scope-query-budget.integration.test.ts`) menunjukkan `awcms_crm_leads_pipeline_category_idx` yang ada melayani `pipeline_id = ANY(covered)` lewat awalan `(tenant_id, pipeline_id, ...)`: tanpa sequential scan, entri indeks terbaca dalam kelipatan kecil baris tercakup meski lead tercakup adalah yang tertua. Bagian 6 hanya mengizinkan indeks bila perlu, jadi tidak ada yang ditambah.
+- **Gerbang statis** `bun run crm-leads:scope:check` (dalam `bun run check`): rute dan loader DITEMUKAN dari pohon, jadi rute baru tercakup pada hari ia mendarat; ia menegaskan hitungannya sendiri tidak nol dan sama dengan hitungan yang ditemukan dikurangi pengecualian tertulis.
+- **Bukti mutasi** sembilan kontrol bagian 9 dicatat pada pull request (setiap kontrol dirusak, tes yang disebut memerah, kontrol dipulihkan).
+- **Terbatas, dengan dua biaya jujur.** Batas 200 membatasi DAFTAR (pemotongan hanya menyembunyikan); satu lead diputuskan chokepoint tanpa batas. Jumlah pernyataan daftar terbatas tidak tumbuh menurut jumlah lead tetapi tumbuh lebih dari linear menurut scope yang dipegang dan punya pipeline (setiap keputusan scope adalah panggilan chokepoint penuh; fakta business scope sengaja tidak dimemo). Terukur: 30 pernyataan untuk satu scope, 75 untuk tiga.
+- **Tindak lanjut, tidak dikerjakan di sini (keputusan pemilik 2):** `crm_follow_up` mewarisi scope lead adalah ADR-nya sendiri (dilacak di isu terpisah).
+- **Satu rilis.** `CRM_LEADS_SCOPE_ENFORCED` dan tiga suaranya (`security:readiness`, `config:validate`, log error pada pemakaian pertama) dihapus pada rilis setelah ini terbit.

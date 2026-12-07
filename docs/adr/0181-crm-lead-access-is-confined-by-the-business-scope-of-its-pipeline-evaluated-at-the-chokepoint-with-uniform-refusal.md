@@ -141,3 +141,18 @@ The owner answered the five open questions on 2026-12-07 (recorded in Issue #173
 3. **Permission split**: keep the existing `crm_leads.leads.*` keys with no backfill; no separate "see tenant-wide leads" key.
 4. **Descendant coverage**: `exact` + `descendant`, not `exact` alone.
 5. **Intake duplicate for a confined caller**: a uniform `409` without lead data.
+
+## Implementation status (Issue #1739)
+
+Implemented on branch `security/1739-crm-leads-business-scope`; the decisions above are unchanged. What the implementation settled, so the next reader does not have to rediscover it:
+
+- **Where.** `crm-leads/application/lead-scope.ts` is the single place; every id-addressed route calls it before its idempotent runner, every list passes the covered pipelines into its page query, and the admin loaders reach it through the same actor (`CrmLeadsScreenContext` carries the request-shaped fields, so a screen that omits them does not compile). The two questions every row-confining module asks (confined? which scopes are held, with descendants?) moved to `identity_access/application/business-scope-confinement.ts` (the "fourth consumer" of section 2); `channel_accounts` now calls it instead of its own copy, with the same SQL.
+- **Tenant-wide callers are not asked.** The evaluator denies a required scope when no fact covers it, and a tenant-wide operator typically has no assignment at all, so a tenant-wide caller (not confined AND holding the key tenant-wide) skips the scope question; every other caller asks it.
+- **A pipeline's scope that does not resolve** hides its leads from confined callers (section 1) by an explicit resolve per distinct scope, because the evaluator alone would still accept the exact scope of a stale assignment for a non-high-risk action.
+- **Pipeline creation** did not check the scope before this change (the ADR said "keep refusing", which assumed it did): it now answers `422 SCOPE_UNRESOLVED` for a scope the hierarchy port cannot resolve. `sql/740` is the immutability trigger of section 1.
+- **No index.** The plan test (`crm-leads-scope-query-budget.integration.test.ts`) shows the existing `awcms_crm_leads_pipeline_category_idx` serves `pipeline_id = ANY(covered)` through its `(tenant_id, pipeline_id, ...)` prefix: no sequential scan, index entries read within a small multiple of the covered rows although the covered leads are the oldest. Section 6 allowed an index only if needed, so none was added.
+- **Static gate** `bun run crm-leads:scope:check` (in `bun run check`): routes and loaders are DISCOVERED from the tree, so a new route is covered the day it lands; it asserts its own count is not zero and equals the discovered count minus the written exemptions.
+- **Mutation proof** of the nine controls of section 9 is recorded on the pull request (each control was broken, the named test went red, the control was restored).
+- **Bounded, with two honest costs.** A cap of 200 bounds LISTS (truncation only hides); a single lead is decided by the chokepoint without a cap. A confined list's statement count does not grow with the number of leads but grows superlinearly with the held scopes that carry a pipeline (each scope decision is a full chokepoint call; business-scope facts are deliberately not memoised). Measured: 30 statements for one held scope, 75 for three.
+- **Follow-up, not done here (Owner decision 2):** `crm_follow_up` inheriting the lead's scope is its own ADR (tracked in a separate issue).
+- **One release.** `CRM_LEADS_SCOPE_ENFORCED` and its three voices (`security:readiness`, `config:validate`, a log error on first use) are deleted in the release after this ships.

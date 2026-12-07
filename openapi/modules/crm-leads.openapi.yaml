@@ -169,6 +169,7 @@ paths:
         `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
         above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+        A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -353,6 +354,7 @@ paths:
         out-of-range values are rejected, not clamped). Contact points are MASKED; no read
         path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore`
         or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`.
+        A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: pipelineId
@@ -445,7 +447,7 @@ paths:
         same `Idempotency-Key` answers the stored response, a different body with it `409
         IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's
         `masked` form (the stored replay body must not outlive an erasure). Bodies above 32
-        KiB are `413 PAYLOAD_TOO_LARGE`."
+        KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -529,6 +531,7 @@ paths:
       description:
         An EXACT keyed-hash match inside this tenant. A POST so the value never
         sits in a URL. Returns ids only; audited without the value. Requires `crm_leads.leads.read`.
+        A confined caller finds leads of covered pipelines only (ADR-0181).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -595,6 +598,7 @@ paths:
         `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
         above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+        Business scope, BOTH leads must be covered, or the answer is the `404` a missing lead gets, even when they are in different pipelines (ADR-0181), also on a replayed `Idempotency-Key`.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -653,6 +657,7 @@ paths:
       description:
         Masked contact points, source touches (the first touch is immutable), transitions
         (each naming its revision), assignments, conversions and merges. Requires `crm_leads.leads.read`.
+        A lead outside the caller's business scope (or of a pipeline with no scope, for a confined caller) answers the same `404 RESOURCE_NOT_FOUND` as a lead that does not exist - same status, body and headers, never `403` (ADR-0181). The decision log records the true reason.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -705,7 +710,7 @@ paths:
         of the same `Idempotency-Key` answers the stored response, a different body with it
         `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
-        above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), decided before the idempotent runner, so a replay of an `Idempotency-Key` by a caller who lost the scope is the `404`, not the stored success."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -777,7 +782,7 @@ paths:
         a replay of the same `Idempotency-Key` answers the stored response, a different body
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point''s `masked` form (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.'
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.'
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -855,6 +860,7 @@ paths:
         `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
         above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+        Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -930,6 +936,7 @@ paths:
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
         Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+        Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1004,7 +1011,7 @@ paths:
         for a machine credential); a replay of the same `Idempotency-Key` answers the stored
         response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses
         never carry `displayName` or a contact point's `masked` form (the stored replay body
-        must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1095,7 +1102,7 @@ paths:
         a replay of the same `Idempotency-Key` answers the stored response, a different body
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1171,7 +1178,7 @@ paths:
         It is never a staff directory: an ineligible colleague is absent, exactly like one who does not
         exist. Keyset-paginated by display name; the items carry a display name and the tenant user id
         and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND`
-        for an unknown, inactive or ineligible owner; the caller's own id is exempt)."
+        for an unknown, inactive or ineligible owner; the caller's own id is exempt). The people offered are those who could SEE the lead - a confined person only when a started assignment covers the lead's pipeline scope, and never for a lead of a pipeline with no scope (ADR-0181). A lead outside the caller's own scope is the uniform `404`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -1227,6 +1234,7 @@ paths:
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
         Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+        The new owner must be eligible for the lead's scope (the rule of `eligible-owners`) - one `422 OWNER_NOT_FOUND` for unknown, inactive, ineligible and unable-to-see. A lead outside the caller's own scope is the uniform `404` (ADR-0181), also on a replayed `Idempotency-Key`.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1296,6 +1304,7 @@ paths:
         Other open leads of THIS tenant sharing an exact keyed hash with one of
         this lead's live contact points, with the matched KINDS (never values). Never a merge,
         never across tenants, never an email against a platform id. Requires `crm_leads.leads.read`.
+        A confined caller is shown candidates of covered pipelines only (ADR-0181).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -1358,7 +1367,7 @@ paths:
         a replay of the same `Idempotency-Key` answers the stored response, a different body
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1449,7 +1458,7 @@ paths:
         a replay of the same `Idempotency-Key` answers the stored response, a different body
         with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1541,7 +1550,7 @@ paths:
         (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same
         `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`.
         Mutation responses never carry `displayName` or a contact point's `masked` form (the
-        stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, a conversion whose lead is outside the caller's scope answers the same `404` as a conversion that does not exist (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1610,6 +1619,7 @@ paths:
         IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's
         `masked` form (the stored replay body must not outlive an erasure). Bodies above 32
         KiB are `413 PAYLOAD_TOO_LARGE`.
+        Business scope, a merge whose leads are outside the caller's scope answers the same `404` as a merge that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1682,6 +1692,7 @@ paths:
         are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is
         returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight
         characters). Requires `crm_leads.contact_links.read`.
+        A confined caller lists the links of covered pipelines' leads only (ADR-0181).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: leadId
@@ -1766,7 +1777,7 @@ paths:
         A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
         same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`.
         Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1833,7 +1844,7 @@ paths:
       tags:
         - CRM Leads
       summary: One contact link evidence row
-      description: "An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`."
+      description: "An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -1885,7 +1896,7 @@ paths:
         A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
         same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`.
         Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure).
-        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+        Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181), also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"

@@ -339,7 +339,16 @@ async function screen<T>(
     authorize: entry,
     load: ({ tx, auth, can }) =>
       run({
-        context: { tx, tenantId, me: auth.context.tenantUserId },
+        context: {
+          tx,
+          tenantId,
+          me: auth.context.tenantUserId,
+          tokenHash,
+          auth,
+          now: new Date(),
+          request: new Request("http://localhost/"),
+          clientAddress: undefined
+        },
         can
       }),
     onError: () => {}

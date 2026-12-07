@@ -195,6 +195,20 @@ export async function revokeContactLink(
     : { outcome: "not_found" };
 }
 
+/** The lead a link belongs to, or `null` when there is no such link in this tenant (the scope check of the id-addressed routes). */
+export async function fetchContactLinkLeadId(
+  tx: Sql,
+  tenantId: string,
+  id: string
+): Promise<string | null> {
+  const rows = (await tx`
+    SELECT lead_id FROM awcms_contact_link_evidence
+    WHERE tenant_id = ${tenantId} AND id = ${id}
+  `) as { lead_id: string }[];
+
+  return rows[0]?.lead_id ?? null;
+}
+
 export async function fetchContactLink(
   tx: Sql,
   tenantId: string,
@@ -215,8 +229,27 @@ export async function fetchContactLink(
 export async function listContactLinks(
   tx: Sql,
   tenantId: string,
-  filter: ListContactLinksQuery
+  filter: ListContactLinksQuery,
+  /**
+   * The pipelines a scope-CONFINED caller may see (ADR-0181 section 5): the
+   * link's lead must be one of a covered pipeline, decided in the page query
+   * itself so the cursor and the page stay over the same set. `null` = no
+   * restriction (a tenant-wide caller); `[]` = nothing covered, no query runs.
+   */
+  pipelineIds: readonly string[] | null = null
 ): Promise<{ items: ContactLinkView[]; nextCursor: ContactLinkCursor | null }> {
+  if (pipelineIds !== null && pipelineIds.length === 0) {
+    return { items: [], nextCursor: null };
+  }
+
+  const leadPredicate =
+    pipelineIds === null
+      ? tx`TRUE`
+      : tx`lead_id IN (
+          SELECT l.id FROM awcms_crm_leads l
+          WHERE l.tenant_id = ${tenantId}
+            AND l.pipeline_id = ANY(${tx.array([...pipelineIds], "uuid")})
+        )`;
   const rows = (await tx`
     SELECT id, lead_id, channel_account_id, contact_ref, method, provenance_ref,
            occurred_at, recorded_at, recorded_by, revoked_at, revoked_by,
@@ -224,6 +257,7 @@ export async function listContactLinks(
            ${tx.unsafe(utcMicrosecondTextSql("recorded_at"))} AS recorded_at_cursor
     FROM awcms_contact_link_evidence
     WHERE tenant_id = ${tenantId}
+      AND ${leadPredicate}
       AND (${filter.leadId}::uuid IS NULL OR lead_id = ${filter.leadId}::uuid)
       AND (${filter.status}::text = 'all'
            OR (${filter.status}::text = 'live' AND revoked_at IS NULL)

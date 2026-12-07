@@ -11,6 +11,7 @@ import {
   prepareMutation,
   runIdempotent
 } from "../../../../../modules/crm-leads/application/route-support";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { CRM_LEADS_GUARDS } from "../../../../../modules/crm-leads/domain/crm-leads-constants";
 import {
   validateCreatePipeline,
@@ -50,6 +51,28 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+
+    // A pipeline's scope is what confines its leads (ADR-0181 section 1), so a
+    // scope the hierarchy port cannot resolve is refused when the pipeline is
+    // created: a pipeline of an unresolvable scope would hold leads that no
+    // confined person can ever see. Answered before the idempotent runner, so
+    // a refusal is never stored for replay.
+    if (prepared.input.scope) {
+      const resolution = await officeScopeHierarchyPortAdapter.resolveScope(
+        tx,
+        tenantId,
+        prepared.input.scope.type,
+        prepared.input.scope.id
+      );
+
+      if (!resolution.resolved) {
+        return fail(
+          422,
+          "SCOPE_UNRESOLVED",
+          "The business scope does not exist in this tenant."
+        );
+      }
+    }
 
     return runIdempotent(
       tx,

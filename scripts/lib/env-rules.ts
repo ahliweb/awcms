@@ -555,6 +555,11 @@ export const RULES: readonly Rule[] = [
   // contact-point hash; never echoed. Absent means intake with contact points
   // and lookup fail closed; present they are validated below.
   { name: "CRM_LEADS_ENABLED", required: false, type: "bool" },
+  // ADR-0181 (Issue #1739): the ONE-RELEASE rollback switch of the business-scope
+  // confinement of leads. Default ON; `false` is FAIL-OPEN (every caller is
+  // tenant-wide again), so `security:readiness` reports it while it is OFF and
+  // the process warns at start. Removed in the release after it ships.
+  { name: "CRM_LEADS_SCOPE_ENFORCED", required: false, type: "bool" },
   {
     name: "CRM_LEADS_ENCRYPTION_KEYS",
     required: false,

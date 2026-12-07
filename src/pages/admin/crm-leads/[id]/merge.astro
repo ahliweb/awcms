@@ -66,7 +66,19 @@ const screen = await loadAdminScreen({
   authorize: MERGE_GUARD,
   load: ({ tx, auth }) =>
     loadLeadMerge({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
       leadId
     }),
   onError: (error) => {
