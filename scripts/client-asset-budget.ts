@@ -1699,8 +1699,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * `localStorage` accesses (two small try/catch functions, about 130 B
  * minified); the branch had only the 140 B margin left. Estimated, not
  * measured (the local build is over the 60 s CI limit); CI re-measures.
+ *
+ * **Raised for Issue #1782** (descriptor-declared topbar indicator slot):
+ * +2,227 B, stacked on the #1780 raise as it stands after its 7 December 2026 E2E fix
+ * (434,089 -> 436,316). The cost is the
+ * one generic poller `src/lib/ui/admin-topbar-indicators.ts` (loaded by the
+ * layout's existing script, a no-op when no indicator is drawn) plus the
+ * `.admin-topbar-indicator*` rules in the shared stylesheet; the branch
+ * measured 2,087 B over its effective budget, plus the usual 140 B margin. The
+ * delta was measured against the pre-rebase base, so on the stacked tree this
+ * is an estimate and CI re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 434_089;
+export const APP_BUDGET_BYTES = 436_316;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
@@ -1795,6 +1805,12 @@ export const PER_FILE_BUDGET_BYTES = 27_000;
  * measured 783 B over its own previous ceiling, and #1779 plus #1780 together
  * add about 1.5 KB, so the stacked stylesheet is about 59.7 KB, under the
  * 64,000 B ceiling. Estimate; CI measures the rebased tree.
+ *
+ * **Issue #1782 (topbar indicator rules) needs no raise either**: the branch
+ * measured 618 B over its own previous ceiling, so the three sidebar and
+ * topbar additions together add about 2.1 KB to the 58,177 B measured for
+ * #1726, about 60.3 KB, under the 64,000 B ceiling. Estimate; CI measures the
+ * rebased tree.
  */
 export const PER_FILE_CSS_BUDGET_BYTES = 64_000;
 

@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(admin-ui): descriptor-declared topbar indicator slot (Issue #1782, module contract 4.21.0). `ModuleDescriptor.topbarIndicators` (`key`, `labelKey`, `label`, `icon`, `href`, `countPath`, `requiredPermission`, `order`) lets a module put a counted icon in the topbar without touching the shell. `AdminLayout.astro` draws an indicator only for a viewer who holds its `requiredPermission` (an empty permission set draws nothing) and one generic poller, `src/lib/ui/admin-topbar-indicators.ts`, reads `data.count` from each `countPath` (once a minute, none while the tab is hidden, back-off on failure, stops on 401/403/404, same-origin `/api/v1` only). Visibility is not authorization: the count endpoint must authorize its own caller. `modules:compose:check` rejects a bad declaration (`invalid_topbar_indicator`: required permission the module declares, admin-path `href`, same-origin `countPath`, unique identity). No base module declares an indicator yet, so this ships as contract, poller and tests with no production consumer. `APP_BUDGET_BYTES` +2,227 B and `PER_FILE_CSS_BUDGET_BYTES` +758 B. No migration, no API change.

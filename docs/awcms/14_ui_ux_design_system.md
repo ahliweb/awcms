@@ -323,9 +323,10 @@ collapsible sidebar sections, and descriptor-declared sidebar sections
 System menu is shown as six fixed sections declared by the platform modules
 ([#1781](https://github.com/ahliweb/awcms/issues/1781), below), with sidebar
 tools (filter menu, expand all, collapse all, remembered closed folds,
-[#1780](https://github.com/ahliweb/awcms/issues/1780), below) (see
-_Admin shell_ below). **Target:** a topbar indicator slot
-([#1782](https://github.com/ahliweb/awcms/issues/1782)).
+[#1780](https://github.com/ahliweb/awcms/issues/1780), below), and a topbar
+indicator slot declared by module descriptors (`topbarIndicators`, module
+contract `4.21.0`, [#1782](https://github.com/ahliweb/awcms/issues/1782),
+below) (see _Admin shell_ below). No module declares an indicator yet.
 
 ### Sidebar sections declared by modules (Issue #1779)
 
@@ -336,6 +337,12 @@ Grouping is presentation only. It changes no `requiredPermission`, route, guard 
 **The platform ("System") menu (Issue #1781).** The owner/platform profile is the System menu, shown in six fixed sections on every deployment: **Tenant & organisation**, **Users & access**, **Logs & audit**, **Data & privacy**, **Modules, menus & sync** and **Email**, in that order, with **System dashboard** and **My account** above them. The platform modules declare their own entries into these sections (`sectionLabelKey` from `src/modules/_shared/platform-sidebar-sections.ts` with `sectionScope: "shared"`), so no deployment needs a path-to-section map; the platform modules sit in the `system` menu type, and the six sections rank straight after the core group, fixed rather than derived from each entry's `order`. Labels are unique on one rail, so a platform entry that would share a label with a product entry is qualified: "System dashboard" (the `/admin` entry) and "Subject requests (platform)".
 
 **Sidebar tools and remembered folds (Issue #1780, amends ADR-0120).** Above the rail, with script: a menu filter, "Show all" and "Collapse all"; every section is a fold. The filter opens every fold that holds a match and says so when nothing matches; it hides only links already rendered for the viewer, so it never shows more than the menu does. The folds a person **closed** are remembered per browser in `localStorage` (key `awcms:admin-sidebar:closed:v1`, closed keys only, never sent to the server, no personal data); the fold holding the current page always opens, and while the filter has text nothing is stored. The tools ship `hidden` and every storage access is guarded, so without script or storage the menu is the all-open `<details>` menu. Section and type folds carry `data-sidebar-key`.
+
+### Topbar indicators declared by modules (Issue #1782)
+
+A module can put a counted icon in the topbar by declaring `topbarIndicators` on its descriptor (module contract `4.21.0`): `key`, `labelKey` (+ `label`, the English text), `icon`, `href` (an admin path), `countPath` (a same-origin `/api/v1/...` GET path without a query string), `requiredPermission` (a permission the module declares) and an optional `order`. The shell draws an icon link with a count badge for every indicator the viewer holds the permission for (an empty permission set draws nothing), and ONE generic poller (`src/lib/ui/admin-topbar-indicators.ts`) asks each `countPath` for one number: once a minute, never while the tab is hidden, one refresh when it becomes visible, exponential back-off after a failure, and it stops for an indicator whose endpoint answers 401/403/404.
+
+The icon being drawn is visibility, not authorization. The `countPath` endpoint MUST authorize its own caller (default-deny, tenant context, `authorizeInTransaction`) and answer exactly `{ "success": true, "data": { "count": <non-negative integer> } }`; the poller reads nothing else and ignores a body that is not a clean count. The accessible name of the link is `label` at zero and `label: n` otherwise, so the state is never colour-only; the badge shows nothing at zero and `99+` above 99. `modules:compose:check` rejects a bad declaration (`invalid_topbar_indicator`), and `tests/topbar-indicators.test.ts` pins the rules. No base module declares an indicator yet; the slot ships as contract, poller and tests.
 
 ### Six page templates
 

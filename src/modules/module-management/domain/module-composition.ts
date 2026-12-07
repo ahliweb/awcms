@@ -46,6 +46,9 @@
  *   `dependencies` (which also declares `deploymentProfiles`) does NOT support.
  * - `navigation_path_conflict` — two navigation entries declare the exact same
  *   `path`.
+ * - `invalid_topbar_indicator` — a `topbarIndicators` entry (Issue #1782)
+ *   breaks a shape rule of `./topbar-indicators.ts`, or two indicators share a
+ *   `<module>:<key>` identity.
  * - `invalid_job_descriptor` — reuses `./job-registry.ts`'s
  *   `validateJobDescriptor` against every module's `jobs` array.
  *
@@ -61,6 +64,7 @@ import {
   type ModuleDependencyGraphIssue
 } from "../../_shared/module-dependency-graph";
 import { validateJobDescriptor } from "./job-registry";
+import { validateTopbarIndicator } from "./topbar-indicators";
 
 export type ModuleCompositionIssue =
   | ModuleDependencyGraphIssue
@@ -88,6 +92,12 @@ export type ModuleCompositionIssue =
       type: "navigation_path_conflict";
       path: string;
       moduleKeys: readonly string[];
+    }
+  | {
+      type: "invalid_topbar_indicator";
+      moduleKey: string;
+      indicatorKey: string;
+      errors: readonly string[];
     }
   | {
       type: "invalid_job_descriptor";
@@ -135,6 +145,8 @@ export function formatModuleCompositionIssue(
       return `Module "${issue.moduleKey}" declares compatibility with deployment profile "${issue.unsupportedProfile}", but its dependency "${issue.dependencyKey}" does not support that profile.`;
     case "navigation_path_conflict":
       return `Navigation path "${issue.path}" is declared by more than one module: ${issue.moduleKeys.join(", ")}.`;
+    case "invalid_topbar_indicator":
+      return `Module "${issue.moduleKey}" declares an invalid topbar indicator "${issue.indicatorKey}": ${issue.errors.join("; ")}`;
     case "invalid_job_descriptor":
       return `Module "${issue.moduleKey}" declares an invalid job "${issue.command}": ${issue.errors.join("; ")}`;
     case "core_module_declares_entitlement":
@@ -272,6 +284,37 @@ function checkNavigationPaths(
   return issues;
 }
 
+function checkTopbarIndicators(
+  registry: readonly ModuleDescriptor[]
+): ModuleCompositionIssue[] {
+  const issues: ModuleCompositionIssue[] = [];
+  const seen = new Set<string>();
+
+  for (const module of registry) {
+    for (const indicator of module.topbarIndicators ?? []) {
+      const errors = validateTopbarIndicator(indicator, module);
+      const id = `${module.key}:${indicator.key}`;
+
+      if (seen.has(id)) {
+        errors.push(`the identity "${id}" is declared more than once`);
+      }
+
+      seen.add(id);
+
+      if (errors.length > 0) {
+        issues.push({
+          type: "invalid_topbar_indicator",
+          moduleKey: module.key,
+          indicatorKey: indicator.key,
+          errors
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
 function checkJobDescriptors(
   registry: readonly ModuleDescriptor[]
 ): ModuleCompositionIssue[] {
@@ -354,6 +397,7 @@ export function validateComposedModuleRegistry(
     ...checkCapabilityBindings(registry),
     ...checkDeploymentProfiles(registry),
     ...checkNavigationPaths(registry),
+    ...checkTopbarIndicators(registry),
     ...checkJobDescriptors(registry),
     ...checkEntitlementDeclarations(registry)
   ];
