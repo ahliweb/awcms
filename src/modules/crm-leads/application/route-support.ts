@@ -31,6 +31,8 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../_shared/idempotency";
+import { getMfaStatus } from "../../identity-access/application/mfa";
+import { requireStepUp } from "../../identity-access/application/mfa-session-assurance";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   resolveCrmLeadsRings,
@@ -81,6 +83,47 @@ export function mutationRefusal(auth: AuthLike): Response | null {
   }
 
   return null;
+}
+
+/**
+ * Conditional step-up (ADR-0058 class of trap, ADR-0141 section 4; Issue #1761),
+ * the rule `channel_accounts`, `telegram_engagement` and `password-change.ts`
+ * already apply: a person who HAS an MFA factor must present a fresh step-up; a
+ * person with none is NOT locked out (`requireStepUp` denies every session that
+ * is not `aal2`, and a person with no factor can never reach `aal2`, so an
+ * unconditional call would refuse everyone who has not enrolled). Returns the
+ * refusal to send (`403 STEP_UP_REQUIRED`, or `401` for a dead session), or
+ * `null` to go on.
+ *
+ * Call it AFTER `authorize` and the machine-credential refusal, and BEFORE any
+ * lookup of a lead id and BEFORE the idempotent runner: the answer then depends
+ * on the session alone, so a stale session cannot tell a lead it may reach from
+ * one it may not (the uniform `404` of ADR-0181 stays uniform), and a replayed
+ * `Idempotency-Key` never returns a stored success to a stale session.
+ */
+export async function requireConditionalStepUp(context: {
+  tx: Bun.SQL;
+  tenantId: string;
+  tokenHash: string;
+  now: Date;
+  auth: { context: { identityId: string } };
+}): Promise<Response | null> {
+  const mfa = await getMfaStatus(
+    context.tx,
+    context.tenantId,
+    context.auth.context.identityId
+  );
+
+  if (!mfa.enabled) return null;
+
+  const stepUp = await requireStepUp(
+    context.tx,
+    context.tenantId,
+    context.tokenHash,
+    context.now
+  );
+
+  return stepUp.ok ? null : stepUp.denied;
 }
 
 /** The tenant switch, for every LEAD write. */

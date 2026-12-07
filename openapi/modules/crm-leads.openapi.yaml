@@ -953,6 +953,7 @@ paths:
         a contact point's `masked` form (the stored replay body must not outlive an erasure).
         Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
         Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement.
+        A person who has an MFA factor must present a FRESH step-up (`403 STEP_UP_REQUIRED`; complete `POST /api/v1/auth/mfa/step-up` and retry with the same `Idempotency-Key`); a person with none is not asked (conditional, ADR-0058 / ADR-0141 section 4). The step-up is decided before the lead id is looked up and before the idempotent runner, so the answer does not depend on the id and a replay never returns a stored success to a session that is no longer fresh.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -968,7 +969,13 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description:
+            "`ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `STEP_UP_REQUIRED`
+            (an enrolled person without a fresh step-up)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "503":

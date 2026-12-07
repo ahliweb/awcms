@@ -11385,6 +11385,12 @@ msgstr ""
 msgid "Erase personal data"
 msgstr ""
 
+msgid "That code is not right. Check it and try again; nothing was erased."
+msgstr ""
+
+msgid "Too many wrong codes. The factor is locked for a while; nothing was erased."
+msgstr ""
+
 msgid "Erase this person's personal data (data-subject request)"
 msgstr ""
 

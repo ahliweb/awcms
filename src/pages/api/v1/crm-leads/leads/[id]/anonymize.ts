@@ -12,6 +12,7 @@ import {
   mutationRefusal,
   notFound,
   readIdempotencyKey,
+  requireConditionalStepUp,
   runIdempotent
 } from "../../../../../../modules/crm-leads/application/route-support";
 import { CRM_LEADS_GUARDS } from "../../../../../../modules/crm-leads/domain/crm-leads-constants";
@@ -25,6 +26,14 @@ import { CRM_LEADS_GUARDS } from "../../../../../../modules/crm-leads/domain/crm
  * kept so reported funnel counts do not change. Leads this one absorbed by
  * merge are listed in `survivorOfLeadIds` so the controller can erase them too.
  * High-risk: `Idempotency-Key`, audited at warning (no value in the audit row).
+ *
+ * Irreversible, so a person who HAS an MFA factor needs a FRESH step-up
+ * (`403 STEP_UP_REQUIRED`, Issue #1761, ADR-0141 section 4); a person with none
+ * is not locked out (conditional, never `requireStepUp` unconditionally). The
+ * step-up is decided BEFORE the lead id is looked up and before the idempotent
+ * runner, so the answer does not depend on the id (no existence oracle behind
+ * the uniform `404`) and a replayed key never answers a stored success to a
+ * stale session.
  */
 export const POST = defineTenantRoute<{ idempotencyKey: string }>({
   workClass: "interactive",
@@ -44,6 +53,10 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    const stepUpRefusal = await requireConditionalStepUp(context);
+
+    if (stepUpRefusal) return stepUpRefusal;
 
     const scopeRefusal = await refuseUnlessLeadVisible(
       leadScopeActorFor(context),
