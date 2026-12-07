@@ -34,6 +34,16 @@
  * account to hang a callback on and is not covered: binding across tenants by
  * a provider id alone is exactly what this refuses to do.
  *
+ * ## The recipient hash is KEYED (Issue #1663, ADR-0179)
+ *
+ * The event's recipient is hashed under the active key of
+ * `EMAIL_RECIPIENT_HASH_KEYS` and that is what the ledger row stores. A message
+ * is bound under EVERY form its address may carry (each ring key and the
+ * pre-#1663 unkeyed value), because the message may have been queued before the
+ * ring existed or under an older key. With no usable ring the whole request
+ * fails (the route answers 503 and the provider retries): nothing is recorded
+ * under an unkeyed hash.
+ *
  * ## Every pre-proof failure is the same failure
  *
  * A malformed token, an unknown tenant or subscription, a wrong secret, a
@@ -43,10 +53,15 @@
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  buildEmailRecipientHashes,
+  emailRecipientHashListParam,
+  requireEmailRecipientRing,
+  type EmailRecipientHashes
+} from "../domain/email-recipient-hash";
 import {
   callbackHashesEqual,
   DUMMY_CALLBACK_HASH,
@@ -158,7 +173,7 @@ async function bindByProviderMessageId(
   tx: Bun.SQL,
   callback: VerifiedMailketingCallback,
   providerMessageId: string,
-  recipientHash: string
+  recipientHashes: EmailRecipientHashes
 ): Promise<string | null> {
   const rows = (await tx`
     SELECT m.id
@@ -168,7 +183,7 @@ async function bindByProviderMessageId(
     WHERE m.tenant_id = ${callback.tenantId}
       AND m.provider_message_id = ${providerMessageId}
       AND m.sender_account_id IS NOT NULL
-      AND m.to_address_hash = ${recipientHash}
+      AND m.to_address_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
       AND m.status = 'sent'
       AND s.parent_account_id = ${callback.espAccountId}
     LIMIT 1
@@ -180,7 +195,7 @@ async function bindByProviderMessageId(
 async function bindByRecipient(
   tx: Bun.SQL,
   callback: VerifiedMailketingCallback,
-  recipientHash: string
+  recipientHashes: EmailRecipientHashes
 ): Promise<string | null> {
   const rows = (await tx`
     SELECT m.id
@@ -188,7 +203,7 @@ async function bindByRecipient(
     JOIN awcms_channel_accounts s
       ON s.tenant_id = m.tenant_id AND s.id = m.sender_account_id
     WHERE m.tenant_id = ${callback.tenantId}
-      AND m.to_address_hash = ${recipientHash}
+      AND m.to_address_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
       AND m.sender_account_id IS NOT NULL
       AND m.status = 'sent'
       AND m.sent_at > now() - make_interval(days => ${RECIPIENT_ONLY_WINDOW_DAYS})
@@ -234,6 +249,9 @@ export async function recordMailketingEvents(
   policy: RestrictiveIntakePolicy = resolveRestrictiveIntakePolicy()
 ): Promise<MailketingIntakeResult> {
   const result = emptyIntakeResult();
+  // Before any statement: no usable ring fails the request (503, the provider
+  // retries) instead of recording a recipient under an unkeyed hash.
+  const ring = requireEmailRecipientRing();
 
   return withTenantOrThrow(sql, callback.tenantId, async (tx) => {
     // One per-tenant advisory lock for the whole request (held to commit), so
@@ -273,7 +291,13 @@ export async function recordMailketingEvents(
       }
 
       const normalized = normalizeIdentifierValue("email", event.recipient);
-      const recipientHash = hashIdentifierValue(normalized);
+      const recipientHashes = buildEmailRecipientHashes(
+        callback.tenantId,
+        normalized,
+        ring
+      );
+      // What the ledger row stores: the active key's form, never the legacy one.
+      const recipientHash = recipientHashes.primary;
       const providerMessageId =
         event.type === "click" || event.type === "unsubscribe"
           ? null
@@ -281,12 +305,12 @@ export async function recordMailketingEvents(
 
       const messageId =
         providerMessageId === null
-          ? await bindByRecipient(tx, callback, recipientHash)
+          ? await bindByRecipient(tx, callback, recipientHashes)
           : await bindByProviderMessageId(
               tx,
               callback,
               providerMessageId,
-              recipientHash
+              recipientHashes
             );
 
       if (messageId === null) {
@@ -384,12 +408,15 @@ export async function recordMailketingEvents(
               event_type: event.type as "bounce" | "unsubscribe",
               recipient_hash: recipientHash,
               recipient_masked: maskIdentifierValue(normalized),
-              bounce_class: bounceClass
+              bounce_class: bounceClass,
+              email_message_id: messageId
             },
-            policy.softBounceThreshold
+            policy.softBounceThreshold,
+            // The raw address is in hand here, so every form of it is known.
+            recipientHashes
           );
 
-          if (applied.outcome === "below_threshold") {
+          if (applied.outcome !== "applied") {
             result.autoSuppressDeferred += 1;
           } else {
             await tx`

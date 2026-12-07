@@ -83,7 +83,7 @@ import {
   isMailketingV2Verified
 } from "../domain/mailketing-v2-contract";
 import { createMailketingV2Provider } from "../infrastructure/mailketing-v2-provider";
-import { fetchSuppressionIndex } from "./suppression-directory";
+import { fetchSuppressionIndex } from "./suppression-index";
 import {
   renderEmailTemplate,
   type EmailTemplateSource

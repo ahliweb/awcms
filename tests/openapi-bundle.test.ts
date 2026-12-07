@@ -382,12 +382,19 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // body, a 422 SENDER_UNAVAILABLE and a second 409 reason; every existing
       // field and response is preserved.
       "/api/v1/email/announcements":
-        "#1160 optional tenant sender routing (backward-compatible)",
+        "#1160 optional tenant sender routing; #1663 503 KEY_RING_UNAVAILABLE (backward-compatible)",
       // #1161 adds a 422 TEMPLATE_CATEGORY_RESERVED: security templates are
       // never previewed or sent as announcements. Every existing field and
       // response is preserved.
       "/api/v1/email/announcements/preview":
-        "#1161 added 422 TEMPLATE_CATEGORY_RESERVED (additive)",
+        "#1161 added 422 TEMPLATE_CATEGORY_RESERVED; #1663 added 503 KEY_RING_UNAVAILABLE (additive)",
+      // #1663 (ADR-0179 slice 2b) adds a 503 KEY_RING_UNAVAILABLE to the
+      // creation of a suppression (and, in the two entries above, to the
+      // announcement send and its preview): with no recipient-hash ring nothing
+      // is written under an unkeyed hash. Every existing field and response is
+      // preserved.
+      "/api/v1/email/suppressions":
+        "#1663 added 503 KEY_RING_UNAVAILABLE on POST (additive)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",

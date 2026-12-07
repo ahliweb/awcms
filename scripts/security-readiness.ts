@@ -2327,6 +2327,12 @@ import {
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";
 import { probeEmailTestRecipientsGrants } from "./lib/email-test-recipients-readiness";
+import {
+  countEmailRecipientHashesByKeyId,
+  evaluateEmailRecipientHashReadiness,
+  probeEmailRecipientHashMaterial
+} from "./lib/email-recipient-hash-readiness";
+import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 
 export { probeWorkerSecretVisibility };
 
@@ -8899,17 +8905,17 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_reports.reporter_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_email_messages.to_address_hash":
-    "UNKEYED SHA-256 of a recipient address for suppression matching; the address itself is stored beside it for the provider. ADR-0179 keys it under EMAIL_RECIPIENT_HASH_KEYS in the next email slice (Issue #1663); not a login secret",
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex, purpose email.recipient, tenant-bound) of a recipient address for suppression matching and webhook binding, written by Issue #1663 (ADR-0179); the address itself is stored beside it for the provider, and a queued row from before that change still holds the unkeyed SHA-256 until it is sent or purged; not a login secret",
   "awcms_email_messages.variables_hash":
     "integrity hash of the template variables; not a login secret",
   "awcms_email_suppression_list.recipient_hash":
-    "UNKEYED SHA-256 of a suppressed address (the table stores no address); ADR-0179 keys it under EMAIL_RECIPIENT_HASH_KEYS with dual-read in the next email slice (Issue #1663); not a login secret",
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex, purpose email.recipient, tenant-bound) of a suppressed address (the table stores no address), written by Issue #1663 (ADR-0179); a row from before that change still holds the unkeyed SHA-256 until it is touched, and a suppression has no cut-off; not a login secret",
   "awcms_email_test_recipients.recipient_hash":
     "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex, purpose email.recipient, tenant-bound) of an allow-listed test recipient address, written by Issue #1663 (ADR-0179); a row from before that change still holds the unkeyed SHA-256 until it is touched (sql/468); not a login secret",
   "awcms_public_form_challenge_burns.burn_hash":
     "SHA-256 of a provider key, a challenge id and a presented single-use token (sql/470): a one-way burn marker, not the token and not a login secret; only awcms_app holds any privilege on the table",
   "awcms_email_provider_events.recipient_hash":
-    "UNKEYED SHA-256 of a recipient address, the same value as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379); ADR-0179 keys it with the rest of the email tables in the next email slice (Issue #1663); not a login secret",
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex), the same value as awcms_email_messages.to_address_hash, binding a quarantined provider event to our message (sql/379, shape widened by sql/840); written by Issue #1663 (ADR-0179); a row from before that change holds the unkeyed SHA-256 until it ages out under the module retention; not a login secret",
   "awcms_email_provider_events.link_hash":
     "SHA-256 of a clicked link reported by the provider, kept instead of the URL so the link is never stored, rendered or fetched (sql/379); not a secret",
   "awcms_idempotency_keys.request_hash":
@@ -11642,6 +11648,74 @@ export async function checkWebsiteEngagementTokenKeyIds(
   );
 }
 
+/**
+ * Issue #1663, ADR-0179 sections 3 and 5: no stored email recipient hash may
+ * sit on a key id the ring does not carry, and no key id may have been reused
+ * for different material. Counts and key ids only. The verdict is
+ * `evaluateEmailRecipientHashReadiness` (pure, mutation-tested in
+ * `tests/email-recipient-hash-readiness.test.ts`); this gathers what it needs.
+ */
+export async function checkEmailRecipientHashKeyIds(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SecurityCheckResult> {
+  const name = "Email recipient hashes are all under a key id in the ring";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const ring = resolveEmailRecipientRing(env);
+    const sql = getDatabaseClient();
+    const tenants = (await sql`
+      SELECT id FROM awcms_tenants ORDER BY id
+    `) as { id: string }[];
+    const totals: Record<string, number> = {};
+    const mismatched = new Set<string>();
+
+    for (const tenant of tenants) {
+      const counts = await countEmailRecipientHashesByKeyId(sql, tenant.id);
+
+      if (typeof counts !== "object" || counts === null) {
+        throw new Error(
+          `the database circuit breaker is open (tenant ${tenant.id}) — no conclusion can be drawn`
+        );
+      }
+
+      for (const [keyId, rows] of Object.entries(counts)) {
+        totals[keyId] = (totals[keyId] ?? 0) + rows;
+      }
+
+      if (ring.ok) {
+        for (const keyId of await probeEmailRecipientHashMaterial(
+          sql,
+          tenant.id,
+          ring
+        )) {
+          mismatched.add(keyId);
+        }
+      }
+    }
+
+    const verdict = evaluateEmailRecipientHashReadiness({
+      ring,
+      counts: totals,
+      mismatchedKeyIds: [...mismatched],
+      ringRequired: env.APP_ENV === "production" && env.EMAIL_ENABLED === "true"
+    });
+
+    return { name, severity, ...verdict };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not count email recipient hashes per key id: ${errorMessage(error)}.`
+    };
+  }
+}
+
 /** The token check's verdict on the material findings; `null` when sound. */
 export function websiteEngagementTokenMaterialProblem(
   findings: WebsiteEngagementMaterialFindings
@@ -13077,6 +13151,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkTelegramChatKeyIds(),
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
+    await checkEmailRecipientHashKeyIds(),
     // MUST stay last: it closes the shared database pool when it finishes.
     await checkEntitlementBlastRadius()
   ];

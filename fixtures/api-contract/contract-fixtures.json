@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "aa11e5c09d6e2f349024be423087d9c3f19f999161a4390d8041a39463d30db6",
-  "contentSha256": "8bf3e9e8d73203aef7fbee1d2fe56418b3700ee70a5874f7f910afd9ee334bcb",
+  "contractSha256": "765c5bd215dd234a23e756c3a6ef9c97aaaca709fd4f6ba0f07859f0c2f5ee87",
+  "contentSha256": "05025e75271b4d04b2086679fcb5f2c496e31716231701f48761f09576a9d365",
   "summary": {
     "operations": 779,
-    "fixtures": 1895,
+    "fixtures": 1899,
     "declared": 21,
-    "generated": 1874,
+    "generated": 1878,
     "skipped": 7
   },
   "sharedResponses": {
@@ -19691,6 +19691,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "emailCreateAnnouncement",
@@ -19737,6 +19752,21 @@
           "$ref": "#/sharedResponses/NotFound"
         },
         "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -20041,6 +20071,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "emailReviewProviderEvent",
@@ -20331,6 +20376,21 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "emailCreateSuppression",

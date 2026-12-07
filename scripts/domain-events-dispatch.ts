@@ -37,6 +37,10 @@ import {
   type JobContext
 } from "../src/lib/jobs/job-runner";
 import {
+  emailRecipientRingPreflightRefusal,
+  installEmailRecipientRingFromEnv
+} from "../src/modules/email/domain/email-recipient-ring-env";
+import {
   collectDomainEventBacklogRows,
   dispatchDomainEventsForTenant,
   flushDomainEventBacklogGauges,
@@ -156,7 +160,25 @@ export async function runDomainEventsDispatch(
   };
 }
 
+// Composition root (ADR-0179 section 2, amended by slice 2b): a domain-event
+// consumer may enqueue e-mail (hr_workforce's attendance-correction settler
+// does), which hashes the recipient under EMAIL_RECIPIENT_HASH_KEYS, so this
+// process installs the ring source itself.
+installEmailRecipientRingFromEnv();
+
 async function main() {
+  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
+  // answers "queued: 0", which this job's callers read as "handled" and consume
+  // their pending work. Refuse BEFORE any statement; the work stays pending.
+  const refusal = emailRecipientRingPreflightRefusal("domain-events:dispatch");
+
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exitCode = 1;
+
+    return;
+  }
+
   const sql = getWorkerDatabaseClient();
 
   const cliOptions = parseJobCliArgs(process.argv.slice(2));

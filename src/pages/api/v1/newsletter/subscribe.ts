@@ -17,6 +17,8 @@ import {
 } from "../../../../lib/security/public-form-challenge";
 import { ok, fail } from "../../../../modules/_shared/api-response";
 import { enqueueDirectAddressEmail } from "../../../../modules/email/application/direct-address-notification";
+import { logRecipientRingUnavailable } from "../../../../modules/email/application/recipient-ring-guard";
+import { isEmailRecipientRingAvailable } from "../../../../modules/email/domain/email-recipient-hash";
 import { newsletterPreflightResponse } from "../../../../modules/newsletter/application/public-newsletter-preflight";
 import { withPublicNewsletterTenant } from "../../../../modules/newsletter/application/public-newsletter-tenant";
 import { subscribe } from "../../../../modules/newsletter/application/subscriber-directory";
@@ -234,6 +236,15 @@ export const POST: APIRoute = async ({
       // and the row stays `pending`. That is the correct failure — silently
       // activating without confirmation would be the wrong one — and the admin
       // screen's pending count is where it becomes visible.
+      // No recipient-hash ring (Issue #1663, ADR-0179): the answer stays the
+      // neutral one, the subscriber stays `pending`, and the operator reads the
+      // error log.
+      if (!isEmailRecipientRingAvailable()) {
+        logRecipientRingUnavailable(tenant.tenantId);
+
+        return null;
+      }
+
       await enqueueDirectAddressEmail(
         tx,
         tenant.tenantId,

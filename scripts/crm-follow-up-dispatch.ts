@@ -27,10 +27,31 @@ import {
   runJob,
   writeJobTelemetry
 } from "../src/lib/jobs/job-runner";
+import {
+  emailRecipientRingPreflightRefusal,
+  installEmailRecipientRingFromEnv
+} from "../src/modules/email/domain/email-recipient-ring-env";
 import { runCrmFollowUpDispatch } from "../src/modules/crm-follow-up/application/follow-up-dispatch";
 import { createEmailWorkflowNotificationAdapter } from "../src/modules/email/application/workflow-notification-port-adapter";
 
+// Composition root (ADR-0179 section 2, amended by slice 2b): this process
+// enqueues e-mail through the workflow port, which hashes the recipient under
+// EMAIL_RECIPIENT_HASH_KEYS, so it installs the ring source itself.
+installEmailRecipientRingFromEnv();
+
 async function main() {
+  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
+  // answers "queued: 0", which this job's callers read as "handled" and consume
+  // their pending work. Refuse BEFORE any statement; the work stays pending.
+  const refusal = emailRecipientRingPreflightRefusal("crm-follow-up:dispatch");
+
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exitCode = 1;
+
+    return;
+  }
+
   const sql = getWorkerDatabaseClient();
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 

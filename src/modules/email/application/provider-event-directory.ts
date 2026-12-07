@@ -21,6 +21,16 @@
  * Nothing here touches a message's status, a newsletter subscriber, consent or
  * a customer.
  */
+import {
+  buildEmailRecipientHashes,
+  emailRecipientHashKeyId,
+  emailRecipientHashListParam,
+  isLegacyEmailRecipientHash,
+  type EmailRecipientForms,
+  type EmailRecipientHashes
+} from "../domain/email-recipient-hash";
+import { resolveInstalledEmailRecipientRing } from "../domain/email-recipient-ring-source";
+import { normalizeIdentifierValue } from "../../profile-identity/domain/identifier";
 import type {
   BounceClass,
   ProviderEventType
@@ -31,6 +41,7 @@ import {
   SOFT_BOUNCE_WINDOW_DAYS,
   type ProviderReportedStatus
 } from "../domain/suppression-policy";
+import { upsertSuppressionForAddress } from "./suppression-directory";
 
 export type ProviderEventReviewStatus =
   "pending" | "confirmed" | "dismissed" | "informational";
@@ -256,7 +267,9 @@ export type ReviewProviderEventResult =
       outcome: "below_threshold";
       softBounces: number;
       threshold: number;
-    };
+    }
+  | { outcome: "address_unavailable" }
+  | { outcome: "ring_unavailable" };
 
 export async function reviewProviderEvent(
   tx: Bun.SQL,
@@ -304,7 +317,7 @@ export async function reviewProviderEvent(
     softBounceThreshold
   );
 
-  if (applied.outcome === "below_threshold") return applied;
+  if (applied.outcome !== "applied") return applied;
 
   const suppression = applied.suppression;
 
@@ -321,8 +334,82 @@ export async function reviewProviderEvent(
 
 type SuppressibleEvent = Pick<
   EventRow,
-  "id" | "event_type" | "recipient_hash" | "recipient_masked" | "bounce_class"
+  | "id"
+  | "event_type"
+  | "recipient_hash"
+  | "recipient_masked"
+  | "bounce_class"
+  | "email_message_id"
 >;
+
+/**
+ * The forms of the address an event is about, when the raw address is NOT in
+ * hand (the operator's review; the automatic path passes them in). Two honest
+ * sources, in order:
+ *
+ * 1. the message the event was bound to still carries the address
+ *    (`to_address`): hash it under every key and accept it only if one of the
+ *    forms equals what the event stored, so a swapped or erased message proves
+ *    nothing;
+ * 2. the event's own hash, when it is KEYED under the ACTIVE key (the one a new
+ *    row is written under). A hash under an older key of the ring is NOT
+ *    enough: it is one of several forms of the address, and a suppression
+ *    written under it alone misses the mail queued under the active key.
+ *
+ * An event that stored the pre-#1663 unkeyed hash, or an older key's, whose
+ * message is gone has neither: writing that value into the suppression list
+ * would be a NEW unkeyed write (or a partial one), so the answer is
+ * `address_unavailable` and the operator adds the address by hand (which keys
+ * it under the active key and cancels every form).
+ */
+async function resolveEventEmailRecipientForms(
+  tx: Bun.SQL,
+  tenantId: string,
+  row: SuppressibleEvent
+): Promise<
+  | { ok: true; forms: EmailRecipientForms }
+  | { ok: false; reason: "address" | "ring" }
+> {
+  const ring = resolveInstalledEmailRecipientRing();
+
+  if (!ring.ok) return { ok: false, reason: "ring" };
+
+  const messages = (await tx`
+    SELECT to_address FROM awcms_email_messages
+    WHERE tenant_id = ${tenantId} AND id = ${row.email_message_id}
+  `) as { to_address: string }[];
+
+  if (messages[0]) {
+    const hashes = buildEmailRecipientHashes(
+      tenantId,
+      normalizeIdentifierValue("email", messages[0].to_address),
+      ring
+    );
+
+    if (hashes.all.includes(row.recipient_hash)) {
+      return { ok: true, forms: hashes };
+    }
+  }
+
+  const keyId = isLegacyEmailRecipientHash(row.recipient_hash)
+    ? null
+    : emailRecipientHashKeyId(row.recipient_hash);
+
+  // Only the ACTIVE key (audit M-1 of #1828). After a rotation (ring k2,k1) an
+  // event keyed under k1 would write a k1-only suppression, while mail queued
+  // since the rotation carries the k2 form: the cancel guard would miss it and
+  // the dispatcher (equality on stored hashes) would send to a suppressed
+  // address. Only the raw address can supply every form, so an older key's event
+  // is `address_unavailable` and the operator adds the address by hand.
+  if (keyId !== null && keyId === ring.keys[0]!.id) {
+    return {
+      ok: true,
+      forms: { primary: row.recipient_hash, all: [row.recipient_hash] }
+    };
+  }
+
+  return { ok: false, reason: "address" };
+}
 
 /**
  * The ONE place a provider report becomes a suppression, shared by the
@@ -330,17 +417,47 @@ type SuppressibleEvent = Pick<
  * K19.3): the same soft-bounce threshold (DISTINCT messages), the same
  * `provider_report` source (never blocks security mail), one suppression per
  * recipient. `actorTenantUserId` is `null` only on the automatic path.
+ *
+ * `knownForms` is passed by the automatic path, which has the raw address; the
+ * review derives them ({@link resolveEventEmailRecipientForms}). The bounce count and
+ * the suppression both look under EVERY form of the address (an earlier event or
+ * suppression may carry the legacy value or an older key's), and the write goes
+ * through `upsertSuppressionForAddress`, which inserts under the active key,
+ * rewrites an old-form row, and cancels the address's queued mail (ADR-0179
+ * section 4).
  */
 export async function applySuppressionFromEvent(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string | null,
   row: SuppressibleEvent,
-  softBounceThreshold: number
+  softBounceThreshold: number,
+  knownForms?: EmailRecipientHashes
 ): Promise<
   | { outcome: "applied"; suppression: { id: string; created: boolean } }
   | { outcome: "below_threshold"; softBounces: number; threshold: number }
+  | { outcome: "address_unavailable" }
+  | { outcome: "ring_unavailable" }
 > {
+  let forms: EmailRecipientForms;
+
+  if (knownForms) {
+    forms = knownForms;
+  } else {
+    const resolved = await resolveEventEmailRecipientForms(tx, tenantId, row);
+
+    if (!resolved.ok) {
+      return {
+        outcome:
+          resolved.reason === "ring"
+            ? "ring_unavailable"
+            : "address_unavailable"
+      };
+    }
+
+    forms = resolved.forms;
+  }
+
   if (row.event_type === "bounce") {
     const counted = (await tx`
       -- DISTINCT messages (audit M-2 of PR #1272): repeated reports about ONE
@@ -348,7 +465,7 @@ export async function applySuppressionFromEvent(
       SELECT count(DISTINCT email_message_id)::int AS n
       FROM awcms_email_provider_events
       WHERE tenant_id = ${tenantId}
-        AND recipient_hash = ${row.recipient_hash}
+        AND recipient_hash = ANY(string_to_array(${emailRecipientHashListParam(forms)}, ','))
         AND event_type = 'bounce'
         AND bounce_class IN ('soft', 'unknown')
         AND received_at > now() - make_interval(days => ${SOFT_BOUNCE_WINDOW_DAYS})
@@ -370,30 +487,18 @@ export async function applySuppressionFromEvent(
     }
   }
 
-  const reason = row.event_type === "bounce" ? "bounced" : "unsubscribed";
-  const inserted = (await tx`
-    INSERT INTO awcms_email_suppression_list
-      (tenant_id, recipient_hash, recipient_masked, reason, created_by,
-       source, provider_event_id)
-    VALUES
-      (${tenantId}, ${row.recipient_hash}, ${row.recipient_masked}, ${reason},
-       ${actorTenantUserId}, 'provider_report', ${row.id})
-    ON CONFLICT (tenant_id, recipient_hash) DO NOTHING
-    RETURNING id
-  `) as { id: string }[];
+  const result = await upsertSuppressionForAddress(tx, {
+    tenantId,
+    hashes: forms,
+    masked: row.recipient_masked,
+    reason: row.event_type === "bounce" ? "bounced" : "unsubscribed",
+    createdBy: actorTenantUserId,
+    source: "provider_report",
+    providerEventId: row.id
+  });
 
-  let suppression: { id: string; created: boolean };
-
-  if (inserted[0]) {
-    suppression = { id: inserted[0].id, created: true };
-  } else {
-    const existing = (await tx`
-      SELECT id FROM awcms_email_suppression_list
-      WHERE tenant_id = ${tenantId} AND recipient_hash = ${row.recipient_hash}
-    `) as { id: string }[];
-
-    suppression = { id: existing[0]!.id, created: false };
-  }
-
-  return { outcome: "applied", suppression };
+  return {
+    outcome: "applied",
+    suppression: { id: result.id, created: result.created }
+  };
 }

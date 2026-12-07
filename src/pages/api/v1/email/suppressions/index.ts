@@ -132,6 +132,16 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       input.reason
     );
 
+    // No usable recipient-hash ring: one uniform configuration error, and
+    // nothing is written under an unkeyed hash (Issue #1663, ADR-0179 section 4.5).
+    if (result.outcome === "ring_unavailable") {
+      return fail(
+        503,
+        "KEY_RING_UNAVAILABLE",
+        "Recipient hash keys are not configured on this deployment."
+      );
+    }
+
     if (result.outcome === "already_suppressed") {
       return ok({ alreadySuppressed: true });
     }

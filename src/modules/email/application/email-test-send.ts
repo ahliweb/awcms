@@ -34,7 +34,8 @@ import {
 import {
   emailRecipientHashListParam,
   emailRecipientHashesFor,
-  legacyUnkeyedEmailRecipientHash
+  matchesAnyRecipientForm,
+  type EmailRecipientHashes
 } from "../domain/email-recipient-hash";
 import {
   EMAIL_TEST_SEND_CATEGORY,
@@ -47,8 +48,9 @@ import { resolveLocaleVariant } from "../domain/email-template-render";
 import type { EmailSenderSnapshot } from "./email-sender-directory";
 import {
   lockEmailTestRecipients,
-  upgradeLegacyTestRecipientHash
+  upgradeTestRecipientHash
 } from "./email-test-recipients-directory";
+import { fetchSuppressedRecipientHashes } from "./suppression-directory";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -58,12 +60,11 @@ export type EmailTestRecipient = {
   /** Trimmed and lower-cased: what the queue row and the suppression list use. */
   normalized: string;
   /**
-   * The UNKEYED lookup hash `awcms_email_messages.to_address_hash` still
-   * carries (ADR-0179 follow-up slice 2 keys that column and the suppression
-   * list with it). Not the allowlist's hash, which is keyed and never leaves
-   * this file.
+   * Every form of the address's recipient hash (ADR-0179): `primary` is what the
+   * queue row's `to_address_hash` carries, and the whole list is what the
+   * suppression check at enqueue matches.
    */
-  hash: string;
+  hashes: EmailRecipientHashes;
   masked: string;
   source: EmailTestRecipientSource;
 };
@@ -78,8 +79,9 @@ export type EmailTestRecipientDecision =
  * `{ allowed: false }` (fail closed, and still no oracle); a person's own login
  * address needs no hash and is unaffected.
  *
- * A matching row that still carries the unkeyed hash is rewritten under the
- * active key here, in the caller's transaction (upgrade on touch).
+ * A matching row that is not on the active key (the unkeyed hash, or an older
+ * ring key's) is rewritten under the active key here, in the caller's
+ * transaction (upgrade on touch).
  */
 export async function decideEmailTestRecipient(
   tx: Bun.SQL,
@@ -88,7 +90,12 @@ export async function decideEmailTestRecipient(
   rawRecipient: string
 ): Promise<EmailTestRecipientDecision> {
   const normalized = normalizeIdentifierValue("email", rawRecipient);
-  const hash = legacyUnkeyedEmailRecipientHash(normalized);
+  const hashes = emailRecipientHashesFor(tenantId, normalized);
+
+  // Fail closed and uniformly: no ring, no test send, for anyone (the queue row
+  // needs the keyed hash).
+  if (hashes === null) return { allowed: false };
+
   const masked = maskIdentifierValue(normalized, "email");
   const own = (await tx`
     SELECT i.login_identifier
@@ -109,13 +116,9 @@ export async function decideEmailTestRecipient(
   ) {
     return {
       allowed: true,
-      recipient: { normalized, hash, masked, source: "own_login" }
+      recipient: { normalized, hashes, masked, source: "own_login" }
     };
   }
-
-  const hashes = emailRecipientHashesFor(tenantId, normalized);
-
-  if (hashes === null) return { allowed: false };
 
   // Before the lookup, not only inside the upgrade: a remove that commits
   // between the SELECT and the upgrade would otherwise admit an address that was
@@ -132,7 +135,7 @@ export async function decideEmailTestRecipient(
   `) as { id: string; recipient_hash: string }[];
 
   if (listed[0]) {
-    await upgradeLegacyTestRecipientHash(
+    await upgradeTestRecipientHash(
       tx,
       tenantId,
       listed[0].id,
@@ -144,7 +147,7 @@ export async function decideEmailTestRecipient(
   return listed.length > 0
     ? {
         allowed: true,
-        recipient: { normalized, hash, masked, source: "allowlist" }
+        recipient: { normalized, hashes, masked, source: "allowlist" }
       }
     : { allowed: false };
 }
@@ -205,7 +208,7 @@ export async function enqueueEmailTestSend(
     recipient: EmailTestRecipient;
     sender: EmailSenderSnapshot;
   }
-): Promise<{ messageId: string }> {
+): Promise<{ messageId: string; status: "queued" | "suppressed" }> {
   const { tenantId, recipient, sender } = input;
   // The subject line is stored on the row (the dispatcher prefers it), in the
   // tenant's default locale like the body the dispatcher renders for it.
@@ -218,24 +221,41 @@ export async function enqueueEmailTestSend(
       EMAIL_TEST_SEND_TEMPLATE.subjectTemplate,
       localeRows[0]?.default_locale ?? "en"
     ) ?? "Test email";
+  // The queue row carries the KEYED hash, so the dispatcher's equality re-check
+  // cannot see a suppression that is still on the legacy or an older key's form.
+  // The check is therefore made here, over every form (the same rule as every
+  // other enqueue, ADR-0179 section 4.3), and a blocked test is recorded as
+  // `suppressed` rather than queued: the answer the dispatcher would have given.
+  const suppressed = matchesAnyRecipientForm(
+    await fetchSuppressedRecipientHashes(tx, tenantId, "transactional"),
+    recipient.hashes
+  );
   const rows = (await tx`
     INSERT INTO awcms_email_messages
       (tenant_id, correlation_id, category, template_key, to_address,
        to_address_hash, to_address_masked, subject, variables, priority,
        purpose, sender_account_id, sender_selection, sender_policy_version,
        sender_address, sender_name, business_scope_type, business_scope_id,
-       created_by)
+       created_by, status, last_error)
     VALUES
       (${tenantId}, ${input.correlationId}, ${EMAIL_TEST_SEND_CATEGORY},
-       ${EMAIL_TEST_SEND_CATEGORY}, ${recipient.normalized}, ${recipient.hash},
+       ${EMAIL_TEST_SEND_CATEGORY}, ${recipient.normalized},
+       ${recipient.hashes.primary},
        ${recipient.masked}, ${subject}, '{}'::jsonb, 'normal', 'transactional',
        ${sender.senderAccountId}::uuid, 'explicit', NULL,
        ${sender.senderAddress}::text, ${sender.senderName}::text,
        ${sender.businessScope?.type ?? null}::text,
        ${sender.businessScope?.id ?? null}::uuid,
-       ${input.actorTenantUserId}::uuid)
+       ${input.actorTenantUserId}::uuid,
+       ${suppressed ? "suppressed" : "queued"},
+       ${suppressed ? "Recipient is on the suppression list." : null})
     RETURNING id
   `) as { id: string }[];
 
-  return { messageId: rows[0]!.id };
+  return {
+    messageId: rows[0]!.id,
+    // What the row IS (audit L-3 of #1828), so the route never reports `queued`
+    // for a message the suppression guard already held back.
+    status: suppressed ? "suppressed" : "queued"
+  };
 }

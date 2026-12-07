@@ -16609,6 +16609,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/announcements/preview:
     post:
       tags:
@@ -16665,6 +16671,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           description: "TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
           content:
             application/json:
               schema:
@@ -16984,13 +16996,19 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD or IDEMPOTENCY_CONFLICT.
+          description: ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD, IDEMPOTENCY_CONFLICT or ADDRESS_UNAVAILABLE (an event recorded before the keyed hash whose message was purged; confirming it would write a new unkeyed hash, so the address is added by hand instead).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "413":
           description: Body too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
           content:
             application/json:
               schema:
@@ -17142,7 +17160,7 @@ paths:
                     - true
       responses:
         "202":
-          description: The test message was queued.
+          description: "The test message was recorded. `status` is what the queue row actually is: `queued` (the dispatcher will send it) or `suppressed` (the recipient is on the suppression list under some form of the address, so nothing will be sent)."
           content:
             application/json:
               schema:
@@ -17162,6 +17180,7 @@ paths:
                         type: string
                         enum:
                           - queued
+                          - suppressed
                       senderAccountId:
                         type: string
                         format: uuid
@@ -17276,6 +17295,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/suppressions/{id}:
     delete:
       tags:

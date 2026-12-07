@@ -29,36 +29,37 @@
  * it ("upgrade on touch"); a row that is never touched stays as weak as it was,
  * not weaker.
  *
- * The ring is held by the request role only. `awcms_worker` and the job env
- * allow-list stay key-free (ADR-0179 section 2), which is why nothing a job
- * imports may import this file; `jobs:env-allowlist:check` enforces it.
+ * ## Who holds the ring (ADR-0179 section 2, amended by slice 2b)
+ *
+ * The request role, and ONLY the cron jobs that ENQUEUE mail (the CRM follow-up
+ * dispatcher, the omnichannel SLA job and the domain-event dispatcher, whose
+ * consumers may enqueue): an enqueue must write the keyed value and must check
+ * the suppression list under every candidate, and a job that cannot compute them
+ * can neither. `email:dispatch`, the one job that SENDS, stays key-free: its
+ * suppression re-check compares stored hashes by equality
+ * (`fetchSuppressionIndex`, a file that imports nothing from here), and the
+ * cancel-on-suppress guard of `suppression-directory` keeps that sound (ADR-0179
+ * section 4.4).
+ *
+ * This file never reads the environment. The ring comes from the source a
+ * composition root installed (`email-recipient-ring-source.ts`); the one file
+ * that names the variable is `email-recipient-ring-env.ts`, so
+ * `jobs:env-allowlist:check` proves exactly which jobs reach the ring.
  *
  * This file is the ONLY place in the covered files that may compute the unkeyed
- * hash (`tests/email-recipient-hash-coverage.test.ts`).
+ * hash (`tests/email-recipient-hash-coverage.test.ts`), and nothing writes it:
+ * the legacy value exists here only so a LOOKUP can still match an old row.
  */
 import {
   keyedHash,
   keyedHashCandidates,
-  resolveKeyRing,
-  STRICT_KEY_RING_OPTIONS,
-  type KeyRing,
-  type KeyRingResult
+  type KeyRing
 } from "../../../lib/security/field-encryption";
 import { hashIdentifierValue } from "../../profile-identity/domain/identifier";
+import { resolveInstalledEmailRecipientRing } from "./email-recipient-ring-source";
 
 /** Shared by every `email` table that hashes a recipient address. */
 export const EMAIL_RECIPIENT_HASH_PURPOSE = "email.recipient";
-
-/** The ring as the environment spells it. The literal read stays here: the env-coverage scanner finds variables by that spelling. */
-export function resolveEmailRecipientRing(
-  env: NodeJS.ProcessEnv = process.env
-): KeyRingResult {
-  return resolveKeyRing(
-    "EMAIL_RECIPIENT_HASH_KEYS",
-    { EMAIL_RECIPIENT_HASH_KEYS: env.EMAIL_RECIPIENT_HASH_KEYS },
-    STRICT_KEY_RING_OPTIONS
-  );
-}
 
 /** What a caller keeps for one recipient. */
 export type EmailRecipientHashes = {
@@ -71,6 +72,14 @@ export type EmailRecipientHashes = {
   /** Every value an existing row may carry: `keyed` then `legacy`. */
   all: string[];
 };
+
+/**
+ * What a write and a lookup need of an address's forms: the one to write and
+ * every one that may already be stored. {@link EmailRecipientHashes} satisfies
+ * it; an event whose raw address is gone can still supply it from its own keyed
+ * hash.
+ */
+export type EmailRecipientForms = Pick<EmailRecipientHashes, "primary" | "all">;
 
 export function buildEmailRecipientHashes(
   tenantId: string,
@@ -89,6 +98,34 @@ export function buildEmailRecipientHashes(
   };
 }
 
+/** Thrown by the enqueue paths when no usable ring is configured: a configuration error, never a reason to write an unkeyed hash. */
+export class EmailRecipientRingUnavailableError extends Error {
+  readonly code = "KEY_RING_UNAVAILABLE";
+
+  constructor() {
+    super("EMAIL_RECIPIENT_HASH_KEYS is not set or not a valid key ring.");
+    this.name = "EmailRecipientRingUnavailableError";
+  }
+}
+
+/**
+ * Whether a usable ring is installed. Asked BEFORE any statement by the callers
+ * that must answer without throwing (the routes, the ports, the public form), so
+ * the refusal never has to be caught around an open transaction.
+ */
+export function isEmailRecipientRingAvailable(): boolean {
+  return resolveInstalledEmailRecipientRing().ok;
+}
+
+/** The installed ring, or the typed error: for a caller that has no honest way to carry on without it. */
+export function requireEmailRecipientRing(): KeyRing {
+  const ring = resolveInstalledEmailRecipientRing();
+
+  if (!ring.ok) throw new EmailRecipientRingUnavailableError();
+
+  return ring;
+}
+
 /**
  * The hashes of one normalised address under the deployment's ring, or `null`
  * when no usable ring is configured. `null` is the fail-closed answer: a caller
@@ -97,10 +134,9 @@ export function buildEmailRecipientHashes(
  */
 export function emailRecipientHashesFor(
   tenantId: string,
-  normalizedAddress: string,
-  env: NodeJS.ProcessEnv = process.env
+  normalizedAddress: string
 ): EmailRecipientHashes | null {
-  const ring = resolveEmailRecipientRing(env);
+  const ring = resolveInstalledEmailRecipientRing();
 
   return ring.ok
     ? buildEmailRecipientHashes(tenantId, normalizedAddress, ring)
@@ -116,17 +152,25 @@ export function isLegacyEmailRecipientHash(stored: string): boolean {
 }
 
 /**
- * The UNKEYED hash, for the one value a covered file still hands to a table
- * this slice has not reached: the test-send's `awcms_email_messages.
- * to_address_hash` (ADR-0179 follow-up slice 2 keys that column). Never for a
- * table that holds no raw address. The files that still hash without a key are
- * listed in `tests/email-recipient-hash-coverage.test.ts`; that list can only
- * shrink.
+ * What a stored value says about itself: the key id inside a keyed hash
+ * (`k1:ab12...`), `"legacy"` for the pre-#1663 unkeyed value, `null` for
+ * anything else (an erasure sentinel, a malformed value). Counts and labels
+ * only: a key id is a short label, not key material.
  */
-export function legacyUnkeyedEmailRecipientHash(
-  normalizedAddress: string
-): string {
-  return hashIdentifierValue(normalizedAddress);
+export function emailRecipientHashKeyId(stored: string): string | null {
+  if (isLegacyEmailRecipientHash(stored)) return "legacy";
+
+  const match = /^([a-z0-9]{1,8}):[0-9a-f]{64}$/.exec(stored);
+
+  return match ? match[1]! : null;
+}
+
+/** True when ANY form of the address (every ring key, and the legacy value) is in `stored`. */
+export function matchesAnyRecipientForm(
+  stored: ReadonlySet<string>,
+  hashes: EmailRecipientHashes
+): boolean {
+  return hashes.all.some((candidate) => stored.has(candidate));
 }
 
 /**
@@ -136,7 +180,7 @@ export function legacyUnkeyedEmailRecipientHash(
  * value; a hash is `keyId:hex` or 64 hex and can never contain a comma.
  */
 export function emailRecipientHashListParam(
-  hashes: EmailRecipientHashes
+  hashes: Pick<EmailRecipientHashes, "all">
 ): string {
   return hashes.all.join(",");
 }

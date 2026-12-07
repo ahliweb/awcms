@@ -52,7 +52,7 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   removeEmailTestRecipient,
-  upgradeLegacyTestRecipientHash
+  upgradeTestRecipientHash
 } from "../../src/modules/email/application/email-test-recipients-directory";
 import { decideEmailTestRecipient } from "../../src/modules/email/application/email-test-send";
 import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../../src/modules/email/domain/email-test-recipients";
@@ -653,7 +653,7 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
       getHandlerDatabaseClient(),
       env.tenantId,
       async (tx) => {
-        const rewrote = await upgradeLegacyTestRecipientHash(
+        const rewrote = await upgradeTestRecipientHash(
           tx,
           env.tenantId,
           legacy.id,
@@ -742,7 +742,7 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
     );
   });
 
-  test("decideEmailTestRecipient with no usable ring: the allow-list admits nothing (one answer), the caller's own login is unaffected, no row is touched", async () => {
+  test("decideEmailTestRecipient with no usable ring: nothing is admitted (one answer), the caller's own login included because the queue row needs the keyed hash, and no row is touched", async () => {
     if (!handlerReady) return;
 
     await add({
@@ -780,19 +780,17 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
         "legacy.listed@partner.example"
       )
     ).toEqual({ allowed: false });
+    // Slice 2b: the queue row of a test send carries the KEYED hash of its
+    // address, so with no ring even the caller's own login cannot be sent a test
+    // (the same uniform answer, no oracle); it used to be exempt because nothing
+    // was hashed for it.
     expect(
-      (
-        await decideFor(
-          env.tenantId,
-          env.manager.tenantUserId,
-          env.manager.login
-        )
-      ).allowed
-    ).toBe(true);
+      await decideFor(env.tenantId, env.manager.tenantUserId, env.manager.login)
+    ).toEqual({ allowed: false });
     expect(await rows(env.tenantId)).toEqual(before);
   });
 
-  test("rotation: a row written under k1 is still found after k2 is prepended and is not rewritten; dropping k1 stops matching it; a new address is written under k2", async () => {
+  test("rotation: dropping k1 stops matching a k1 row; with k1 kept the row is found and REWRITTEN under k2 on touch (F-5); a new address is written under k2", async () => {
     if (!handlerReady) return;
 
     await add({
@@ -804,11 +802,31 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
 
     expect(underK1.startsWith("k1:")).toBe(true);
 
-    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
+    // A candidate list that omits k1 cannot match a row written under it.
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2}`;
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(false);
+    expect((await rows(env.tenantId)).map((r) => r.recipient_hash)).toEqual([
+      underK1
+    ]);
 
+    // k1 kept as the second key: the row is found, and because the raw address
+    // is in hand it is rewritten under the ACTIVE key (audit F-5 of #1775: a row
+    // on a non-active key used to stay there for ever, so k1 could not be
+    // retired as soon as its rows were touched).
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
     expect(
       (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
     ).toBe(true);
+
+    const rewritten = (await rows(env.tenantId)).map((r) => r.recipient_hash);
+
+    expect(rewritten).toHaveLength(1);
+    expect(rewritten[0]!.startsWith("k2:")).toBe(true);
+    expect(rewritten[0]).toBe(keyedFor(env.tenantId));
+
+    // The add path (a second touch) leaves the already-rewritten row alone.
     expect(
       (
         await add({
@@ -818,17 +836,15 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
         })
       ).body.data
     ).toEqual({ alreadyListed: true });
-    // A row without a raw value cannot be re-keyed (ADR-0179 section 3): it is
-    // left on k1 until retention removes it.
-    expect((await rows(env.tenantId)).map((r) => r.recipient_hash)).toEqual([
-      underK1
-    ]);
+    expect((await rows(env.tenantId)).map((r) => r.recipient_hash)).toEqual(
+      rewritten
+    );
 
-    // Dropping k1 while a row still carries it: that row can no longer be found.
+    // k1 is now retired for this row: dropping it changes nothing.
     process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2}`;
     expect(
       (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
-    ).toBe(false);
+    ).toBe(true);
 
     // A NEW address is written under the first key.
     process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
@@ -841,7 +857,33 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
       (await rows(env.tenantId)).filter((r) =>
         r.recipient_hash.startsWith("k2:")
       )
-    ).toHaveLength(1);
+    ).toHaveLength(2);
+  });
+
+  test("F-4: an Idempotency-Key replay after a ring rotation answers the stored response, not 409 (the request hash does not carry a recipient hash)", async () => {
+    if (!handlerReady) return;
+
+    const key = crypto.randomUUID();
+    const first = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key
+    });
+
+    expect(first.status).toBe(201);
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
+
+    const replay = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key
+    });
+
+    expect(replay.status).toBe(201);
+    expect(replay.body).toEqual(first.body);
   });
 
   test("list: masked entries and the limit, only for a manager", async () => {

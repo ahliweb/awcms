@@ -24,6 +24,7 @@ import {
   userIdempotencyActor
 } from "../../../../../modules/_shared/idempotency";
 import { enqueueAnnouncement } from "../../../../../modules/email/application/announcement-directory";
+import { isEmailRecipientRingAvailable } from "../../../../../modules/email/domain/email-recipient-hash";
 import {
   logEmailSenderRefusal,
   resolveEnqueueEmailSender
@@ -282,6 +283,18 @@ export const POST: APIRoute = async ({
       return jsonResponse(existingIdempotency.responseBody, {
         status: existingIdempotency.responseStatus
       });
+    }
+
+    // No usable recipient-hash ring: one uniform configuration error, before
+    // anything is written and not stored under the Idempotency-Key (Issue #1663,
+    // ADR-0179). Asked first, not caught: a `catch` around an open transaction is
+    // what `db:transaction-swallow:check` refuses.
+    if (!isEmailRecipientRingAvailable()) {
+      return fail(
+        503,
+        "KEY_RING_UNAVAILABLE",
+        "Recipient hash keys are not configured on this deployment."
+      );
     }
 
     const result = await enqueueAnnouncement(

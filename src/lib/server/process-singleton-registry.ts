@@ -231,6 +231,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Runs in the browser, not in a server process; one copy per page view by nature.",
     "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
   ),
+  "src/modules/email/domain/email-recipient-ring-source.ts#source": pure(
+    "Ring source installed once by the composition root at startup; it resolves the same environment ring in every process.",
+    "Sumber cincin yang dipasang sekali oleh composition root saat start; ia me-resolve cincin lingkungan yang sama di setiap proses."
+  ),
   "src/modules/_shared/extension-point-source.ts#source": pure(
     "Build-time extension source set once at startup; identical in every process.",
     "Sumber ekstensi waktu-build yang diset sekali saat start; sama di setiap proses."
