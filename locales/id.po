@@ -11333,6 +11333,9 @@ msgstr "Saya mengerti bahwa ini tidak dapat dibatalkan."
 msgid "Erase personal data"
 msgstr "Hapus data pribadi"
 
+msgid "Enter the code from your authenticator app (or a recovery code), then press the button again."
+msgstr "Masukkan kode dari aplikasi autentikator Anda (atau kode pemulihan), lalu tekan tombol lagi."
+
 msgid "That code is not right. Check it and try again; nothing was erased."
 msgstr "Kode itu tidak tepat. Periksa dan coba lagi; tidak ada yang dihapus."
 

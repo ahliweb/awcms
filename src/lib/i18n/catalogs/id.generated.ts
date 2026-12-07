@@ -1077,6 +1077,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Enter a prospect by hand. This creates a lead only: no profile, no consent and no customer.": ["Masukkan prospek secara manual. Ini hanya membuat prospek: tanpa profil, tanpa persetujuan, dan tanpa pelanggan."],
   "Enter a valid email address.": ["Masukkan alamat email yang valid."],
   "Enter the 6-digit PIN the bot sent to that Telegram chat. If you did not receive one, this is not your chat: press No.": ["Masukkan PIN 6 digit yang dikirim bot ke chat Telegram tersebut. Jika Anda tidak menerimanya, ini bukan chat Anda: tekan Bukan."],
+  "Enter the code from your authenticator app (or a recovery code), then press the button again.": ["Masukkan kode dari aplikasi autentikator Anda (atau kode pemulihan), lalu tekan tombol lagi."],
   "Enter the current six-digit code from your authenticator app to confirm.": ["Masukkan kode enam digit terkini dari aplikasi autentikator Anda untuk konfirmasi."],
   "Enter the current six-digit code, then release the claim again.": ["Masukkan kode enam digit saat ini, lalu lepaskan klaim sekali lagi."],
   "Enter the current six-digit code, then replace the credential again.": ["Masukkan kode enam digit saat ini, lalu ganti kredensial sekali lagi."],

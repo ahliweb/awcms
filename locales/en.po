@@ -11385,6 +11385,9 @@ msgstr ""
 msgid "Erase personal data"
 msgstr ""
 
+msgid "Enter the code from your authenticator app (or a recovery code), then press the button again."
+msgstr ""
+
 msgid "That code is not right. Check it and try again; nothing was erased."
 msgstr ""
 

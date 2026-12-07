@@ -78,6 +78,11 @@ describe("the erasure screen", () => {
     expect(page).toContain('id="crm-lead-anonymize-stepup-code"');
     expect(script).toContain('"/api/v1/auth/mfa/step-up"');
     expect(script).toContain('"STEP_UP_REQUIRED"');
+    // An empty field asks for the code; it is not reported as a cancellation.
+    expect(script).toContain("messages.stepUpEmpty");
+    expect(script).not.toContain("stepUpCancelled");
+    // A recovery code is accepted by the step-up endpoint and offered to it.
+    expect(script).toContain("recoveryCode: code");
     expect(script).not.toContain("window.prompt");
     expect(script).not.toContain("prompt(");
     // The one key source serves both attempts.

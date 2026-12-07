@@ -33,6 +33,9 @@ import {
   type Caller
 } from "./crm-leads-fixture";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
+import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { getHandlerDatabaseClient } from "./harness";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 
@@ -258,9 +261,60 @@ suite("crm_leads anonymize: conditional step-up (Issue #1761)", () => {
       await setSession(world.fresh, 5);
     }
 
-    // Fresh again: the same key replays the stored success.
+    // Fresh again: the same key replays the STORED success (same answer, the
+    // lead is not erased a second time, and the audit row is not duplicated).
     const again = await anonymize(world.fresh.token, lead.id, key);
 
     expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(await auditCount(lead.id)).toBe(1);
+  });
+
+  test("a machine credential of an ENROLLED person is refused, is never asked for a step-up, and erases nothing", async () => {
+    const lead = await newLead("Machine");
+    const holder = await fx.seedCaller(
+      world.tenantId,
+      world.owner.tenantUserId,
+      "machine-holder",
+      { tenantWideKeys: ALL_PERMISSIONS }
+    );
+
+    await enrol(holder);
+    await setSession(holder, null);
+
+    const issued = await withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      world.tenantId,
+      (tx) =>
+        issueMachineCredential(
+          tx,
+          world.tenantId,
+          world.owner.tenantUserId,
+          {
+            name: "anonymize-bot",
+            tenantUserId: holder.tenantUserId,
+            allowedPermissionKeys: ["crm_leads.leads.delete"],
+            allowedWriteActions: ["delete"],
+            allowedIpCidrs: ["127.0.0.0/8"],
+            expiresAt: new Date(Date.now() + 3600_000)
+          },
+          new Date()
+        )
+    );
+
+    if (issued.outcome !== "issued") {
+      throw new Error(`credential fixture failed: ${issued.outcome}`);
+    }
+
+    const res = await anonymize(issued.token, lead.id);
+
+    // `delete` is not a write action a machine credential may hold, so the
+    // chokepoint refuses it first (`machine_credential_write_forbidden`); the
+    // handler's own `INTERACTIVE_SESSION_REQUIRED` is the second line behind it,
+    // pinned by order in `crm-leads-anonymize-step-up.test.ts`. Either way a
+    // credential is never asked for a second factor and never erases.
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code).not.toBe("STEP_UP_REQUIRED");
+    expect(await status(lead.id)).not.toBe("anonymized");
   });
 });

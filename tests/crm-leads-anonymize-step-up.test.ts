@@ -31,6 +31,14 @@ describe("anonymize: conditional step-up", () => {
     expect(step).toBeLessThan(runner);
   });
 
+  test("the machine-credential refusal comes before the step-up (a credential is never asked for a code)", () => {
+    const refusal = route.indexOf("mutationRefusal(context.auth)");
+    const step = route.indexOf("requireConditionalStepUp(context)");
+
+    expect(refusal).toBeGreaterThan(-1);
+    expect(refusal).toBeLessThan(step);
+  });
+
   test("the route never calls requireStepUp itself (unconditional step-up locks out everyone without a factor)", () => {
     expect(route).not.toContain("requireStepUp(");
     expect(route).not.toContain("mfa-session-assurance");
