@@ -77,6 +77,16 @@ export const crmLeadsModule = defineModule({
   name: "CRM Leads",
   version: "0.1.0",
   status: "active",
+  // Issue #1672: the eligible-owner picker on the lead screen's script (a paged
+  // GET of `eligible-owners`, option rendering with `textContent`, the pick
+  // routed through the SAME assign call). Measured +774 B over the budget on a
+  // clean build; margin 140 B. Re-measured after rebasing onto main
+  // (2026-12-07): CI measured 175 B over, so +315 B (175 B + 140 B margin).
+  clientAssetAllowance: {
+    appBytes: 1_229,
+    reason:
+      "Lead screen's eligible-owner picker for assigning a lead to another person (#1672)."
+  },
   description:
     "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion. Contact link evidence (Issue #1500, ADR-0148 section 6) is the ONE audited path by which a platform contact is linked to a lead: a method from a CLOSED deterministic list, opaque references only, soft revocation, no deletion.",
   dependencies: [

@@ -12,7 +12,12 @@ import {
   runIdempotent,
   tenantDisabledResponse
 } from "../../../../../../modules/crm-leads/application/route-support";
-import { CRM_LEADS_GUARDS } from "../../../../../../modules/crm-leads/domain/crm-leads-constants";
+import {
+  CRM_LEADS_GUARDS,
+  OWNER_ELIGIBILITY_PERMISSION_KEY
+} from "../../../../../../modules/crm-leads/domain/crm-leads-constants";
+import { isEligibleStaffMember } from "../../../../../../modules/identity-access/application/eligible-staff-directory";
+import { officeScopeHierarchyPortAdapter } from "../../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import {
   validateAssignLead,
   type AssignLeadInput
@@ -20,7 +25,10 @@ import {
 
 /**
  * `POST /api/v1/crm-leads/leads/{id}/assign` (Issue #1166) — set or clear the
- * owner (an ACTIVE user of this tenant, else `422 OWNER_NOT_FOUND`). Appends an
+ * owner. A named owner other than the caller must be ELIGIBLE (the same
+ * predicate the `eligible-owners` picker lists, Issue #1672: an active person
+ * holding `leads.update` tenant-wide and not confined to a business scope), else
+ * `422 OWNER_NOT_FOUND` — one answer for unknown, inactive and ineligible. Appends an
  * assignment row and publishes `lead.assigned`. High-risk (`assign`):
  * `Idempotency-Key`, `expectedVersion`, audited at warning.
  */
@@ -61,7 +69,16 @@ export const POST = defineTenantRoute<{
           actor,
           id,
           prepared.input,
-          emitContext(context, prepared.idempotencyKey)
+          emitContext(context, prepared.idempotencyKey),
+          (owner) =>
+            isEligibleStaffMember(
+              tx,
+              tenantId,
+              owner,
+              { permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY, scope: null },
+              context.now,
+              officeScopeHierarchyPortAdapter
+            )
         );
 
         if (result.outcome === "owner_not_found") {
