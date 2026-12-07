@@ -142,9 +142,9 @@ server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
 ```
 media-library/
-  module.ts                                  # descriptor: system, provides media_library, 11 permissions, reconcile job
+  module.ts                                  # descriptor: system, provides media_library, 12 permissions, reconcile job
   domain/
-    media-permissions.ts                     # MEDIA_PERMISSIONS (9) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
+    media-permissions.ts                     # MEDIA_PERMISSIONS (10) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
     media-r2-config.ts                        # NEWS_MEDIA_R2_* config (names kept), separation-from-sync-storage checks
     managed-media-readiness.ts               # evaluateManagedMediaReadiness (media half of preset readiness)
     media-mime-sniffer.ts | media-svg-safety.ts | media-object-key.ts | media-finalize-decision.ts
@@ -171,6 +171,9 @@ media-library/
 | `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                |
 | `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                     |
 | `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window) |
+| `890`     | `visibility` class (`public`/`private`, default `public`), `public_url` nullable and bound to the class by one CHECK (Issue #1745, ADR-0186 S1)                                                                  |
+| `891`     | `media_library.media.download` permission catalog row (tenant scope, no backfill, like `sql/152`)                                                                                                                |
+| `892`     | `visibility` set-once trigger (every role) and `CHECK (visibility = 'public' OR status <> 'attached')`                                                                                                           |
 | `920`     | The worker's status guard also binds the AGE of the upload session: only a row more than one hour old may be failed (Issue #1841)                                                                                |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
@@ -605,3 +608,45 @@ one that only fixed a typo in a credit line, would require
 `media.adjudicate_rights` too. The rights-verification `<select>` itself is
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
+
+## Private objects (ADR-0186, Issue #1745) — slice S1 only
+
+Decision record: ADR-0186, PR #1852 (not yet on this branch).
+
+The registry has two classes of object, chosen when the row is created and
+**never changed** (the `sql/892` trigger refuses any change of `visibility`, for
+every role): `public` (served at `publicUrl`) and `private` (no URL of any kind
+in the row; bytes will live in a separate private bucket, slice S3).
+
+What S1 ships, and what it does not:
+
+- **Shipped:** `sql/890`-`892`; `visibility` on `NewsMediaObjectView`; `publicUrl`
+  is now `string | null`, so every consumer that reads it from the registry row
+  is a compile-time decision; `isNewsMediaObjectSafeForPublicReference` takes the
+  row's `{ status, visibility }` and is true only for a **public** object in a
+  safe status. The port (`resolveMediaReferences`), `isMediaReferenceSafe`, the
+  ad-placement and homepage-section write gates, the ad render query and the
+  legacy ad ingest all go through it, so a private object is never a public
+  reference. `GET /api/v1/media/objects/list` reports `visibility` and a nullable
+  `publicUrl`; the frozen public resolver contract does not change (a private
+  object never reaches it). `security:readiness` pins the column, the three
+  CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
+- **The permission** `media_library.media.download` (the tenth `media.*` key) is
+  seeded and declared, HIGH-RISK in `access-control.ts`, but **has no enforcer
+  yet**: `POST /api/v1/media/objects/{id}/download-url`, the private bucket
+  configuration (and its readiness fail-closed), the presigned GET, its audit,
+  rate limit and TTL ceiling are slice S2. Until then
+  `access:permissions:enforcement:check` carries one recorded exception naming
+  ADR-0186, and the gate reports it stale the moment S2 adds the guard.
+- **Not in S1:** upload sessions with `visibility`, reconcile and purge across
+  two buckets (S3), the `/admin/media` badge and download action (S4). No code
+  path creates a private row yet; `createPendingNewsMediaObject` still writes
+  public rows.
+
+**Open decisions and limits.** `sql/890`/`891` are written from ADR-0186
+sections 1, 2 and 5; byte-identity with the downstream files could not be
+verified from this repository, and the ADR says the downstream bytes win for
+those two files. The dispatch-time social recheck function
+(`awcms_social_source_media_state`, `sql/386`) does not read `visibility`: a
+private object cannot reach a social publication because creation goes through
+the port, but the recheck itself is not yet defence in depth for it.

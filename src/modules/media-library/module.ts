@@ -160,6 +160,15 @@ export const mediaLibraryModule = defineModule({
       action: "purge",
       description: "Hard purge an already soft-deleted media object"
     },
+    // ADR-0186 (Issue #1745, `sql/891`) — separately grantable on purpose:
+    // `read` is the metadata bar and is satisfiable by a machine credential,
+    // so it must not also mint a link that serves private bytes.
+    {
+      activityCode: MEDIA_PERMISSION_ACTIVITY_CODE,
+      action: "download",
+      description:
+        "Mint a short-lived link to the bytes of a private media object"
+    },
     {
       activityCode: MEDIA_PERMISSION_ACTIVITY_CODE,
       action: "cancel",

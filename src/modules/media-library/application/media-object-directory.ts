@@ -74,12 +74,31 @@ export type NewsMediaOwnerResourceType =
  * validation) MUST use this predicate rather than re-deriving the "which
  * statuses are safe" list themselves, so the status model can only ever
  * change in one place.
+ *
+ * ADR-0186: takes the row's `{status, visibility}` and is true only for a
+ * PUBLIC object in a safe status. A private object has no public URL and may
+ * never be referenced from a public surface.
  */
-export function isNewsMediaObjectSafeForPublicReference(
-  status: NewsMediaObjectStatus
-): boolean {
-  return status === "verified" || status === "attached";
+export function isNewsMediaObjectSafeForPublicReference(media: {
+  status: NewsMediaObjectStatus;
+  visibility: NewsMediaVisibility;
+}): boolean {
+  // ADR-0186 section 7: a private object is NEVER a public reference, whatever
+  // its status. The visibility is part of the question, not a second check a
+  // caller can forget: the argument is the pair, so a caller holding only a
+  // status cannot ask.
+  return (
+    media.visibility === "public" &&
+    (media.status === "verified" || media.status === "attached")
+  );
 }
+
+/**
+ * ADR-0186: `public` objects are served at `publicUrl`; `private` objects have
+ * NO URL in the row and are reachable only through a bounded presigned GET.
+ * Chosen at creation, never changed (`sql/892`).
+ */
+export type NewsMediaVisibility = "public" | "private";
 
 export type NewsMediaObjectView = {
   id: string;
@@ -91,7 +110,9 @@ export type NewsMediaObjectView = {
   bucketName: string;
   objectKey: string;
   originalFilename: string | null;
-  publicUrl: string;
+  /** `null` exactly for a private object (`sql/890` CHECK); a consumer must decide what that means for it. */
+  publicUrl: string | null;
+  visibility: NewsMediaVisibility;
   mimeType: string;
   sizeBytes: number | null;
   checksumSha256: string | null;
@@ -129,7 +150,8 @@ type NewsMediaObjectRow = {
   bucket_name: string;
   object_key: string;
   original_filename: string | null;
-  public_url: string;
+  public_url: string | null;
+  visibility: NewsMediaVisibility;
   mime_type: string;
   size_bytes: string | number | null;
   checksum_sha256: string | null;
@@ -167,6 +189,7 @@ function toView(row: NewsMediaObjectRow): NewsMediaObjectView {
     objectKey: row.object_key,
     originalFilename: row.original_filename,
     publicUrl: row.public_url,
+    visibility: row.visibility,
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes === null ? null : Number(row.size_bytes),
     checksumSha256: row.checksum_sha256,
@@ -253,7 +276,7 @@ export async function createPendingNewsMediaObject(
       ${actorTenantUserId}
     )
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-      storage_driver, bucket_name, object_key, original_filename, public_url,
+      storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
       mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -292,7 +315,7 @@ export type FetchNewsMediaObjectOptions = {
  */
 const SELECT_COLUMNS =
   "id, tenant_id, module_key, owner_resource_type, owner_resource_id, " +
-  "storage_driver, bucket_name, object_key, original_filename, public_url, " +
+  "storage_driver, bucket_name, object_key, original_filename, public_url, visibility, " +
   "mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption, " +
   // Issue #615 — usage rights. Listed here rather than only on the point
   // lookups because the browse screen shows a credit beside each thumbnail, and
@@ -411,7 +434,7 @@ export async function fetchNewsMediaObjectById(
     options.includeDeleted
       ? await tx`
         SELECT id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -422,7 +445,7 @@ export async function fetchNewsMediaObjectById(
       `
       : await tx`
         SELECT id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -462,7 +485,7 @@ export async function fetchNewsMediaObjectsByIds(
     options.includeDeleted
       ? await tx`
         SELECT id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -473,7 +496,7 @@ export async function fetchNewsMediaObjectsByIds(
       `
       : await tx`
         SELECT id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -530,7 +553,7 @@ export async function markNewsMediaObjectUploaded(
     WHERE tenant_id = ${tenantId} AND id = ${id}
       AND status = 'pending_upload' AND deleted_at IS NULL
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-      storage_driver, bucket_name, object_key, original_filename, public_url,
+      storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
       mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -578,7 +601,7 @@ export async function markNewsMediaObjectVerified(
     WHERE tenant_id = ${tenantId} AND id = ${id}
       AND status = 'uploaded' AND deleted_at IS NULL
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-      storage_driver, bucket_name, object_key, original_filename, public_url,
+      storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
       mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -693,7 +716,7 @@ export async function markNewsMediaObjectFailed(
           AND status IN ('pending_upload', 'uploaded') AND deleted_at IS NULL
           AND created_at < ${options.olderThan}
         RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -706,7 +729,7 @@ export async function markNewsMediaObjectFailed(
         WHERE tenant_id = ${tenantId} AND id = ${id}
           AND status IN ('pending_upload', 'uploaded') AND deleted_at IS NULL
         RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-          storage_driver, bucket_name, object_key, original_filename, public_url,
+          storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
           mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -815,13 +838,21 @@ export async function fetchNewsMediaObjectByObjectKey(
   tx: Bun.SQL,
   tenantId: string,
   objectKey: string
-): Promise<{ id: string; status: NewsMediaObjectStatus } | null> {
+): Promise<{
+  id: string;
+  status: NewsMediaObjectStatus;
+  visibility: NewsMediaVisibility;
+} | null> {
   const rows = (await tx`
-    SELECT id, status FROM awcms_news_media_objects
+    SELECT id, status, visibility FROM awcms_news_media_objects
     WHERE tenant_id = ${tenantId} AND object_key = ${objectKey}
       AND deleted_at IS NULL
     LIMIT 1
-  `) as { id: string; status: NewsMediaObjectStatus }[];
+  `) as {
+    id: string;
+    status: NewsMediaObjectStatus;
+    visibility: NewsMediaVisibility;
+  }[];
 
   return rows[0] ?? null;
 }
@@ -913,7 +944,7 @@ export async function revertNewsMediaObjectUploadClaim(
     WHERE tenant_id = ${tenantId} AND id = ${id}
       AND status = 'uploaded' AND deleted_at IS NULL
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-      storage_driver, bucket_name, object_key, original_filename, public_url,
+      storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
       mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,
@@ -976,7 +1007,7 @@ export async function restoreNewsMediaObject(
         restored_at = now(), restored_by = ${actorTenantUserId}, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${id} AND deleted_at IS NOT NULL
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
-      storage_driver, bucket_name, object_key, original_filename, public_url,
+      storage_driver, bucket_name, object_key, original_filename, public_url, visibility,
       mime_type, size_bytes, checksum_sha256, width, height, alt_text, caption,
           credit_line, source_name, rights_notes, copyright_status,
           rights_verification_status, rights_verified_by, rights_verified_at,

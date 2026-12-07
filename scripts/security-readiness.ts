@@ -57,6 +57,11 @@ import {
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
 import {
+  MEDIA_VISIBILITY_CHECKS,
+  pinMediaVisibilityGuards,
+  probeMediaVisibilityGuards
+} from "./lib/media-visibility-guards";
+import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
@@ -12590,6 +12595,47 @@ export async function checkChannelAccountsAccessGuards(): Promise<SecurityCheckR
 }
 
 /**
+ * The media registry's visibility class (ADR-0186, Issue #1745, `sql/890` and
+ * `sql/892`): a private object has no URL in its row, the class is set once and
+ * never flipped, and a private object is never `attached`. Exact pins on the
+ * column, the three CHECKs and the set-once trigger, plus a rolled-back
+ * behavioural probe: a pin alone passes a hollowed-out trigger that keeps its
+ * shape. The guards are a trigger and CHECKs, so they bind every role.
+ */
+export async function checkMediaVisibilityGuards(): Promise<SecurityCheckResult> {
+  const name = "Private media objects have no URL and keep their class";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings = await pinMediaVisibilityGuards(sql);
+    const probe = await probeMediaVisibilityGuards(sql);
+
+    if (probe !== null) findings.push(...probe);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `visibility defaults to public, the ${MEDIA_VISIBILITY_CHECKS.length} CHECKs (class, URL bound to class, private never attached) and the set-once trigger equal their reviewed definitions${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot seed a throwaway tenant), so only the exact pins stood" : ", and a rolled-back probe confirmed what they refuse and what they allow"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the media visibility guards: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The external-account claim (Issue #1215, ADR-0170, `sql/416`): the global
  * claim index is held by verification for a provider whose id a connector
  * proves and by registration for every other, one tenant cannot hold an id
@@ -13179,6 +13225,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),
+    await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),

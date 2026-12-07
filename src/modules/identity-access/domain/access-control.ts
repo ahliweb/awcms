@@ -180,6 +180,11 @@ export type AccessAction =
   // self-attest it cleared for publication. Classified HIGH-RISK below: see
   // that Set's own comment for why.
   | "adjudicate_rights"
+  // Media library (ADR-0186, Issue #1745, `sql/891`): `download` mints a
+  // short-lived bearer link to the bytes of a PRIVATE media object. Distinct
+  // from `read` (the metadata bar, satisfiable by a machine credential on a
+  // public-facing surface). HIGH-RISK below.
+  | "download"
   // OMES Control Center (`omes_control`, ADR-0122, Issue ahliweb/omes#198):
   // `register` enrolls a new host server (`servers.register`, distinct from
   // `create` since it also seeds the `offline` fleet-inventory row that a
@@ -403,6 +408,10 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   // e.g. "the same subject may not both edit routine credit fields and
   // adjudicate rights" — without a second code change.
   "adjudicate_rights",
+  // Media library (ADR-0186): a bearer link that serves private bytes; a leaked
+  // link is valid until its TTL ends and cannot be revoked. Marking it makes
+  // the action-time SoD check available without a second code change.
+  "download",
   // OMES Control Center (Issue ahliweb/omes#198): `register` enrolls a new
   // host into the tenant's fleet inventory and `operate` applies/reconciles/
   // rolls a deployment forward — both irreversible-in-effect host-facing

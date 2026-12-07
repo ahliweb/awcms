@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a1fc95e0da37eb9a5768606df0b3501685cf3b4da3fa327b6dc5129d05482850 -->
+<!-- i18n-source-hash: sha256:d265ba698739f95bca62d63754559aedd638efc02aef642020318e6d17d21f8c -->
 
 # media_library
 
@@ -145,9 +145,9 @@ peramban sungguhan adalah spec Playwright
 
 ```
 media-library/
-  module.ts                                  # descriptor: system, provides media_library, 11 permissions, reconcile job
+  module.ts                                  # descriptor: system, provides media_library, 12 permissions, reconcile job
   domain/
-    media-permissions.ts                     # MEDIA_PERMISSIONS (9) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
+    media-permissions.ts                     # MEDIA_PERMISSIONS (10) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
     media-r2-config.ts                        # NEWS_MEDIA_R2_* config (names kept), separation-from-sync-storage checks
     managed-media-readiness.ts               # evaluateManagedMediaReadiness (media half of preset readiness)
     media-mime-sniffer.ts | media-svg-safety.ts | media-object-key.ts | media-finalize-decision.ts
@@ -174,6 +174,9 @@ media-library/
 | `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                               |
 | `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                    |
 | `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, indeks kolom rujukan, UPDATE worker dipersempit, guard status, lantai DELETE, tombstone purge (jendela byte 30 hari) |
+| `890`     | Kelas `visibility` (`public`/`private`, bawaan `public`), `public_url` boleh null dan diikat ke kelas oleh satu CHECK (Isu #1745, ADR-0186 S1)                                                                  |
+| `891`     | Baris katalog izin `media_library.media.download` (cakupan tenant, tanpa backfill, seperti `sql/152`)                                                                                                           |
+| `892`     | Trigger `visibility` set-sekali (semua role) dan `CHECK (visibility = 'public' OR status <> 'attached')`                                                                                                        |
 | `920`     | Guard status worker kini juga mengikat UMUR sesi unggah: hanya baris berumur lebih dari satu jam yang boleh di-fail-kan (Issue #1841)                                                                           |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
@@ -623,3 +626,46 @@ yang cuma membetulkan salah ketik pada kredit, akan ikut mensyaratkan
 `media.adjudicate_rights`. `<select>` rights-verification itu sendiri
 di-disable untuk pemanggil yang tidak punya `adjudicate_rights`, jadi tidak
 ada yang diundang mengubah keputusan yang akan ditolak endpoint.
+
+## Objek privat (ADR-0186, Isu #1745) — hanya irisan S1
+
+Catatan keputusan: ADR-0186, PR #1852 (belum ada di branch ini).
+
+Registri punya dua kelas objek, dipilih saat baris dibuat dan **tidak pernah
+berubah** (trigger `sql/892` menolak setiap perubahan `visibility`, untuk semua
+role): `public` (dilayani di `publicUrl`) dan `private` (tanpa URL apa pun di
+baris; byte akan tinggal di bucket privat terpisah, irisan S3).
+
+Yang dikirim S1, dan yang tidak:
+
+- **Dikirim:** `sql/890`-`892`; `visibility` pada `NewsMediaObjectView`;
+  `publicUrl` kini `string | null`, sehingga setiap konsumen yang membacanya dari
+  baris registri adalah keputusan saat kompilasi;
+  `isNewsMediaObjectSafeForPublicReference` menerima `{ status, visibility }`
+  baris dan hanya benar untuk objek **publik** berstatus aman. Port
+  (`resolveMediaReferences`), `isMediaReferenceSafe`, gerbang tulis penempatan
+  iklan dan seksi beranda, kueri render iklan, dan impor iklan lama semuanya
+  melewatinya, sehingga objek privat tidak pernah menjadi rujukan publik.
+  `GET /api/v1/media/objects/list` melaporkan `visibility` dan `publicUrl` yang
+  boleh null; kontrak resolver publik yang beku tidak berubah (objek privat
+  tidak pernah sampai ke sana). `security:readiness` mem-pin kolom, tiga CHECK,
+  dan trigger secara persis, dan memprobenya dalam transaksi yang di-rollback.
+- **Izin** `media_library.media.download` (kunci `media.*` kesepuluh) di-seed dan
+  dideklarasikan, HIGH-RISK di `access-control.ts`, tetapi **belum punya
+  penegak**: `POST /api/v1/media/objects/{id}/download-url`, konfigurasi bucket
+  privat (dan kesiapan gagal-tertutupnya), presigned GET, audit, rate limit, dan
+  batas TTL adalah irisan S2. Sampai itu, `access:permissions:enforcement:check`
+  memuat satu pengecualian tercatat yang menyebut ADR-0186, dan gerbang
+  melaporkannya basi begitu S2 menambah guard.
+- **Bukan di S1:** sesi unggah dengan `visibility`, reconcile dan purge lintas
+  dua bucket (S3), lencana dan aksi unduh `/admin/media` (S4). Belum ada jalur
+  kode yang membuat baris privat; `createPendingNewsMediaObject` masih menulis
+  baris publik.
+
+**Keputusan terbuka dan batas.** `sql/890`/`891` ditulis dari ADR-0186 bagian 1,
+2 dan 5; kesamaan byte dengan berkas hilir tidak dapat diverifikasi dari
+repositori ini, dan ADR menyatakan byte hilir menang untuk dua berkas itu. Fungsi
+cek-ulang sosial saat dispatch (`awcms_social_source_media_state`, `sql/386`)
+tidak membaca `visibility`: objek privat tidak dapat mencapai publikasi sosial
+karena pembuatannya lewat port, tetapi cek-ulang itu sendiri belum menjadi
+pertahanan berlapis baginya.
