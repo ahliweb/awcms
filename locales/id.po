@@ -13235,3 +13235,9 @@ msgstr[0] "{count} catatan"
 
 msgid "More actions for {name}"
 msgstr "Aksi lainnya untuk {name}"
+
+msgid "Open leads by stage under these filters:"
+msgstr "Prospek terbuka per tahap dengan filter ini:"
+
+msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
+msgstr "Prospek lebih banyak daripada yang dimuat layar ini. Menampilkan {count} terbaru. Filter dan hitungan di atas mencakup semua prospek; pencarian hanya mencakup yang dimuat. API menampilkan sisanya."

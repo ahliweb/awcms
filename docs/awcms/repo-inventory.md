@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 349   |
+| Migrations                          | 350   |
 | `awcms_*` tables                    | 292   |
 | Tables with `FORCE` RLS             | 271   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1098  |
-| Route files                         | 738   |
+| Test files                          | 1101  |
+| Route files                         | 739   |
 | ADR                                 | 370   |
 
 ### Modules
@@ -412,8 +412,9 @@
 | 345 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
 | 346 | `sql/810_awcms_crm_extensions.sql`                                     |
 | 347 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
-| 348 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
-| 349 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 348 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
+| 349 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 350 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
 
 ### Tables & Row-Level Security
 
@@ -716,16 +717,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 791        |
+| `(root)`      | 792        |
 | `e2e`         | 35         |
-| `integration` | 270        |
+| `integration` | 272        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 598   |
+| `/api/v1/**`    | 599   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 

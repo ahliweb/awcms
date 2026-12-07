@@ -892,6 +892,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/stage-counts.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/merges/[id]/revert.ts",
       "workClass": "interactive",
       "source": "factory"

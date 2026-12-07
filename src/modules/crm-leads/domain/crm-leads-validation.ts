@@ -22,8 +22,10 @@ import {
   MAX_EXTENSION_VALUES_PER_REQUEST,
   MAX_LEAD_NOTE_LENGTH,
   PII_KEY_TOKENS,
+  SOURCE_KINDS,
   type ExtensionFieldStatus,
   type ExtensionFieldType,
+  type SourceKind,
   MILESTONE_TYPE_STATUSES,
   type MilestoneTypeStatus,
   MAX_NOTE_LENGTH,
@@ -1594,6 +1596,10 @@ export type ListLeadsQuery = {
   pipelineId: string | null;
   stageCategory: StageCategory | null;
   ownerTenantUserId: string | null;
+  /** Only leads with NO owner (Issue #1673). Never together with `ownerTenantUserId`. */
+  unassigned: boolean;
+  /** Only leads whose FIRST source touch has this kind (Issue #1673). */
+  sourceKind: SourceKind | null;
   includeDeleted: boolean;
   cursor: LeadCursor | null;
   limit: number;
@@ -1603,10 +1609,75 @@ const LIST_KEYS = [
   "pipelineId",
   "stageCategory",
   "ownerTenantUserId",
+  "unassigned",
+  "sourceKind",
   "includeDeleted",
   "cursor",
   "limit"
 ];
+
+/**
+ * The filters the list and the per-stage counts share (Issue #1673): pipeline,
+ * owner (a person, or nobody) and first source. Pushed to SQL, never applied
+ * to rows already loaded. Errors never echo the value.
+ */
+function readLeadFilters(
+  params: URLSearchParams,
+  errors: FieldError[]
+): {
+  pipelineId: string | null;
+  ownerTenantUserId: string | null;
+  unassigned: boolean;
+  sourceKind: SourceKind | null;
+} {
+  const pipelineId = params.get("pipelineId");
+  const owner = params.get("ownerTenantUserId");
+  const unassigned = params.get("unassigned");
+  const sourceKind = params.get("sourceKind");
+
+  if (pipelineId !== null && !isUuid(pipelineId)) {
+    errors.push({ field: "pipelineId", message: "pipelineId must be a UUID." });
+  }
+
+  if (owner !== null && !isUuid(owner)) {
+    errors.push({
+      field: "ownerTenantUserId",
+      message: "ownerTenantUserId must be a UUID."
+    });
+  }
+
+  if (unassigned !== null && !["true", "false"].includes(unassigned)) {
+    errors.push({
+      field: "unassigned",
+      message: "unassigned must be true or false."
+    });
+  }
+
+  if (unassigned === "true" && owner !== null) {
+    errors.push({
+      field: "unassigned",
+      message:
+        "unassigned cannot be combined with ownerTenantUserId: a lead has either an owner or none."
+    });
+  }
+
+  if (
+    sourceKind !== null &&
+    !(SOURCE_KINDS as readonly string[]).includes(sourceKind)
+  ) {
+    errors.push({
+      field: "sourceKind",
+      message: `sourceKind must be one of: ${SOURCE_KINDS.join(", ")}.`
+    });
+  }
+
+  return {
+    pipelineId: pipelineId?.toLowerCase() ?? null,
+    ownerTenantUserId: owner?.toLowerCase() ?? null,
+    unassigned: unassigned === "true",
+    sourceKind: (sourceKind as SourceKind | null) ?? null
+  };
+}
 
 /** Out-of-range values are REJECTED, not clamped. */
 export function validateListLeadsQuery(
@@ -1620,16 +1691,11 @@ export function validateListLeadsQuery(
     }
   }
 
-  const pipelineId = params.get("pipelineId");
+  const filters = readLeadFilters(params, errors);
   const stageCategory = params.get("stageCategory");
-  const owner = params.get("ownerTenantUserId");
   const includeDeleted = params.get("includeDeleted");
   const rawCursor = params.get("cursor");
   const rawLimit = params.get("limit");
-
-  if (pipelineId !== null && !isUuid(pipelineId)) {
-    errors.push({ field: "pipelineId", message: "pipelineId must be a UUID." });
-  }
 
   if (
     stageCategory !== null &&
@@ -1638,13 +1704,6 @@ export function validateListLeadsQuery(
     errors.push({
       field: "stageCategory",
       message: `stageCategory must be one of: ${STAGE_CATEGORIES.join(", ")}.`
-    });
-  }
-
-  if (owner !== null && !isUuid(owner)) {
-    errors.push({
-      field: "ownerTenantUserId",
-      message: "ownerTenantUserId must be a UUID."
     });
   }
 
@@ -1672,12 +1731,44 @@ export function validateListLeadsQuery(
     : {
         valid: true,
         value: {
-          pipelineId: pipelineId?.toLowerCase() ?? null,
+          ...filters,
           stageCategory: (stageCategory as StageCategory | null) ?? null,
-          ownerTenantUserId: owner?.toLowerCase() ?? null,
           includeDeleted: includeDeleted === "true",
           cursor,
           limit
         }
       };
+}
+
+export type StageCountsQuery = {
+  pipelineId: string | null;
+  ownerTenantUserId: string | null;
+  unassigned: boolean;
+  sourceKind: SourceKind | null;
+};
+
+const STAGE_COUNTS_KEYS = [
+  "pipelineId",
+  "ownerTenantUserId",
+  "unassigned",
+  "sourceKind"
+];
+
+/** The query of `GET /leads/stage-counts` (Issue #1673): the list's filters minus the stage category and the paging. */
+export function validateStageCountsQuery(
+  params: URLSearchParams
+): Validated<StageCountsQuery> {
+  const errors: FieldError[] = [];
+
+  for (const key of params.keys()) {
+    if (!STAGE_COUNTS_KEYS.includes(key)) {
+      errors.push({ field: key, message: "Unknown query parameter." });
+    }
+  }
+
+  const filters = readLeadFilters(params, errors);
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : { valid: true, value: filters };
 }
