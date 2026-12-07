@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](payroll-catalog-boundary-job.md)
 
-<!-- i18n-source-hash: sha256:3d0c82cc36b171bbbdfe899bfd1fbc81405101e1809440d6c021e7812c6ffb3f -->
+<!-- i18n-source-hash: sha256:12bf1531db1755dc76298e3dc853cb85df19ac305daa4604d2f99d48b98776db -->
 
 # Runbook: pemeriksaan katalog payroll terjadwal
 
@@ -63,7 +63,7 @@ dapat dipakai:
 
    `ops/run-job.sh` tidak membaca environment jobs yang terpisah: ia menyalin
    variabel ber-allow-list dari container app yang berjalan
-   (`docker exec "$APP" printenv`). Berkas ter-generate memberikan variabel ini
+   (`docker inspect --format ... .Config.Env`, tidak pernah `docker exec`: image runtime distroless, Issue #1785). Berkas ter-generate memberikan variabel ini
    hanya kepada `payroll:catalog-boundary:job`, sehingga job lain tidak
    menerimanya, dan proses web tidak pernah membacanya. Konsekuensinya nilai itu
    memang berada di environment container app, itulah sebabnya role hanya

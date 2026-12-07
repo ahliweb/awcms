@@ -101,7 +101,7 @@ Key differences vs `docker-compose.yml`'s `app` service:
 | ----------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Code source | Bind-mounts the repo directly (`volumes: - .:/app`)           | `COPY` into the image at build — immutable once created                                             |
 | Build       | At container start (`bun install && bun run build`)           | At `docker build` (multi-stage) — container start is instant                                        |
-| User        | Host user (`APP_UID`/`APP_GID`) — needs a writable bind-mount | The `oven/bun:1.4.5` image default user, `bun` (non-root, uid 1000)                                 |
+| User        | Host user (`APP_UID`/`APP_GID`) — needs a writable bind-mount | Numeric `USER 1000:1000` (the distroless runtime has no named `bun` user; same uid — Issue #1785)   |
 | Filesystem  | Writable (bind mount + install/build inside it)               | `read_only: true` + `tmpfs: [/tmp]`                                                                 |
 | Migration   | A separate `migrate` service in the same compose              | Not included — run `bun run db:migrate` separately                                                  |
 | Suited for  | LAN-first single server, operator `git pull` in place         | Registry-based release artifact + server-side deployment, container orchestrators (Coolify/k8s/ECS) |

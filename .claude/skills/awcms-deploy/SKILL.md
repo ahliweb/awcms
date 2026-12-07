@@ -102,8 +102,12 @@ bun run db:pool:health    # pool healthy against the target DB
 > in `scripts/README.md` §Deferred — run its steps yourself (the commands
 > above, plus `bun run check` which already covers test + build).
 
-> **The runtime image CANNOT run any job — rebuild the job image on every
-> deploy.** `Dockerfile.production`'s `runtime` stage only copies `dist/`,
+> **The runtime image is distroless (no shell) and CANNOT run any job — rebuild
+> the job image on every deploy.** `ops/run-job.sh` reads the app container's env
+> with `docker inspect --format`, never `docker exec`; the first production
+> deploy of the distroless image needs the operator rehearsal in
+> `docs/awcms/deploy-coolify.md` §Distroless runtime image (Issue #1785).
+> `Dockerfile.production`'s `runtime` stage only copies `dist/`,
 > `node_modules/`, `package.json`. All 29 jobs registered by modules take the
 > form `bun run <target>` and **every one of them** exits with
 > `error: Script not found` there; there is no in-process scheduler as a second

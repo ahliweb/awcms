@@ -24,7 +24,12 @@ FROM oven/bun:1.4.5 AS base
 # any future fixable Debian CVE on the next rebuild without waiting for
 # oven/bun to republish the tag — so it is kept on purpose (one layer,
 # loosens nothing), no longer because the CVEs are suspected to be present.
-# The image is pinned by tag, not by digest (floating `latest` is never used).
+# This full-Debian `base` is the BUILD toolchain and the `jobs` image only. The
+# `runtime` stage (the application image) no longer descends from it: it starts
+# from the distroless variant pinned by digest (Issue #1785, see that stage). So
+# the `apt-get upgrade` above does not reach the application image any more —
+# there is no apt in it, and that is the point. Here `base` is pinned by tag, not
+# by digest (floating `latest` is never used).
 #
 # Original finding (#833, 2026-09-27) for oven/bun:1.4.2: its Debian (trixie)
 # base shipped perl-base 5.40.1-6 with three CRITICAL, fixed-upstream CVEs
@@ -113,15 +118,60 @@ COPY --chown=bun:bun ops/run-job.sh ops/awcms-jobs.env-global ops/awcms-jobs.env
 
 USER bun
 
-# ---- runtime: minimal, non-root, read-only-filesystem compatible ----
-FROM base AS runtime
+# ---- runtime: distroless, no shell, non-root, read-only-filesystem compatible ----
+#
+# DISTROLESS (Issue #1785, owner decision of 2026-12-07). The application image
+# starts from `oven/bun:<pin>-distroless`, pinned by the INDEX digest (the digest
+# of the multi-arch manifest list, what `docker buildx imagetools inspect
+# oven/bun:1.4.5-distroless` prints as `Digest:` and what Docker Hub reports for
+# the tag; the tag stays in the reference so `deps:freshness` can still compare it
+# with the newest one). The figures in the proposal (#1785), measured downstream
+# on this stage with OSV-Scanner v2.7.1 and NOT re-measured in this repo:
+# 694 MB -> 476 MB, critical/high OS findings 2/71 -> 1/6, and findings WITH a
+# fixed version 0/54 -> 0/3. The 54 that went away (util-linux, gcc-14, sqlite3,
+# ncurses, acl, attr, perl, pam) have fixes only in newer Debian releases, so
+# `apt-get upgrade` could never have closed them; not shipping them does.
+#
+# What a shell-less image changes — none of it is optional:
+#
+#   - NO `RUN` in this stage, and no `sh`, `curl`, `wget`, `printenv`, `apt` to
+#     debug with. Everything below is exec-form (a shell-form `CMD` or
+#     `HEALTHCHECK CMD` would try to start `/bin/sh -c` and fail at start).
+#     `tests/runtime-image-distroless.test.ts` fails on a `RUN` or a shell form.
+#   - The base declares `ENTRYPOINT ["/usr/local/bin/bun"]`. Left alone, the
+#     `CMD ["bun", ...]` below would run `bun bun ./dist/...`. `ENTRYPOINT []`
+#     clears it so `CMD` is the whole command, as it was on the Debian image.
+#   - The base has no `bun` user (no /etc/passwd entry for uid 1000), so the user
+#     is numeric: `USER 1000:1000` and `--chown=1000:1000`, the same uid the
+#     Debian image's `bun` had, so a volume that was writable before still is.
+#     `/home/bun/app` itself is created root-owned and stays that way: the
+#     process reads there and does not write there (the job artefacts under
+#     `var/` come from the separate jobs image through a mounted volume).
+#   - `ops/run-job.sh` can no longer `docker exec <app> printenv`; it reads the
+#     app container's environment with `docker inspect` (same names and values).
+#   - To look inside a running container use `docker logs`, `docker inspect`,
+#     `docker cp`, or an ephemeral debug container sharing its namespaces; see
+#     docs/awcms/deploy-coolify.md §"Debugging a container without a shell".
+#
+# The `jobs` stage above deliberately KEEPS the full Debian base: `ops/run-job.sh`
+# runs `sha256sum` in it (the host-versus-image drift check) and starts jobs there
+# through `bun run <target>`, and it is never a long-lived network-facing process.
+#
+# To move the pin: resolve the new digest from the registry
+# (`docker buildx imagetools inspect oven/bun:<pin>-distroless`), edit BOTH the
+# tag and the digest below together, and rehearse the deploy
+# (docs/awcms/deploy-coolify.md §"Deploy rehearsal"). A tag edited alone is
+# caught by `tests/runtime-image-distroless.test.ts` against `packageManager`.
+FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 ENV APP_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=4321
 
-COPY --from=prod-deps --chown=bun:bun /home/bun/app/node_modules ./node_modules
-COPY --from=build --chown=bun:bun /home/bun/app/dist ./dist
-COPY --chown=bun:bun package.json ./
+WORKDIR /home/bun/app
+
+COPY --from=prod-deps --chown=1000:1000 /home/bun/app/node_modules ./node_modules
+COPY --from=build --chown=1000:1000 /home/bun/app/dist ./dist
+COPY --chown=1000:1000 package.json ./
 
 # Runtime code resolves these directories against `process.cwd()` at request
 # time (never bundled into `dist/`), so the `runtime` stage must carry them
@@ -139,12 +189,12 @@ COPY --chown=bun:bun package.json ./
 #     module health signals (`/api/v1/modules/[moduleKey]/health`). Missing
 #     directories don't throw there (each read is try/caught), but every
 #     module's health check always reports `fail` in production.
-COPY --chown=bun:bun src/modules/omes-control/contracts ./src/modules/omes-control/contracts
-COPY --chown=bun:bun sql ./sql
-COPY --chown=bun:bun openapi ./openapi
-COPY --chown=bun:bun asyncapi ./asyncapi
+COPY --chown=1000:1000 src/modules/omes-control/contracts ./src/modules/omes-control/contracts
+COPY --chown=1000:1000 sql ./sql
+COPY --chown=1000:1000 openapi ./openapi
+COPY --chown=1000:1000 asyncapi ./asyncapi
 
-USER bun
+USER 1000:1000
 EXPOSE 4321
 
 # LIVENESS, deliberately — `/api/v1/health` is dependency-free and answers 200
@@ -157,7 +207,10 @@ EXPOSE 4321
 # Finding D10 was that nothing read it; `ops/synthetic-check.sh` now does, from
 # outside, where it alerts a human instead of restarting a container. Do not
 # "fix" the probe below to point at it.
+#
+# Exec form, because the image has no shell to interpret a command string.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD bun -e "fetch('http://localhost:'+(process.env.PORT||4321)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD ["bun", "-e", "fetch('http://localhost:'+(process.env.PORT||4321)+'/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
+ENTRYPOINT []
 CMD ["bun", "./dist/standalone-entry.mjs"]

@@ -46,7 +46,13 @@ set -u
 case "$1" in
   image) exit 0 ;;
   ps) echo fake-app-container ;;
-  exec) printf 'APP_URL=https://example.test\\nDATABASE_URL=postgres://app:app@db/awcms\\n' ;;
+  inspect)
+    case "$*" in
+      *Config.Env*) printf 'APP_URL=https://example.test\\nDATABASE_URL=postgres://app:app@db/awcms\\n' ;;
+      *) echo fake-container-id ;;
+    esac
+    ;;
+  exec) echo "docker exec must not be used to read the environment" >&2; exit 97 ;;
   run)
     shift
     if [ "\${FAKE_PHASE:-}" != "" ] && printf '%s ' "$@" | grep -q -- '--env-file'; then

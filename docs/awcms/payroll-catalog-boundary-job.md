@@ -61,7 +61,7 @@ operator makes it usable:
 
    `ops/run-job.sh` does not read a separate jobs environment: it copies the
    allow-listed variables from the running app container
-   (`docker exec "$APP" printenv`). The generated files grant this one variable
+   (`docker inspect --format ... .Config.Env`, never `docker exec`: the runtime image is distroless, Issue #1785). The generated files grant this one variable
    to `payroll:catalog-boundary:job` alone, so no other job receives it, and the
    web process never reads it. The consequence is that the value does sit in the
    app container's environment, which is why the role holds nothing but CONNECT

@@ -204,6 +204,13 @@ fi
 # app running does not pay a docker run for nothing.
 verify_image_ops
 
+# A failed inspect would otherwise surface only as the silent `set -e` exit of a
+# pipeline further down. Say so here, naming no value.
+if ! docker inspect --type container --format '{{.Id}}' "$APP" >/dev/null 2>&1; then
+  log "cannot inspect app container $APP (gone since it was listed?) — refusing to run $JOB" >&2
+  exit 1
+fi
+
 ENVFILE=$(mktemp /tmp/awcms-job-env.XXXXXX)
 chmod 600 "$ENVFILE"
 trap 'rm -f "$ENVFILE"' EXIT
@@ -228,6 +235,15 @@ fi
 # Env is read from the RUNNING app container each tick, so a Coolify env change
 # takes effect on the next run. The container name changes on every deploy, so it
 # is resolved above and never hardcoded.
+#
+# It is read with `docker inspect` (the container's configured environment:
+# image `ENV` plus what Coolify injected), NEVER with `docker exec ... printenv`
+# (Issue #1785). The runtime image is distroless — no shell, no `printenv` — so an
+# exec has nothing to run, and an exec into the one container holding every
+# secret is a door this runner does not need. The names and values are the same
+# ones `printenv` printed; it added only HOME and HOSTNAME, which are not in the
+# allow-list. The values go straight from the pipe into the 0600 $ENVFILE below:
+# never into a variable, a log line or an argument vector.
 #
 # Selected by exact NAME from the generated global file, not by prefix. The prefix
 # pattern this replaced dropped 81 of the 171 variables the code reads —
@@ -381,7 +397,7 @@ esac
 # `WORKER_DATABASE_URL` counts as configured only when it is not blank after
 # trimming, exactly as `readConfiguredUrl` in `src/lib/database/client.ts` reads
 # it: a blank value falls back to DATABASE_URL, so the credential stays.
-docker exec "$APP" printenv \
+docker inspect --type container --format '{{range .Config.Env}}{{println .}}{{end}}' "$APP" \
   | WITHHOLD="$WITHHOLD_DATABASE_URL" DEDICATED="$WITHHOLD_ALL_DATABASE_URLS" NOWORKER="$WITHHOLD_WORKER_DATABASE_URL" awk -F= '
       NR==FNR { want[$0]=1; next }
       ($1 in want) {

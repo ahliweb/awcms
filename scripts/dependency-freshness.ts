@@ -99,10 +99,17 @@ export type BunPinData = {
 export type ImageRef = {
   /** Repo-relative file the reference was read from. */
   file: string;
-  /** e.g. `oven/bun:1.4.4-alpine`. */
+  /** e.g. `oven/bun:1.4.4-alpine`. Never carries a `@sha256:` suffix. */
   ref: string;
   image: string;
   tag: string;
+  /**
+   * Lower-case hex of the `@sha256:<64 hex>` the reference itself pins (a
+   * `FROM image:tag@sha256:...` line, Issue #1785). When present it is the ONLY
+   * digest compared against the tag: a digest recorded for some other image in
+   * the same file must not be able to vouch for this one.
+   */
+  pinnedDigest?: string;
 };
 
 export type DigestState = "match" | "mismatch" | "not-recorded";
@@ -360,8 +367,19 @@ export function parseDockerfileImages(
       continue;
     }
 
-    if (IMAGE_TOKEN.test(source)) {
-      refs.push({ file, ref: source, ...splitImage(source) });
+    // `image:tag@sha256:<64 hex>` pins by digest AND names the tag; the tag is
+    // kept so the newest-tag comparison still works, the digest is what the
+    // report checks against the registry (Issue #1785).
+    const digestPin = /^(.+?)@sha256:([0-9a-f]{64})$/.exec(source);
+    const bare = digestPin?.[1] ?? source;
+
+    if (IMAGE_TOKEN.test(bare)) {
+      refs.push({
+        file,
+        ref: bare,
+        ...splitImage(bare),
+        ...(digestPin?.[2] ? { pinnedDigest: digestPin[2] } : {})
+      });
     }
   }
 
@@ -822,7 +840,14 @@ async function collectImages(root: string): Promise<ImageReport[]> {
   return Promise.all(
     refs.map((ref) =>
       // Only the Dockerfile records digests; the cron file pins by tag alone.
-      collectImage(ref, ref.file === "Dockerfile.production" ? recorded : [])
+      collectImage(
+        ref,
+        ref.pinnedDigest
+          ? [ref.pinnedDigest]
+          : ref.file === "Dockerfile.production"
+            ? recorded
+            : []
+      )
     )
   );
 }

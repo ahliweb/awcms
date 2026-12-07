@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:834c85c214d5500be9739389fa358307151a958a28bebe5dab13759ac57e212a -->
+<!-- i18n-source-hash: sha256:09594e5857bba4c87d39d560f8fc9ffe35321a8cd3539df7cb3f13dd1c5eab63 -->
 
 # Deployment Profiles
 
@@ -99,14 +99,14 @@ Jalur ini adalah tiga concern terpisah, bukan satu langkah "CI-push" (repo ini d
 
 Perbedaan kunci vs `docker-compose.yml`'s `app` service:
 
-| Aspek       | `docker-compose.yml` (`app`)                                | `docker-compose.prod.yml` (`app`) / `Dockerfile.production`                                       |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Sumber kode | Bind-mount repo langsung (`volumes: - .:/app`)              | `COPY` ke dalam image saat build — immutable setelah dibuat                                       |
-| Build       | Saat container start (`bun install && bun run build`)       | Saat `docker build` (multi-stage) — start container jadi instan                                   |
-| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | User bawaan image `oven/bun:1.4.5`, `bun` (non-root, uid 1000)                                    |
-| Filesystem  | Writable (bind mount + install/build di dalamnya)           | `read_only: true` + `tmpfs: [/tmp]`                                                               |
-| Migration   | Service `migrate` terpisah dalam compose yang sama          | Tidak disertakan — jalankan `bun run db:migrate` terpisah                                         |
-| Cocok untuk | LAN-first satu server, operator `git pull` in-place         | Artefak rilis berbasis registry + deployment sisi-server, orkestrator container (Coolify/k8s/ECS) |
+| Aspek       | `docker-compose.yml` (`app`)                                | `docker-compose.prod.yml` (`app`) / `Dockerfile.production`                                          |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Sumber kode | Bind-mount repo langsung (`volumes: - .:/app`)              | `COPY` ke dalam image saat build — immutable setelah dibuat                                          |
+| Build       | Saat container start (`bun install && bun run build`)       | Saat `docker build` (multi-stage) — start container jadi instan                                      |
+| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | `USER 1000:1000` numerik (runtime distroless tidak punya user bernama `bun`; uid sama — Issue #1785) |
+| Filesystem  | Writable (bind mount + install/build di dalamnya)           | `read_only: true` + `tmpfs: [/tmp]`                                                                  |
+| Migration   | Service `migrate` terpisah dalam compose yang sama          | Tidak disertakan — jalankan `bun run db:migrate` terpisah                                            |
+| Cocok untuk | LAN-first satu server, operator `git pull` in-place         | Artefak rilis berbasis registry + deployment sisi-server, orkestrator container (Coolify/k8s/ECS)    |
 
 Dua cara menjalankan image ini (rencana) — pilih salah satu:
 
