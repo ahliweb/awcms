@@ -316,14 +316,21 @@ Rules that hold for both:
 - **Section names for domain entries come from the module descriptor, not from
   the shell.** The shell holds no product-specific section name.
 
-Where the code stands today: the shell, permission-filtered navigation and
-collapsible sidebar sections exist (see _Admin shell_ below). **Target:**
-descriptors declaring sidebar sections (`sectionLabelKey`, `sectionScope`,
-[#1779](https://github.com/ahliweb/awcms/issues/1779)); the System menu as six
+Where the code stands today: the shell, permission-filtered navigation,
+collapsible sidebar sections, and descriptor-declared sidebar sections
+(`sectionLabelKey`, `sectionLabel`, `sectionScope`, module contract `4.20.0`,
+[#1779](https://github.com/ahliweb/awcms/issues/1779), below) exist (see
+_Admin shell_ below). **Target:** the System menu as six
 fixed sections ([#1781](https://github.com/ahliweb/awcms/issues/1781)); sidebar
 tools (filter menu, expand all, collapse all, remembered folds,
 [#1780](https://github.com/ahliweb/awcms/issues/1780)); a topbar indicator slot
 ([#1782](https://github.com/ahliweb/awcms/issues/1782)).
+
+### Sidebar sections declared by modules (Issue #1779)
+
+A module groups its sidebar entries into labelled folds by declaring `sectionLabelKey` on each `ModuleNavigationEntry` (module contract `4.20.0`), with the optional `sectionLabel` (the English text, also the gettext msgid) and `sectionScope: "shared"`. Entries of one module naming the same section render as ONE fold (`<details class="admin-sidebar-subgroup">`, open by default) under the module's menu type; with `sectionScope: "shared"`, entries of SEVERAL modules in the same menu type that name the same section render as one fold. A module that declares no section renders exactly as before. The shell carries no product-specific code: `AdminSidebarGroup.astro` draws whatever the descriptors declare.
+
+Grouping is presentation only. It changes no `requiredPermission`, route, guard or tenant-module filter, and `tests/sidebar-sections.test.ts` proves, for a spread of permission sets, that the set of visible paths is identical before and after grouping. A fold whose entries are all filtered out is dropped, never shown as a bare heading.
 
 ### Six page templates
 
@@ -393,16 +400,16 @@ adopted on `/admin/users`), 7 (_Mandatory state pattern_), 12 (the
 responsive-360 e2e), and 14 (`design:token-contrast:check`) have a gate or a
 shared primitive. **Target, not yet true everywhere:**
 
-| Rule                     | Open work                                                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3 form cards             | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                                                                                                          |
-| 2 button classes         | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                                                                                                          |
-| 4 yes/no check rows      | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                                                                                                          |
-| 4 no `<select multiple>` | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                                                                                                          |
-| 5 hints tied to fields   | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                                                                                                          |
-| 6 search and paging      | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, System lists)                                                                                            |
-| 8 row actions            | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                                                                                                          |
-| Menu sections, tools     | [#1779](https://github.com/ahliweb/awcms/issues/1779), [#1780](https://github.com/ahliweb/awcms/issues/1780), [#1781](https://github.com/ahliweb/awcms/issues/1781) |
+| Rule                     | Open work                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| 3 form cards             | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                                                   |
+| 2 button classes         | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                                                   |
+| 4 yes/no check rows      | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                                                   |
+| 4 no `<select multiple>` | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                                                   |
+| 5 hints tied to fields   | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                                                   |
+| 6 search and paging      | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, System lists)                                     |
+| 8 row actions            | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                                                   |
+| Menu sections, tools     | [#1780](https://github.com/ahliweb/awcms/issues/1780), [#1781](https://github.com/ahliweb/awcms/issues/1781) |
 
 Rules 9, 10, 11 and 13 are enforced screen by screen through review today;
 no gate measures them yet, and none is claimed.

@@ -1676,8 +1676,15 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 427,965 B, so this branch's own raise
  * (+1,690 B, written against 427,750 B) is stacked on it, giving
  * 429,655 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1779** (sidebar sections as nested folds,
+ * `.admin-sidebar-subgroup*` in `admin.css`): +573 B of minified CSS
+ * (six new rules, no script: the section fold is a native `<details>`);
+ * stacked on the #1726 raise, 429,655 -> 430,228. Estimated, not re-measured
+ * on the rebased tree (the local build is over the 60 s CI limit); CI
+ * re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 429_655;
+export const APP_BUDGET_BYTES = 430_228;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
@@ -1762,6 +1769,11 @@ export const PER_FILE_BUDGET_BYTES = 27_000;
  * per-screen markup. Measured after the addition: `_astro/AdminLayout.*.css`
  * is 58,177 B. 64,000 is measured + ~10%, the same margin this constant's
  * previous raises used.
+ *
+ * **Issue #1779 (sidebar section fold) needs no raise** here: its six
+ * `.admin-sidebar-subgroup*` rules add about 0.6 KB to the shared stylesheet,
+ * and the 64,000 B ceiling above still leaves about 5.8 KB over the 58,177 B
+ * measured for #1726. Estimate; CI measures the rebased tree.
  */
 export const PER_FILE_CSS_BUDGET_BYTES = 64_000;
 

@@ -23,7 +23,9 @@ import { describe, expect, test } from "bun:test";
 import { compileLocale } from "../scripts/i18n-compile";
 import {
   CORE_GROUP_LABEL,
-  SIDEBAR_LABELS
+  SIDEBAR_LABELS,
+  SIDEBAR_SECTION_LABELS,
+  SIDEBAR_SHARED_SECTION_LABELS
 } from "../src/modules/module-management/domain/sidebar-menu";
 import { listModules } from "../src/modules";
 import { SUPPORTED_LOCALES } from "../src/lib/i18n/locales";
@@ -66,6 +68,18 @@ const navEntryLabels = [
   )
 ];
 
+// Issue #1779: a section heading is rendered through `t()` like a module label,
+// from the central tables or from the descriptor's own `sectionLabel`.
+const sectionLabels = [
+  ...Object.values(SIDEBAR_SECTION_LABELS),
+  ...Object.values(SIDEBAR_SHARED_SECTION_LABELS),
+  ...listModules().flatMap((module) =>
+    (module.navigation ?? []).flatMap((nav) =>
+      nav.sectionLabel !== undefined ? [nav.sectionLabel] : []
+    )
+  )
+];
+
 const moduleDisplayNames = listModules().map((module) => module.name);
 
 describe("sidebar labels are translatable", () => {
@@ -90,6 +104,15 @@ describe("sidebar labels are translatable", () => {
     test(`every sidebar link label is declared in ${locale}.po`, () => {
       const declared = declaredKeysByLocale.get(locale);
       const missing = navEntryLabels.filter(
+        (label) => !declared?.has(catalogKey(label))
+      );
+
+      expect(missing).toEqual([]);
+    });
+
+    test(`every sidebar section heading is declared in ${locale}.po`, () => {
+      const declared = declaredKeysByLocale.get(locale);
+      const missing = sectionLabels.filter(
         (label) => !declared?.has(catalogKey(label))
       );
 

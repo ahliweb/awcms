@@ -92,6 +92,7 @@ import { fetchSidebarArrangement } from "../modules/module-management/applicatio
 import { listModules } from "../modules";
 import { THEME_INIT_SCRIPT_BODY } from "../lib/security/theme-init-script";
 import { resolveAdminIcon, ADMIN_ICON_PATHS } from "../lib/ui/admin-icons";
+import AdminSidebarGroup from "../components/admin/AdminSidebarGroup.astro";
 import {
   APPLE_TOUCH_ICON_PATH,
   WEB_APP_MANIFEST_PATH,
@@ -638,60 +639,7 @@ const accountInitials =
                     </summary>
                     <ul class="admin-sidebar-modules">
                       {section.groups.map((group) => (
-                        <li class="admin-sidebar-module">
-                          {group.moduleLabel !== null && (
-                            <span class="admin-sidebar-module-label">
-                              {t(group.moduleLabel)}
-                            </span>
-                          )}
-                          <ul class="admin-sidebar-links">
-                            {group.entries.map((entry) => (
-                              <li>
-                                <a
-                                  href={entry.path}
-                                  aria-current={
-                                    entry.isCurrent ? "page" : undefined
-                                  }
-                                >
-                                  {/* ADR-0120 — `entry.icon` was a field the
-                                        contract declared, the composition
-                                        checker validated, and NOTHING rendered.
-                                        This is the read that makes it real.
-                                        `resolveAdminIcon` never echoes an
-                                        unknown name back, so a bad descriptor
-                                        value becomes a neutral dot rather than
-                                        attribute content. */}
-                                  <svg
-                                    class="admin-sidebar-icon"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    aria-hidden="true"
-                                    focusable="false"
-                                  >
-                                    <path d={resolveAdminIcon(entry.icon)} />
-                                  </svg>
-                                  <span class="admin-sidebar-link-label">
-                                    {t(entry.label)}
-                                  </span>
-                                  {/* See `ModuleNavigationEntry.badgeCount`
-                                        (module-contract.ts) — an optional
-                                        field nothing populates yet. Rendered
-                                        only when a composed entry actually
-                                        carries one. */}
-                                  {entry.badgeCount !== undefined && (
-                                    <span class="admin-sidebar-count">
-                                      {entry.badgeCount}
-                                    </span>
-                                  )}
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
+                        <AdminSidebarGroup group={group} />
                       ))}
                     </ul>
                   </details>

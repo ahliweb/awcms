@@ -908,6 +908,39 @@
   gap: 2px;
 }
 
+/* Issue #1779 — a declared section is a nested fold under the menu type. */
+.admin-sidebar-subgroup-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--color-sidebar-text-faint);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-sidebar-subgroup-label::-webkit-details-marker {
+  display: none;
+}
+
+.admin-sidebar-subgroup-label:hover {
+  color: var(--color-sidebar-text);
+}
+
+.admin-sidebar-subgroup-label-text {
+  flex: 1;
+}
+
+.admin-sidebar-subgroup:not([open])
+  > .admin-sidebar-subgroup-label
+  .admin-sidebar-caret {
+  transform: rotate(-90deg);
+}
+
 /* Sign-out pinned to the bottom, above the version line. */
 .admin-sidebar-footer {
   flex: none;
@@ -2486,6 +2519,7 @@
 }
 
 .admin-sidebar-group,
+.admin-sidebar-subgroup,
 .admin-sidebar-module {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);

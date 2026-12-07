@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:235d8c1a792e93cec5617f1024389ed25f5738cdf598c8522cfc264df084dc90 -->
+<!-- i18n-source-hash: sha256:2d4799a22faeff223619c11b9f187b8ae7f45326784dc7b8189dfd6dda4dc9c3 -->
 
 # Module Management
 
@@ -185,6 +185,7 @@ appMay, reason }]` untuk tabel tenant-scoped (FORCE RLS) miliknya yang hak
   inkremen terpisah; model di sini adalah bawaan yang di atasnya override
   tersebut diterapkan, jadi ia datang tanpa kerja ulang.
 
+- **Seksi sidebar** (`ModuleNavigationEntry.sectionLabelKey` / `sectionLabel` / `sectionScope`, kontrak `4.20.0`, Issue #1779) — modul menamai lipatan berlabel tempat tiap entri berada; entri satu modul yang menyebut satu seksi dirender sebagai satu lipatan, dan `sectionScope: "shared"` menghimpun entri beberapa modul pada satu tipe menu menjadi satu. Hanya presentasi (izin, rute, guard tidak berubah); `tests/sidebar-sections.test.ts` membuktikan path yang terlihat identik sebelum dan sesudah pengelompokan.
 - **Preset modul** (`domain/module-presets.ts`, `application/module-presets.ts`)
   — profil bernama (`minimal`, `website`, `news_portal`, `back_office`) yang
   sebuah tenant bisa dibawa KE sana dalam satu aksi. Sebuah preset MENGAKTIFKAN
