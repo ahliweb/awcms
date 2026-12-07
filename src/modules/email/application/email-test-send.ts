@@ -13,7 +13,8 @@
  * - the caller's OWN login address (their active identity's `login_identifier`,
  *   when it is an email address), or
  * - an address on the tenant's test-recipient allowlist
- *   (`awcms_email_test_recipients`, `sql/468`), looked up by hash.
+ *   (`awcms_email_test_recipients`, `sql/468`), looked up by its KEYED hash
+ *   (Issue #1663, ADR-0179) and, while legacy rows exist, by the unkeyed one.
  *
  * Whichever way it fails, the answer is one: `allowed: false`. The route cannot
  * tell the caller whether the address is somebody else's, unknown or merely not
@@ -27,10 +28,14 @@
  * form and ids only.
  */
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  emailRecipientHashListParam,
+  emailRecipientHashesFor,
+  legacyUnkeyedEmailRecipientHash
+} from "../domain/email-recipient-hash";
 import {
   EMAIL_TEST_SEND_CATEGORY,
   EMAIL_TEST_SEND_LIMIT_PER_SENDER_PER_HOUR,
@@ -40,6 +45,10 @@ import {
 } from "../domain/email-test-send";
 import { resolveLocaleVariant } from "../domain/email-template-render";
 import type { EmailSenderSnapshot } from "./email-sender-directory";
+import {
+  lockEmailTestRecipients,
+  upgradeLegacyTestRecipientHash
+} from "./email-test-recipients-directory";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -48,6 +57,12 @@ export type EmailTestRecipientSource = "own_login" | "allowlist";
 export type EmailTestRecipient = {
   /** Trimmed and lower-cased: what the queue row and the suppression list use. */
   normalized: string;
+  /**
+   * The UNKEYED lookup hash `awcms_email_messages.to_address_hash` still
+   * carries (ADR-0179 follow-up slice 2 keys that column and the suppression
+   * list with it). Not the allowlist's hash, which is keyed and never leaves
+   * this file.
+   */
   hash: string;
   masked: string;
   source: EmailTestRecipientSource;
@@ -58,7 +73,13 @@ export type EmailTestRecipientDecision =
 
 /**
  * The address is allowed when it is the caller's own login address or is on the
- * tenant's allowlist; otherwise `{ allowed: false }`, with no reason.
+ * tenant's allowlist; otherwise `{ allowed: false }`, with no reason. With no
+ * usable hash ring the allowlist cannot be consulted and answers the same
+ * `{ allowed: false }` (fail closed, and still no oracle); a person's own login
+ * address needs no hash and is unaffected.
+ *
+ * A matching row that still carries the unkeyed hash is rewritten under the
+ * active key here, in the caller's transaction (upgrade on touch).
  */
 export async function decideEmailTestRecipient(
   tx: Bun.SQL,
@@ -67,7 +88,7 @@ export async function decideEmailTestRecipient(
   rawRecipient: string
 ): Promise<EmailTestRecipientDecision> {
   const normalized = normalizeIdentifierValue("email", rawRecipient);
-  const hash = hashIdentifierValue(normalized);
+  const hash = legacyUnkeyedEmailRecipientHash(normalized);
   const masked = maskIdentifierValue(normalized, "email");
   const own = (await tx`
     SELECT i.login_identifier
@@ -92,12 +113,33 @@ export async function decideEmailTestRecipient(
     };
   }
 
+  const hashes = emailRecipientHashesFor(tenantId, normalized);
+
+  if (hashes === null) return { allowed: false };
+
+  // Before the lookup, not only inside the upgrade: a remove that commits
+  // between the SELECT and the upgrade would otherwise admit an address that was
+  // taken off the list a moment ago. Held to the end of the transaction, and
+  // taken before the send-rate lock, never after it.
+  await lockEmailTestRecipients(tx, tenantId);
+
   const listed = (await tx`
-    SELECT 1 AS found
+    SELECT id, recipient_hash
     FROM awcms_email_test_recipients
-    WHERE tenant_id = ${tenantId} AND recipient_hash = ${hash}
+    WHERE tenant_id = ${tenantId}
+      AND recipient_hash = ANY(string_to_array(${emailRecipientHashListParam(hashes)}, ','))
     LIMIT 1
-  `) as unknown[];
+  `) as { id: string; recipient_hash: string }[];
+
+  if (listed[0]) {
+    await upgradeLegacyTestRecipientHash(
+      tx,
+      tenantId,
+      listed[0].id,
+      listed[0].recipient_hash,
+      hashes
+    );
+  }
 
   return listed.length > 0
     ? {

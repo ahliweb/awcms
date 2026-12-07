@@ -13,12 +13,14 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { listModules } from "../src/modules";
 import {
   COMPUTED_ENV_READS,
   TOOLING_ONLY,
   aliasedEnvReads,
   collectEnvReads,
   declaredInEnvExample,
+  descriptorExampleNames,
   directEnvReads,
   findCoverageViolations,
   stripComments
@@ -352,9 +354,16 @@ describe("COMPUTED_ENV_READS", () => {
 
 describe("the real repository", () => {
   test("every variable the code reads is in .env.example", async () => {
+    // Same rule as the gate (`config:env:coverage:check`): a variable is
+    // documented when it is in `.env.example` OR in a module descriptor's
+    // `exampleFragment` (Issue #1619). `jobs:env-allowlist:check` refuses the
+    // same name in both places, so the test must accept either one.
     const violations = findCoverageViolations(
       await collectEnvReads(),
-      declaredInEnvExample(await Bun.file(".env.example").text())
+      new Set([
+        ...declaredInEnvExample(await Bun.file(".env.example").text()),
+        ...descriptorExampleNames(listModules())
+      ])
     );
 
     expect(violations.map((v) => v.name)).toEqual([]);

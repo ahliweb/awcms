@@ -24,6 +24,7 @@ import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { listModules } from "../src/modules";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
+import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-hash";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -157,6 +158,7 @@ export const CRM_LEADS_FOREIGN_KEY_VARIABLES = [
   "TELEGRAM_CHAT_HASH_KEYS",
   "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
   "WHATSAPP_RECIPIENT_HASH_KEYS",
+  "EMAIL_RECIPIENT_HASH_KEYS",
   // Single-key secrets (one base64 value, not a ring).
   "AUTH_MFA_SECRET_ENCRYPTION_KEY",
   "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
@@ -173,6 +175,7 @@ export const WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES = [
   "TELEGRAM_CHAT_HASH_KEYS",
   "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
   "WHATSAPP_RECIPIENT_HASH_KEYS",
+  "EMAIL_RECIPIENT_HASH_KEYS",
   // Single-key secrets (one base64 value, not a ring).
   "AUTH_MFA_SECRET_ENCRYPTION_KEY",
   "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
@@ -332,6 +335,65 @@ export function crmLeadsKeyProblems(env: EnvBag): string[] {
           `${name} dan ${other} tidak boleh berbagi kunci yang sama; tiap modul memakai kunci terpisah.`
         );
       }
+    }
+  }
+
+  return problems;
+}
+
+/** Every OTHER secret key the email recipient-hash ring must not share material with. */
+export const EMAIL_RECIPIENT_FOREIGN_KEY_VARIABLES = [
+  "CRM_LEADS_ENCRYPTION_KEYS",
+  "CRM_LEADS_HASH_KEYS",
+  "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
+  "WEBSITE_ENGAGEMENT_HASH_KEYS",
+  "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
+  "WEBSITE_ENGAGEMENT_KEYS",
+  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
+  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
+  "TELEGRAM_CHAT_HASH_KEYS",
+  "TELEGRAM_ENGAGEMENT_KEYS",
+  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
+  "WHATSAPP_RECIPIENT_HASH_KEYS",
+  // Single-key secrets (one base64 value, not a ring).
+  "AUTH_IP_HASH_SECRET",
+  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
+  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
+  "AUTH_URL_PARAM_ENCRYPTION_KEY",
+  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
+] as const;
+
+/**
+ * The email recipient-hash ring problems (ADR-0179 section 2, ADR-0137 section
+ * 3, Issue #1663). Optional as a whole: with no ring the allow-list refuses to
+ * add and answers "not listed" (fail closed), and `collectEnvWarnings` says so
+ * when email is on. A PRESENT ring must parse strictly (exactly 32 random bytes,
+ * canonical base64, no placeholder) and share no key with any other ring or
+ * single-key secret of the deployment: a leaked hash key must expose one dataset
+ * only. No value is ever echoed.
+ */
+export function emailRecipientKeyProblems(env: EnvBag): string[] {
+  if ((env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === "") return [];
+
+  const ring = resolveEmailRecipientRing(env as NodeJS.ProcessEnv);
+
+  if (!ring.ok) {
+    return [
+      `${ring.reason} Cincin kunci hash penerima surel tidak valid (tanpa kunci yang sah, penerima uji tidak dapat disimpan; tidak ada fallback hash tanpa kunci).`
+    ];
+  }
+
+  const problems: string[] = [];
+
+  for (const other of EMAIL_RECIPIENT_FOREIGN_KEY_VARIABLES) {
+    const shares = keyMaterialOf(env, other).some((material) =>
+      ring.keys.some((key) => key.key.equals(material))
+    );
+
+    if (shares) {
+      problems.push(
+        `EMAIL_RECIPIENT_HASH_KEYS dan ${other} tidak boleh berbagi kunci yang sama; tiap dataset memakai kunci terpisah (ADR-0179 bagian 2).`
+      );
     }
   }
 
@@ -539,6 +601,15 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   ) {
     warnings.push(
       "EMAIL_SENDER_ROUTING_ENABLED=true tanpa EMAIL_SENDERS_VERIFY_DATABASE_URL: job email:senders:verify menolak berjalan tanpa role awcms_email_senders_verify (sql/460), sehingga verifikasi sender kedaluwarsa dan surel sender tenant ditahan."
+    );
+  }
+
+  if (
+    env.EMAIL_ENABLED?.trim() === "true" &&
+    (env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === ""
+  ) {
+    warnings.push(
+      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: daftar penerima uji menolak entri baru (503 KEY_RING_UNAVAILABLE) dan menjawab 'tidak terdaftar' (ADR-0179, Issue #1663). Tabel hash-penerima lain (suppression, provider events, outbox) ikut memerlukannya pada irisan berikutnya; siapkan cincin ini sekarang (openssl rand -base64 32)."
     );
   }
 
@@ -931,7 +1002,8 @@ export function validateEnv(
         "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
         // #1215 N7: the check used to name three rings and skip the WhatsApp
         // recipient hash ring, which is also a 32-byte `keyId:base64` ring.
-        "WHATSAPP_RECIPIENT_HASH_KEYS"
+        "WHATSAPP_RECIPIENT_HASH_KEYS",
+        "EMAIL_RECIPIENT_HASH_KEYS"
       ]) {
         // Lenient on purpose, ENTRY BY ENTRY: a sibling ring that does not meet
         // the strict shape is somebody else's problem, but a key it DOES carry
@@ -975,6 +1047,10 @@ export function validateEnv(
   // one base64 value, not a ring, and used to escape this check). No value is
   // echoed.
   problems.push(...crmLeadsKeyProblems(env));
+
+  // email recipient-hash ring (ADR-0179, Issue #1663): optional, but a PRESENT
+  // ring must parse strictly and share no key with another ring.
+  problems.push(...emailRecipientKeyProblems(env));
   // telegram_engagement (ADR-0152, Issue #1156): enabling the CUSTOMER bot
   // module requires its own ring (parsed by the runtime's helper), the
   // channel-account registry and its ring (a bot IS a channel account, its token
@@ -994,6 +1070,7 @@ export function validateEnv(
         "TELEGRAM_CHAT_HASH_KEYS",
         "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
         "WHATSAPP_RECIPIENT_HASH_KEYS",
+        "EMAIL_RECIPIENT_HASH_KEYS",
         "WEBSITE_ENGAGEMENT_KEYS"
       ]) {
         const sharesKey = (env[other] ?? "").split(",").some((entry) => {

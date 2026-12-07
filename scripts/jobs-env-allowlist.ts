@@ -1580,6 +1580,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "a secret: the HMAC ring that keys lead contact-point hashes (ADR-0153, ADR-0137 section 3); read only by the /api/v1/crm-leads routes. crm_leads has no job and awcms_worker holds no grant on its tables"
   },
   {
+    name: "EMAIL_RECIPIENT_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring that keys the hash of an email recipient address stored without the address (ADR-0179, ADR-0137 section 3, Issue #1663); read only by the request handlers that add to or consult the test-recipient allow-list. awcms_worker and every cron job stay key-free by design (ADR-0179 section 2, Option D rejected): the dispatcher compares stored hashes by equality and the cancel-on-suppress guard of the next slice runs in the request transaction"
+  },
+  {
     name: "SETUP_DATABASE_URL",
     reason:
       "the awcms_setup bootstrap connection, used by POST /api/v1/setup/initialize only; handing it to cron jobs would defeat the role split"

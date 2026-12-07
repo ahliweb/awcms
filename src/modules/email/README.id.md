@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a748802436b4ea1bc7795ecec54e8bbd2ac401edeb69912dd7f888a7f139083b -->
+<!-- i18n-source-hash: sha256:366392052b2fdbbea461557c270ee58e8e9e63159be6cd0c9f6f4c8d51914003 -->
 
 # Email
 
@@ -223,6 +223,20 @@ sebagai `WORKER_COLUMN_GRANTS`).
 | `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (bawaan) atau `v2`             |
 | `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | kosong  | Peringatan usang v1 (opt-in)        |
 | `EMAIL_MAILKETING_V2_VERIFIED`           | –               | kosong  | Flag pengakuan tahap 2              |
+| `EMAIL_RECIPIENT_HASH_KEYS`              | –               | kosong  | Cincin hash penerima (rahasia)      |
+
+**Cincin hash penerima (Issue #1663, ADR-0179).** `EMAIL_RECIPIENT_HASH_KEYS`
+adalah cincin HMAC rahasia (pasangan `keyId:base64`, tepat 32 byte acak per
+kunci, kunci pertama menulis, semua kunci membaca) yang mengunci hash alamat
+penerima pada tabel yang menyimpan hash tanpa alamatnya. Tanpa bawaan dan tanpa
+fallback hash tak berkunci: tanpa cincin yang dapat dipakai, penerima uji baru
+ditolak (`503 KEY_RING_UNAVAILABLE`) dan daftar izin menjawab "tidak terdaftar".
+`config:validate` menolak cincin yang malformed atau berbagi kunci dengan cincin
+dataset lain dan **memperingatkan** bila `EMAIL_ENABLED=true` dengan cincin
+kosong; cincin ini hanya dipegang role request (`awcms_worker` dan semua job
+tetap tanpa kunci, sehingga ia `WEB_ONLY` di `jobs:env-allowlist`). Cadangkan
+bersama cincin lain: kunci yang hilang membuat baris hanya-hash tak dapat
+dicocokkan. Rincian di bagian "Hash penerima berkunci" di bawah.
 
 **v2 produksi BELUM disetujui** sampai pemeriksaan live tahap 2 (nama field body
 kirim, skema auth, bentuk `/credits`) selesai. Selama
@@ -734,7 +748,7 @@ dibuat agar tidak bisa dipakai untuk hal lain:
   `bun run identity-access:permissions:backfill` sebelum perannya memegangnya.
 - **Siapa yang boleh dikirimi:** alamat login pemanggil SENDIRI (`login_identifier`
   identitas aktifnya), atau alamat dalam daftar izin tenant
-  (`awcms_email_test_recipients`, hash dan bentuk tersamar, tidak pernah alamatnya,
+  (`awcms_email_test_recipients`, hash BERKUNCI dan bentuk tersamar, tidak pernah alamatnya,
   terbatas tenant di bawah FORCE RLS). Selain itu satu jawaban
   `422 RECIPIENT_NOT_ALLOWED`, yang tidak mengatakan apakah alamat itu milik orang
   lain, tidak dikenal, atau sekadar tidak terdaftar.
@@ -788,7 +802,7 @@ operator tidak lagi menambah baris lewat SQL:
   tenant lama menjalankan `bun run identity-access:permissions:backfill`
   (dry-run secara bawaan, `--commit` untuk menulis) sebelum role-nya memegangnya.
 - **Pengaman:** `Idempotency-Key` wajib pada kedua mutasi (hash permintaan
-  membawa hash pencarian alamat, tidak pernah alamatnya), orang yang sedang
+  membawa hash pencarian BERKUNCI alamat, tidak pernah alamatnya), orang yang sedang
   masuk (kredensial mesin ditolak), paling banyak 25 alamat per tenant
   (`409 LIST_FULL`, dihitung di bawah advisory lock per tenant), menambah alamat
   yang sudah terdaftar adalah no-op (`200 alreadyListed`), dan penghapusan adalah
@@ -814,6 +828,80 @@ operator tidak lagi menambah baris lewat SQL:
 `GET /api/v1/email/progress` (snapshot, fallback polling) dan `GET /api/v1/email/progress/stream` (SSE, diotorisasi ulang tiap tick) memproyeksikan `awcms_email_messages` sebagai topik `email.delivery.progress`, di bawah izin `email.progress.read` (`sql/590`, terpisah dari `email.message.read`). Satu frame membawa hitungan per status selama tujuh hari terakhir dan, per pesan yang berubah, hanya id, status dan waktunya: tidak pernah alamat penerima (mentah, ter-mask atau hash), subjek, kunci atau variabel template, pengirim, business scope, nama atau id pesan provider, kategori, correlation id maupun teks galat. Hitungan dibatasi per status 10.000 (`countCap`; nilai sama dengan batas berarti "setidaknya"), masing-masing dihitung atas rentang indeks ber-LIMIT pada `awcms_email_messages_progress_status_idx`, sehingga satu tick paling banyak membaca tujuh kali batas entri indeks sebesar apa pun antreannya (`tests/integration/email-progress-query-budget.integration.test.ts`). `sql/590` menambah dua indeks dan dua trigger wake-hint (hanya INSERT dan perubahan STATUS; mati kecuali `awcms.realtime_wake = 'on'`); baca catatan kunci-nya sebelum menjalankannya pada antrean yang sibuk. Belum ada layar admin yang memakainya (`screensPending` pada descriptor).
 
 **Keputusan terbuka (alternatif fail-closed dicatat).** Pesan boleh membawa business scope (`sql/346`). Tidak ada filter baris: `email.message.read` pun tidak membatasi baris dengan scope, dan topik ini menampilkan lebih sedikit daripada daftar itu. Pemegang `email.progress.read` karena itu melihat seluruh antrean tenant sebagai hitungan, id dan status. Bila pemilik memutuskan pemanggil yang dibatasi scope hanya boleh melihat baris scope-nya sendiri, polanya adalah `whatsapp.sender.progress` (filter baris pada hitungan, perubahan, daftar terbaru dan cursor); itu juga harus berlaku pada `GET /api/v1/email/messages`.
+
+## Hash penerima berkunci (Issue #1663, ADR-0179)
+
+Beberapa tabel menyimpan HASH alamat penerima, dan dua di antaranya tidak
+menyimpan hal lain tentangnya. Sampai #1663 hash itu `sha256(lowercase(trim(
+alamat)))`: tanpa kunci, sehingga kamus alamat yang mungkin memulihkan alamat dari
+salinan basis data atau cadangan, dan baris hanya-hash tidak pernah dapat
+dimigrasikan belakangan. Kini hash-nya `keyedHash(alamat, { purpose:
+"email.recipient", tenantId }, key)` (`domain/email-recipient-hash.ts`, helper
+bersama ADR-0137 bagian 2-3): `keyId:hex` di bawah `EMAIL_RECIPIENT_HASH_KEYS`,
+terikat pada tenant dan satu purpose yang dipakai bersama semua tabel `email`
+agar tetap dapat di-join.
+
+**Keadaan setelah irisan pertama (perubahan ini).** Hanya
+`awcms_email_test_recipients.recipient_hash` yang berkunci. Kolom hash email lain
+(`awcms_email_messages.to_address_hash`,
+`awcms_email_suppression_list.recipient_hash`,
+`awcms_email_provider_events.recipient_hash`) masih nilai tak berkunci dan
+berpindah bersama pada irisan berikutnya, karena saling di-join dengan
+kesetaraan (ADR-0179 bagian 4); `tests/email-recipient-hash-coverage.test.ts`
+mendaftar berkas yang masih men-hash tanpa kunci dan daftar itu hanya boleh
+menyusut.
+
+- **Tulis berkunci, baca keduanya.** Entri baru ditulis di bawah kunci PERTAMA
+  cincin. Pencarian mencocokkan satu kandidat per kunci cincin (selalu sebanyak
+  ukuran cincin, agar waktu tidak mengungkap kunci mana yang menulis baris)
+  DITAMBAH nilai tak berkunci lama selama baris lama masih ada.
+- **Upgrade saat disentuh, tanpa backfill.** Baris dari sebelum perubahan tidak
+  memuat apa pun untuk di-hash, sehingga tidak ada job massal. Setiap kali
+  aplikasi melihat alamat mentah dan mencocokkan baris lama (menambah alamat yang
+  sama lagi, atau pengiriman uji yang diloloskan baris itu), baris ditulis ulang di
+  bawah kunci aktif dalam transaksi yang sama, dengan id, bentuk tersamar, penulis
+  dan waktu pembuatan yang sama. Role request tidak memegang UPDATE pada tabel
+  (`sql/490`), sehingga penulisan ulang adalah DELETE dan INSERT baris yang sama,
+  aman dibalap (DELETE menyebut nilai lama yang persis, INSERT adalah `ON CONFLICT
+DO NOTHING`). Baris yang tak pernah disentuh tetap selemah semula, tidak lebih
+  lemah. Upgrade mengambil kunci advisory per-tenant yang sama dengan tambah dan
+  hapus (`email_test_recipients:<tenant>`, ditahan sampai akhir transaksi),
+  sehingga hapus yang berjalan bersamaan menunggu lalu menghapus baris yang sudah
+  ditulis ulang, bukan menjawab 404 sementara baris tetap ada.
+- **Upgrade tidak diaudit.** Ia juga berjalan dari pengiriman uji (tanpa baris
+  audit sendiri: pengiriman itu diaudit sebagai pengiriman). Ia hanya mengubah
+  REPRESENTASI PENYIMPANAN hash; baris, id, bentuk tersamar, penulis dan waktu
+  pembuatannya sama, dan tidak ada yang berubah tentang siapa yang boleh menerima
+  email uji. Tambah dan hapus tetap diaudit dengan alamat tersamar saja.
+- **Gagal tertutup.** Tanpa cincin yang dapat dipakai: menambah adalah satu
+  `503 KEY_RING_UNAVAILABLE` seragam (sesudah otorisasi dan validasi, sebelum
+  penulisan apa pun, tidak dicatat di bawah `Idempotency-Key`); pencarian daftar
+  izin pada pengiriman uji menjawab `RECIPIENT_NOT_ALLOWED` yang sama dengan
+  alamat tak terdaftar mana pun (tanpa oracle), sedangkan alamat login milik orang
+  itu sendiri, yang tidak butuh hash, tetap berfungsi. Tidak pernah ada yang
+  ditulis di bawah hash tak berkunci.
+- **Rotasi.** Tambahkan `k2` di depan cincin lalu deploy: baris baru memakai `k2`,
+  pencarian mencocokkan keduanya. Baris tanpa nilai mentah tidak dapat di-key-ulang,
+  sehingga key id dipensiunkan hanya bila hitungan baca-saja atas prefiks key id
+  tersimpan (`split_part(recipient_hash, ':', 1)`) menunjukkan tak ada baris di
+  atasnya di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Untuk
+  tabel ini itu retensi, bukan key-ulang. Nilai lama tidak punya key id; batas
+  waktu bertanggal untuk baris lama pada tabel sementara (keputusan 3 ADR-0179)
+  hadir bersama irisan yang menambah retensinya.
+- **Di luar jangkauan cincin.** `awcms_worker` dan semua job tidak memegang cincin
+  (ADR-0179 bagian 2, Opsi D ditolak); tidak ada yang diimpor job boleh mengimpor
+  `domain/email-recipient-hash.ts`.
+
+### Keputusan terbuka irisan ini
+
+- `config:validate` hanya **memperingatkan** bila email aktif dan cincin kosong
+  (ADR-0179 bagian 4.5 menyebut cincin wajib di produksi selama modul aktif). Ia
+  menjadi syarat keras pada irisan yang membuat jalur suppression bergantung
+  padanya; menjadikannya keras sekarang akan menghentikan `config:validate`
+  deployment yang ada demi fitur yang sekadar menolak penerima uji baru.
+- Hash permintaan `Idempotency-Key` pada `POST /email/test-recipients` membawa hash
+  primer BERKUNCI. Setelah rotasi, percobaan ulang permintaan yang sedang berjalan
+  di bawah kunci yang sama menjawab `409 IDEMPOTENCY_CONFLICT` satu kali.
 
 ## Perilaku saat nonaktif / offline-LAN
 

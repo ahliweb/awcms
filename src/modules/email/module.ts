@@ -289,8 +289,28 @@ export const emailModule = defineModule({
       // moved from the central RULES by the #1466 rebase. Read by
       // domain/mailketing-v2-contract.ts; the warning itself stays in
       // validate-env.ts (collectEnvWarnings).
-      { name: "EMAIL_MAILKETING_V1_DEPRECATION_NOTICE", type: "bool" }
-    ]
+      { name: "EMAIL_MAILKETING_V1_DEPRECATION_NOTICE", type: "bool" },
+      // The HMAC ring that keys the hash of a recipient address stored without
+      // the address (Issue #1663, ADR-0179 section 2): `keyId:base64` pairs, the
+      // first key writes, all keys read, exactly 32 random bytes each. Held by
+      // the request role only; read by domain/email-recipient-hash.ts, never by
+      // a job. No default and no unkeyed fallback for a new row.
+      { name: "EMAIL_RECIPIENT_HASH_KEYS", type: "string", secret: true }
+    ],
+    exampleFragment: `# Recipient-address hash ring (Issue #1663, ADR-0179). The \`email\` tables that
+# store a HASH of a recipient address (the test-recipient allow-list now; the
+# suppression list, provider events and the outbox in the next slices) key it
+# with HMAC-SHA256 under this ring. \`keyId:base64\` pairs separated by commas,
+# exactly 32 random bytes each (\`openssl rand -base64 32\`); the FIRST key
+# writes, ALL keys read, the key id is stored inside the hash so rotation needs no
+# schema change. Never reuse a key from another ring (config:validate refuses it).
+# No default: with no ring a new allow-list entry is refused (503
+# KEY_RING_UNAVAILABLE) and the allow-list answers "not listed"; nothing is ever
+# stored under an unkeyed hash. Back it up with the other rings: a lost key makes
+# a hash-only row unmatchable. A key id is retired only when no row (and no
+# retained backup) still carries it (ADR-0179 section 3).
+# EMAIL_RECIPIENT_HASH_KEYS=k1:<base64 of 32 random bytes>
+`
   },
   jobs: [
     {

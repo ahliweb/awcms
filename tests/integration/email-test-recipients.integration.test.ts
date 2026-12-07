@@ -50,10 +50,15 @@ import {
   hashSessionToken
 } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  removeEmailTestRecipient,
+  upgradeLegacyTestRecipientHash
+} from "../../src/modules/email/application/email-test-recipients-directory";
 import { decideEmailTestRecipient } from "../../src/modules/email/application/email-test-send";
 import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../../src/modules/email/domain/email-test-recipients";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
+import { emailRecipientHashesFor } from "../../src/modules/email/domain/email-recipient-hash";
 import {
   hashIdentifierValue,
   maskIdentifierValue
@@ -294,19 +299,44 @@ async function audits(tenantId: string, action: string) {
 const ADDRESS = "Partner.Person@Partner.Example";
 const NORMALIZED = ADDRESS.toLowerCase();
 
+// Run-time keys, never committed literals (a ring must not read as a placeholder).
+const RING_KEY_1 = randomBytes(32).toString("base64");
+const RING_KEY_2 = randomBytes(32).toString("base64");
+const RING = `k1:${RING_KEY_1}`;
+const savedEnv: Record<string, string | undefined> = {};
+
+/** The keyed hash a row for `address` carries under the active ring. */
+function keyedFor(tenantId: string, address = NORMALIZED): string {
+  const hashes = emailRecipientHashesFor(tenantId, address);
+
+  if (!hashes) throw new Error("test ring is not configured");
+
+  return hashes.primary;
+}
+
 const suite = integrationEnabled ? describe : describe.skip;
 
 suite("email test-recipient allowlist management (Issue #1627)", () => {
   beforeAll(async () => {
+    savedEnv.EMAIL_RECIPIENT_HASH_KEYS = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RING;
     handlerReady = await ensureHandlerDatabaseReady();
   });
 
   afterAll(async () => {
+    if (savedEnv.EMAIL_RECIPIENT_HASH_KEYS === undefined) {
+      delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    } else {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS =
+        savedEnv.EMAIL_RECIPIENT_HASH_KEYS;
+    }
+
     await teardownHandlerDatabase();
   });
 
   beforeEach(async () => {
     if (!handlerReady) return;
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RING;
     await resetHandlerDatabase();
     env = await bootstrap();
   });
@@ -395,10 +425,16 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
 
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({
-      recipient_hash: hashIdentifierValue(NORMALIZED),
+      recipient_hash: keyedFor(env.tenantId),
       recipient_masked: masked,
       created_by: env.manager.tenantUserId
     });
+    // Keyed (Issue #1663, ADR-0179): `keyId:hex`, and never the plain SHA-256
+    // that a dictionary of addresses could recompute from a database copy.
+    expect(stored[0]!.recipient_hash).toMatch(/^k1:[0-9a-f]{64}$/);
+    expect(stored[0]!.recipient_hash).not.toContain(
+      hashIdentifierValue(NORMALIZED)
+    );
 
     const trail = await audits(env.tenantId, "email_test_recipient.added");
 
@@ -424,6 +460,388 @@ suite("email test-recipient allowlist management (Issue #1627)", () => {
 
     expect(everything).not.toContain(NORMALIZED);
     expect(everything).not.toContain("partner.person@");
+  });
+
+  // --- Issue #1663 (ADR-0179): the allow-list hash is keyed -------------------
+
+  async function insertLegacyRow(tenantId: string, createdBy: string | null) {
+    const inserted = (await admin()`
+      INSERT INTO awcms_email_test_recipients
+        (tenant_id, recipient_hash, recipient_masked, created_by,
+         created_at)
+      VALUES (${tenantId}, ${hashIdentifierValue(NORMALIZED)},
+              ${maskIdentifierValue(NORMALIZED, "email")}, ${createdBy},
+              now() - interval '3 days')
+      RETURNING id, created_at
+    `) as { id: string; created_at: Date }[];
+
+    return inserted[0]!;
+  }
+
+  test("no ring: the add is a uniform 503, nothing is stored, nothing unkeyed is written, and the refusal is not recorded under the key", async () => {
+    if (!handlerReady) return;
+
+    for (const value of [
+      undefined,
+      "",
+      "k1:not-32-bytes",
+      `k1:${randomBytes(16).toString("base64")}`
+    ]) {
+      if (value === undefined) delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+      else process.env.EMAIL_RECIPIENT_HASH_KEYS = value;
+
+      const res = await add({
+        tenantId: env.tenantId,
+        token: env.manager.token,
+        recipient: ADDRESS,
+        key: "no-ring"
+      });
+
+      expect(res.status, String(value)).toBe(503);
+      expect(res.body.error?.code).toBe("KEY_RING_UNAVAILABLE");
+      expect(JSON.stringify(res.body).toLowerCase()).not.toContain(NORMALIZED);
+      expect(await rows(env.tenantId)).toHaveLength(0);
+    }
+
+    // Authorization still comes first: no uniform-config answer to a denied caller.
+    expect(
+      (
+        await add({
+          tenantId: env.tenantId,
+          token: env.plain.token,
+          recipient: ADDRESS
+        })
+      ).status
+    ).toBe(403);
+
+    // 503 left no idempotency record, so the same key works once the ring is back.
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RING;
+    const retried = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS,
+      key: "no-ring"
+    });
+
+    expect(retried.status).toBe(201);
+    expect((await rows(env.tenantId))[0]!.recipient_hash).toMatch(
+      /^k1:[0-9a-f]{64}$/
+    );
+  });
+
+  test("the same address in two tenants is two UNRELATED hashes", async () => {
+    if (!handlerReady) return;
+
+    const other = await otherTenantWithManager("keyed-iso");
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+    await add({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      recipient: ADDRESS
+    });
+
+    const mine = (await rows(env.tenantId))[0]!.recipient_hash;
+    const theirs = (await rows(other.tenantId))[0]!.recipient_hash;
+
+    expect(mine).not.toBe(theirs);
+    expect(mine).toBe(keyedFor(env.tenantId));
+    expect(theirs).toBe(keyedFor(other.tenantId));
+  });
+
+  test("a row from before the change (unkeyed) still counts as listed and is rewritten under the active key when it is added again, keeping its id, author and age", async () => {
+    if (!handlerReady) return;
+
+    const legacy = await insertLegacyRow(
+      env.tenantId,
+      env.manager.tenantUserId
+    );
+    const again = await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+
+    expect(again.status).toBe(200);
+    expect(again.body.data).toEqual({ alreadyListed: true });
+
+    const stored = await rows(env.tenantId);
+
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      id: legacy.id,
+      recipient_hash: keyedFor(env.tenantId),
+      created_by: env.manager.tenantUserId
+    });
+
+    const age = (await admin()`
+      SELECT created_at FROM awcms_email_test_recipients WHERE id = ${legacy.id}
+    `) as { created_at: Date }[];
+
+    expect(age[0]!.created_at.getTime()).toBe(legacy.created_at.getTime());
+    // Nothing is left on the unkeyed value.
+    expect(
+      stored.some(
+        (row) => row.recipient_hash === hashIdentifierValue(NORMALIZED)
+      )
+    ).toBe(false);
+  });
+
+  test("the legacy row does not make the add a new row, and does not count against the bound twice", async () => {
+    if (!handlerReady) return;
+
+    await insertLegacyRow(env.tenantId, null);
+
+    for (let i = 0; i < EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT - 1; i += 1) {
+      await admin()`
+        INSERT INTO awcms_email_test_recipients
+          (tenant_id, recipient_hash, recipient_masked)
+        VALUES (${env.tenantId}, ${`filler-${i}`}, 'f***@filler.example')
+      `;
+    }
+
+    // The list is exactly full; re-adding the legacy address is still a no-op,
+    // not LIST_FULL, and a different address is refused.
+    expect(
+      (
+        await add({
+          tenantId: env.tenantId,
+          token: env.manager.token,
+          recipient: ADDRESS
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await add({
+          tenantId: env.tenantId,
+          token: env.manager.token,
+          recipient: "extra@partner.example"
+        })
+      ).status
+    ).toBe(409);
+    expect(await rows(env.tenantId)).toHaveLength(
+      EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT
+    );
+  });
+
+  const decideFor = (tenantId: string, who: string, address = ADDRESS) =>
+    withTenantOrThrow(getHandlerDatabaseClient(), tenantId, (tx) =>
+      decideEmailTestRecipient(tx, tenantId, who, address)
+    );
+
+  test("a remove cannot interleave with an upgrade-on-touch: it waits for the per-tenant lock and then removes the rewritten row, never a 404 over a row that stays (audit F-2)", async () => {
+    if (!handlerReady) return;
+
+    const legacy = await insertLegacyRow(
+      env.tenantId,
+      env.manager.tenantUserId
+    );
+    const hashes = emailRecipientHashesFor(env.tenantId, NORMALIZED)!;
+    let upgradeDone!: () => void;
+    let releaseUpgrade!: () => void;
+    const upgraded = new Promise<void>((resolve) => (upgradeDone = resolve));
+    const hold = new Promise<void>((resolve) => (releaseUpgrade = resolve));
+
+    // Connection 1: rewrites the row (DELETE + INSERT) and keeps the
+    // transaction open, so the keyed row is not yet visible to anyone else.
+    const upgrade = withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      env.tenantId,
+      async (tx) => {
+        const rewrote = await upgradeLegacyTestRecipientHash(
+          tx,
+          env.tenantId,
+          legacy.id,
+          hashIdentifierValue(NORMALIZED),
+          hashes
+        );
+
+        upgradeDone();
+        await hold;
+
+        return rewrote;
+      }
+    );
+
+    await upgraded;
+
+    // Connection 2: the remove of the SAME row id, while the upgrade is open.
+    let removeFinished = false;
+    const removal = withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      env.tenantId,
+      (tx) => removeEmailTestRecipient(tx, env.tenantId, legacy.id)
+    ).then((result) => {
+      removeFinished = true;
+
+      return result;
+    });
+
+    await Bun.sleep(300);
+    expect(removeFinished).toBe(false);
+    releaseUpgrade();
+
+    expect(await upgrade).toBe(true);
+    // Not null: the remove found the keyed row the upgrade committed, and the
+    // list is empty. Without the lock it answered null (404) and the row stayed.
+    expect(await removal).toMatchObject({ id: legacy.id });
+    expect(await rows(env.tenantId)).toHaveLength(0);
+  });
+
+  test("decideEmailTestRecipient: a keyed row admits, another tenant's identical address never does, a legacy row admits and is upgraded on touch", async () => {
+    if (!handlerReady) return;
+
+    const other = await otherTenantWithManager("keyed-decide");
+
+    // Listed only in ANOTHER tenant: this tenant is denied.
+    await add({
+      tenantId: other.tenantId,
+      token: other.manager.token,
+      recipient: ADDRESS
+    });
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(false);
+
+    // A keyed row of this tenant admits.
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(true);
+
+    // Replace it with a legacy (unkeyed) row: it admits, and the decision
+    // itself rewrites it under the active key.
+    await admin()`
+      DELETE FROM awcms_email_test_recipients WHERE tenant_id = ${env.tenantId}
+    `;
+    const legacy = await insertLegacyRow(env.tenantId, null);
+
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(true);
+
+    const stored = await rows(env.tenantId);
+
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      id: legacy.id,
+      recipient_hash: keyedFor(env.tenantId)
+    });
+    // And the other tenant's row was not touched.
+    expect((await rows(other.tenantId))[0]!.recipient_hash).toBe(
+      keyedFor(other.tenantId)
+    );
+  });
+
+  test("decideEmailTestRecipient with no usable ring: the allow-list admits nothing (one answer), the caller's own login is unaffected, no row is touched", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+    // A legacy (unkeyed) row for ANOTHER address: with no ring it must not admit
+    // either (the fallback to the unkeyed value is for READING under a ring only).
+    await admin()`
+      INSERT INTO awcms_email_test_recipients
+        (tenant_id, recipient_hash, recipient_masked)
+      VALUES (${env.tenantId},
+              ${hashIdentifierValue("legacy.listed@partner.example")},
+              'l***@partner.example')
+    `;
+    const before = await rows(env.tenantId);
+
+    delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+    expect(
+      await decideFor(env.tenantId, env.manager.tenantUserId, ADDRESS)
+    ).toEqual({ allowed: false });
+    expect(
+      await decideFor(
+        env.tenantId,
+        env.manager.tenantUserId,
+        "not.listed@partner.example"
+      )
+    ).toEqual({ allowed: false });
+    expect(
+      await decideFor(
+        env.tenantId,
+        env.manager.tenantUserId,
+        "legacy.listed@partner.example"
+      )
+    ).toEqual({ allowed: false });
+    expect(
+      (
+        await decideFor(
+          env.tenantId,
+          env.manager.tenantUserId,
+          env.manager.login
+        )
+      ).allowed
+    ).toBe(true);
+    expect(await rows(env.tenantId)).toEqual(before);
+  });
+
+  test("rotation: a row written under k1 is still found after k2 is prepended and is not rewritten; dropping k1 stops matching it; a new address is written under k2", async () => {
+    if (!handlerReady) return;
+
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: ADDRESS
+    });
+    const underK1 = (await rows(env.tenantId))[0]!.recipient_hash;
+
+    expect(underK1.startsWith("k1:")).toBe(true);
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
+
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(true);
+    expect(
+      (
+        await add({
+          tenantId: env.tenantId,
+          token: env.manager.token,
+          recipient: ADDRESS
+        })
+      ).body.data
+    ).toEqual({ alreadyListed: true });
+    // A row without a raw value cannot be re-keyed (ADR-0179 section 3): it is
+    // left on k1 until retention removes it.
+    expect((await rows(env.tenantId)).map((r) => r.recipient_hash)).toEqual([
+      underK1
+    ]);
+
+    // Dropping k1 while a row still carries it: that row can no longer be found.
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2}`;
+    expect(
+      (await decideFor(env.tenantId, env.plain.tenantUserId)).allowed
+    ).toBe(false);
+
+    // A NEW address is written under the first key.
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${RING_KEY_2},k1:${RING_KEY_1}`;
+    await add({
+      tenantId: env.tenantId,
+      token: env.manager.token,
+      recipient: "second@partner.example"
+    });
+    expect(
+      (await rows(env.tenantId)).filter((r) =>
+        r.recipient_hash.startsWith("k2:")
+      )
+    ).toHaveLength(1);
   });
 
   test("list: masked entries and the limit, only for a manager", async () => {

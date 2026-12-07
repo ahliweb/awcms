@@ -16768,7 +16768,7 @@ paths:
         - Email
       operationId: emailAddTestRecipient
       summary: Allow one more address to receive a test email (high-risk, audited).
-      description: "Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`."
+      description: "Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. The stored hash is KEYED (Issue #1663, ADR-0179): without a configured `EMAIL_RECIPIENT_HASH_KEYS` the add is `503 KEY_RING_UNAVAILABLE`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -16842,6 +16842,12 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "413":
           description: Body too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key."
           content:
             application/json:
               schema:

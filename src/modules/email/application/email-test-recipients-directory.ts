@@ -4,12 +4,24 @@
  * at a time. The table holds a HASH and a masked form of an address, never the
  * address (`sql/468`); nothing here returns, stores or logs the raw address
  * beyond the single normalisation step.
+ *
+ * The hash is KEYED (Issue #1663, ADR-0179): `keyId:hex` under
+ * `EMAIL_RECIPIENT_HASH_KEYS`, the caller hands in the hashes it computed
+ * ({@link EmailRecipientHashes}). A row written before #1663 holds the unkeyed
+ * value; it still matches, and is rewritten under the active key when it is
+ * touched ({@link upgradeLegacyTestRecipientHash}). The request role holds no
+ * UPDATE on the table (sql/490), so the upgrade is a DELETE and an INSERT of the
+ * same row (same id, masked form, author and creation time) in one transaction.
  */
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  emailRecipientHashesFor,
+  isLegacyEmailRecipientHash,
+  type EmailRecipientHashes
+} from "../domain/email-recipient-hash";
 import { EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT } from "../domain/email-test-recipients";
 
 export type EmailTestRecipientEntry = {
@@ -52,10 +64,74 @@ export async function listEmailTestRecipients(
   return rows.slice(0, EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT).map(toEntry);
 }
 
+type StoredRow = Row & { recipient_hash: string };
+
+/**
+ * The per-tenant lock that serialises every WRITE to the allow-list: add,
+ * remove and the upgrade-on-touch (which is a DELETE and an INSERT of the same
+ * row). Held to the end of the transaction and re-entrant in it, so a caller
+ * that already holds it (the add) takes it again at no cost. Without it a
+ * remove could run while an upgrade has the row deleted and not yet reinserted,
+ * find nothing, answer 404, and leave the row behind (Issue #1663 audit, F-2).
+ *
+ * Always taken BEFORE `email_test_send:<tenant>` (the test-send rate lock),
+ * never after, so the two cannot deadlock.
+ */
+export async function lockEmailTestRecipients(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<void> {
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`email_test_recipients:${tenantId}`}, 0))
+  `;
+}
+
+/**
+ * Rewrites a row that still carries the unkeyed hash under the ACTIVE key,
+ * keeping its id, masked form, author and creation time. Takes the per-tenant
+ * allow-list lock first ({@link lockEmailTestRecipients}), so a remove cannot
+ * interleave with the DELETE and INSERT. Safe to race: the DELETE names the
+ * exact legacy value, so a second caller deletes nothing and inserts nothing;
+ * and the INSERT is `ON CONFLICT DO NOTHING`, so a keyed row that already exists
+ * is never duplicated. Returns whether this call rewrote.
+ */
+export async function upgradeLegacyTestRecipientHash(
+  tx: Bun.SQL,
+  tenantId: string,
+  rowId: string,
+  legacyHash: string,
+  hashes: EmailRecipientHashes
+): Promise<boolean> {
+  if (!isLegacyEmailRecipientHash(legacyHash)) return false;
+
+  await lockEmailTestRecipients(tx, tenantId);
+
+  const removed = (await tx`
+    DELETE FROM awcms_email_test_recipients
+    WHERE tenant_id = ${tenantId} AND id = ${rowId}
+      AND recipient_hash = ${legacyHash}
+    RETURNING id, recipient_masked, created_by, created_at
+  `) as Row[];
+  const old = removed[0];
+
+  if (!old) return false;
+
+  await tx`
+    INSERT INTO awcms_email_test_recipients
+      (id, tenant_id, recipient_hash, recipient_masked, created_by, created_at)
+    VALUES (${old.id}, ${tenantId}, ${hashes.primary}, ${old.recipient_masked},
+            ${old.created_by}, ${old.created_at})
+    ON CONFLICT (tenant_id, recipient_hash) DO NOTHING
+  `;
+
+  return true;
+}
+
 export type CreateEmailTestRecipientResult =
   | { outcome: "created"; entry: EmailTestRecipientEntry }
   | { outcome: "already_listed" }
-  | { outcome: "limit_reached" };
+  | { outcome: "limit_reached" }
+  | { outcome: "ring_unavailable" };
 
 /**
  * The per-tenant advisory lock is held to the end of the transaction, so two
@@ -68,21 +144,36 @@ export async function createEmailTestRecipient(
   rawRecipient: string
 ): Promise<CreateEmailTestRecipientResult> {
   const normalized = normalizeIdentifierValue("email", rawRecipient);
-  const hash = hashIdentifierValue(normalized);
+  const hashes = emailRecipientHashesFor(tenantId, normalized);
+
+  // Fail closed: no usable ring means no hash to write, and an unkeyed value is
+  // never written for a new row (ADR-0179 section 4.5).
+  if (hashes === null) return { outcome: "ring_unavailable" };
+
   const masked = maskIdentifierValue(normalized, "email");
 
-  await tx`
-    SELECT pg_advisory_xact_lock(hashtextextended(${`email_test_recipients:${tenantId}`}, 0))
-  `;
+  await lockEmailTestRecipients(tx, tenantId);
 
   const existing = (await tx`
-    SELECT recipient_hash
+    SELECT id, recipient_hash, recipient_masked, created_at, created_by
     FROM awcms_email_test_recipients
     WHERE tenant_id = ${tenantId}
     LIMIT ${EMAIL_TEST_RECIPIENT_LIMIT_PER_TENANT + 1}
-  `) as { recipient_hash: string }[];
+  `) as StoredRow[];
+  const listed = existing.find((row) =>
+    hashes.all.includes(row.recipient_hash)
+  );
 
-  if (existing.some((row) => row.recipient_hash === hash)) {
+  if (listed) {
+    // Touched with the raw address in hand: this is where a legacy row is upgraded.
+    await upgradeLegacyTestRecipientHash(
+      tx,
+      tenantId,
+      listed.id,
+      listed.recipient_hash,
+      hashes
+    );
+
     return { outcome: "already_listed" };
   }
 
@@ -93,7 +184,7 @@ export async function createEmailTestRecipient(
   const rows = (await tx`
     INSERT INTO awcms_email_test_recipients
       (tenant_id, recipient_hash, recipient_masked, created_by)
-    VALUES (${tenantId}, ${hash}, ${masked}, ${actorTenantUserId})
+    VALUES (${tenantId}, ${hashes.primary}, ${masked}, ${actorTenantUserId})
     ON CONFLICT (tenant_id, recipient_hash) DO NOTHING
     RETURNING id, recipient_masked, created_at, created_by
   `) as Row[];
@@ -109,6 +200,8 @@ export async function removeEmailTestRecipient(
   tenantId: string,
   id: string
 ): Promise<{ id: string; recipientMasked: string } | null> {
+  await lockEmailTestRecipients(tx, tenantId);
+
   const rows = (await tx`
     DELETE FROM awcms_email_test_recipients
     WHERE tenant_id = ${tenantId} AND id = ${id}

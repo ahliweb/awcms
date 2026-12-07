@@ -4749,7 +4749,7 @@ Issue #1627 (follow-up of #1521). The addresses, besides a person's own login ad
 - **operationId**: `emailAddTestRecipient`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`.
+Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. The stored hash is KEYED (Issue #1663, ADR-0179): without a configured `EMAIL_RECIPIENT_HASH_KEYS` the add is `503 KEY_RING_UNAVAILABLE`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`.
 
 **Parameters**
 
@@ -4761,15 +4761,16 @@ Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash an
 
 **Responses**
 
-| Status | Description                                      | Schema                                 |
-| ------ | ------------------------------------------------ | -------------------------------------- |
-| 200    | The address was already listed; nothing changed. | object                                 |
-| 201    | The address was added.                           | object                                 |
-| 400    | Validation error.                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                      | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or LIST_FULL.               | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                  | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                                                | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The address was already listed; nothing changed.                                                                                                                                                                                                                                                                           | object                                 |
+| 201    | The address was added.                                                                                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or LIST_FULL.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/email/test-recipients/{id}` — Stop allowing an address to receive a test email (high-risk, audited).
 
