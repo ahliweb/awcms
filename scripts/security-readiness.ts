@@ -2070,6 +2070,18 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // INSERT or UPDATE, because a worker that could write here could mint or
   // un-consume a ceremony challenge.
   awcms_passkey_challenges: ["DELETE"],
+  // identity_access — the generic data_lifecycle purge over the four
+  // "Kredensial sementara" tables, 30 days after EXPIRY (Issue #1833, sql/860).
+  // DELETE plus a column-only SELECT of the key, tenant and cursor
+  // (WORKER_COLUMN_GRANTS): never a token, code, state or nonce column, and no
+  // INSERT or UPDATE, because a worker that could write here could mint a
+  // session or un-consume a challenge. The DELETE is bounded per row by the
+  // RESTRICTIVE floors in `TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES`, so a
+  // credential that has not been expired for 30 days is not the worker's to remove.
+  awcms_sessions: ["DELETE"],
+  awcms_mfa_challenges: ["DELETE"],
+  awcms_session_handoff_codes: ["DELETE"],
+  awcms_oidc_auth_requests: ["DELETE"],
   // identity_access — the same generic data_lifecycle purge over reviewed
   // self-registration requests (sql/074). SELECT + DELETE only: submitting is a
   // public-path write on awcms_app and approving/rejecting is an admin action,
@@ -2520,6 +2532,13 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_password_reset_tokens: { SELECT: ["id", "tenant_id", "created_at"] },
   // sql/472 (ADR-0168 S2b): the generic purge's cursor is `expires_at`.
   awcms_passkey_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
+  // sql/860 (Issue #1833): the generic purge's cursor is `expires_at`; no
+  // credential column (token_hash, challenge_token_hash, code_hash, state_hash,
+  // nonce, code_verifier) is in any list.
+  awcms_sessions: { SELECT: ["id", "tenant_id", "expires_at"] },
+  awcms_mfa_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
+  awcms_session_handoff_codes: { SELECT: ["id", "tenant_id", "expires_at"] },
+  awcms_oidc_auth_requests: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_invitations: { SELECT: ["id", "tenant_id", "created_at"] },
   awcms_delegated_access_grants: { SELECT: ["id", "tenant_id", "created_at"] },
   awcms_omes_enrollments: { SELECT: ["id", "tenant_id", "created_at"] },
@@ -3394,6 +3413,29 @@ export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
       expression: "(last_seen_at < (now() - '395 days'::interval))"
     }
   ];
+
+/**
+ * The four "Kredensial sementara" tables the worker may purge 30 days after
+ * expiry (sql/860, Issue #1833): one RESTRICTIVE `FOR DELETE TO awcms_worker`
+ * floor on `expires_at` per table, pinned to its EXACT canonical expression. The
+ * floor rests on `expires_at`, which `awcms_worker` cannot write (no UPDATE
+ * grant). `TEMPORARY_CREDENTIAL_TABLES` is what the probe seeds and walks.
+ */
+export const TEMPORARY_CREDENTIAL_TABLES: readonly string[] = [
+  "awcms_sessions",
+  "awcms_mfa_challenges",
+  "awcms_session_handoff_codes",
+  "awcms_oidc_auth_requests"
+];
+
+export const TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  TEMPORARY_CREDENTIAL_TABLES.map((table) => ({
+    table,
+    policy: `${table}_worker_retention_floor`,
+    role: WORKER_ROLE,
+    command: "d" as const,
+    expression: "(expires_at < (now() - '30 days'::interval))"
+  }));
 
 /**
  * sql/610: the BEFORE UPDATE guard that bounds the VALUES `awcms_worker` may
@@ -4644,6 +4686,196 @@ export async function probeCrmFollowUpRetentionFloors(
     return {
       ran: true,
       finding: `awcms_worker deleted ${gone.size} of ${seeded} crm_follow_up probe rows where exactly ${expectedGone.size} past their retention window were expected (the floors no longer protect young, open or pending rows, or the purge can no longer remove expired ones)`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * Issue #1833 (sql/860): a BEHAVIOURAL probe of the worker's DELETE on the four
+ * "Kredensial sementara" tables, in a transaction that is always rolled back.
+ * For each table it seeds, in a throwaway tenant, rows expired 45 days, 30 days
+ * plus an hour, 30 days minus an hour, one day and not at all (plus, for
+ * sessions, one revoked 45 days ago whose `expires_at` is still in the future),
+ * and one 45-days-expired row in ANOTHER tenant. Then, as `awcms_worker` in the
+ * first tenant, it issues the abusive statement the purge engine never would, an
+ * unconditional `DELETE FROM <table>`, and requires that exactly the two rows
+ * expired for more than 30 days (the POSITIVE CONTROL: a policy that blocks
+ * everything fails) go and every other row stays, the other tenant's included.
+ * It also requires that the worker holds no UPDATE on `expires_at` (the column
+ * the floor rests on).
+ *
+ * Seeded with `session_replication_role = replica` so the parents (identity,
+ * client, provider) need not exist; it is put back to `origin` before the role
+ * switch, so the worker's own statements run with triggers and constraints on.
+ * Returns `{ ran: false }` when the checking connection is not a superuser.
+ */
+export async function probeTemporaryCredentialRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+  // `$1` = tenant, `$2` = hours before now() at which the row expired (a
+  // negative number is the future).
+  const EXPIRES = "now() - make_interval(hours => $2::int)";
+  const INSERTS: Record<string, string> = {
+    awcms_sessions: `INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
+      VALUES ($1, gen_random_uuid(), 'sha256:' || gen_random_uuid()::text, ${EXPIRES}) RETURNING id`,
+    awcms_mfa_challenges: `INSERT INTO awcms_mfa_challenges (tenant_id, identity_id, challenge_token_hash, expires_at)
+      VALUES ($1, gen_random_uuid(), 'sha256:' || gen_random_uuid()::text, ${EXPIRES}) RETURNING id`,
+    awcms_session_handoff_codes: `INSERT INTO awcms_session_handoff_codes
+        (tenant_id, client_id, code_hash, identity_id, assurance_level, redirect_uri,
+         issued_by_session_id, created_at, expires_at)
+      VALUES ($1, gen_random_uuid(),
+        'ho-sha256:' || replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''),
+        gen_random_uuid(), 'aal1', 'https://probe.example.test/cb', gen_random_uuid(),
+        ${EXPIRES} - interval '30 seconds', ${EXPIRES}) RETURNING id`,
+    awcms_oidc_auth_requests: `INSERT INTO awcms_oidc_auth_requests
+        (tenant_id, provider_id, state_hash, nonce, code_verifier, purpose, expires_at)
+      VALUES ($1, gen_random_uuid(), 'sha256:' || gen_random_uuid()::text, 'n', 'v', 'login', ${EXPIRES}) RETURNING id`
+  };
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+
+      const seed = async (
+        table: string,
+        tenantId: string,
+        hoursAgo: number
+      ): Promise<string> => {
+        const rows = (await tx.unsafe(INSERTS[table]!, [
+          tenantId,
+          hoursAgo
+        ])) as { id: string }[];
+
+        return rows[0]!.id;
+      };
+
+      const seeded = new Map<
+        string,
+        { due: string[]; kept: string[]; otherTenant: string }
+      >();
+
+      for (const table of TEMPORARY_CREDENTIAL_TABLES) {
+        const due = [
+          await seed(table, tenant, 24 * 45),
+          await seed(table, tenant, 24 * 30 + 1)
+        ];
+        const kept = [
+          await seed(table, tenant, 24 * 30 - 1),
+          await seed(table, tenant, 24),
+          await seed(table, tenant, -1)
+        ];
+
+        if (table === "awcms_sessions") {
+          // Revoked long ago, not yet expired: the floor rests on expires_at.
+          const rows = (await tx.unsafe(
+            `INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at, revoked_at)
+             VALUES ($1, gen_random_uuid(), 'sha256:' || gen_random_uuid()::text,
+                     now() + interval '1 hour', now() - interval '45 days') RETURNING id`,
+            [tenant]
+          )) as { id: string }[];
+
+          kept.push(rows[0]!.id);
+        }
+
+        seeded.set(table, {
+          due,
+          kept,
+          otherTenant: await seed(table, other, 24 * 45)
+        });
+      }
+
+      await tx.unsafe("SET LOCAL session_replication_role = origin");
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      for (const table of TEMPORARY_CREDENTIAL_TABLES) {
+        const plan = seeded.get(table)!;
+        let deleted: string[] = [];
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const rows = (await savepoint.unsafe(
+              `DELETE FROM ${table} RETURNING id`
+            )) as { id: string }[];
+
+            deleted = rows.map((row) => row.id);
+          });
+        } catch (error) {
+          // tx-swallow-ok: savepoint — a missing grant or a failing policy rolls
+          // back to the savepoint only; the probe records the finding below.
+          unexpected.push(
+            `${table}: an unconditional DELETE as the worker failed (${errorMessage(error).slice(0, 120)}) instead of removing the rows expired for more than 30 days`
+          );
+          continue;
+        }
+
+        const leaked = [...plan.kept, plan.otherTenant].filter((id) =>
+          deleted.includes(id)
+        ).length;
+        const missed = plan.due.filter((id) => !deleted.includes(id)).length;
+
+        if (leaked > 0 || missed > 0) {
+          unexpected.push(
+            `${table}: the unconditional DELETE removed ${leaked} row(s) it must keep (expired for 30 days or less, not expired, or another tenant's) and left ${missed} of ${plan.due.length} row(s) expired for more than 30 days`
+          );
+        }
+
+        // `WHERE false`: PostgreSQL checks the UPDATE privilege before it reads
+        // a row, so this answers "may the worker write expires_at" without
+        // touching one. It must NOT run against the seeded rows: a row inserted
+        // earlier in this transaction has its foreign keys re-checked on any
+        // UPDATE, and the replica-mode seed deliberately has no parents, so the
+        // statement would be refused for that reason and a real grant would go
+        // unnoticed.
+        let moved = false;
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            await savepoint.unsafe(
+              `UPDATE ${table} SET expires_at = expires_at WHERE false`
+            );
+            moved = true;
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the missing UPDATE grant refusing the
+          // statement is the expected outcome; only a success is a finding.
+          moved = false;
+        }
+
+        if (moved) {
+          unexpected.push(
+            `${table}: the worker holds UPDATE on expires_at, the column the 30-day floor rests on`
+          );
+        }
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the temporary-credential retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_worker does not behave as the temporary-credential retention floors require (${unexpected.join("; ")})`
     };
   }
 
@@ -7310,6 +7542,22 @@ export async function checkWorkerSetupRoleGrants(
       const mediaRegistryProbe = await probeMediaRegistryRetentionFloors(sql);
 
       if (mediaRegistryProbe.finding) findings.push(mediaRegistryProbe.finding);
+
+      // sql/860 (Issue #1833): the worker's DELETE on the four temporary
+      // credential tables (sessions, MFA challenges, handoff codes, OIDC
+      // requests), floored at 30 days after expiry. Pinned exactly, then PROBED
+      // as the worker on back-dated rows, with a positive control.
+      for (const pin of TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const temporaryCredentialProbe =
+        await probeTemporaryCredentialRetentionFloors(sql);
+
+      if (temporaryCredentialProbe.finding)
+        findings.push(temporaryCredentialProbe.finding);
 
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the

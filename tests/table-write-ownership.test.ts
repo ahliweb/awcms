@@ -168,7 +168,12 @@ describe("findSharedTableWrites", () => {
       // Issue #1479: the sender-verify role probe (scripts/lib/email-senders-verify-readiness.ts).
       "awcms_email_sender_dns_evidence",
       // Issue #1608: the passkey challenge purge-floor probe (scripts/lib/passkey-store-readiness.ts).
-      "awcms_passkey_challenges"
+      "awcms_passkey_challenges",
+      // Issue #1833: the rolled-back temporary-credential retention-floor probe.
+      "awcms_sessions",
+      "awcms_mfa_challenges",
+      "awcms_session_handoff_codes",
+      "awcms_oidc_auth_requests"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

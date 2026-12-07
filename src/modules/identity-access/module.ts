@@ -1422,11 +1422,12 @@ export const identityAccessModule = defineModule({
    * and what is and is NOT automated, so nothing here reads as a promise the
    * code does not keep.
    *
-   * Deliberately NOT here: `awcms_sessions`, `awcms_mfa_challenges`,
-   * `awcms_session_handoff_codes` and `awcms_oidc_auth_requests` (class
-   * "Kredensial sementara", delete 30 days after expiry: no purge path exists
-   * yet, so they stay on the legacy ledger) and `awcms_tenant_auth_policies`
-   * (no class in the owner's table).
+   * Deliberately NOT here: `awcms_tenant_auth_policies` (no class in the
+   * owner's table). The four "Kredensial sementara" tables (`awcms_sessions`,
+   * `awcms_mfa_challenges`, `awcms_session_handoff_codes`,
+   * `awcms_oidc_auth_requests`: delete 30 days after expiry) are NOT here
+   * either, because they have a purge path now (Issue #1833, `sql/860`) and so
+   * carry `generic` descriptors in `dataLifecycle` below instead.
    */
   exemptions: {
     boundedByDesign: [
@@ -1856,6 +1857,191 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring a backup older than the retention window revives rows already purged — harmless for authorization (nothing reads this table to decide anything), but it will make `reporting`'s access-audit projection rebuildable further back than the live database allows, so the two can legitimately disagree after a restore.",
+      executionMode: "generic"
+    },
+    /**
+     * The four "Kredensial sementara" tables (Issue #1833, sql/860; epic #1397,
+     * owner decision of 6 December 2026: delete 30 days AFTER EXPIRY). All four
+     * are `generic` on `expires_at`: NOT NULL, set once at INSERT, never updated
+     * by any code path and not writable by the purging role. The 30-day floor is
+     * the owner's rule, not a convenience: `retentionMinDays` and
+     * `defaultRetentionDays` are both 30, and the engine's cutoff is
+     * `defaultRetentionDays`; `sql/860` ALSO binds `awcms_worker` to the same 30
+     * days with a RESTRICTIVE DELETE policy per table (pinned and probed by
+     * `security:readiness`), so a row that has not been expired for 30 days
+     * cannot be removed by that role whatever it asks.
+     *
+     * A session revoked before it expired is purged 30 days after `expires_at`,
+     * not after `revoked_at` (see sql/860): later, never earlier, and by at most
+     * the session lifetime. Consumption does the same for a challenge, a handoff
+     * code and an OIDC request: only expiry starts the clock.
+     *
+     * Nothing references these rows by foreign key, and the descriptors declare
+     * no legal hold: they hold no business record, only the one-way hash (or, for
+     * OIDC, the in-flight state) of a credential that was dead 30 days ago.
+     */
+    {
+      key: "identity_access.sessions",
+      tableName: "awcms_sessions",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per sign-in, bounded by people and the session lifetime (120 minutes by default) and purged 30 days after it expires — a volume profile nowhere near what partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A dead session is not a business record: the sign-in and its outcome are audit events, and the row holds only a one-way token hash plus a keyed IP pseudonym and a coarse browser label. Archiving it would keep those past the window this retention exists to close."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "There is no status to transition to and nothing to anonymize that the retention does not already remove: `revoked_at` records an early end and the row is dead either way. Nothing references a session by foreign key, so the delete cannot orphan or cascade."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_sessions_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back sessions that had not yet expired at backup time — they stay valid only for what their own expires_at and revoked_at allow, exactly as before the backup.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.mfa_challenges",
+      tableName: "awcms_mfa_challenges",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per MFA login or enrollment attempt, bounded by people signing in and purged 30 days after it expires — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A spent or expired challenge is a few minutes of protocol state holding a one-way token hash. The outcome is an audit event; archiving the row would preserve challenge material for nobody."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change a challenge has and there is nothing to anonymize: the only identifying column is the identity foreign key the identity tables hold anyway. Nothing references a challenge by foreign key."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_mfa_challenges_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back challenges that had not expired at backup time — they stay usable only within their own short expires_at, and a consumed one stays consumed.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.session_handoff_codes",
+      tableName: "awcms_session_handoff_codes",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per BFF login handoff, bounded by people signing in through a registered client and purged 30 days after its (at most one minute) lifetime — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A redeemed or expired handoff code is a one-way hash of a single-use value that lived at most a minute. The session it produced is its own row and audit trail; archiving the code preserves nothing recoverable."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`redeemed_at` already records the one state change and there is nothing to anonymize beyond the identity foreign key the identity tables hold anyway. `issued_by_session_id` is a soft reference, so the delete cannot be blocked by, and does not cascade to, a session."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_session_handoff_codes_expiry_idx (sql/088) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back codes that had not expired at backup time — they stay usable only within their own one-minute expires_at, and a redeemed one stays redeemed.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.oidc_auth_requests",
+      tableName: "awcms_oidc_auth_requests",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per OIDC sign-in or account-link attempt, bounded by people using single sign-on and purged 30 days after it expires — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "An expired authorization request holds the in-flight PKCE verifier, nonce and state hash of a redirect that was abandoned or completed long ago. There is nothing to recover from it and archiving it would keep secret material past its use."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change and there is nothing to anonymize: the identity foreign key (set only for an account link) is held by the identity tables anyway. Nothing references a request by foreign key."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_oidc_auth_requests_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back requests that had not expired at backup time — they stay usable only within their own expires_at, and a consumed one stays consumed.",
       executionMode: "generic"
     }
   ]

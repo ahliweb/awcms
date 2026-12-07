@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:178352768f8a0d8c4ab3f928ceaf95a73ba33ea98995e297bf162a5f3d78b0e2 -->
+<!-- i18n-source-hash: sha256:851323897cff0ab48a5d22588ed846faeb930f18639d83856857a60983cb4702 -->
 
 # Identity & Access
 
@@ -27,7 +27,17 @@ Keputusan pemilik 6 Desember 2026 (komentar di #1397). Tujuh tabel di bawah **ti
 | Identitas dan akun | `awcms_identities`, `awcms_tenant_users`, `awcms_external_identities`                                                              | Ditahan selama akun aktif; dianonimkan 90 hari setelah dinonaktifkan (ADR-0094).                                                          |
 | Bukti tata kelola  | `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` | Bukti retensi audit, pengecualian beralasan, tanpa purge berbasis umur. Pertumbuhan log evaluasi SoD tanpa batas waktu, sesuai keputusan. |
 
-**Yang belum otomatis:** anonimisasi 90 hari setelah penonaktifan. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu akun nonaktif, dan itu perlu sub-isu sendiri. Juga tidak tercakup di sini dan masih di ledger warisan: `awcms_sessions`, `awcms_mfa_challenges`, `awcms_session_handoff_codes` dan `awcms_oidc_auth_requests` (kredensial sementara, hapus 30 hari setelah kedaluwarsa: jalur purge belum ada) serta `awcms_tenant_auth_policies` (tidak punya kelas di tabel pemilik).
+**Yang belum otomatis:** anonimisasi 90 hari setelah penonaktifan. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu akun nonaktif, dan itu perlu sub-isu sendiri. Juga tidak tercakup di sini dan masih di ledger warisan: `awcms_tenant_auth_policies` (tidak punya kelas di tabel pemilik). Keempat tabel kredensial sementara punya bagian sendiri di bawah.
+
+## Retensi kredensial sementara (Issue #1833, epik #1397)
+
+Keputusan pemilik 6 Desember 2026, kelas "Kredensial sementara": **hapus 30 hari setelah kedaluwarsa**. `awcms_sessions`, `awcms_mfa_challenges`, `awcms_session_handoff_codes` dan `awcms_oidc_auth_requests` dipurge oleh mesin `data_lifecycle` generik (`bun run data-lifecycle:archive-purge`, berjalan sebagai `awcms_worker`), masing-masing lewat descriptor `generic` di `module.ts` pada `expires_at` dengan default **dan** batas bawah 30 hari, dan sudah keluar dari ledger retensi warisan (`sql/860`).
+
+- **Jamnya adalah `expires_at`.** NOT NULL, diisi sekali saat INSERT, tidak pernah diubah oleh jalur kode mana pun, dan tidak dapat ditulis oleh role yang mempurge. Sesi yang dicabut sebelum kedaluwarsa dipurge 30 hari setelah `expires_at`-nya, bukan setelah `revoked_at`: `revoked_at` bukan umur yang stabil (beberapa jalur menyetelnya, pencabutan berikutnya dapat menimpanya), keterlambatannya dibatasi umur sesi (`AUTH_SESSION_TTL_MIN`, 120 menit secara bawaan), dan baris yang dicabut sudah ditolak oleh setiap lookup. Challenge yang terpakai, kode handoff yang sudah ditukar, dan permintaan OIDC yang terpakai mengikuti pembacaan yang sama: hanya kedaluwarsa yang memulai 30 hari itu.
+- **Hanya baris kedaluwarsa, per tenant, dalam batch.** Mesin menghapus `WHERE tenant_id = ? AND expires_at < now - 30 hari`, yang tertua dulu, 5000 baris per putaran, putaran diulang sampai habis; kredensial aktif tidak pernah dipilih.
+- **Database menahan garisnya saat mesin dilewati.** `awcms_worker` memegang `DELETE` dan `SELECT` per kolom `id, tenant_id, expires_at` pada tiap tabel (tidak pernah `token_hash`, `challenge_token_hash`, `code_hash`, `state_hash`, `nonce` atau `code_verifier`), tanpa `INSERT` dan tanpa `UPDATE`, dan terikat kebijakan RESTRICTIVE `FOR DELETE` `<tabel>_worker_retention_floor` (`expires_at < now() - interval '30 days'`, jam database). `security:readiness` mem-pin keempat kebijakan itu pada ekspresi kanoniknya yang persis dan memprobanya sebagai worker pada baris bertanggal mundur (`DELETE` tanpa syarat, kontrol positif, baris tenant lain).
+- **Tidak ada yang bergantung pada baris ini.** Tidak ada foreign key yang merujuk keempat tabel; `awcms_session_handoff_codes.issued_by_session_id` dan `awcms_passkey_challenges.session_id` / `.mfa_challenge_id` memang referensi lunak. RLS FORCE, kebijakan isolasi tenant, dan hak role runtime tidak berubah; perilaku sesi, MFA, dan OIDC tidak berubah.
+- **Keputusan terbuka (dicatat, tidak ditebak):** bila pemilik ingin sesi yang dicabut dihapus 30 hari setelah `revoked_at` dan bukan `expires_at`, diperlukan kolom "berakhir pada" tersimpan di tabel sesi yang panas (menulis ulang tabel dan pin baru) atau fungsi purge tersendiri; pilihan sekarang condong menyimpan baris sedikit lebih lama, tidak pernah menghapusnya lebih awal.
 
 ## Access-management reads (admin, read-only — Issue #166)
 

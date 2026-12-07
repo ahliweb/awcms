@@ -44,7 +44,9 @@ import {
 } from "../scripts/security-readiness";
 import { crmLeadsModule } from "../src/modules/crm-leads/module";
 
-const CORE_TABLE = "awcms_sessions";
+// A core table that no central privilege matrix names (`awcms_sessions` was used
+// here until Issue #1833 put it in the worker matrix, which changes the error).
+const CORE_TABLE = "awcms_auth_providers";
 const PRIVILEGE_REASON =
   "A planted declaration for a core table that crm_leads never writes; it must be refused.";
 const LONG_REASON = "Planted refusal for a core table. ".repeat(6);
