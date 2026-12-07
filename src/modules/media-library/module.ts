@@ -212,7 +212,7 @@ export const mediaLibraryModule = defineModule({
         {
           column: "created_by_tenant_user_id",
           references: "tenant_user",
-          kind: "actor"
+          kind: "subject"
         },
         { column: "deleted_by", references: "tenant_user", kind: "actor" }
       ],

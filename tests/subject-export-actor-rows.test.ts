@@ -145,6 +145,50 @@ describe("the plan splits a row's columns into the person's and the stamps", () 
   });
 });
 
+describe("a table that logs the person's OWN conduct is theirs, whole (review of #1855)", () => {
+  test("the six conduct tables are subject-matched, so their `reason` and `note` text is exported", () => {
+    for (const [key, column] of [
+      ["comments.moderation_events", "actor_user_id"],
+      ["domain_event_runtime.domain_event_replays", "requested_by"],
+      ["tenant_admin.tenant_status_transitions", "actor_tenant_user_id"],
+      ["identity_access.access_policy_events", "actor_tenant_user_id"],
+      [
+        "identity_access.business_scope_assignment_events",
+        "actor_tenant_user_id"
+      ],
+      ["media_library.news_media_objects", "created_by_tenant_user_id"]
+    ] as const) {
+      const entry = entryOf(key);
+
+      expect(entry.erasureMatches.map((m) => m.column)).toContain(column);
+      // Nothing left to disclose only as metadata, so no stale allow-list.
+      expect(entry.actorRowColumns).toEqual([]);
+    }
+
+    // The stamps stay actor: deleting somebody else's media is administering it.
+    expect(
+      entryOf("media_library.news_media_objects").actorMatches.map(
+        (m) => m.column
+      )
+    ).toEqual(["deleted_by"]);
+  });
+
+  test("domain events the person only CAUSED are metadata, with the columns that say what happened", () => {
+    const events = entryOf("domain_event_runtime.domain_events");
+
+    expect(events.erasureMatches).toEqual([]);
+    expect(events.actorRowColumns).toEqual(
+      expect.arrayContaining([
+        "event_type",
+        "event_version",
+        "aggregate_type",
+        "aggregate_id",
+        "producer_module"
+      ])
+    );
+  });
+});
+
 describe("a payroll table's stored export body keeps no actor-stamped row", () => {
   const table: ExportedTable = {
     key: "hr_payroll.runs",

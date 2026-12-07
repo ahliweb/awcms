@@ -284,6 +284,37 @@ suite("subject export — actor-stamped rows are metadata only (#1845)", () => {
     ).toBe(true);
   });
 
+  test("a DATE column of somebody else's row does not ride along in an actor-only row (review of #1855)", async () => {
+    const admin = getAdminSql();
+    // An employment of ANOTHER person whose replaced login was the staff
+    // member's: reached only through `last_tenant_user_id` (an actor column).
+    const profile = (await admin`
+      SELECT i.profile_id AS id FROM awcms_tenant_users tu
+      JOIN awcms_identities i ON i.id = tu.identity_id
+      WHERE tu.id = ${OTHER}
+    `) as { id: string }[];
+    await admin`
+      INSERT INTO awcms_hr_employments
+        (tenant_id, profile_id, employee_no, hired_on, terminated_on,
+         tenant_user_id, last_tenant_user_id)
+      VALUES (${TENANT_A}, ${profile[0]!.id}, 'EMP-OTHER-77', '2020-02-03',
+              '2024-05-06', ${OTHER}, ${STAFF})
+    `;
+
+    const employments = table(await exportFor(STAFF), "awcms_hr_employments");
+    const serialised = JSON.stringify(employments);
+
+    expect(employments.actorStampedRows).toHaveLength(1);
+    expect(Object.keys(employments.actorStampedRows[0]!)).not.toContain(
+      "hired_on"
+    );
+    expect(Object.keys(employments.actorStampedRows[0]!)).not.toContain(
+      "terminated_on"
+    );
+    expect(serialised).not.toContain("EMP-OTHER-77");
+    expect(serialised).not.toContain("2020-02-03");
+  });
+
   test("the row cap covers the actor-only read too and is reported", async () => {
     const admin = getAdminSql();
     for (let i = 0; i < 3; i += 1) {

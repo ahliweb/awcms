@@ -292,10 +292,14 @@ function matchClause(
     : `${column} = ${placeholder}::uuid`;
 }
 
+/**
+ * Instants only. NOT `date`: a calendar date on a table is usually a fact about
+ * the row's own subject (`awcms_hr_employments.hired_on` / `terminated_on`), and
+ * an actor-only row belongs to somebody else.
+ */
 const TIMESTAMP_TYPES = new Set([
   "timestamp with time zone",
-  "timestamp without time zone",
-  "date"
+  "timestamp without time zone"
 ]);
 
 /**

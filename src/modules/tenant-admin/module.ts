@@ -83,12 +83,11 @@ export const tenantAdminModule = defineModule({
         {
           column: "actor_tenant_user_id",
           references: "tenant_user",
-          kind: "actor"
+          kind: "subject"
         }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
-      actorRowColumns: ["from_status", "to_status"],
       rationale:
         "ADR-0073 — who suspended or restored a tenant, and why. An act with consequences for every user of that tenant, so it is answerable as the actor's own history and must survive their erasure as evidence."
     },

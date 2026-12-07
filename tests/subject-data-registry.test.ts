@@ -777,6 +777,56 @@ describe("an EXPORTABLE descriptor must classify its columns too (Issue #1845, c
     expect(problems.join(" ")).toContain("`no_such_column`");
   });
 
+  function withColumn(column: string): string[] {
+    const columns = new Map(COLUMNS);
+    columns.set(
+      "awcms_things",
+      new Set([...COLUMNS.get("awcms_things")!, column])
+    );
+
+    return findSubjectRegistryProblems({
+      modules: [
+        {
+          key: "m",
+          subjectData: [
+            SEVERANCE_ANCHOR,
+            { ...VALID, actorRowColumns: [column] }
+          ]
+        }
+      ],
+      columns,
+      foreignKeys: FOREIGN_KEYS,
+      appRolePrivileges: PRIVILEGES
+    }).map((problem) => problem.message);
+  }
+
+  test("an `actorRowColumns` entry that is not a kind/category column, or is named like personal data, is refused", () => {
+    for (const column of [
+      "display_name",
+      "login_identifier",
+      "note",
+      "reason",
+      "token_hash",
+      "email_type_note",
+      "tenant_user_id",
+      "contact_name_type"
+    ]) {
+      expect(withColumn(column).join(" ")).toContain("bukan kolom jenis");
+    }
+  });
+
+  test("kind/category columns pass", () => {
+    for (const column of [
+      "profile_type",
+      "status",
+      "event_version",
+      "aggregate_id",
+      "producer_module"
+    ]) {
+      expect(withColumn(column)).toEqual([]);
+    }
+  });
+
   test("an `actorRowColumns` entry that is also redacted is refused", () => {
     const problems = run([
       {

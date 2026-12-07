@@ -251,7 +251,7 @@ export const commentsModule = defineModule({
       tableName: "awcms_comments_moderation_events",
       ownerModuleKey: COMMENTS_MODULE_KEY,
       subjectColumns: [
-        { column: "actor_user_id", references: "tenant_user", kind: "actor" }
+        { column: "actor_user_id", references: "tenant_user", kind: "subject" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",

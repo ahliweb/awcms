@@ -276,6 +276,32 @@ describe("/admin/subject-requests permission gates", () => {
     // to build HTML out of stored values.
     expect(PAGE).not.toContain("innerHTML");
   });
+
+  test("actor-stamped rows are counted and shown apart, labelled in both languages (Issue #1845)", () => {
+    // The export returns somebody else's records the person only stamped in
+    // `actorStampedRows`. A screen that read only `rows` would drop them
+    // silently and under-count what the report disclosed.
+    expect(PAGE).toContain("actorStampedRows?: Record<string, unknown>[]");
+    expect(PAGE).toMatch(
+      /total \+ table\.rows\.length \+ \(table\.actorStampedRows \?\? \[\]\)\.length/
+    );
+    expect(PAGE).toContain("data-actor-rows={exportText.actorRows}");
+    expect(PAGE).toContain("actorDetail.dataset.actorStampedRows");
+    expect(PAGE).toContain("JSON.stringify(actorRows, null, 2)");
+
+    const label =
+      "Records that only name this person as the one who created, sent, reviewed or changed them.";
+    for (const catalogue of ["locales/en.po", "locales/id.po"]) {
+      const po = readFileSync(join(ROOT, catalogue), "utf8");
+      const at = po.indexOf(`msgid "${label}`);
+
+      expect(at).toBeGreaterThan(-1);
+      if (catalogue.endsWith("id.po")) {
+        // Translated, not left empty.
+        expect(po.slice(at).split("\n")[1]).not.toBe('msgstr ""');
+      }
+    }
+  });
 });
 
 describe("the surface answers per tenant, and says what it cannot answer", () => {

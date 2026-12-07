@@ -905,12 +905,11 @@ export const identityAccessModule = defineModule({
         {
           column: "actor_tenant_user_id",
           references: "tenant_user",
-          kind: "actor"
+          kind: "subject"
         }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
-      actorRowColumns: ["event_type"],
       rationale:
         "The append-only history behind the assignments above — one row per grant, approval or revocation this person performed."
     },
@@ -1328,12 +1327,11 @@ export const identityAccessModule = defineModule({
         {
           column: "actor_tenant_user_id",
           references: "tenant_user",
-          kind: "actor"
+          kind: "subject"
         }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
-      actorRowColumns: ["event_type"],
       rationale:
         "The append-only history behind the grants above — every grant, revocation and expiry this person performed."
     },

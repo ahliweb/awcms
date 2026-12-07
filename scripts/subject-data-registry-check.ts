@@ -51,6 +51,21 @@ const SEVERANCE_ANCHOR_TABLE = "awcms_identities";
  */
 const STATUS_TRANSITION_COLUMN = "revoked_at";
 
+/**
+ * What an `actorRowColumns` entry may be named (Issue #1845). An actor-only row
+ * is somebody else's, so the only columns it may carry are KIND or CATEGORY
+ * columns (`profile_type`, `status`, `event_version`, `producer_module`) and
+ * the one reference to a thing, `aggregate_id`. A name-based rule on purpose:
+ * the gate cannot know what a free-text column holds, but it can refuse every
+ * column that is not named like a category, and it refuses the usual personal
+ * names outright even when they are dressed as one (`reason_type` is fine,
+ * `contact_name_type` is not).
+ */
+export const ACTOR_ROW_COLUMN_ALLOWED =
+  /(?:^|_)(?:type|status|version|kind|category|module)$|^aggregate_id$/;
+export const ACTOR_ROW_COLUMN_PERSONAL =
+  /name|email|login|identifier|phone|address|note|reason|comment|body|title|message|token|hash|secret|password|text|description|label/;
+
 export type TableColumns = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** `"<table>.<column>"` -> the table its foreign key points at. */
@@ -681,6 +696,17 @@ export function findSubjectRegistryProblems(
           `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang tidak ada di ` +
             `\`${descriptor.tableName}\`. Kolom yang salah nama tidak membuka apa pun, ` +
             "dan tampak persis seperti daftar yang bekerja."
+        );
+      }
+
+      if (
+        !ACTOR_ROW_COLUMN_ALLOWED.test(extra) ||
+        ACTOR_ROW_COLUMN_PERSONAL.test(extra)
+      ) {
+        report(
+          `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang bukan kolom jenis/kategori ` +
+            "(`*_type`, `*_status`, `*_version`, `*_kind`, `*_category`, `*_module`, `aggregate_id`) atau " +
+            "bernama data pribadi/teks bebas. Baris aktor adalah milik orang lain: hanya jenisnya yang boleh keluar."
         );
       }
 

@@ -211,7 +211,13 @@ export const domainEventRuntimeModule = defineModule({
       // would rewrite history for every consumer, and anonymising the actor
       // stamps is unnecessary once the identity itself is anonymised.
       erasure: "severed_with_subject_row",
-      actorRowColumns: ["event_type", "aggregate_type"],
+      actorRowColumns: [
+        "event_type",
+        "event_version",
+        "aggregate_type",
+        "aggregate_id",
+        "producer_module"
+      ],
       rationale:
         "The append-only record of what happened in the tenant, with this person named as the actor behind it. `payload` is the business event and can be about somebody else entirely, so it is held back while the fact of their action is not.",
       redactedColumns: ["payload"]
@@ -221,7 +227,7 @@ export const domainEventRuntimeModule = defineModule({
       tableName: "awcms_domain_event_replays",
       ownerModuleKey: "domain_event_runtime",
       subjectColumns: [
-        { column: "requested_by", references: "tenant_user", kind: "actor" }
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
