@@ -3,6 +3,7 @@ import {
   SAMPLE_RECORDED_EVENT_TYPE,
   SAMPLE_RECORDED_EVENT_VERSION
 } from "./domain/event-type-registry";
+import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
  * Lifecycle descriptor key (Issue #468). Exported so
@@ -129,6 +130,8 @@ export const domainEventRuntimeModule = defineModule({
     {
       labelKey: "admin.layout.nav_domain_events",
       path: "/admin/domain-events",
+      sectionLabelKey: PLATFORM_SECTION_AUDIT,
+      sectionScope: "shared",
       order: 78,
       requiredPermission: "domain_event_runtime.consumers.read"
     }

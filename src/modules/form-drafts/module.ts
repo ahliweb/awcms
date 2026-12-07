@@ -1,5 +1,6 @@
 import { defineModule } from "../_shared/module-contract";
 import { FORM_DRAFT_PERMISSIONS } from "./domain/form-draft-permissions";
+import { PLATFORM_SECTION_DATA } from "../_shared/platform-sidebar-sections";
 
 /**
  * Single source of truth for this module's `dataLifecycle` descriptor key,
@@ -60,6 +61,8 @@ export const formDraftsModule = defineModule({
       label: "Form drafts",
       icon: "file",
       path: "/admin/form-drafts",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       // Sits with the other `system` screens, after `/admin/sidebar-menu` (33).
       order: 34,
       requiredPermission: "form_drafts.draft.read"

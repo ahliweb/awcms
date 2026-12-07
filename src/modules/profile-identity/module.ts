@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
 
 export const profileIdentityModule = defineModule({
   key: "profile_identity",
@@ -22,6 +23,8 @@ export const profileIdentityModule = defineModule({
     {
       labelKey: "admin.layout.nav_profiles",
       path: "/admin/profiles",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 10,
       requiredPermission: "profile_identity.profile_management.read"
     }

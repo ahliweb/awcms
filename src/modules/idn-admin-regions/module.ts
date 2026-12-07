@@ -4,6 +4,7 @@ import {
   IDN_DATASET_ACTIVITY_CODE,
   IDN_REGION_ACTIVITY_CODE
 } from "./domain/idn-admin-regions-permissions";
+import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
 
 /**
  * `idn_admin_regions` — Official Optional Module admitted by ADR-0046: versioned
@@ -200,6 +201,8 @@ export const idnAdminRegionsModule = defineModule({
     {
       labelKey: "admin.layout.nav_idn_regions",
       path: "/admin/idn-regions",
+      sectionLabelKey: PLATFORM_SECTION_TENANT,
+      sectionScope: "shared",
       order: 74,
       requiredPermission: "idn_admin_regions.dataset.read"
     }

@@ -153,9 +153,28 @@ msgctxt "menu-section"
 msgid "General"
 msgstr "Umum"
 
+#. Sidebar section headings of the platform menu (SIDEBAR_SHARED_SECTION_LABELS; "Email" below is shared with the Email link)
+msgid "Tenant & organisation"
+msgstr "Tenant & organisasi"
+
+msgid "Users & access"
+msgstr "Pengguna & akses"
+
+msgid "Logs & audit"
+msgstr "Log & audit"
+
+msgid "Data & privacy"
+msgstr "Data & privasi"
+
+msgid "Modules, menus & sync"
+msgstr "Modul, menu & sinkronisasi"
+
 #. Sidebar links (SIDEBAR_LABELS nav entries)
 msgid "Dashboard"
 msgstr "Dasbor"
+
+msgid "System dashboard"
+msgstr "Dasbor sistem"
 
 msgid "Tenants"
 msgstr "Tenant"
@@ -201,6 +220,9 @@ msgstr "Siklus hidup data"
 
 msgid "Subject requests"
 msgstr "Permintaan subjek data"
+
+msgid "Subject requests (platform)"
+msgstr "Permintaan subjek data (platform)"
 
 msgid "Region datasets"
 msgstr "Dataset wilayah"

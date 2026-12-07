@@ -89,6 +89,9 @@ describe("sidebar labels are translatable", () => {
     expect(menuTypeLabels.length).toBeGreaterThan(0);
     expect(navEntryLabels.length).toBeGreaterThan(0);
     expect(moduleDisplayNames.length).toBeGreaterThan(0);
+    // Issue #1781: the six platform sections are central, so this can no longer
+    // pass by iterating zero headings.
+    expect(sectionLabels.length).toBeGreaterThanOrEqual(6);
   });
 
   for (const locale of SUPPORTED_LOCALES) {

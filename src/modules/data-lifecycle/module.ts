@@ -1,6 +1,7 @@
 import { defineModule } from "../_shared/module-contract";
 import { DATA_LIFECYCLE_PERMISSIONS } from "./domain/data-lifecycle-permissions";
 import { SUBJECT_ERASURE_MAKER_CHECKER_RULE } from "./domain/subject-request-permissions";
+import { PLATFORM_SECTION_DATA } from "../_shared/platform-sidebar-sections";
 
 /**
  * `data_lifecycle` (ported from awcms-micro Issue #745, ADR-0037). `type:
@@ -46,6 +47,8 @@ export const dataLifecycleModule = defineModule({
     {
       labelKey: "admin.layout.nav_data_lifecycle",
       path: "/admin/data-lifecycle",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       order: 72,
       requiredPermission: "data_lifecycle.registry.read"
     },
@@ -54,8 +57,10 @@ export const dataLifecycleModule = defineModule({
     // are different jobs done by different people, and an operator who tunes
     // purge windows has no business holding the export authority.
     {
-      labelKey: "admin.layout.nav_subject_requests",
+      labelKey: "admin.layout.nav_subject_requests_platform",
       path: "/admin/subject-requests",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       order: 73,
       requiredPermission: "data_lifecycle.subject_request.read"
     }

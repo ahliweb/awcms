@@ -1,6 +1,7 @@
 import { defineModule } from "../_shared/module-contract";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
+import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
 
 export const identityAccessModule = defineModule({
   key: "identity_access",
@@ -120,18 +121,24 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_users",
       path: "/admin/users",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 20,
       requiredPermission: "identity_access.access_control.read"
     },
     {
       labelKey: "admin.layout.nav_roles",
       path: "/admin/roles",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 21,
       requiredPermission: "identity_access.access_control.read"
     },
     {
       labelKey: "admin.layout.nav_abac_policies",
       path: "/admin/abac-policies",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 22,
       requiredPermission: "identity_access.access_control.read"
     },
@@ -144,6 +151,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_access_policies",
       path: "/admin/access-policies",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 23,
       requiredPermission: "identity_access.abac_policies.read"
     },
@@ -153,6 +162,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_user_groups",
       path: "/admin/user-groups",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       // 25, not 24: `nav_security` already holds 24, and two entries with the
       // same order leave the sidebar's sequence to whatever the sort happened
       // to do that build.
@@ -167,6 +178,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_registrations",
       path: "/admin/registrations",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       // 44, not 23: `nav_access_policies` holds 23, and 20–43 are all taken
       // across modules; two entries with the same order leave the sidebar's
       // sequence to whatever the sort happened to do that build.
@@ -179,6 +192,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_security",
       path: "/admin/security",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 24,
       requiredPermission: "identity_access.sso_policy.read"
     },
@@ -189,6 +204,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_partners",
       path: "/admin/partners",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 26,
       requiredPermission: "identity_access.partner_access.read"
     },
@@ -200,6 +217,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_machine_credentials",
       path: "/admin/machine-credentials",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 27,
       requiredPermission: "identity_access.machine_credentials.read"
     },
@@ -211,6 +230,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_invitations",
       path: "/admin/invitations",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 28,
       requiredPermission: "identity_access.invitations.read"
     },
@@ -224,6 +245,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_business_scope",
       path: "/admin/business-scope",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 29,
       requiredPermission: "identity_access.business_scope_assignments.read"
     },
@@ -237,6 +260,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_partner_registry",
       path: "/admin/partner-registry",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 35,
       requiredPermission: "identity_access.partner_registry.read"
     }
