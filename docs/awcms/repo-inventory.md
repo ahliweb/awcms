@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 341   |
+| Migrations                          | 342   |
 | `awcms_*` tables                    | 287   |
 | Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1085  |
+| Test files                          | 1086  |
 | Route files                         | 730   |
 | ADR                                 | 368   |
 
@@ -406,6 +406,7 @@
 | 339 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
 | 340 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
 | 341 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
+| 342 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -705,7 +706,7 @@
 | ------------- | ---------- |
 | `(root)`      | 786        |
 | `e2e`         | 35         |
-| `integration` | 262        |
+| `integration` | 263        |
 | `unit`        | 2          |
 
 ### Routes
