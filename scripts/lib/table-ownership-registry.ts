@@ -273,6 +273,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_inbox_activity",
     "awcms_inbox_conversation_tags",
     "awcms_inbox_conversations",
+    "awcms_inbox_notes",
     "awcms_inbox_sla_policies",
     "awcms_inbox_sla_summaries",
     "awcms_inbox_tags"

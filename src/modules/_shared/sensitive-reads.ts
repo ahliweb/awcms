@@ -283,7 +283,9 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "scripts/data-lifecycle-table-coverage-check.ts":
       "a static registry of table NAMES with their retention rationale; it runs no query and reads no row (Issue #1077, M7: scripts are now scanned)",
     "src/modules/hr-workforce/application/hr-workforce-directory.ts":
-      "assignAccount runs a single EXISTS over the commission accrual ledger (status not paid or voided) to decide whether re-linking an employment's login needs the ADR-0141 step-up (Issue #1019). It returns one boolean, never a row, an amount, a rule or a status, so no accrual data reaches a caller or a response; the mutation itself is audited at critical with the before/after login ids"
+      "assignAccount runs a single EXISTS over the commission accrual ledger (status not paid or voided) to decide whether re-linking an employment's login needs the ADR-0141 step-up (Issue #1019). It returns one boolean, never a row, an amount, a rule or a status, so no accrual data reaches a caller or a response; the mutation itself is audited at critical with the before/after login ids",
+    "scripts/lib/table-ownership-registry.ts":
+      "a static registry of table NAMES mapped to the module that owns them, read by the tenant-FK catalogue gate (Issue #1747, G1). It is ownership metadata like data-lifecycle-table-coverage-check.ts: it imports no database client, runs no query and reads no row, so no accrual or transition data reaches any caller"
   };
 
 /**
