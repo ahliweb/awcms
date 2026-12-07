@@ -98,6 +98,11 @@ export type AccessAction =
   | "rebuild"
   | "analyze"
   | "export"
+  // Bulk write (Issue #1746): `import` is the write-side counterpart of
+  // `export`. A bulk create/overwrite from an uploaded file deserves the same
+  // weight as a bulk read (high-risk). No module in this repo seeds it; a
+  // downstream module may declare one.
+  | "import"
   // MFA administration (Issue #184): `reset` disables another user's factor
   // (high-risk); `configure` sets the tenant MFA enforcement policy.
   | "reset"
@@ -382,6 +387,8 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "revoke",
   "rebuild",
   "export",
+  // `import` — the bulk-write counterpart of `export` (Issue #1746).
+  "import",
   "archive",
   // Data lifecycle (ADR-0037): releasing a legal hold removes a data-protection
   // safeguard — see the `AccessAction` union's own comment for `release`.

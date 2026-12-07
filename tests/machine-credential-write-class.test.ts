@@ -47,6 +47,14 @@ describe("plafon tulis TIDAK PERNAH memuat aksi high-risk", () => {
     expect(overlap).toEqual([]);
   });
 
+  test("`import` (#1746) tidak pernah masuk plafon tulis, bahkan bila kolom kredensial menyebutnya", () => {
+    expect(isHighRiskAction("import")).toBe(true);
+    expect(MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS.has("import")).toBe(false);
+    expect(
+      refuse({ action: "import", allowedWriteActions: ["create", "import"] })
+    ).toBe(true);
+  });
+
   test("dan plafonnya tidak kosong — kalau tidak, asersi di atas hampa", () => {
     expect(MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS.size).toBeGreaterThan(0);
   });
