@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 352   |
-| `awcms_*` tables                    | 292   |
-| Tables with `FORCE` RLS             | 271   |
+| Migrations                          | 353   |
+| `awcms_*` tables                    | 293   |
+| Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1101  |
+| Test files                          | 1104  |
 | Route files                         | 739   |
 | ADR                                 | 370   |
 
@@ -417,6 +417,7 @@
 | 350 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
 | 351 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
 | 352 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 353 | `sql/870_awcms_media_registry_retention.sql`                           |
 
 ### Tables & Row-Level Security
 
@@ -579,6 +580,7 @@
 | `awcms_module_settings`                        | `sql/008_awcms_module_management_schema.sql`               | yes | yes   |
 | `awcms_modules`                                | `sql/001_awcms_foundation_schema.sql`                      | no  | no    |
 | `awcms_news_media_objects`                     | `sql/041_awcms_news_media_object_registry_schema.sql`      | yes | yes   |
+| `awcms_news_media_purge_tombstones`            | `sql/870_awcms_media_registry_retention.sql`               | yes | yes   |
 | `awcms_news_portal_ad_placements`              | `sql/045_awcms_news_portal_ad_placements_schema.sql`       | yes | yes   |
 | `awcms_news_portal_homepage_sections`          | `sql/044_awcms_news_portal_homepage_sections_schema.sql`   | yes | yes   |
 | `awcms_newsletter_subscribers`                 | `sql/139_awcms_newsletter_schema.sql`                      | yes | yes   |
@@ -719,9 +721,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 792        |
+| `(root)`      | 794        |
 | `e2e`         | 35         |
-| `integration` | 272        |
+| `integration` | 273        |
 | `unit`        | 2          |
 
 ### Routes
