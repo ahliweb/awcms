@@ -38,6 +38,7 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminFormCard from "../../components/AdminFormCard.astro";
+import RowActions from "../../components/RowActions.astro";
 import CheckboxChoiceList from "../../components/CheckboxChoiceList.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -344,26 +345,35 @@ function isPending(invitation: InvitationView): boolean {
                     {(canCreate || canRevoke) && (
                       <td data-label={t("Actions")}>
                         {isPending(invitation) ? (
-                          <>
-                            {canCreate && (
-                              <button
-                                type="button"
-                                class="js-resend-invitation btn-inline"
-                                data-invitation-id={invitation.id}
-                              >
-                                {t("Resend")}
-                              </button>
-                            )}
+                          <RowActions
+                            menuId={`invitation-menu-${invitation.id}`}
+                            label={t("More actions for {name}", {
+                              name: invitation.loginIdentifierMasked
+                            })}
+                            menu={canRevoke}
+                          >
+                            <Fragment slot="primary">
+                              {canCreate && (
+                                <button
+                                  type="button"
+                                  class="js-resend-invitation btn-secondary admin-row-primary"
+                                  data-invitation-id={invitation.id}
+                                >
+                                  {t("Resend")}
+                                </button>
+                              )}
+                            </Fragment>
                             {canRevoke && (
                               <button
                                 type="button"
-                                class="js-revoke-invitation btn-inline btn-inline--danger"
+                                role="menuitem"
+                                class="js-revoke-invitation admin-row-menu-item admin-row-menu-item--danger"
                                 data-invitation-id={invitation.id}
                               >
                                 {t("Revoke")}
                               </button>
                             )}
-                          </>
+                          </RowActions>
                         ) : (
                           <span class="cell-muted">—</span>
                         )}
@@ -405,8 +415,10 @@ function isPending(invitation: InvitationView): boolean {
     showFlash
   } from "../../lib/ui/admin-form-client";
   import { initChoiceLists } from "../../lib/ui/checkbox-choice-list-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
 
   initChoiceLists();
+  initRowActions();
 
   const actionError = messageBox("invitations-action-error");
   const noticeBox = messageBox("invitations-notice");

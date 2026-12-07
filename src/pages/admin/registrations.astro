@@ -17,6 +17,7 @@
  * admit anyone.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -167,36 +168,47 @@ const columnCount = canApprove || canReject ? 4 : 3;
                   <td data-label={t("Requested")}>{entry.requestedAt}</td>
                   {columnCount === 4 && (
                     <td data-label={t("Actions")}>
-                      {canApprove && roles.length > 0 && (
-                        <select
-                          id={`role-${entry.id}`}
-                          aria-label="Role to grant on approval (optional)"
-                        >
-                          <option value="">{t("No role")}</option>
-                          {roles.map((role) => (
-                            <option value={role.id}>{role.roleCode}</option>
-                          ))}
-                        </select>
-                      )}
-                      {canApprove && (
-                        <button
-                          type="button"
-                          class="js-approve-registration btn-inline"
-                          data-request-id={entry.id}
-                          data-select-id={`role-${entry.id}`}
-                        >
-                          {t("Approve")}
-                        </button>
-                      )}
-                      {canReject && (
-                        <button
-                          type="button"
-                          class="js-reject-registration btn-inline btn-inline--danger"
-                          data-request-id={entry.id}
-                        >
-                          {t("Reject")}
-                        </button>
-                      )}
+                      <RowActions
+                        menuId={`registration-menu-${entry.id}`}
+                        label={t("More actions for {name}", {
+                          name: entry.displayName
+                        })}
+                        menu={canReject}
+                      >
+                        <Fragment slot="primary">
+                          {canApprove && roles.length > 0 && (
+                            <select
+                              id={`role-${entry.id}`}
+                              aria-label="Role to grant on approval (optional)"
+                            >
+                              <option value="">{t("No role")}</option>
+                              {roles.map((role) => (
+                                <option value={role.id}>{role.roleCode}</option>
+                              ))}
+                            </select>
+                          )}
+                          {canApprove && (
+                            <button
+                              type="button"
+                              class="js-approve-registration btn-secondary admin-row-primary"
+                              data-request-id={entry.id}
+                              data-select-id={`role-${entry.id}`}
+                            >
+                              {t("Approve")}
+                            </button>
+                          )}
+                        </Fragment>
+                        {canReject && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            class="js-reject-registration admin-row-menu-item admin-row-menu-item--danger"
+                            data-request-id={entry.id}
+                          >
+                            {t("Reject")}
+                          </button>
+                        )}
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -220,6 +232,9 @@ const columnCount = canApprove || canReject ? 4 : 3;
     onAction,
     sendJson
   } from "../../lib/ui/admin-form-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const actionError = messageBox("registrations-action-error");
 

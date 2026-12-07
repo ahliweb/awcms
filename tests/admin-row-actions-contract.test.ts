@@ -1,0 +1,99 @@
+/**
+ * Contract for Issue #1728: table rows carry one primary action and a "more"
+ * menu, destructive items last, instead of several equal buttons.
+ *
+ * Source-text assertions plus the pure key model of the menu: no database, no
+ * rendering, no DOM.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+
+import { rowMenuKeyTarget } from "../src/lib/ui/row-actions-client";
+
+const SCREENS = [
+  "src/pages/admin/invitations.astro",
+  "src/pages/admin/registrations.astro",
+  "src/pages/admin/users.astro"
+];
+
+describe("Issue #1728: row-actions keyboard model", () => {
+  test("ArrowDown / ArrowUp move and wrap, Home / End jump", () => {
+    expect(rowMenuKeyTarget("ArrowDown", -1, 3)).toBe(0);
+    expect(rowMenuKeyTarget("ArrowDown", 0, 3)).toBe(1);
+    expect(rowMenuKeyTarget("ArrowDown", 2, 3)).toBe(0);
+    expect(rowMenuKeyTarget("ArrowUp", -1, 3)).toBe(2);
+    expect(rowMenuKeyTarget("ArrowUp", 0, 3)).toBe(2);
+    expect(rowMenuKeyTarget("ArrowUp", 2, 3)).toBe(1);
+    expect(rowMenuKeyTarget("Home", 2, 3)).toBe(0);
+    expect(rowMenuKeyTarget("End", 0, 3)).toBe(2);
+  });
+
+  test("Escape and Tab close; other keys are left alone", () => {
+    expect(rowMenuKeyTarget("Escape", 1, 3)).toBe("close");
+    expect(rowMenuKeyTarget("Tab", 1, 3)).toBe("close");
+    expect(rowMenuKeyTarget("a", 1, 3)).toBeNull();
+    expect(rowMenuKeyTarget("Enter", 1, 3)).toBeNull();
+    expect(rowMenuKeyTarget("ArrowDown", -1, 0)).toBeNull();
+    expect(rowMenuKeyTarget("Escape", -1, 0)).toBe("close");
+  });
+});
+
+describe("Issue #1728: the RowActions component and its client", () => {
+  test("the trigger is a menu button and the list is a menu", async () => {
+    const card = await readFile("src/components/RowActions.astro", "utf8");
+    expect(card).toContain('aria-haspopup="menu"');
+    expect(card).toContain('aria-expanded="false"');
+    expect(card).toContain("aria-controls={menuId}");
+    expect(card).toContain('role="menu"');
+    expect(card).toContain("data-row-menu-trigger");
+    expect(card).toContain('<slot name="primary" />');
+  });
+
+  test("the client implements Enter/Space (click), Esc and the arrow keys", async () => {
+    const client = await readFile("src/lib/ui/row-actions-client.ts", "utf8");
+    expect(client).toContain("export function initRowActions");
+    expect(client).toContain('"Escape"');
+    expect(client).toContain('"ArrowDown"');
+    expect(client).toContain('"ArrowUp"');
+    expect(client).toContain("event.detail === 0");
+  });
+
+  test("the cell never wraps and the destructive item has a danger tone", async () => {
+    const css = await readFile("src/styles/admin.css", "utf8");
+    expect(css).toMatch(/\.admin-row-actions \{[^}]*white-space: nowrap;/);
+    expect(css).toMatch(
+      /\.admin-row-menu-item--danger \{[^}]*color: var\(--color-danger\);/
+    );
+  });
+});
+
+describe("Issue #1728: the System screens use it", () => {
+  for (const file of SCREENS) {
+    test(`${file} uses RowActions, inits it, and lists destructive items last`, async () => {
+      const source = await readFile(file, "utf8");
+      expect(source).toContain(
+        'import RowActions from "../../components/RowActions.astro"'
+      );
+      expect(source).toContain("<RowActions");
+      expect(source).toContain(
+        'import { initRowActions } from "../../lib/ui/row-actions-client"'
+      );
+      expect(source).toContain("initRowActions();");
+
+      // Inside each <RowActions>, no menu item follows a danger item.
+      for (const block of source.split("<RowActions").slice(1)) {
+        const body = block.slice(0, block.indexOf("</RowActions>"));
+        const items = [
+          ...body.matchAll(/role="menuitem"[\s\S]*?class="([^"]*)"/g)
+        ].map((m) => m[1] ?? "");
+        const lastSafe = items.findLastIndex(
+          (cls) => !cls.includes("admin-row-menu-item--danger")
+        );
+        const firstDanger = items.findIndex((cls) =>
+          cls.includes("admin-row-menu-item--danger")
+        );
+        if (firstDanger !== -1) expect(firstDanger).toBeGreaterThan(lastSafe);
+      }
+    });
+  }
+});

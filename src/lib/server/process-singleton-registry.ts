@@ -227,6 +227,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Runs in the browser, not in a server process; one copy per page view by nature.",
     "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
   ),
+  "src/lib/ui/row-actions-client.ts#ready": pure(
+    "Runs in the browser, not in a server process; one copy per page view by nature.",
+    "Berjalan di peramban, bukan di proses server; satu salinan per tampilan halaman menurut sifatnya."
+  ),
   "src/modules/_shared/extension-point-source.ts#source": pure(
     "Build-time extension source set once at startup; identical in every process.",
     "Sumber ekstensi waktu-build yang diset sekali saat start; sama di setiap proses."

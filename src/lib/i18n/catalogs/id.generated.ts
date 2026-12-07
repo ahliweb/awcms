@@ -1657,6 +1657,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Monday": ["Senin"],
   "More": ["Lainnya"],
   "More accounts exist than this form lists. Channel accounts shows all of them.": ["Ada lebih banyak akun daripada yang ditampilkan formulir ini. Akun kanal menampilkan semuanya."],
+  "More actions for {name}": ["Aksi lainnya untuk {name}"],
   "More drifted balances remain than one run repairs. Run the rebuild again.": ["Masih ada saldo menyimpang melebihi yang diperbaiki satu kali jalan. Jalankan pembangunan ulang lagi."],
   "More people are eligible than this list shows. Showing the first {count} by name.": ["Lebih banyak orang yang memenuhi syarat daripada yang ditampilkan daftar ini. Menampilkan {count} pertama menurut nama."],
   "Most recent reconciliation of {projection}.": ["Rekonsiliasi terkini untuk {projection}."],

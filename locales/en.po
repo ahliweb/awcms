@@ -13298,3 +13298,6 @@ msgid "{count} note"
 msgid_plural "{count} notes"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "More actions for {name}"
+msgstr ""

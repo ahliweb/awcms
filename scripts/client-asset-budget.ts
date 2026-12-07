@@ -1709,8 +1709,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * measured 2,087 B over its effective budget, plus the usual 140 B margin. The
  * delta was measured against the pre-rebase base, so on the stacked tree this
  * is an estimate and CI re-measures the combined bundle.
+ *
+ * **Raised for Issue #1728** (row actions: one primary button plus a "more"
+ * menu, with `src/lib/ui/row-actions-client.ts` shared by three screens):
+ * about 1,180 B of minified CSS and 2,600 B of minified script, hand-measured;
+ * +4,100 B (about 3,950 B including the three page scripts' import lines + the
+ * usual 140 B margin), stacked on the #1726 raise. CI re-measures.
+ *
+ * Rebase note: `main` had moved to 436,316 B, so this branch's own raise
+ * (+4,100 B, written against 429,440 B) is stacked on it, giving
+ * 440,416 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 436_316;
+export const APP_BUDGET_BYTES = 440_416;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
