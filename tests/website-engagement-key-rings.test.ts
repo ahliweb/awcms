@@ -20,9 +20,9 @@ import {
   type KeyRing
 } from "../src/lib/security/field-encryption";
 import {
-  CRM_LEADS_FOREIGN_KEY_VARIABLES,
+  crmLeadsForeignKeyVariables,
   validateEnv,
-  WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES,
+  websiteEngagementForeignKeyVariables,
   websiteEngagementKeyProblems
 } from "../scripts/validate-env";
 import {
@@ -341,14 +341,14 @@ describe("website_engagement key rings in config:validate (Issue #1262)", () => 
   });
 
   test("no ring and no legacy key may share material with another module's ring or single-key secret", () => {
-    expect(WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES).toContain(
+    expect(websiteEngagementForeignKeyVariables()).toContain(
       "CRM_LEADS_HASH_KEYS"
     );
-    expect(WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES).toContain(
+    expect(websiteEngagementForeignKeyVariables()).toContain(
       "AUTH_MFA_SECRET_ENCRYPTION_KEY"
     );
 
-    for (const other of WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES) {
+    for (const other of websiteEngagementForeignKeyVariables()) {
       const single = !other.endsWith("_KEYS");
 
       for (const [ours, material] of [
@@ -380,16 +380,16 @@ describe("website_engagement key rings in config:validate (Issue #1262)", () => 
   });
 
   test("crm_leads still refuses a key shared with any website_engagement ring (the retired name is gone from its list)", () => {
-    expect(CRM_LEADS_FOREIGN_KEY_VARIABLES).toContain(
+    expect(crmLeadsForeignKeyVariables()).toContain(
       "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS"
     );
-    expect(CRM_LEADS_FOREIGN_KEY_VARIABLES).toContain(
+    expect(crmLeadsForeignKeyVariables()).toContain(
       "WEBSITE_ENGAGEMENT_HASH_KEYS"
     );
-    expect(CRM_LEADS_FOREIGN_KEY_VARIABLES).toContain(
+    expect(crmLeadsForeignKeyVariables()).toContain(
       "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS"
     );
-    expect(CRM_LEADS_FOREIGN_KEY_VARIABLES as readonly string[]).not.toContain(
+    expect(crmLeadsForeignKeyVariables()).not.toContain(
       "WEBSITE_ENGAGEMENT_KEYS"
     );
   });

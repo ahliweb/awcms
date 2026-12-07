@@ -260,6 +260,8 @@ export type ReviewProviderEventResult =
       outcome: "reviewed";
       event: ProviderEventView;
       suppression: { id: string; created: boolean } | null;
+      /** Queued messages the cancel-on-suppress guard marked `suppressed` (audit attribute only, never in the response body). */
+      cancelledMessages: number;
     }
   | { outcome: "not_found" }
   | { outcome: "not_reviewable"; reviewStatus: ProviderEventReviewStatus }
@@ -305,7 +307,8 @@ export async function reviewProviderEvent(
     return {
       outcome: "reviewed",
       event: toView(updated[0]!),
-      suppression: null
+      suppression: null,
+      cancelledMessages: 0
     };
   }
 
@@ -319,7 +322,10 @@ export async function reviewProviderEvent(
 
   if (applied.outcome !== "applied") return applied;
 
-  const suppression = applied.suppression;
+  const suppression = {
+    id: applied.suppression.id,
+    created: applied.suppression.created
+  };
 
   const updated = (await tx.unsafe(
     `UPDATE awcms_email_provider_events
@@ -329,7 +335,12 @@ export async function reviewProviderEvent(
     [tenantId, id, actorTenantUserId, suppression.id]
   )) as EventRow[];
 
-  return { outcome: "reviewed", event: toView(updated[0]!), suppression };
+  return {
+    outcome: "reviewed",
+    event: toView(updated[0]!),
+    suppression,
+    cancelledMessages: applied.suppression.cancelledMessages
+  };
 }
 
 type SuppressibleEvent = Pick<
@@ -342,6 +353,9 @@ type SuppressibleEvent = Pick<
   | "email_message_id"
 >;
 
+/** The most queued messages the active-key branch will scan; one more is refused rather than guessed. */
+export const EVENT_QUEUE_SCAN_LIMIT = 5000;
+
 /**
  * The forms of the address an event is about, when the raw address is NOT in
  * hand (the operator's review; the automatic path passes them in). Two honest
@@ -352,9 +366,11 @@ type SuppressibleEvent = Pick<
  *    forms equals what the event stored, so a swapped or erased message proves
  *    nothing;
  * 2. the event's own hash, when it is KEYED under the ACTIVE key (the one a new
- *    row is written under). A hash under an older key of the ring is NOT
- *    enough: it is one of several forms of the address, and a suppression
- *    written under it alone misses the mail queued under the active key.
+ *    row is written under), widened by the queued mail of the address that
+ *    still carries an older form (bounded scan, Issue #1829). A hash under an
+ *    older key of the ring is NOT enough: it is one of several forms of the
+ *    address, and a suppression written under it alone misses the mail queued
+ *    under the active key.
  *
  * An event that stored the pre-#1663 unkeyed hash, or an older key's, whose
  * message is gone has neither: writing that value into the suppression list
@@ -402,9 +418,44 @@ async function resolveEventEmailRecipientForms(
   // address. Only the raw address can supply every form, so an older key's event
   // is `address_unavailable` and the operator adds the address by hand.
   if (keyId !== null && keyId === ring.keys[0]!.id) {
+    // Residual of M-1 (Issue #1829): the event's own hash is the active key's
+    // form only, but mail to the same address may still be queued under an OLDER
+    // form (queued before the rotation). Those queued rows still carry the raw
+    // address, so find them: hash each queued address under the ring and, when
+    // its active form is the event's, take every form its row carries into the
+    // set the cancel guard works on. Bounded: past the limit the scan cannot be
+    // exhaustive, which is `address_unavailable` (fail closed; the operator adds
+    // the address by hand, which sees every form).
+    const queued = (await tx`
+      SELECT to_address, to_address_hash FROM awcms_email_messages
+      WHERE tenant_id = ${tenantId} AND status IN ('queued', 'retry_wait')
+      ORDER BY created_at ASC
+      LIMIT ${EVENT_QUEUE_SCAN_LIMIT + 1}
+    `) as { to_address: string; to_address_hash: string }[];
+
+    if (queued.length > EVENT_QUEUE_SCAN_LIMIT) {
+      return { ok: false, reason: "address" };
+    }
+
+    const forms = new Set<string>([row.recipient_hash]);
+
+    for (const message of queued) {
+      if (forms.has(message.to_address_hash)) continue;
+
+      const queuedForms = buildEmailRecipientHashes(
+        tenantId,
+        normalizeIdentifierValue("email", message.to_address),
+        ring
+      );
+
+      if (queuedForms.primary !== row.recipient_hash) continue;
+
+      for (const form of queuedForms.all) forms.add(form);
+    }
+
     return {
       ok: true,
-      forms: { primary: row.recipient_hash, all: [row.recipient_hash] }
+      forms: { primary: row.recipient_hash, all: [...forms] }
     };
   }
 
@@ -434,7 +485,14 @@ export async function applySuppressionFromEvent(
   softBounceThreshold: number,
   knownForms?: EmailRecipientHashes
 ): Promise<
-  | { outcome: "applied"; suppression: { id: string; created: boolean } }
+  | {
+      outcome: "applied";
+      suppression: {
+        id: string;
+        created: boolean;
+        cancelledMessages: number;
+      };
+    }
   | { outcome: "below_threshold"; softBounces: number; threshold: number }
   | { outcome: "address_unavailable" }
   | { outcome: "ring_unavailable" }
@@ -499,6 +557,10 @@ export async function applySuppressionFromEvent(
 
   return {
     outcome: "applied",
-    suppression: { id: result.id, created: result.created }
+    suppression: {
+      id: result.id,
+      created: result.created,
+      cancelledMessages: result.cancelledMessages
+    }
   };
 }

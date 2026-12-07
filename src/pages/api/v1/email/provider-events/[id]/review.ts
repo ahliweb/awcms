@@ -182,7 +182,8 @@ export const POST = defineTenantRoute<Prepared>({
             espAccountId: result.event.espAccountId,
             emailMessageId: result.event.emailMessageId,
             suppressionId: result.suppression?.id ?? null,
-            suppressionCreated: result.suppression?.created ?? false
+            suppressionCreated: result.suppression?.created ?? false,
+            cancelledMessages: result.cancelledMessages
           },
           correlationId: context.locals.correlationId
         });

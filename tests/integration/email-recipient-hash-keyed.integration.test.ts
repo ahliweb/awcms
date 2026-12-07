@@ -423,9 +423,12 @@ suite("keyed email recipient hash (Issue #1663, ADR-0179 slice 2b)", () => {
     );
 
     // An `unsubscribed` operator entry stops transactional mail, not security mail.
-    expect((await suppress(tenantA, ALICE, "unsubscribed")).outcome).toBe(
-      "created"
-    );
+    const created = await suppress(tenantA, ALICE, "unsubscribed");
+
+    expect(created.outcome).toBe("created");
+    // #1829: the count the audit attribute carries is the three the guard
+    // marked (the security mail, the other address and the `sending` row are not).
+    expect(created.outcome === "created" && created.cancelledMessages).toBe(3);
 
     expect(await statusOf(legacy)).toBe("suppressed");
     expect(await statusOf(underK1)).toBe("suppressed");

@@ -143,6 +143,22 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     }
 
     if (result.outcome === "already_suppressed") {
+      // The guard still ran for this address (a row can predate queued mail):
+      // what it cancelled is on the record even though no row was created.
+      if (result.cancelledMessages > 0) {
+        await recordAuditEvent(tx, {
+          tenantId,
+          actorTenantUserId: auth.context.tenantUserId,
+          moduleKey: "email",
+          action: "suppression_queue_cancelled",
+          resourceType: "email_suppression",
+          severity: "warning",
+          message: `Queued mail to an already-suppressed recipient was cancelled: count=${result.cancelledMessages}.`,
+          attributes: { cancelledMessages: result.cancelledMessages },
+          correlationId
+        });
+      }
+
       return ok({ alreadySuppressed: true });
     }
 
@@ -155,7 +171,10 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       resourceId: result.entry.id,
       severity: "warning",
       message: `Recipient suppressed: reason=${input.reason}.`,
-      attributes: { reason: input.reason },
+      attributes: {
+        reason: input.reason,
+        cancelledMessages: result.cancelledMessages
+      },
       correlationId
     });
 
