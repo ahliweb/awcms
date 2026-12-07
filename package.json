@@ -268,6 +268,6 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.1.14",
-    "astro": "^7.4.13"
+    "astro": "^7.4.14"
   }
 }
