@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:a70d8acc227d70044022612ee6809ddc368ec0a39a8894aa4c93728ed84443aa -->
+<!-- i18n-source-hash: sha256:1d10676ee7829ac6c2f5e06f83184b07fb9b8d0494beb63f30b86c4f3f463a48 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
-- **Status:** Diusulkan
-- **Tinjauan:** menunggu pemilik. _Keputusan membangun O2 lewat ADR_ diambil pada 2026-12-08; desain dalam ADR ini untuk diterima pemilik. Perubahan ini tanpa kode dan tanpa migrasi. **Bertumpuk di atas PR #1852** (ADR-0186) hanya agar indeks ADR tidak konflik; kedua ADR tidak berkaitan.
+- **Status:** Diterima
+- **Tinjauan:** diterima pemilik pada 2026-12-08 dengan rekomendasi pada tiap pertanyaan terbuka; jawabannya ada di bagian Keputusan pemilik. Perubahan ini tanpa kode dan tanpa migrasi. **Bertumpuk di atas PR #1852** (ADR-0186) hanya agar indeks ADR tidak konflik; kedua ADR tidak berkaitan. Implementasi menyusul setelah rantai scope crm (#1813/#1814) merge.
 - **Tanggal:** 2026-12-08
 - **Pengambil keputusan:** ahliweb (pemilik). Diputuskan 2026-12-08 00:16 WIB, tercatat di Issue #1485: bangun O2 (`CrmFollowUpStopPort`: berhenti otomatis saat lead membalas atau mencabut consent; produsen pertama adalah proyeksi omnichannel-inbox) lewat ADR; **O1 (pengiriman ke lead) tetap ditunda** sampai ada satu ADR per kanal. Implementasi menyusul setelah rantai scope crm (#1813/#1814, ADR-0181 dan ADR-0183) merge.
 - **Terkait:** Issue [#1485](https://github.com/ahliweb/awcms/issues/1485), [ADR-0159](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.id.md) (modulnya; pertanyaan terbuka O1 sampai O3 dan catatan keputusan K19.6 sampai K19.8), [ADR-0183](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.id.md) (task dan stop signal mewarisi scope lead), [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.id.md), [ADR-0160](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.id.md) (proyeksi inbox), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) bagian 6 dan invarian I7 (`contact_link_evidence`: hanya tautan deterministik), [ADR-0134](0134-descriptor-declared-domain-event-consumers.id.md) (consumer yang dideklarasikan descriptor dan ledger efek), [ADR-0013](0013-extension-layers-and-boundary-model.id.md) (lapisan ekstensi dan model batas: modul System tidak mengonsumsi kapabilitas domain).
@@ -69,7 +69,7 @@ Sebuah migrasi (nomor diambil saat implementasi dari rentang yang dicadangkan or
 ### 7. Batas dengan O1 dan dengan consent
 
 - **O1 tetap ditunda.** Tak ada yang mengirim ke lead di sini. Port mencatat stop dan membatalkan pekerjaan staf; tak ada langkah yang ditambahkan ke cadence mana pun. Pemeriksaan ulang consent saat penjadwalan dan saat dispatch milik ADR outbound per kanal.
-- **Pencabutan consent adalah produsen berikutnya, bukan slice ini.** `consent_withdrawn` dan `sender_blocked` memakai ulang port dan baris stop dan datang dalam slice sendiri. Keduanya **tidak** diumpan oleh aturan customer-state inbox, yang hanya menghitung purpose `support` untuk menentukan apakah percakapan dapat dijawab. Apakah penarikan consent `transactional` atau `marketing` juga menghentikan cadence staf adalah pertanyaan lain, yaitu Pertanyaan 2.
+- **Pencabutan consent adalah produsen berikutnya, bukan slice ini.** `consent_withdrawn` dan `sender_blocked` memakai ulang port dan baris stop dan datang dalam slice sendiri. Keduanya **tidak** diumpan oleh aturan customer-state inbox, yang hanya menghitung purpose `support` untuk menentukan apakah percakapan dapat dijawab. Apakah penarikan consent `transactional` atau `marketing` juga menghentikan cadence staf adalah pertanyaan lain, yaitu Keputusan pemilik 2.
 
 ### 8. Slice, tes, dan audit keamanan
 
@@ -114,9 +114,11 @@ Tes terikat role login sebagai role worker sungguhan, bukan superuser.
 - **Volume event.** Satu event per pesan inbound menambah baris outbox bahkan di tempat tak ada lead; aturan retensi log event berlaku dan pemancaran dilewati bila tak ada consumer `crm_follow_up` yang aktif untuk deployment.
 - **Urutan ketergantungan.** Menunggu rantai scope crm; mengirim lebih dulu berarti menstempel stop tanpa kolom pipeline yang ditambahkan ADR-0183.
 
-## Pertanyaan untuk pemilik
+## Keputusan pemilik (2026-12-08)
 
-1. **Event atau panggilan langsung.** Rekomendasi: event (ADR ini). Alternatif: panggilan langsung dari produsen yang sendiri adalah modul domain, untuk produsen yang ditambah kelak; inbox tak dapat memakainya (ADR-0013).
-2. **Purpose consent mana yang menghentikan cadence staf.** Rekomendasi: `opt_out` untuk **purpose apa pun** menghentikannya (stop hanya membatalkan task staf dan murah dimulai ulang manual), diputuskan dan diuji di S3, karena aturan inbox yang hanya `support` menjawab pertanyaan lain. Alternatif: hanya `support`, sesuai inbox.
-3. **Inbound mana yang dihitung.** Rekomendasi: hanya inbound pada **akun kanal yang disebut tautan lead** (referensi kontak berlingkup akun, jadi hari ini sama saja dan tetap aman bila referensi suatu saat dibagi). Alternatif: akun mana pun milik tenant, yang akan menghentikan atas balasan yang tak pernah dikirim lead ke brand itu.
-4. **Severity audit.** Rekomendasi: `warning`, setara stop staf (jarang: satu baris per lead dan kind). Alternatif: `info`, bila stop otomatis ternyata sering.
+Pemilik menerima ADR ini pada 2026-12-08 dengan rekomendasi pada masing-masing dari empat pertanyaan (tercatat di Issue #1485):
+
+1. **Keputusan pemilik 1.** Event, bukan panggilan langsung; panggilan langsung tetap terbuka hanya untuk produsen kelak yang sendiri adalah modul domain (bagian 1).
+2. **Keputusan pemilik 2.** `opt_out` untuk purpose apa pun menghentikan cadence staf, diputuskan dan diuji di S3 (bagian 7).
+3. **Keputusan pemilik 3.** Hanya inbound pada akun kanal yang disebut tautan lead yang dihitung (bagian 3).
+4. **Keputusan pemilik 4.** Severity audit `warning`, setara stop staf (bagian 6).

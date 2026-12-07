@@ -2,8 +2,8 @@
 
 # ADR-0187 — CRM follow-up stops automatically when a linked contact replies, through a port `crm_follow_up` provides, fed by an event the inbox projection emits
 
-- **Status:** Proposed
-- **Review:** waiting for the owner. The _decision to build O2 through an ADR_ was taken on 2026-12-08; the design in this ADR is for the owner to accept. This change has no code and no migration. **Stacked on PR #1852** (ADR-0186) only so the ADR index does not conflict; the two ADRs are unrelated.
+- **Status:** Accepted
+- **Review:** accepted by the owner on 2026-12-08 with the recommendation on each open question; the answers are in the Owner decisions section. This change has no code and no migration. **Stacked on PR #1852** (ADR-0186) only so the ADR index does not conflict; the two ADRs are unrelated. Implementation follows once the crm scope chain (#1813/#1814) has merged.
 - **Date:** 2026-12-08
 - **Decision maker:** ahliweb (owner). Decided 2026-12-08 00:16 WIB, recorded on Issue #1485: build O2 (`CrmFollowUpStopPort`: stop automatically when a lead replies or withdraws consent; first producer is the omnichannel-inbox projection) through an ADR; **O1 (sending to the lead) stays deferred** until there is one ADR per channel. Implementation follows once the crm scope chain (#1813/#1814, ADR-0181 and ADR-0183) has merged.
 - **Related:** Issue [#1485](https://github.com/ahliweb/awcms/issues/1485), [ADR-0159](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md) (the module; its open questions O1 to O3 and decision note K19.6 to K19.8), [ADR-0183](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md) (tasks and stop signals inherit the lead's scope), [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md), [ADR-0160](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.md) (the inbox projection), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) section 6 and invariant I7 (`contact_link_evidence`: deterministic links only), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md) (descriptor-declared consumers and the effect ledger), [ADR-0013](0013-extension-layers-and-boundary-model.md) (extension layers and boundary model: a System module consumes no domain capability).
@@ -67,7 +67,7 @@ A migration (numbers taken at implementation from the range the orchestrator res
 ### 7. The boundary with O1 and with consent
 
 - **O1 stays deferred.** Nothing here sends to a lead. The port records stops and cancels staff work; no step is added to any cadence. The consent re-check at scheduling and at dispatch belongs to the per-channel outbound ADR.
-- **Consent revocation is the next producer, not this slice.** `consent_withdrawn` and `sender_blocked` reuse the port and the stop row and arrive in their own slice. They are **not** fed by the inbox's customer-state rule, which counts only the `support` purpose for whether a conversation can be answered. Whether a withdrawal of `transactional` or `marketing` consent also stops a staff cadence is a different question, and it is Question 2.
+- **Consent revocation is the next producer, not this slice.** `consent_withdrawn` and `sender_blocked` reuse the port and the stop row and arrive in their own slice. They are **not** fed by the inbox's customer-state rule, which counts only the `support` purpose for whether a conversation can be answered. Whether a withdrawal of `transactional` or `marketing` consent also stops a staff cadence is a different question, and it is Owner decision 2.
 
 ### 8. Slices, tests and security audit
 
@@ -112,9 +112,11 @@ Role-bound tests log in as the real worker role, not a superuser.
 - **Event volume.** One event per inbound message adds outbox rows even where no lead exists; the retention rules of the event log apply and the emission is skipped when no `crm_follow_up` consumer is active for the deployment.
 - **Dependency order.** Waits for the crm scope chain; shipping before it would stamp stops without the pipeline column ADR-0183 adds.
 
-## Questions for the owner
+## Owner decisions (2026-12-08)
 
-1. **Event-carried or direct call.** Recommendation: the event (this ADR). Alternative: a direct call from a producer that is itself a domain module, for producers added later; the inbox cannot use it (ADR-0013).
-2. **Which consent purposes stop a staff cadence.** Recommendation: any `opt_out` of **any** purpose stops it (a stop only cancels staff tasks and is cheap to restart by hand), decided and tested in S3, because the inbox's support-only rule answers a different question. Alternative: `support` only, matching the inbox.
-3. **Which inbound counts.** Recommendation: only inbound on the **channel account the lead's link names** (the contact reference is account-scoped, so this is the same thing today and stays safe if a reference is ever shared). Alternative: any account of the tenant, which would stop on a reply the lead never sent to that brand.
-4. **Audit severity.** Recommendation: `warning`, parity with the staff stop (rare: one row per lead and kind). Alternative: `info`, if automatic stops prove frequent.
+The owner accepted this ADR on 2026-12-08 with the recommendation on each of the four questions (recorded on Issue #1485):
+
+1. **Owner decision 1.** The event, not a direct call; a direct call stays open only for a later producer that is itself a domain module (section 1).
+2. **Owner decision 2.** An `opt_out` of any purpose stops a staff cadence, decided and tested in S3 (section 7).
+3. **Owner decision 3.** Only inbound on the channel account named by the lead's link counts (section 3).
+4. **Owner decision 4.** Audit severity `warning`, parity with the staff stop (section 6).
