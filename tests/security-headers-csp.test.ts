@@ -23,7 +23,13 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { buildSecurityHeaders } from "../src/lib/security/security-headers";
+import { readFileSync } from "node:fs";
+
+import {
+  XML_DOCUMENT_CSP,
+  buildSecurityHeaders,
+  documentKindForContentType
+} from "../src/lib/security/security-headers";
 import { THEME_INIT_SCRIPT_HASH } from "../src/lib/security/theme-init-script";
 import {
   VIDEO_EMBED_ORIGIN,
@@ -608,5 +614,88 @@ describe("video embeds — the second and last opt-in origin (ADR-0110)", () => 
     expect(cspFor(true, false, "", "", true)).toContain(
       "frame-ancestors 'none'"
     );
+  });
+});
+
+describe("buildSecurityHeaders — XML document policy (Issue #1798)", () => {
+  const cspOf = (documentKind?: "html" | "xml"): string => {
+    const header = buildSecurityHeaders({
+      isProduction: true,
+      mediaPublicBaseUrl: "",
+      mediaUploadAccountId: "",
+      documentKind
+    }).find(([name]) => name === "Content-Security-Policy");
+
+    if (!header) {
+      throw new Error("Content-Security-Policy header was not emitted.");
+    }
+
+    return header[1];
+  };
+
+  test("an XML document gets exactly the XML policy", () => {
+    expect(XML_DOCUMENT_CSP).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    );
+    expect(cspOf("xml")).toBe(XML_DOCUMENT_CSP);
+  });
+
+  test("HTML is unchanged: omitted and explicit html are the same policy, with no unsafe-inline", () => {
+    expect(cspOf("html")).toBe(cspOf());
+    expect(cspOf()).toContain("default-src 'self'");
+    expect(cspOf()).toContain(`'${THEME_INIT_SCRIPT_HASH}'`);
+    expect(cspOf()).not.toContain("unsafe-inline");
+    expect(cspOf("html")).not.toContain("unsafe-inline");
+  });
+
+  test("the other security headers survive on an XML response", () => {
+    const headers = buildSecurityHeaders({
+      isProduction: true,
+      documentKind: "xml"
+    });
+    const names = headers.map(([name]) => name);
+
+    expect(headers).toContainEqual(["X-Content-Type-Options", "nosniff"]);
+    expect(headers).toContainEqual(["X-Frame-Options", "DENY"]);
+    expect(names).toContain("Strict-Transport-Security");
+    expect(names).toContain("Cross-Origin-Opener-Policy");
+    expect(names).toContain("Cross-Origin-Resource-Policy");
+    expect(names).toContain("Referrer-Policy");
+    expect(names).toContain("Permissions-Policy");
+  });
+
+  test("Content-Type selects the kind: XML types yes; SVG, HTML, JSON no", () => {
+    for (const type of [
+      "application/xml",
+      "application/xml; charset=utf-8",
+      "text/xml",
+      "TEXT/XML; charset=UTF-8",
+      "application/rss+xml; charset=utf-8",
+      "application/atom+xml",
+      "application/sitemap+xml"
+    ]) {
+      expect(documentKindForContentType(type)).toBe("xml");
+    }
+
+    for (const type of [
+      "image/svg+xml",
+      "image/svg+xml; charset=utf-8",
+      "text/html; charset=utf-8",
+      "application/json",
+      "application/xmlfoo",
+      "text/plain",
+      "",
+      null,
+      undefined
+    ]) {
+      expect(documentKindForContentType(type)).toBe("html");
+    }
+  });
+
+  test("the middleware chooses the kind from the response Content-Type", () => {
+    const source = readFileSync("src/middleware.ts", "utf8");
+
+    expect(source).toContain("documentKindForContentType(");
+    expect(source).toContain('response.headers.get("content-type")');
   });
 });
