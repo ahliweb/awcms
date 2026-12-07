@@ -14,7 +14,11 @@ import {
   NEWS_MEDIA_R2_REQUIRED_WHEN_ENABLED,
   resolveNewsMediaR2Config
 } from "../src/modules/media-library/domain/media-r2-config";
-import { resolveNewsMediaR2PublicConfig } from "../src/modules/media-library/domain/media-r2-public-config";
+import {
+  effectivePendingTtlMinutes,
+  NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES,
+  resolveNewsMediaR2PublicConfig
+} from "../src/modules/media-library/domain/media-r2-public-config";
 import { findNewsMediaR2SeparationViolations } from "../src/modules/media-library/domain/media-r2-separation";
 
 describe("resolveNewsMediaR2Config", () => {
@@ -470,5 +474,24 @@ describe("findNewsMediaR2PublicBaseUrlProductionUnsafeReason (Issue #635)", () =
     expect(
       findNewsMediaR2PublicBaseUrlProductionUnsafeReason("not-a-url")
     ).toBe("unparseable_url");
+  });
+});
+
+describe("effectivePendingTtlMinutes (Issue #1841, sql/920)", () => {
+  test("never goes below the database floor of the worker's status guard", () => {
+    expect(effectivePendingTtlMinutes(1)).toBe(
+      NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES
+    );
+    expect(effectivePendingTtlMinutes(60)).toBe(
+      NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES
+    );
+    expect(effectivePendingTtlMinutes(240)).toBe(240);
+  });
+
+  test("the floor covers the longest presigned upload plus clock skew", () => {
+    // sql/920 refuses to let the worker fail a row younger than one hour.
+    expect(NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES * 60).toBeGreaterThan(
+      NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS
+    );
   });
 });

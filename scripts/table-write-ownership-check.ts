@@ -101,6 +101,13 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
    * open a table to a group.
    */
   excusedOwner: string;
+  /**
+   * Optional: narrows the forgiveness to ONE file. Without it the exception
+   * forgives every writer of `excusedOwner` on that table, and for the tooling
+   * owner that is every script (the #1840 audit: "per table, not per file").
+   * With it, a second script that writes the same table is a finding again.
+   */
+  excusedFile?: string;
   reason: string;
 }[] = [
   ...[
@@ -184,6 +191,7 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
   ].map((table) => ({
     table,
     excusedOwner: TOOLING,
+    excusedFile: "scripts/security-readiness.ts",
     reason:
       "`scripts/security-readiness.ts` `probeMediaRegistryRetentionFloors` " +
       "(Issue #1819) seeds a throwaway tenant, media registry rows aged on the " +
@@ -433,14 +441,34 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
   }
 ];
 
-function accountableOwners(table: string, owners: readonly string[]): string[] {
-  const excused = new Set(
-    DOCUMENTED_EXCEPTIONS.filter((entry) => entry.table === table).map(
-      (entry) => entry.excusedOwner
-    )
+/**
+ * The owners that remain accountable for `table` once the reviewed exceptions
+ * are subtracted. An exception with `excusedFile` forgives only the writers in
+ * that file; one without it forgives the whole owner on that table.
+ */
+function accountableOwners(
+  table: string,
+  writers: readonly TableWriter[]
+): string[] {
+  const entries = DOCUMENTED_EXCEPTIONS.filter(
+    (entry) => entry.table === table
   );
 
-  return owners.filter((owner) => !excused.has(owner));
+  return [
+    ...new Set(
+      writers
+        .filter(
+          (writer) =>
+            !entries.some(
+              (entry) =>
+                entry.excusedOwner === writer.owner &&
+                (entry.excusedFile === undefined ||
+                  entry.excusedFile === writer.file)
+            )
+        )
+        .map((writer) => writer.owner)
+    )
+  ];
 }
 
 /**
@@ -522,7 +550,7 @@ export function findSharedTableWrites(
   )) {
     const owners = [...new Set(writers.map((writer) => writer.owner))].sort();
 
-    if (accountableOwners(table, owners).length > 1) {
+    if (accountableOwners(table, writers).length > 1) {
       shared.push({ table, owners, writers });
     }
   }

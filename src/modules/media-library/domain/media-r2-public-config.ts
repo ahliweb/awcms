@@ -62,6 +62,23 @@ export const NEWS_MEDIA_R2_KNOWN_MIME_TYPES = [
 export const NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS = 3600;
 
 /**
+ * Floor for the age at which the reconciliation fails a never-finalized upload
+ * session (Issue #1841). The database refuses (`sql/920`, the `awcms_worker`
+ * status guard) to let that role fail a row younger than one hour, which is the
+ * longest a presigned upload can be in flight
+ * (`NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS`); the extra five minutes
+ * absorb the clock skew between the job (which computes its cutoff) and the
+ * database (whose `now()` the guard reads). A smaller operator value is raised
+ * to this one by `effectivePendingTtlMinutes`.
+ */
+export const NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES = 65;
+
+/** The pending TTL the reconciliation really uses: never below the database floor. */
+export function effectivePendingTtlMinutes(configured: number): number {
+  return Math.max(configured, NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES);
+}
+
+/**
  * Floor for `NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS` (Issue #690,
  * `r2-backup-lifecycle.md` §3: "Masa tenggang minimum 30 hari sebelum hapus
  * fisik, dapat dikonfigurasi operator"). Unlike

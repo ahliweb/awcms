@@ -171,6 +171,7 @@ media-library/
 | `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                |
 | `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                     |
 | `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window) |
+| `920`     | The worker's status guard also binds the AGE of the upload session: only a row more than one hour old may be failed (Issue #1841)                                                                                |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -278,12 +279,25 @@ at `purgeMediaRegistryForAllTenants`, a step of `news-media:reconcile`.
   policy on `deleted_at`), or if it is a `failed`, not-soft-deleted upload. Its
   UPDATE is narrowed to `status` and `updated_at`, so it cannot move
   `deleted_at`, and a guard trigger lets `status` go only from
-  `pending_upload`/`uploaded` to `failed`, so a live object cannot be turned into
-  the second case. The tombstone table has its own floor: the worker may delete a
+  `pending_upload`/`uploaded` to `failed` on a row created MORE THAN ONE HOUR ago
+  (`sql/920`, Issue #1841: the longest a presigned upload can be in flight), so a
+  live object or a running upload session cannot be turned into the second case.
+  The job's `NEWS_MEDIA_R2_PENDING_TTL_MINUTES` is therefore read as at least 65
+  minutes (`effectivePendingTtlMinutes`: the hour plus five minutes of clock skew). The tombstone table has its own floor: the worker may delete a
   tombstone only 30 days after `purged_at`, may insert only the key and the
   tenant (it cannot date one), and cannot update. The jsonb check is the job's alone: a per-row scan of every
   post body would make a floored DELETE unusable. The administrator's `media.purge`
   and `awcms_app` are not bound by the floor.
+- **No legal hold at the database floor (Issue #1841, LOW-9, noted only).** The
+  floor knows ages and references, not holds: a hold is honoured by the job
+  (`LegalHoldGuardPort`), not by the DELETE policy of `awcms_worker`. This is
+  consistent with the sibling floors (`sql/610`); a compromised worker is bounded
+  by the floor, not by a hold.
+- **"Referenced" is checked from two sides** (Issue #1841): the name heuristic of
+  `tests/media-registry-reference-catalogue.test.ts` (widened to `image`, `logo`,
+  `hero`, `attachment`, ...) and `tests/media-reference-callers-gate.test.ts`,
+  which finds every file calling `isMediaReferenceSafe`/`resolveMediaReferences`
+  and demands it names where it keeps the id, in a place the purge functions read.
 - **Open decisions.** The window is fixed at 180 days (a constant, not a setting:
   shortening it needs a migration, lengthening it is a different decision). A row
   whose object is still used by content for good is kept for good. The

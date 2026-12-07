@@ -3603,8 +3603,10 @@ export const MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 /**
  * sql/870: the BEFORE UPDATE guard that bounds the `status` values
  * `awcms_worker` may write to `awcms_news_media_objects` (`pending_upload` or
- * `uploaded` -> `failed`, on a row that is not soft-deleted). It is what keeps
- * the `failed` branch of the DELETE floor from reaching a live object.
+ * `uploaded` -> `failed`, on a row that is not soft-deleted AND was created more
+ * than one hour ago; the age arrived with sql/920, Issue #1841). It is what keeps
+ * the `failed` branch of the DELETE floor from reaching a live object or a
+ * running upload session.
  */
 export const MEDIA_REGISTRY_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
   {
@@ -3612,7 +3614,7 @@ export const MEDIA_REGISTRY_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_news_media_objects_worker_guard",
     fn: "awcms_news_media_objects_worker_guard",
     events: "update",
-    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( NEW.status = 'failed' AND OLD.status IN ('pending_upload', 'uploaded') AND OLD.deleted_at IS NULL ) THEN RAISE EXCEPTION 'the media reconciliation may only fail an upload session that never completed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( NEW.status = 'failed' AND OLD.status IN ('pending_upload', 'uploaded') AND OLD.deleted_at IS NULL AND OLD.created_at < now() - interval '1 hour' ) THEN RAISE EXCEPTION 'the media reconciliation may only fail an upload session that never completed and is more than one hour old' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -5514,9 +5516,11 @@ export async function probeVisitorSessionRetentionFloors(
  *     cleanup of the reconciliation);
  *   - to delete the 179-day row, the referenced 181-day row, the live verified
  *     row and a soft-deleted `failed` 179-day row (must remove nothing);
- *   - to move `deleted_at` (must be refused: no column grant, the move that would
- *     defeat the floor) and to fail a verified object (must be refused by the
- *     guard), while failing a pending one must succeed;
+ *   - to move `deleted_at` or `created_at` (must be refused: no column grant,
+ *     the moves that would defeat the floor and the age bound) and to fail a
+ *     verified object (must be refused by the guard), while failing a pending
+ *     one older than an hour must succeed and one younger must be refused
+ *     (sql/920, Issue #1841);
  *   - to ask the document function: it must name exactly the 181-day row the
  *     settings document mentions.
  *
@@ -5549,6 +5553,8 @@ export async function probeMediaRegistryRetentionFloors(
       const media = async (input: {
         status: string;
         deletedDaysAgo: number | null;
+        /** Upload age in minutes on the DATABASE clock; omitted = just now. */
+        createdMinutesAgo?: number;
       }): Promise<string> => {
         const id = crypto.randomUUID();
 
@@ -5557,14 +5563,15 @@ export async function probeMediaRegistryRetentionFloors(
         await tx`
           INSERT INTO awcms_news_media_objects
             (id, tenant_id, bucket_name, object_key, public_url, mime_type,
-             status, created_by_tenant_user_id, deleted_at)
+             status, created_by_tenant_user_id, deleted_at, created_at)
           VALUES (${id}, ${tenant}, 'probe',
                   ${`news-media/${tenant}/2026/11/${id}.jpg`},
                   ${`https://media.example/${id}.jpg`}, 'image/jpeg',
                   ${input.status}, ${actor},
                   CASE WHEN ${input.deletedDaysAgo}::int IS NULL THEN NULL
                        ELSE now() - make_interval(days => ${input.deletedDaysAgo}::int)
-                  END)
+                  END,
+                  now() - make_interval(mins => ${input.createdMinutesAgo ?? 0}::int))
         `;
 
         return id;
@@ -5590,9 +5597,27 @@ export async function probeMediaRegistryRetentionFloors(
         status: "failed",
         deletedDaysAgo: 179
       });
+      // Older than the guard's one hour (120 minutes), and younger (10 minutes,
+      // 59 minutes: a session whose presigned URL may still be valid).
       const pending = await media({
         status: "pending_upload",
-        deletedDaysAgo: null
+        deletedDaysAgo: null,
+        createdMinutesAgo: 120
+      });
+      const uploadedOld = await media({
+        status: "uploaded",
+        deletedDaysAgo: null,
+        createdMinutesAgo: 61
+      });
+      const pendingFresh = await media({
+        status: "pending_upload",
+        deletedDaysAgo: null,
+        createdMinutesAgo: 10
+      });
+      const uploadedFresh = await media({
+        status: "uploaded",
+        deletedDaysAgo: null,
+        createdMinutesAgo: 59
       });
       const verifiedLive = await media({
         status: "verified",
@@ -5670,10 +5695,34 @@ export async function probeMediaRegistryRetentionFloors(
         false
       );
       await attempt(
-        "failing a pending upload",
+        "failing a pending upload of two hours",
         "UPDATE awcms_news_media_objects SET status = 'failed', updated_at = now() WHERE id = $1 RETURNING id",
         pending,
         true
+      );
+      await attempt(
+        "failing an uploaded row of 61 minutes",
+        "UPDATE awcms_news_media_objects SET status = 'failed', updated_at = now() WHERE id = $1 RETURNING id",
+        uploadedOld,
+        true
+      );
+      await attempt(
+        "failing a pending upload of 10 minutes (a session still running)",
+        "UPDATE awcms_news_media_objects SET status = 'failed', updated_at = now() WHERE id = $1 RETURNING id",
+        pendingFresh,
+        false
+      );
+      await attempt(
+        "failing an uploaded row of 59 minutes",
+        "UPDATE awcms_news_media_objects SET status = 'failed', updated_at = now() WHERE id = $1 RETURNING id",
+        uploadedFresh,
+        false
+      );
+      await attempt(
+        "back-dating created_at to age a running session",
+        "UPDATE awcms_news_media_objects SET created_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        pendingFresh,
+        false
       );
       await attempt("deleting a 179-day row", remove, young, false);
       await attempt(
@@ -7915,6 +7964,9 @@ export async function checkWorkerSetupRoleGrants(
       const purgeProbe = await probeWorkerPurgeDeleteFloors(sql);
 
       if (purgeProbe.finding) findings.push(purgeProbe.finding);
+      if (!purgeProbe.ran) {
+        skippedProbes.push("worker purge DELETE floors (sql/365)");
+      }
 
       // sql/357 (Issue #1145): the worker may DELETE publication evidence only
       // through three RESTRICTIVE floors, each pinned to its EXACT canonical
@@ -7960,6 +8012,9 @@ export async function checkWorkerSetupRoleGrants(
       const followUpProbe = await probeCrmFollowUpRetentionFloors(sql);
 
       if (followUpProbe.finding) findings.push(followUpProbe.finding);
+      if (!followUpProbe.ran) {
+        skippedProbes.push("CRM follow-up retention floors");
+      }
 
       // sql/610 (Issue #1686): the worker's DELETE floor and UPDATE value guard
       // on visitor sessions, pinned exactly and then PROBED on back-dated rows.
@@ -7979,6 +8034,9 @@ export async function checkWorkerSetupRoleGrants(
 
       if (visitorSessionProbe.finding)
         findings.push(visitorSessionProbe.finding);
+      if (!visitorSessionProbe.ran) {
+        skippedProbes.push("visitor session retention floors (sql/610)");
+      }
 
       // sql/870 (Issue #1819): the worker's DELETE floor, status guard and the
       // two reference functions on the media registry, pinned exactly and then
@@ -8010,6 +8068,11 @@ export async function checkWorkerSetupRoleGrants(
       const mediaRegistryProbe = await probeMediaRegistryRetentionFloors(sql);
 
       if (mediaRegistryProbe.finding) findings.push(mediaRegistryProbe.finding);
+      if (!mediaRegistryProbe.ran) {
+        skippedProbes.push(
+          "media registry retention floors (sql/870, sql/920)"
+        );
+      }
 
       // sql/860 (Issue #1833): the worker's DELETE on the four temporary
       // credential tables (sessions, MFA challenges, handoff codes, OIDC
@@ -8083,6 +8146,9 @@ export async function checkWorkerSetupRoleGrants(
       const floorProbe = await probeEmailProviderEventRetentionFloor(sql);
 
       if (floorProbe.finding) findings.push(floorProbe.finding);
+      if (!floorProbe.ran) {
+        skippedProbes.push("Mailketing quarantine retention floor (sql/379)");
+      }
     }
 
     // sql/358 (Issue #1145, ADR-0157 section 6): the social dispatcher's own
@@ -8565,7 +8631,7 @@ export async function checkWorkerSetupRoleGrants(
       name,
       severity,
       status: "pass",
-      evidence: `Provisioned split role(s) ${present.join(", ")} hold exactly their least-privilege matrix and nothing more (non-super, non-BYPASSRLS, zero grant on every out-of-matrix awcms_% table)${absent.length > 0 ? `; ${absent.join(", ")} not provisioned (DATABASE_URL fallback, fine)` : ""}${skippedProbes.length > 0 ? `; WARNING: behavioural probe(s) NOT run, only the exact pins stood: ${skippedProbes.join(", ")} (this connection cannot SET ROLE ${SOCIAL_DISPATCH_ROLE}, or is not a superuser where the probe seeds bots already authorised to publish)` : ""}.`
+      evidence: `Provisioned split role(s) ${present.join(", ")} hold exactly their least-privilege matrix and nothing more (non-super, non-BYPASSRLS, zero grant on every out-of-matrix awcms_% table)${absent.length > 0 ? `; ${absent.join(", ")} not provisioned (DATABASE_URL fallback, fine)` : ""}${skippedProbes.length > 0 ? `; WARNING: behavioural probe(s) NOT run, only the exact pins stood: ${skippedProbes.join(", ")} (each was skipped because this connection is not a superuser, or cannot SET ROLE the role it probes: a probe seeds rows and assumes the role, which only a superuser may do)` : ""}.`
     };
   } catch (error) {
     return {

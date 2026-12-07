@@ -15,6 +15,15 @@ import { describe, expect, test } from "bun:test";
 const SQL_DIR = join(import.meta.dir, "..", "sql");
 const FILE = "870_awcms_media_registry_retention.sql";
 
+/**
+ * Words that make a uuid column LOOK like a reference to a media object. Wider
+ * than `media` since Issue #1841 (a `hero_image_id` or `attachment_id` walked
+ * past the first version). It stays a name heuristic, which is why
+ * `tests/media-reference-callers-gate.test.ts` is the second, caller-based gate.
+ */
+const REFERENCE_WORDS =
+  "media|image|logo|favicon|thumbnail|cover|hero|banner|attachment|poster|photo|avatar|picture";
+
 /** Columns that match the name shape but are not a reference to a registry row, with the reason. */
 const NOT_A_REFERENCE: Readonly<Record<string, string>> = {};
 
@@ -44,10 +53,10 @@ function mediaReferenceColumns(): Map<string, string> {
       if (create) table = create[1]!;
       else if (alter) table = alter[1]!;
 
-      const column =
-        /^\s*(?:ADD COLUMN (?:IF NOT EXISTS )?)?(\w*media\w*_id)\s+uuid\b/i.exec(
-          line
-        );
+      const column = new RegExp(
+        `^\\s*(?:ADD COLUMN (?:IF NOT EXISTS )?)?(\\w*(?:${REFERENCE_WORDS})\\w*_id)\\s+uuid\\b`,
+        "i"
+      ).exec(line);
 
       if (column && table) found.set(`${table}.${column[1]}`, file);
     }
