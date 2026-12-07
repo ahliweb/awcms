@@ -77,6 +77,34 @@ export const profileIdentityModule = defineModule({
     }
   ],
   /**
+   * Issue #1688, epic #1397: the retention answer for the two profile tables
+   * this module writes. Owner decision of 6 December 2026 (comment on #1397,
+   * class "Identitas & akun"): kept while the account is active, anonymised 90
+   * days after a soft delete (ADR-0094). A reasoned refusal is the mechanism
+   * `data-lifecycle.md` names for a table whose lifecycle is a person's, not an
+   * age. Each reason says what is and is NOT automated, so nothing reads as a
+   * promise the code does not keep.
+   *
+   * `awcms_profile_entity_links` has no entry here on purpose: no code in the
+   * repo writes it, and a module can only refuse for a table its own code
+   * writes. Its answer is in the central list of
+   * `scripts/data-lifecycle-table-coverage-check.ts`.
+   */
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_profiles",
+        reason:
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per person or organisation a tenant records, created only through person-profile.ts (an account needs one, awcms_identities.profile_id) and party-directory.ts (a module registering a customer, supplier or other party), never as a side effect of a page view: the ceiling follows accounts and registered parties. Basis: operational, the profile is the record the rest of the tenant's data refers to. Policy: kept while the account is active; a soft delete (deleted_at, restorable) starts the clock and display_name and legal_name are to be anonymised 90 days later (ADR-0094). Today the only anonymisation is a data subject erasure; no job sweeps soft-deleted profiles, so the 90-day step is NOT automated yet and needs its own sub-issue. risk_level and verification_status stay, they are CHECK-constrained enums that identify nobody once the name is gone."
+      },
+      {
+        table: "awcms_profile_identifiers",
+        reason:
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per identifier of a profile (email, phone, national or tax id, a partner code), written only by identifier-directory.ts (the profile API and the modules registering a party), and at most one live row per value by the unique indexes, so the ceiling is profiles times the identifiers a person has, not traffic. Basis: operational, the identifier is how a person is found and contacted. Policy: kept while the profile is; a soft delete (deleted_at) starts the clock and the row is to be anonymised 90 days later (ADR-0094). The sweep, when built, MUST overwrite every column that can hold the value, which after ADR-0182 release N are five: normalized_value, value_hash, masked_value, value_encrypted and value_hash_keyed, exactly the list the subject-data descriptor already anonymises; clearing only the plaintext would leave the ciphertext beside it. Today only a data subject erasure does that, and the age-triggered sweep is NOT built yet (own sub-issue). The release that drops the plaintext for national_id and tax_id (ADR-0182 contract release) does not change this policy."
+      }
+    ]
+  },
+  /**
    * ADR-0094 wave 2 (Issue #557) — the person's own record, and the one place a
    * subject request reaches by a THIRD id.
    *

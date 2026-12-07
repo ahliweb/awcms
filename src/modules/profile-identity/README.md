@@ -69,6 +69,12 @@ through here (a reasoned exception in the gate: a one-shot wizard that creates
 tenant → office → profile → identity → role in ONE transaction, before any
 module can be called through its normal surface).
 
+## Retention (Issue #1688, epic #1397)
+
+Owner decision of 6 December 2026 (comment on #1397), class "Identitas & akun": the three profile tables are kept while the account is active and anonymised 90 days after a soft delete (ADR-0094). None is purged by age. `awcms_profiles` and `awcms_profile_identifiers` carry a reasoned refusal in `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` has none there because no code writes it, so its answer is in the central list of `scripts/data-lifecycle-table-coverage-check.ts`. All three left the legacy retention ledger.
+
+**What is not automated yet:** the 90-day step. Today the only anonymisation path is a data subject erasure (ADR-0094); no job sweeps soft-deleted profiles, and it needs its own sub-issue. When it is built it must overwrite every column of `awcms_profile_identifiers` that can hold the value, which after ADR-0182 release N are five (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`), the list the subject-data descriptor already anonymises.
+
 ## Not yet available
 
 Merge workflow (`awcms_profile_merge_requests` — the table has not been created), communication channels & effective-dated addresses, restore/purge endpoint (the `restore` permission is already seeded but has no consumer yet), duplicate-candidate detection.
