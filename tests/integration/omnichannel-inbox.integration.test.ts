@@ -393,12 +393,14 @@ async function conversationRow(sourceRef: string) {
 
 const G = (
   activityCode: string,
-  action: "read" | "update" | "assign" | "configure"
+  action: "read" | "update" | "assign" | "configure" | "create"
 ) => ({ moduleKey: "omnichannel_inbox", activityCode, action }) as const;
 const SCREEN = {
   read: G("conversations", "read"),
   update: G("conversations", "update"),
   assign: G("conversations", "assign"),
+  notesRead: G("notes", "read"),
+  notesCreate: G("notes", "create"),
   slaRead: G("sla_policies", "read"),
   slaConfigure: G("sla_policies", "configure"),
   tagsConfigure: G("tags", "configure"),
@@ -1515,6 +1517,8 @@ suite("omnichannel inbox (#1164, ADR-0160)", () => {
           readGuard: SCREEN.read,
           updateGuard: SCREEN.update,
           assignGuard: SCREEN.assign,
+          readNotesGuard: SCREEN.notesRead,
+          createNoteGuard: SCREEN.notesCreate,
           can
         })
       );

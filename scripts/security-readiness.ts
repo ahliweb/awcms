@@ -914,6 +914,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_inbox_activity: ["SELECT", "INSERT"],
   awcms_inbox_tags: ["SELECT", "INSERT", "UPDATE"],
   awcms_inbox_sla_policies: ["SELECT", "INSERT", "UPDATE"],
+  // sql/600 (Issue #1668): the internal-note ledger (a closed code, the author,
+  // a time). Append-only for the runtime: no UPDATE, no DELETE.
+  awcms_inbox_notes: ["SELECT", "INSERT"],
   // sql/474 (K19.12): the daily-summary idempotency key. The runtime reads,
   // inserts and prunes it; a recorded day is never edited.
   awcms_inbox_sla_summaries: ["SELECT", "INSERT", "DELETE"],
@@ -2558,6 +2561,8 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_inbox_conversation_tags: {
     SELECT: ["tenant_id", "conversation_id", "created_at"]
   },
+  // sql/600: the delegated descriptor's dry-run snapshot (tenant, cursor).
+  awcms_inbox_notes: { SELECT: ["id", "tenant_id", "created_at"] },
   // sql/474: the delegated descriptor's dry-run snapshot (tenant, cursor).
   awcms_inbox_sla_summaries: {
     SELECT: ["id", "tenant_id", "created_at"]

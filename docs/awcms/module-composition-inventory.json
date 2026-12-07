@@ -455,7 +455,7 @@
           "optional": true
         }
       ],
-      "permissionCount": 8,
+      "permissionCount": 10,
       "navigationCount": 2,
       "jobCount": 1,
       "hasHealthCheck": false,

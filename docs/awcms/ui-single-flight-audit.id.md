@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:e568cc64ea4a89e4562b5ff6058ad375356d0f0b24affdd066b491c83e9bc07b -->
+<!-- i18n-source-hash: sha256:b56d555e9c716b5a6d889dc734359783ac681d96c0e3e36b6fd16602c030817c -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-295 titik masuk di 95 berkas; 280 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-280 itu dijaga `lockElement`/`mutateAndReload` pada 261, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 291 dari 295 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+296 titik masuk di 95 berkas; 281 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-281 itu dijaga `lockElement`/`mutateAndReload` pada 262, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 292 dari 296 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -252,6 +252,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/omes/servers.astro`               | `.server-decommission-btn`                     | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/omnichannel-inbox/[id].astro`     | `omnichannel-status-form`                      | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/omnichannel-inbox/[id].astro`     | `omnichannel-tags-form`                        | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
+| `src/pages/admin/omnichannel-inbox/[id].astro`     | `omnichannel-note-form`                        | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/omnichannel-inbox/[id].astro`     | `.js-inbox-respond`                            | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/omnichannel-inbox/[id].astro`     | `.js-inbox-assign-me`                          | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/omnichannel-inbox/[id].astro`     | `.js-inbox-unassign`                           | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |

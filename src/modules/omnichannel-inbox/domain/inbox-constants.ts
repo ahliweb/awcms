@@ -9,6 +9,7 @@ export const TAGS_ACTIVITY_CODE = "tags";
 export const SLA_POLICIES_ACTIVITY_CODE = "sla_policies";
 export const PROJECTION_ACTIVITY_CODE = "projection";
 export const STATUS_ACTIVITY_CODE = "status";
+export const NOTES_ACTIVITY_CODE = "notes";
 
 export const OMNICHANNEL_INBOX_GUARDS = {
   readConversations: {
@@ -46,6 +47,17 @@ export const OMNICHANNEL_INBOX_GUARDS = {
     moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
     activityCode: STATUS_ACTIVITY_CODE,
     action: "read" as const
+  },
+  /** Issue #1668, ADR-0160 K19.13: internal notes with a closed code. */
+  readNotes: {
+    moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createNotes: {
+    moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "create" as const
   },
   configureProjection: {
     moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
@@ -153,6 +165,35 @@ export type DueKind = "first" | "next";
 
 export const SLA_STATES = ["none", "on_track", "breached"] as const;
 export type SlaState = (typeof SLA_STATES)[number];
+
+/**
+ * The internal-note codes (Issue #1668, ADR-0160 K19.13): a FIXED PLATFORM list,
+ * never free text and never tenant-authored (owner decision, 2026-12-06).
+ * `awcms_inbox_notes_code_check` (sql/600) holds the same list in the database
+ * and `tests/integration/omnichannel-inbox-notes.integration.test.ts` pins the
+ * two equal. Adding a code is one entry here plus one small migration (see
+ * sql/600), in one PR; the label of each code lives in
+ * `src/lib/i18n/labels/omnichannel-inbox.ts`.
+ */
+export const NOTE_CODES = [
+  "needs_follow_up",
+  "waiting_on_customer",
+  "waiting_on_internal_team",
+  "escalated_to_supervisor",
+  "callback_requested",
+  "identity_check_needed",
+  "duplicate_conversation",
+  "suspected_spam",
+  "handed_to_other_team",
+  "resolved_outside_inbox"
+] as const;
+export type NoteCode = (typeof NOTE_CODES)[number];
+
+/** The shape every note code must have (also `awcms_inbox_notes_code_shape_check`). */
+export const NOTE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,63}$/;
+
+/** A hard bound on the append-only notes of one conversation (checked under the conversation row lock). */
+export const MAX_NOTES_PER_CONVERSATION = 100;
 
 export const MAX_TAGS_PER_CONVERSATION = 20;
 export const MAX_LIST_LIMIT = 100;

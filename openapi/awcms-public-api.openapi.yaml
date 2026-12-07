@@ -26329,6 +26329,83 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/omnichannel-inbox/conversations/{id}/notes:
+    get:
+      operationId: listOmnichannelInboxNotes
+      tags:
+        - Omnichannel Inbox
+      summary: List the internal notes of a conversation
+      description: "Requires `omnichannel_inbox.notes.read` and visibility of the conversation (business scope); unknown, foreign and invisible are one `404`. Newest first, at most 100 (the per-conversation bound, so no cursor). A note is a closed code, its author and a time: never text."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The notes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OmnichannelInboxNoteList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: addOmnichannelInboxNote
+      tags:
+        - Omnichannel Inbox
+      summary: Add an internal note (a closed code) to a conversation
+      description: "Requires `omnichannel_inbox.notes.create`, a signed-in person and visibility; audited with the note id only. The body is exactly `{ code }` with a code from the fixed platform list (the schema enum, also a database CHECK): there is NO field that could carry text, and an unknown code or an extra field is `400`. Append-only; it does not change the conversation's version or work state and sends nothing. At most 100 notes per conversation (`409 NOTE_LIMIT_REACHED`); a withdrawn customer's conversation takes none (`409 CUSTOMER_UNREACHABLE`). Not idempotency-keyed (a bounded, append-only mark, like a tag change)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - code
+              properties:
+                code:
+                  $ref: "#/components/schemas/OmnichannelInboxNoteCode"
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OmnichannelInboxNoteEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`NOTE_LIMIT_REACHED` or `CUSTOMER_UNREACHABLE`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/omnichannel-inbox/conversations/{id}/responses:
     post:
       operationId: recordOmnichannelInboxResponse
@@ -48688,6 +48765,75 @@ components:
             nextCursor:
               type: string
               nullable: true
+        meta:
+          type: object
+    OmnichannelInboxNote:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          $ref: "#/components/schemas/OmnichannelInboxNoteCode"
+        authorTenantUserId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - code
+        - authorTenantUserId
+        - createdAt
+    OmnichannelInboxNoteCode:
+      type: string
+      description: The fixed PLATFORM list of internal-note codes (never free text, never tenant-authored). Held equal to the database CHECK `awcms_inbox_notes_code_check` and to `NOTE_CODES` by tests.
+      enum:
+        - needs_follow_up
+        - waiting_on_customer
+        - waiting_on_internal_team
+        - escalated_to_supervisor
+        - callback_requested
+        - identity_check_needed
+        - duplicate_conversation
+        - suspected_spam
+        - handed_to_other_team
+        - resolved_outside_inbox
+    OmnichannelInboxNoteEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          properties:
+            note:
+              $ref: "#/components/schemas/OmnichannelInboxNote"
+          required:
+            - note
+        meta:
+          type: object
+    OmnichannelInboxNoteList:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              maxItems: 100
+              items:
+                $ref: "#/components/schemas/OmnichannelInboxNote"
+          required:
+            - items
         meta:
           type: object
     OmnichannelInboxProgressChange:

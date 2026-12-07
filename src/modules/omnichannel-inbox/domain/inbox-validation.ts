@@ -9,8 +9,10 @@ import {
   MAX_LIST_LIMIT,
   MAX_REBUILD_WINDOW_DAYS,
   MAX_TAGS_PER_CONVERSATION,
+  NOTE_CODES,
   SOURCE_KINDS,
   type ConversationStatus,
+  type NoteCode,
   type SourceKind
 } from "./inbox-constants";
 import { validateCalendar, type SlaCalendar } from "./sla-calendar";
@@ -231,6 +233,37 @@ export function validateVersionOnlyBody(
   return errors.length > 0
     ? { valid: false, errors }
     : { valid: true, value: { expectedVersion: version } };
+}
+
+/**
+ * `POST .../notes` body: exactly one field, `code`, which must be one of the
+ * fixed platform codes. There is no other field to carry text, and a rejected
+ * code is never echoed back.
+ */
+export function validateNoteBody(raw: unknown): Validated<{ code: NoteCode }> {
+  if (!isPlainObject(raw)) {
+    return {
+      valid: false,
+      errors: [{ field: "body", message: "Body must be an object." }]
+    };
+  }
+
+  const errors = unknownFields(raw, ["code"]);
+  const code = raw.code;
+
+  if (
+    typeof code !== "string" ||
+    !(NOTE_CODES as readonly string[]).includes(code)
+  ) {
+    errors.push({
+      field: "code",
+      message: "code must be one of the platform's note codes."
+    });
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : { valid: true, value: { code: code as NoteCode } };
 }
 
 export function validateAssignmentBody(raw: unknown): Validated<{
