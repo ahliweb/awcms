@@ -1,0 +1,71 @@
+---
+/**
+ * AdminFormCard — the create/edit form of a System screen as a titled card
+ * (Issue #1726).
+ *
+ * A bare `.admin-form` on the page has no heading of its own, no place for the
+ * action and an empty right half on a wide screen. This renders one shape for
+ * all of them:
+ *
+ * - a `<section>` holding a `<form>` card: the heading, the fields, and a
+ *   footer with a short note on the left and the primary action on the right;
+ * - optionally an `<aside>` beside it that explains the consequence of the
+ *   action. Below 56rem (and so at 360 px) the aside drops under the card and
+ *   everything is one column.
+ *
+ * ## Contract
+ *
+ * - `formId` and `headingId` are the DOM ids the page script and the
+ *   `aria-labelledby` of the section rely on; keep the ids the screen already
+ *   had so its script and contract test keep working.
+ * - Fields go in the default slot; use `.admin-field-hint` + `aria-describedby`
+ *   for a hint on one field (Issue #1725).
+ * - The submit button goes in the `actions` slot and carries a button class
+ *   (Issue #1723). The page script still binds the form by `formId`.
+ * - `aside` is a slot: give it an `<h3>` and short paragraphs.
+ * - Page script messages (`<p class="admin-create-error">`) go at the end of
+ *   the default slot.
+ */
+type Props = {
+  formId: string;
+  headingId: string;
+  title: string;
+  /** Short note for the footer's left side (already translated). */
+  note?: string;
+  /** 3 when the card sits under a section heading that is already an `<h2>`. */
+  headingLevel?: 2 | 3;
+};
+
+const { formId, headingId, title, note, headingLevel = 2 } = Astro.props;
+const Heading = `h${headingLevel}` as "h2" | "h3";
+const hasAside = Astro.slots.has("aside");
+---
+
+<section
+  class:list={[
+    "admin-form-card-layout",
+    "fade-in-up",
+    { "admin-form-card-layout--aside": hasAside }
+  ]}
+  aria-labelledby={headingId}
+>
+  <form id={formId} class="admin-form admin-form-card">
+    <Heading id={headingId} class="admin-form-card-title">
+      {title}
+    </Heading>
+    <div class="admin-form-card-body">
+      <slot />
+    </div>
+    <div class="admin-form-card-footer">
+      {note ? <p class="admin-form-card-note">{note}</p> : <span />}
+      <div class="admin-form-card-actions">
+        <slot name="actions" />
+      </div>
+    </div>
+  </form>
+  {hasAside && (
+    <aside class="admin-form-card-aside">
+      <slot name="aside" />
+    </aside>
+  )}
+</section>

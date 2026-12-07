@@ -1975,6 +1975,93 @@
   align-self: flex-end;
 }
 
+/* Form card (Issue #1726): a titled card with a footer for the action, and an
+   optional aside that explains what the action does. One column until there is
+   room for both. */
+.admin-form-card-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+  margin-bottom: var(--sp-5);
+}
+
+@media (min-width: 56rem) {
+  .admin-form-card-layout--aside {
+    grid-template-columns: minmax(0, 42rem) minmax(0, 20rem);
+  }
+}
+
+.admin-form.admin-form-card {
+  max-width: 42rem;
+  gap: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-form-card-title {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+}
+
+.admin-form-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+}
+
+.admin-form-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  background: var(--color-surface-3);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.admin-form-card-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.admin-form-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.admin-form-card-aside {
+  padding: var(--sp-4) var(--sp-5);
+  background: var(--color-surface-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+
+.admin-form-card-aside h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-base);
+}
+
+.admin-form-card-aside p {
+  margin: 0 0 var(--sp-2);
+}
+
 .admin-form
   > button[type="submit"]:not([class*="btn"]):not([class*="module-toggle"]) {
   display: inline-flex;

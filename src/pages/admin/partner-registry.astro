@@ -40,6 +40,7 @@
  * the record of who could see what, not the permission itself.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -153,57 +154,56 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
       />
 
       {canCreate && (
-        <section
-          class="fade-in-up"
-          aria-labelledby="partner-registry-add-heading"
+        <AdminFormCard
+          formId="register-partner-form"
+          headingId="partner-registry-add-heading"
+          title={t("Register a partner")}
         >
-          <h2 id="partner-registry-add-heading">{t("Register a partner")}</h2>
+          <p class="admin-card-hint">
+            {t(
+              "The tenant must already exist \u2014 this does not create one. There is no picker on purpose: a selectable list of every tenant is the directory this design declines to hand out. Look the id up on the Tenants screen if you need it."
+            )}
+          </p>
 
-          <form id="register-partner-form" class="admin-form">
-            <p class="admin-card-hint">
-              {t(
-                "The tenant must already exist \u2014 this does not create one. There is no picker on purpose: a selectable list of every tenant is the directory this design declines to hand out. Look the id up on the Tenants screen if you need it."
-              )}
-            </p>
+          <label for="register-partner-tenant-id">
+            {t("Partner tenant id")}
+          </label>
+          <input
+            id="register-partner-tenant-id"
+            name="partnerTenantId"
+            type="text"
+            required
+            autocomplete="off"
+            placeholder="00000000-0000-0000-0000-000000000000"
+          />
 
-            <label for="register-partner-tenant-id">
-              {t("Partner tenant id")}
-            </label>
-            <input
-              id="register-partner-tenant-id"
-              name="partnerTenantId"
-              type="text"
-              required
-              autocomplete="off"
-              placeholder="00000000-0000-0000-0000-000000000000"
-            />
+          <label for="register-partner-code">{t("Partner code")}</label>
+          <input
+            aria-describedby="register-partner-code-hint"
+            id="register-partner-code"
+            name="partnerCode"
+            type="text"
+            required
+            maxlength="64"
+            pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
+            placeholder="acme-digital"
+          />
+          <p id="register-partner-code-hint" class="admin-field-hint">
+            {t(
+              "Lower-case letters, digits and hyphens, unique across the deployment. Case matters to the index and not to a human, so a stray capital would make a second partner that reads like the first one."
+            )}
+          </p>
 
-            <label for="register-partner-code">{t("Partner code")}</label>
-            <input
-              aria-describedby="register-partner-code-hint"
-              id="register-partner-code"
-              name="partnerCode"
-              type="text"
-              required
-              maxlength="64"
-              pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
-              placeholder="acme-digital"
-            />
-            <p id="register-partner-code-hint" class="admin-field-hint">
-              {t(
-                "Lower-case letters, digits and hyphens, unique across the deployment. Case matters to the index and not to a human, so a stray capital would make a second partner that reads like the first one."
-              )}
-            </p>
+          <label for="register-partner-name">{t("Display name")}</label>
+          <input
+            id="register-partner-name"
+            name="displayName"
+            type="text"
+            required
+            maxlength="160"
+          />
 
-            <label for="register-partner-name">{t("Display name")}</label>
-            <input
-              id="register-partner-name"
-              name="displayName"
-              type="text"
-              required
-              maxlength="160"
-            />
-
+          <Fragment slot="actions">
             <button
               class="btn-primary"
               id="register-partner-submit"
@@ -211,8 +211,16 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
             >
               {t("Register partner")}
             </button>
-          </form>
-        </section>
+          </Fragment>
+          <Fragment slot="aside">
+            <h3>{t("What happens next")}</h3>
+            <p>
+              {t(
+                "Registering a tenant as a partner makes it eligible to be engaged. Nobody can be engaged until one is registered."
+              )}
+            </p>
+          </Fragment>
+        </AdminFormCard>
       )}
 
       <section

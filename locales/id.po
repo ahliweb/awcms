@@ -13154,3 +13154,27 @@ msgstr[0] "{count} penerbitan"
 
 msgid "Publishing rules"
 msgstr "Aturan penerbitan"
+
+msgid "What happens next"
+msgstr "Apa yang terjadi selanjutnya"
+
+msgid "The invitation is sent to the address you enter. While it is pending you can send it again or revoke it from the list below."
+msgstr "Undangan dikirim ke alamat yang Anda masukkan. Selama masih tertunda, Anda dapat mengirimnya lagi atau mencabutnya dari daftar di bawah."
+
+msgid "The token is shown once, after you issue it."
+msgstr "Token ditampilkan sekali, setelah Anda menerbitkannya."
+
+msgid "The token is shown once, on this page, and cannot be fetched again. If it leaks, revoke the credential from the list below."
+msgstr "Token ditampilkan sekali, di halaman ini, dan tidak dapat diambil lagi. Jika bocor, cabut kredensial dari daftar di bawah."
+
+msgid "Registering a tenant as a partner makes it eligible to be engaged. Nobody can be engaged until one is registered."
+msgstr "Mendaftarkan tenant sebagai mitra membuatnya dapat dilibatkan. Tidak ada yang dapat dilibatkan sebelum ada yang terdaftar."
+
+msgid "A suppressed address receives no mail from this tenant. Suppress it again and you are told it is already on the list."
+msgstr "Alamat yang disupresi tidak menerima surel dari tenant ini. Jika Anda menyupresinya lagi, Anda diberi tahu bahwa alamat itu sudah ada di daftar."
+
+msgid "Engage a partner"
+msgstr "Libatkan mitra"
+
+msgid "Approve delegated access"
+msgstr "Setujui akses terdelegasi"

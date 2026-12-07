@@ -1666,8 +1666,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 427,715 B, so this branch's own raise
  * (+250 B, written against 427,500 B) is stacked on it, giving
  * 427,965 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #1726** (the form card: `.admin-form-card-layout`,
+ * `-title`, `-body`, `-footer`, `-note`, `-actions`, `-aside`): about 1,550 B
+ * of minified CSS, hand-measured from the added rules; +1,690 B (1,550 B
+ * estimate + the usual 140 B margin), stacked on the #1725 raise. CI
+ * re-measures.
+ *
+ * Rebase note: `main` had moved to 427,965 B, so this branch's own raise
+ * (+1,690 B, written against 427,750 B) is stacked on it, giving
+ * 429,655 B; the gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 427_965;
+export const APP_BUDGET_BYTES = 429_655;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
@@ -1744,8 +1754,16 @@ export const PER_FILE_BUDGET_BYTES = 27_000;
  * chunk. Measured after the retirement: `_astro/AdminLayout.*.css` is
  * 51,594 B. 56,800 is measured + ~10%, the same margin this constant's
  * previous raises used.
+ *
+ * **Raised to 64,000 on 7 December 2026 (Issue #1726)** for shared vocabulary,
+ * not duplication: the admin form card (`.form-card` and its header/body/footer
+ * parts, #1726) joins the field-hint, checkbox choice list, and button-class
+ * rules added to `admin.css` by #1793, #1751, and #1742, each replacing
+ * per-screen markup. Measured after the addition: `_astro/AdminLayout.*.css`
+ * is 58,177 B. 64,000 is measured + ~10%, the same margin this constant's
+ * previous raises used.
  */
-export const PER_FILE_CSS_BUDGET_BYTES = 56_800;
+export const PER_FILE_CSS_BUDGET_BYTES = 64_000;
 
 /**
  * ADR-0120 — the typeface, budgeted separately from everything else.

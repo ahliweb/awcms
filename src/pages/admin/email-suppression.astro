@@ -33,6 +33,7 @@
  * is added, offering an operator four of five options with nothing red.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -136,38 +137,35 @@ const reasons = [...SUPPRESSION_REASONS];
       />
 
       {canCreate && (
-        <section
-          class="fade-in-up"
-          aria-labelledby="email-suppression-add-heading"
+        <AdminFormCard
+          formId="add-suppression-form"
+          headingId="email-suppression-add-heading"
+          title={t("Suppress an address \u2014 or check one")}
         >
-          <h2 id="email-suppression-add-heading">
-            {t("Suppress an address \u2014 or check one")}
-          </h2>
+          <p class="admin-card-hint">
+            {t(
+              'The list below shows masked addresses only, so it cannot be searched. Submitting an address that is already suppressed does not add a second entry \u2014 it tells you it is already there, which is how to answer "why is this person not getting our mail?".'
+            )}
+          </p>
 
-          <form id="add-suppression-form" class="admin-form">
-            <p class="admin-card-hint">
-              {t(
-                'The list below shows masked addresses only, so it cannot be searched. Submitting an address that is already suppressed does not add a second entry \u2014 it tells you it is already there, which is how to answer "why is this person not getting our mail?".'
-              )}
-            </p>
+          <label for="add-suppression-recipient">{t("Email address")}</label>
+          <input
+            id="add-suppression-recipient"
+            name="recipient"
+            type="email"
+            required
+            autocomplete="off"
+            placeholder="somebody@example.com"
+          />
 
-            <label for="add-suppression-recipient">{t("Email address")}</label>
-            <input
-              id="add-suppression-recipient"
-              name="recipient"
-              type="email"
-              required
-              autocomplete="off"
-              placeholder="somebody@example.com"
-            />
+          <label for="add-suppression-reason">{t("Reason")}</label>
+          <select id="add-suppression-reason" name="reason" required>
+            {reasons.map((reason) => (
+              <option value={reason}>{reasonLabel(reason)}</option>
+            ))}
+          </select>
 
-            <label for="add-suppression-reason">{t("Reason")}</label>
-            <select id="add-suppression-reason" name="reason" required>
-              {reasons.map((reason) => (
-                <option value={reason}>{reasonLabel(reason)}</option>
-              ))}
-            </select>
-
+          <Fragment slot="actions">
             <button
               class="btn-primary"
               id="add-suppression-submit"
@@ -175,8 +173,16 @@ const reasons = [...SUPPRESSION_REASONS];
             >
               {t("Suppress address")}
             </button>
-          </form>
-        </section>
+          </Fragment>
+          <Fragment slot="aside">
+            <h3>{t("What happens next")}</h3>
+            <p>
+              {t(
+                "A suppressed address receives no mail from this tenant. Suppress it again and you are told it is already on the list."
+              )}
+            </p>
+          </Fragment>
+        </AdminFormCard>
       )}
 
       <section

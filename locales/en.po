@@ -13219,3 +13219,27 @@ msgstr[1] ""
 
 msgid "Publishing rules"
 msgstr ""
+
+msgid "What happens next"
+msgstr ""
+
+msgid "The invitation is sent to the address you enter. While it is pending you can send it again or revoke it from the list below."
+msgstr ""
+
+msgid "The token is shown once, after you issue it."
+msgstr ""
+
+msgid "The token is shown once, on this page, and cannot be fetched again. If it leaks, revoke the credential from the list below."
+msgstr ""
+
+msgid "Registering a tenant as a partner makes it eligible to be engaged. Nobody can be engaged until one is registered."
+msgstr ""
+
+msgid "A suppressed address receives no mail from this tenant. Suppress it again and you are told it is already on the list."
+msgstr ""
+
+msgid "Engage a partner"
+msgstr ""
+
+msgid "Approve delegated access"
+msgstr ""
