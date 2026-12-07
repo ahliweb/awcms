@@ -944,7 +944,7 @@ paths:
       summary: Anonymising erasure of a lead
       description:
         Erases the display name, every contact point, every free-text reason
-        and note, the text of every staff note and every typed extension value irreversibly; keeps the lead row, stage, source touches and transition and
+        and note, the text of every staff note, every typed extension value and the evidence reference of every milestone irreversibly; keeps the lead row, stage, source touches, milestones (without their evidence reference) and transition and
         conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists
         leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`.
         A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential);
@@ -1006,6 +1006,9 @@ paths:
                       erasedNotes:
                         type: integer
                         description: "How many staff notes had their text erased with the lead (Issue #1677)."
+                      erasedMilestoneEvidence:
+                        type: integer
+                        description: "How many milestones had their evidence reference erased with the lead (Issue #1680, audit M1); the milestone rows themselves stay."
                       survivorOfLeadIds:
                         type: array
                         items:
@@ -1344,7 +1347,10 @@ paths:
         tenant's data. High-risk (`crm_leads.milestones.configure`): `Idempotency-Key`, audited
         at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine
         credential). Like the pipeline catalogue it may be prepared while the tenant switch is
-        off. `409 MILESTONE_TYPE_CODE_TAKEN`, `409 MILESTONE_TYPE_LIMIT_REACHED` at 200 types."
+        off. `409 MILESTONE_TYPE_CODE_TAKEN`, `409 MILESTONE_TYPE_LIMIT_REACHED` at 200 types.
+        The catalogue is tenant-wide configuration: a caller confined by business scope
+        (ADR-0181) is refused with the same `403 ACCESS_DENIED` as a caller who lacks the key,
+        before anything is read or written, also on a replayed `Idempotency-Key`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1415,7 +1421,9 @@ paths:
         and an `Idempotency-Key` are required. High-risk (`crm_leads.milestones.configure`),
         audited at warning with the names of the fields that changed; a request that changes
         nothing writes nothing and audits nothing. A signed-in person only (`403
-        INTERACTIVE_SESSION_REQUIRED` for a machine credential)."
+        INTERACTIVE_SESSION_REQUIRED` for a machine credential). A caller confined by business
+        scope (ADR-0181) gets `403 ACCESS_DENIED` before the id is looked up, so an unknown id and
+        a known one answer alike."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1618,11 +1626,11 @@ paths:
                 occurredAt:
                   type: string
                   format: date-time
-                  description: When it happened, with a zone; never in the future. Defaults to now.
+                  description: When it happened, with a zone; never in the future and not before 1900-01-01 (a year PostgreSQL cannot hold is `400`, never a 500). Defaults to now.
                 evidenceRef:
                   type: string
                   pattern: "^[A-Za-z0-9._:-]{1,128}$"
-                  description: An OPAQUE reference, never personal data.
+                  description: An OPAQUE reference, never personal data. Erased (set to null, the one change a recorded milestone allows) when the lead is anonymised.
   /api/v1/crm-leads/extension-fields:
     get:
       operationId: listCrmExtensionFields
@@ -1675,10 +1683,15 @@ paths:
         (national or tax identifier, contact detail, birth date, address, pay, bank: a heuristic for
         careless declarations, not a classifier), is `422 PII_EXTENSION_NOT_ALLOWED` with a
         `reason` (`declared_pii` or `likely_pii_key`), answered before the idempotent runner so a
-        refusal is never stored, and refused by the database as well. A text field needs
-        `maxLength` (1 to 200), an enum field needs `enumValues` (1 to 20 distinct codes). The key
-        is unique per tenant (`409 EXTENSION_FIELD_KEY_TAKEN`) and, with the type, the cap and the
-        enum values, fixed once made. At most 50 per tenant (`409
+        refusal is never stored, and refused by the database as well. The types are `number`, `date`,
+        `boolean` and `enum`: there is NO free-text type (owner decision 2026-12-07, audit M2: free
+        text cannot be proven non-PII, so it stays in the lead's notes; a text type is an ADR-0153
+        O9 decision), and a request that says `type: text` or sends `maxLength` is `400`. An enum
+        field needs `enumValues` (1 to 20 distinct codes). The key is unique per tenant (`409
+        EXTENSION_FIELD_KEY_TAKEN`) and, with the type and the enum values, fixed once made. The
+        catalogue is tenant-wide configuration: a caller confined by business scope (ADR-0181) is
+        refused with the same `403 ACCESS_DENIED` as a caller who lacks the key, before anything is
+        read or written, also on a replayed `Idempotency-Key`. At most 50 per tenant (`409
         EXTENSION_FIELD_LIMIT_REACHED`, archived ones count). High-risk
         (`crm_leads.extensions.configure`): `Idempotency-Key`, audited at warning. A signed-in person
         only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential)."
@@ -1747,11 +1760,6 @@ paths:
                   maxLength: 120
                 type:
                   $ref: "#/components/schemas/CrmExtensionFieldType"
-                maxLength:
-                  type: integer
-                  minimum: 1
-                  maximum: 200
-                  description: Text fields only, and required for them.
                 enumValues:
                   type: array
                   minItems: 1
@@ -1773,10 +1781,12 @@ paths:
         - CRM Leads
       summary: Relabel, archive or reactivate a typed extension field
       description:
-        "Issue #1679. Only the label and the status change: the key, type, cap, enum values and
+        "Issue #1679. Only the label and the status change: the key, type, enum values and
         `pii` flag are not fields of the request (refused, not ignored) and the database fixes them
         for every role, because the values already stored were validated against them. A field is
-        archived, never deleted; an archived field keeps its old values and takes no new one.
+        archived, never deleted; an archived field keeps its old values, can have them cleared and
+        takes no new one. A caller confined by business scope (ADR-0181) gets `403 ACCESS_DENIED`
+        before the id is looked up, so an unknown id and a known one answer alike.
         `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk
         (`crm_leads.extensions.configure`), audited at warning with the names of the fields that
         changed; a request that changes nothing writes nothing and audits nothing. A signed-in person
@@ -1903,10 +1913,11 @@ paths:
       summary: Set or clear typed extension values on a lead
       description:
         "Issue #1679. Values by field key, all or nothing; `null` clears. Every key must name an
-        ACTIVE declaration (`422 EXTENSION_FIELD_NOT_FOUND`) and every value must fit it (`422
-        EXTENSION_VALUE_INVALID`; `details` names the key and a closed reason: `wrong_type`,
-        `too_long`, `not_in_enum`, `out_of_range`, `invalid_date`; never the value). A text value is
-        trimmed; a date is `YYYY-MM-DD`. Needs an open lead (`409 LEAD_NOT_OPEN`) and the tenant
+        ACTIVE declaration (`422 EXTENSION_FIELD_NOT_FOUND`), except that `null` also clears the
+        value of an ARCHIVED field (clearing is always allowed, audit L6), and every value must fit
+        it (`422 EXTENSION_VALUE_INVALID`; `details` names the key and a closed reason:
+        `wrong_type`, `not_in_enum`, `out_of_range`, `invalid_date`; never the value). A date is
+        `YYYY-MM-DD` and not before 1900-01-01 (a year PostgreSQL cannot hold is `422`, never a 500). Needs an open lead (`409 LEAD_NOT_OPEN`) and the tenant
         switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.leads.update`. A signed-in
         person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
         same `Idempotency-Key` answers the stored response, a different body with it `409
@@ -3691,7 +3702,6 @@ components:
     CrmExtensionFieldType:
       type: string
       enum:
-        - text
         - number
         - date
         - boolean
@@ -3708,9 +3718,6 @@ components:
           type: string
         type:
           $ref: "#/components/schemas/CrmExtensionFieldType"
-        maxLength:
-          type: integer
-          nullable: true
         enumValues:
           type: array
           nullable: true

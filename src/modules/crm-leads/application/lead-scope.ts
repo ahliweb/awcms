@@ -46,6 +46,7 @@
  */
 import { log } from "../../../lib/logging/logger";
 import { resolveClientIp } from "../../../lib/security/rate-limit";
+import { fail } from "../../_shared/api-response";
 import type { TenantRouteHandlerContext } from "../../_shared/tenant-route";
 import { authorizeInTransaction } from "../../identity-access/application/access-guard";
 import { holdsTenantWidePermissionKey } from "../../identity-access/application/auth-context";
@@ -64,6 +65,11 @@ import {
   CRM_LEAD_RESOURCE_TYPE,
   isCrmLeadsScopeEnforced
 } from "../domain/crm-leads-constants";
+import {
+  countLeadsByStage,
+  type StageCounts,
+  type StageCountsFilter
+} from "./lead-directory";
 import { notFound } from "./route-support";
 
 export type LeadScopeRef = ConfinementScopeRef;
@@ -254,6 +260,34 @@ export function audienceFor(
       ? "tenant_wide"
       : "confined";
   });
+}
+
+/**
+ * The refusal of a TENANT-WIDE-ONLY route (audit M3): `null` to go on for a
+ * tenant-wide caller, else `403 ACCESS_DENIED` for a caller confined by business
+ * scope. For the routes that change tenant-wide CONFIGURATION (the milestone
+ * types and the typed extension declarations): they hold no lead and carry no
+ * scope, so a caller confined to one brand must not be able to relabel or
+ * archive the catalogue every brand records against, and the key alone cannot
+ * say so (ADR-0080 keeps a scoped grant's keys tenant-level at the chokepoint).
+ *
+ * `403`, not the lead routes' `404`: there is no lead whose existence the answer
+ * could hide, and a confined caller must not learn anything the lack of the key
+ * would not tell it, so the answer is the same `ACCESS_DENIED` whatever the id
+ * (it is decided BEFORE the id is looked up) and also on a replayed
+ * `Idempotency-Key` (decided before the idempotent runner). The refusal is
+ * routed through the chokepoint like the other confined refusals, so the
+ * decision log carries a row for it.
+ */
+export async function refuseUnlessTenantWide(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard
+): Promise<Response | null> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  await refuseTenantWideLead(actor, guard);
+
+  return fail(403, "ACCESS_DENIED", "Access denied.");
 }
 
 /**
@@ -609,5 +643,38 @@ export async function coveredPipelineIds(
     }
 
     return covered;
+  });
+}
+
+/**
+ * The per-stage lead counts of the caller (audit M4, ADR-0181 section 5): THE
+ * way to count leads by stage, for the endpoint and the list screen alike. A
+ * count with no scope predicate hands a confined caller the size of every other
+ * scope's funnel, and the counting statement used to receive its covered
+ * pipelines from each caller, so each caller could forget them or pass another
+ * list. This function resolves them ITSELF (`coveredPipelineIds`, memoised per
+ * request, so the list that runs next costs nothing extra) and takes none from
+ * its caller: the filter type has no `pipelineIds`, and the object handed to the
+ * counter is built field by field, so a smuggled property cannot reach it. An
+ * empty cover runs no counting query and answers all zeros; a tenant-wide caller
+ * counts without a scope predicate.
+ *
+ * `scripts/crm-leads-scope-check.ts` requires the stage-counts route and the
+ * list loader to name this function and forbids every other handler or loader
+ * to call `countLeadsByStage` directly.
+ */
+export async function scopedStageCounts(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  filter: Omit<StageCountsFilter, "pipelineIds">
+): Promise<StageCounts> {
+  const covered = await coveredPipelineIds(actor, guard);
+
+  return countLeadsByStage(actor.tx, actor.tenantId, {
+    pipelineId: filter.pipelineId,
+    ownerTenantUserId: filter.ownerTenantUserId,
+    unassigned: filter.unassigned,
+    sourceKind: filter.sourceKind,
+    pipelineIds: covered
   });
 }

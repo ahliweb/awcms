@@ -571,6 +571,44 @@ suite("crm_leads staff notes (Issue #1677)", () => {
       expect(shape(replay)).toEqual(shape(missing));
     });
 
+    test("a replayed DELETE of a note answers the 404, not the stored success, once the scope is gone (audit L1)", async () => {
+      const lead = await newLead("Replay erase", world.pipe.a);
+      const person = await world.mk("replay-erase", {
+        tenantWideKeys: ALL_PERMISSIONS,
+        assignments: [{ officeId: world.office.a }]
+      });
+      const note = await create(person.token, lead.id, { body: "to erase" });
+      const noteId = note.body.data!.noteId as string;
+      const key = `scope-erase-${crypto.randomUUID()}`;
+      const first = await erase(person.token, lead.id, noteId, key);
+
+      expect(first.status).toBe(200);
+      expect(first.body.data).toEqual({
+        leadId: lead.id,
+        noteId,
+        erased: true
+      });
+
+      // Their assignment moves to another office: they are confined away from A.
+      await admin()`
+        UPDATE awcms_business_scope_assignments
+        SET scope_id = ${world.office.b}
+        WHERE tenant_id = ${world.tenantId} AND tenant_user_id = ${person.tenantUserId}
+      `;
+
+      const replay = await erase(person.token, lead.id, noteId, key);
+      const missing = await erase(
+        person.token,
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        key
+      );
+
+      expect(replay.status).toBe(404);
+      expect(shape(replay)).toEqual(shape(missing));
+      expect(JSON.stringify(replay.body)).not.toContain(noteId);
+    });
+
     /** Runs the detail loader the way the page does: the real `loadAdminScreen`, the viewer's own session. */
     async function detailAs(caller: Caller, leadId: string) {
       const tokenHash = hashSessionToken(caller.token);

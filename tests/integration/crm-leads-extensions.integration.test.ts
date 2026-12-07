@@ -33,7 +33,6 @@ import {
   ALL_PERMISSIONS,
   BASE,
   createCrmFixture,
-  persistedText,
   restoreCrmEnv,
   useCrmEnv,
   type Caller
@@ -171,8 +170,7 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
       const res = await declare(world.owner.token, {
         key,
         label: "Whatever",
-        type: "text",
-        maxLength: 50,
+        type: "number",
         pii: true
       });
 
@@ -197,8 +195,7 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         const res = await declare(world.owner.token, {
           key,
           label: "Looks careless",
-          type: "text",
-          maxLength: 50,
+          type: "number",
           pii: false
         });
 
@@ -242,17 +239,44 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
     });
   });
 
+  describe("no free-text extension (owner decision 2026-12-07, M2)", () => {
+    test("a `text` declaration, with or without a cap, is 400 and nothing is stored: free text stays in the notes", async () => {
+      for (const body of [
+        { type: "text", maxLength: 50 },
+        { type: "text" },
+        { type: "number", maxLength: 50 },
+        { type: "enum", enumValues: ["a"], maxLength: 50 }
+      ]) {
+        const key = nextKey("freetext");
+        const res = await declare(world.owner.token, {
+          key,
+          label: "Free text",
+          pii: false,
+          ...body
+        });
+
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect(res.body.error?.code).toBe("VALIDATION_ERROR");
+
+        const stored = (await admin()`
+          SELECT count(*)::int AS n FROM awcms_crm_extension_fields WHERE key = ${key}
+        `) as { n: number }[];
+
+        expect(stored[0]!.n).toBe(0);
+      }
+    });
+  });
+
   describe("the declarations", () => {
-    test("extensions.configure declares, relabels and archives; the type, key, cap and values are fixed", async () => {
+    test("extensions.configure declares, relabels and archives; the type, key and values are fixed", async () => {
       const field = await makeField(
-        { type: "text", maxLength: 40, label: "Note" },
+        { type: "enum", enumValues: ["a", "b"], label: "Note" },
         world.configurer.token
       );
 
       expect(field).toMatchObject({
-        type: "text",
-        maxLength: 40,
-        enumValues: null,
+        type: "enum",
+        enumValues: ["a", "b"],
         pii: false,
         status: "active",
         version: 1
@@ -295,6 +319,7 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         token: world.leadsOnly.token
       });
 
+      expect(field.maxLength).toBeUndefined();
       expect(listed.status).toBe(200);
       expect(listed.body.data!.limit).toBe(50);
       expect(
@@ -303,6 +328,81 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         status: "archived",
         label: "Renamed"
       });
+    });
+
+    test("the declarations are TENANT-WIDE configuration: a caller confined by business scope cannot declare or change a field, with one answer whatever the id (audit M3)", async () => {
+      const field = await makeField();
+      const before = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_crm_extension_fields WHERE tenant_id = ${world.tenantId}
+      `) as { n: number }[];
+
+      for (const person of [world.confA, world.confB]) {
+        const create = await declare(person.token, {
+          key: nextKey("confined"),
+          label: "Confined",
+          type: "number",
+          pii: false
+        });
+        const known = await patch(person.token, field.id, {
+          expectedVersion: 1,
+          label: "Hijacked",
+          status: "archived"
+        });
+        const unknown = await patch(person.token, crypto.randomUUID(), {
+          expectedVersion: 1,
+          label: "Hijacked"
+        });
+
+        expect(create.status).toBe(403);
+        expect(create.body.error?.code).toBe("ACCESS_DENIED");
+        expect(shape(known)).toEqual(shape(create));
+        expect(shape(unknown)).toEqual(shape(create));
+      }
+
+      const after = (await admin()`
+        SELECT count(*)::int AS n, bool_or(label = 'Hijacked') AS hijacked
+        FROM awcms_crm_extension_fields WHERE tenant_id = ${world.tenantId}
+      `) as { n: number; hijacked: boolean | null }[];
+
+      expect(after[0]!.n).toBe(before[0]!.n);
+      expect(after[0]!.hijacked).toBeFalsy();
+      expect(
+        (
+          await patch(world.owner.token, field.id, {
+            expectedVersion: 1,
+            label: "Owner relabel"
+          })
+        ).status
+      ).toBe(200);
+    });
+
+    test("a replayed Idempotency-Key answers the refusal, not the stored success, once the caller is confined (audit M3)", async () => {
+      const person = await world.mk("ext-cat-replay", {
+        tenantWideKeys: ALL_PERMISSIONS
+      });
+      const key = `ext-cat-${crypto.randomUUID()}`;
+      const body = {
+        key: nextKey("replayed"),
+        label: "Replayed",
+        type: "number",
+        pii: false
+      };
+      const first = await declare(person.token, body, key);
+
+      expect(first.status).toBe(201);
+
+      await admin()`
+        INSERT INTO awcms_business_scope_assignments
+          (tenant_id, tenant_user_id, scope_type, scope_id,
+           granted_by_tenant_user_id, effective_from)
+        VALUES (${world.tenantId}, ${person.tenantUserId}, 'office', ${world.office.a},
+                ${world.owner.tenantUserId}, now() - interval '1 minute')
+      `;
+
+      const replay = await declare(person.token, body, key);
+
+      expect(replay.status).toBe(403);
+      expect(replay.body.error?.code).toBe("ACCESS_DENIED");
     });
 
     test("the permission is its own: leads.update does not declare, extensions.configure does not set a value", async () => {
@@ -408,7 +508,6 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
   describe("values", () => {
     test("each type is set, listed with its field, and cleared with null", async () => {
       const lead = await newLead("Values");
-      const text = await makeField({ type: "text", maxLength: 20 });
       const num = await makeField({ type: "number" });
       const date = await makeField({ type: "date" });
       const bool = await makeField({ type: "boolean" });
@@ -417,7 +516,6 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         enumValues: ["gold", "silver"]
       });
       const res = await put(world.wide.token, lead.id, {
-        [text.key]: "  hello ",
         [num.key]: 12.5,
         [date.key]: "2026-12-01",
         [bool.key]: false,
@@ -427,7 +525,6 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
       expect(res.status).toBe(200);
       expect(res.body.data!.cleared).toBe(0);
       expect(await valuesByKey(world.wide.token, lead.id)).toEqual({
-        [text.key]: "hello",
         [num.key]: 12.5,
         [date.key]: "2026-12-01",
         [bool.key]: false,
@@ -437,30 +534,32 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
       // Overwrite one, clear two.
       await put(world.wide.token, lead.id, {
         [num.key]: 0,
-        [text.key]: null,
+        [en.key]: null,
         [bool.key]: null
       });
 
       expect(await valuesByKey(world.wide.token, lead.id)).toEqual({
         [num.key]: 0,
-        [date.key]: "2026-12-01",
-        [en.key]: "gold"
+        [date.key]: "2026-12-01"
       });
     });
 
     test("a value that does not fit is 422 naming the key and a closed reason, all or nothing, and never echoing the value", async () => {
       const lead = await newLead("Invalid");
       const good = await makeField({ type: "number" });
-      const text = await makeField({ type: "text", maxLength: 5 });
       const en = await makeField({ type: "enum", enumValues: ["a", "b"] });
       const date = await makeField({ type: "date" });
       const cases: [string, unknown, string][] = [
-        [text.key, `${MARKER}-too-long`, "too_long"],
-        [text.key, 12, "wrong_type"],
+        [en.key, `${MARKER}-not-a-member`, "not_in_enum"],
+        [en.key, 12, "wrong_type"],
         [en.key, "c", "not_in_enum"],
         [good.key, "12", "wrong_type"],
         [good.key, 1e15, "out_of_range"],
-        [date.key, "2026-02-30", "invalid_date"]
+        [date.key, "2026-02-30", "invalid_date"],
+        // Audit L2: a year PostgreSQL cannot store is a refusal, never a 500.
+        [date.key, "0000-01-01", "invalid_date"],
+        [date.key, "0001-06-15", "invalid_date"],
+        [date.key, "1899-12-31", "invalid_date"]
       ];
 
       for (const [key, value, reason] of cases) {
@@ -512,11 +611,49 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
       ).toBe(200);
     });
 
+    test("an archived field's old value can be CLEARED (sql/810 says clearing is always allowed), never set (audit L6)", async () => {
+      const lead = await newLead("Clear archived");
+      const field = await makeField({ type: "number" });
+
+      await put(world.wide.token, lead.id, { [field.key]: 7 });
+      await patch(world.owner.token, field.id, {
+        expectedVersion: 1,
+        status: "archived"
+      });
+
+      expect(
+        (await put(world.wide.token, lead.id, { [field.key]: 8 })).body.error
+          ?.code
+      ).toBe("EXTENSION_FIELD_NOT_FOUND");
+
+      const cleared = await put(world.wide.token, lead.id, {
+        [field.key]: null
+      });
+
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.data).toEqual({
+        leadId: lead.id,
+        keys: [field.key],
+        cleared: 1
+      });
+      expect(await valuesByKey(world.wide.token, lead.id)).toEqual({});
+
+      // Mixed with a set on an archived key, all or nothing: nothing is written.
+      const live = await makeField({ type: "number" });
+      const mixed = await put(world.wide.token, lead.id, {
+        [live.key]: 1,
+        [field.key]: 9
+      });
+
+      expect(mixed.body.error?.code).toBe("EXTENSION_FIELD_NOT_FOUND");
+      expect(await valuesByKey(world.wide.token, lead.id)).toEqual({});
+    });
+
     test("an open lead only, the tenant switch on; the answer and the audit row carry keys, never a value", async () => {
-      const field = await makeField({ type: "text", maxLength: 80 });
+      const field = await makeField({ type: "number" });
       const lead = await newLead("Switch");
       const gone = await newLead("Anonymised");
-      const secret = `${MARKER}-hidden`;
+      const secret = 424242.5;
 
       await call(anonymizeLead, {
         method: "POST",
@@ -525,11 +662,11 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         token: world.owner.token
       });
       expect(
-        (await put(world.wide.token, gone.id, { [field.key]: "x" })).body.error
+        (await put(world.wide.token, gone.id, { [field.key]: 1 })).body.error
           ?.code
       ).toBe("LEAD_NOT_OPEN");
       expect(
-        (await put(world.wide.token, crypto.randomUUID(), { [field.key]: "x" }))
+        (await put(world.wide.token, crypto.randomUUID(), { [field.key]: 1 }))
           .status
       ).toBe(404);
 
@@ -541,8 +678,7 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
         keys: [field.key],
         cleared: 0
       });
-      expect(JSON.stringify(res.body)).not.toContain(secret);
-      expect(await persistedText()).not.toContain(secret);
+      expect(JSON.stringify(res.body)).not.toContain(String(secret));
 
       const audit = (await admin()`
         SELECT attributes::text AS attributes FROM awcms_audit_events
@@ -565,7 +701,7 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
 
       try {
         const refused = await put(world.wide.token, lead.id, {
-          [field.key]: "y"
+          [field.key]: 2
         });
 
         expect(refused.status).toBe(409);
@@ -614,14 +750,16 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
   });
 
   describe("anonymising the lead clears the values", () => {
-    test("every value goes in the same transaction, and the text is nowhere in the table", async () => {
+    test("every value goes in the same transaction, leaving a row with no value", async () => {
       const lead = await newLead("Erase me");
-      const text = await makeField({ type: "text", maxLength: 80 });
+      const en = await makeField({
+        type: "enum",
+        enumValues: ["gold", "silver"]
+      });
       const num = await makeField({ type: "number" });
-      const secret = `${MARKER}-erase`;
 
       await put(world.wide.token, lead.id, {
-        [text.key]: secret,
+        [en.key]: "gold",
         [num.key]: 41
       });
 
@@ -643,9 +781,8 @@ suite("crm_leads typed extensions (Issue #1679, O9)", () => {
       `) as { row: string }[];
 
       expect(dump).toHaveLength(2);
-      expect(dump.map((r) => r.row).join("\n")).not.toContain(secret);
+      expect(dump.map((r) => r.row).join("\n")).not.toContain("gold");
       expect(dump.every((r) => !/"value_number":\s*41/.test(r.row))).toBe(true);
-      expect(await persistedText()).not.toContain(secret);
     });
   });
 

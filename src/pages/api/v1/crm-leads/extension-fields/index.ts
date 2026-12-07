@@ -5,6 +5,10 @@ import {
   listExtensionFields
 } from "../../../../../modules/crm-leads/application/extension-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessTenantWide
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   mutationRefusal,
@@ -44,13 +48,17 @@ export const GET = defineTenantRoute({
 
 /**
  * `POST /api/v1/crm-leads/extension-fields` — declare a typed extension field
- * (key, label, type, a length cap for text, the allowed values of an enum).
+ * (key, label, type, the allowed values of an enum).
  * NON-PII ONLY (O9, fail-closed): the declaration must state `pii: false`, and a
  * declaration that says `pii: true`, or whose key names personal data, is
  * `422 PII_EXTENSION_NOT_ALLOWED` (answered before the idempotent runner, so a
  * refusal is never stored for replay; the database refuses it as well). The key
  * is unique per tenant (`409 EXTENSION_FIELD_KEY_TAKEN`) and fixed once made.
  * High-risk (`extensions.configure`): `Idempotency-Key`, audited at `warning`.
+ * There is no `text` type and no `maxLength` (owner decision 2026-12-07, M2: free
+ * text cannot be proven non-PII; it stays in the notes). TENANT-WIDE callers only
+ * (audit M3): a caller confined by business scope is `403 ACCESS_DENIED`
+ * (`refuseUnlessTenantWide`), before anything is read and before the runner.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;
@@ -64,6 +72,16 @@ export const POST = defineTenantRoute<{
     const refused = mutationRefusal(context.auth);
 
     if (refused) return refused;
+
+    // Tenant-wide configuration: a caller confined by business scope is
+    // refused before anything is read, so the answer is the same whatever the
+    // id or the replay (audit M3, ADR-0181 section 8).
+    const confined = await refuseUnlessTenantWide(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.configureExtensions
+    );
+
+    if (confined) return confined;
 
     const { tx, tenantId, auth, prepared } = context;
     const pii = extensionPiiRefusal(prepared.input);

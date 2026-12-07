@@ -4,7 +4,9 @@
  *
  * NON-PII ONLY in v1 (fail-closed, O9 is undecided): a declaration that says
  * `pii`, or whose key names personal data, is refused by the route before it
- * gets here, and `sql/810` refuses it for every role. Values are validated on
+ * gets here, and `sql/810` refuses it for every role. There is no free-text
+ * type (owner decision 2026-12-07, audit M2, `sql/822`): the types are number,
+ * date, boolean and enum, because a free-text value cannot be proven non-PII. Values are validated on
  * write against their declaration (`checkExtensionValue`, and the trigger of
  * `sql/810` says it again), stored in a typed column, bounded, and erased with
  * the lead's anonymisation.
@@ -14,7 +16,8 @@
  *   declarations per tenant, counted under an advisory lock per tenant.
  * - A declaration is fixed once made except its label and status (a trigger).
  * - A value belongs to a lead: setting needs an open lead and ACTIVE fields, all
- *   or nothing in one transaction; `null` clears in place (no DELETE exists).
+ *   or nothing in one transaction; `null` clears in place (no DELETE exists) and
+ *   is also allowed on an ARCHIVED field (audit L6).
  *   The lead's own scope is decided by the routes, before any of this runs.
  */
 import {
@@ -41,7 +44,6 @@ export type ExtensionFieldView = {
   key: string;
   label: string;
   type: ExtensionFieldType;
-  maxLength: number | null;
   enumValues: string[] | null;
   /** Always `false` in v1 (O9): the database refuses anything else. */
   pii: boolean;
@@ -56,7 +58,6 @@ type FieldRow = {
   key: string;
   label: string;
   field_type: ExtensionFieldType;
-  max_length: number | null;
   enum_values: string[] | null;
   pii: boolean;
   status: ExtensionFieldStatus;
@@ -71,7 +72,6 @@ function toFieldView(row: FieldRow): ExtensionFieldView {
     key: row.key,
     label: row.label,
     type: row.field_type,
-    maxLength: row.max_length,
     enumValues: row.enum_values,
     pii: row.pii,
     status: row.status,
@@ -87,7 +87,7 @@ export async function listExtensionFields(
   tenantId: string
 ): Promise<ExtensionFieldView[]> {
   const rows = (await tx`
-    SELECT id, key, label, field_type, max_length, enum_values, pii, status,
+    SELECT id, key, label, field_type, enum_values, pii, status,
            version, created_at, updated_at
     FROM awcms_crm_extension_fields
     WHERE tenant_id = ${tenantId}
@@ -126,14 +126,13 @@ export async function createExtensionField(
 
   const rows = (await tx`
     INSERT INTO awcms_crm_extension_fields
-      (tenant_id, key, label, field_type, max_length, enum_values, pii,
+      (tenant_id, key, label, field_type, enum_values, pii,
        created_by, updated_by)
     VALUES (${tenantId}, ${input.key}, ${input.label}, ${input.type},
-            ${input.maxLength},
             ${input.enumValues === null ? null : tx.array(input.enumValues, "text")},
             false, ${actor}, ${actor})
     ON CONFLICT (tenant_id, key) DO NOTHING
-    RETURNING id, key, label, field_type, max_length, enum_values, pii, status,
+    RETURNING id, key, label, field_type, enum_values, pii, status,
               version, created_at, updated_at
   `) as FieldRow[];
 
@@ -155,7 +154,7 @@ export async function updateExtensionField(
   input: UpdateExtensionFieldInput
 ): Promise<UpdateExtensionFieldResult> {
   const found = (await tx`
-    SELECT id, key, label, field_type, max_length, enum_values, pii, status,
+    SELECT id, key, label, field_type, enum_values, pii, status,
            version, created_at, updated_at
     FROM awcms_crm_extension_fields
     WHERE tenant_id = ${tenantId} AND id = ${fieldId}
@@ -185,7 +184,7 @@ export async function updateExtensionField(
     SET label = ${label}, status = ${status}, version = version + 1,
         updated_at = now(), updated_by = ${actor}
     WHERE tenant_id = ${tenantId} AND id = ${fieldId}
-    RETURNING id, key, label, field_type, max_length, enum_values, pii, status,
+    RETURNING id, key, label, field_type, enum_values, pii, status,
               version, created_at, updated_at
   `) as FieldRow[];
 
@@ -257,10 +256,13 @@ export type SetLeadExtensionsResult =
   | LeadWriteRefusal;
 
 /**
- * Sets (or, with `null`, clears) values on a lead, all or nothing. Every key
- * must name an ACTIVE declaration of the tenant, read `FOR SHARE` so an archive
- * cannot slip in between the check and the write; every value is checked against
- * its declaration. The first failure answers and writes nothing.
+ * Sets (or, with `null`, clears) values on a lead, all or nothing. A value may
+ * only be SET on an ACTIVE declaration of the tenant, read `FOR SHARE` so an
+ * archive cannot slip in between the check and the write; clearing (`null`) is
+ * also allowed on an ARCHIVED one, because `sql/810` says clearing is always
+ * allowed and an archived field must not hold on to a value nobody can remove
+ * (audit L6). Every value is checked against its declaration. The first
+ * failure answers and writes nothing.
  */
 export async function setLeadExtensions(
   tx: Sql,
@@ -275,10 +277,12 @@ export async function setLeadExtensions(
   if (refused) return refused;
 
   const keys = Object.keys(values).sort();
+  // Active AND archived declarations are read: an archived one is usable only
+  // to clear a value, decided per key below.
   const fields = (await tx`
-    SELECT id, key, field_type, max_length, enum_values
+    SELECT id, key, field_type, enum_values, status
     FROM awcms_crm_extension_fields
-    WHERE tenant_id = ${tenantId} AND status = 'active'
+    WHERE tenant_id = ${tenantId}
       AND key = ANY(${tx.array(keys, "text")})
     ORDER BY key
     FOR SHARE
@@ -286,8 +290,8 @@ export async function setLeadExtensions(
     id: string;
     key: string;
     field_type: ExtensionFieldType;
-    max_length: number | null;
     enum_values: string[] | null;
+    status: ExtensionFieldStatus;
   }[];
   const byKey = new Map(fields.map((field) => [field.key, field]));
   const plan: {
@@ -297,16 +301,16 @@ export async function setLeadExtensions(
 
   for (const key of keys) {
     const field = byKey.get(key);
+    const value = values[key]!;
 
-    if (!field) return { outcome: "field_not_found" };
+    // An unknown key and an archived key that is being SET answer alike.
+    if (!field || (field.status !== "active" && value !== null)) {
+      return { outcome: "field_not_found" };
+    }
 
     const checked = checkExtensionValue(
-      {
-        type: field.field_type,
-        maxLength: field.max_length,
-        enumValues: field.enum_values
-      },
-      values[key]!
+      { type: field.field_type, enumValues: field.enum_values },
+      value
     );
 
     if (!checked.ok) {

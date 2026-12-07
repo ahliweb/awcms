@@ -17,7 +17,6 @@ import {
   EXTENSION_FIELD_TYPES,
   MAX_EXTENSION_ENUM_VALUES,
   MAX_EXTENSION_FIELDS_PER_TENANT,
-  MAX_EXTENSION_TEXT_LENGTH,
   MAX_EXTENSION_VALUES_PER_REQUEST
 } from "../src/modules/crm-leads/domain/crm-leads-constants";
 import {
@@ -33,26 +32,13 @@ const ROOT = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("validateCreateExtensionField", () => {
-  test("a text field needs a cap, an enum field needs its values, the others take neither", () => {
-    expect(
-      validateCreateExtensionField({
-        key: "lead_source_note",
-        label: "Source note",
-        type: "text",
-        maxLength: 80,
-        pii: false
-      })
-    ).toEqual({
-      valid: true,
-      value: {
-        key: "lead_source_note",
-        label: "Source note",
-        type: "text",
-        maxLength: 80,
-        enumValues: null,
-        pii: false
-      }
-    });
+  test("an enum field needs its values, the others take none; there is no text type and no length cap (owner decision 2026-12-07, M2)", () => {
+    expect([...EXTENSION_FIELD_TYPES]).toEqual([
+      "number",
+      "date",
+      "boolean",
+      "enum"
+    ]);
     expect(
       validateCreateExtensionField({
         key: "tier",
@@ -61,9 +47,15 @@ describe("validateCreateExtensionField", () => {
         enumValues: ["gold", "silver"],
         pii: false
       })
-    ).toMatchObject({
+    ).toEqual({
       valid: true,
-      value: { enumValues: ["gold", "silver"], maxLength: null }
+      value: {
+        key: "tier",
+        label: "Tier",
+        type: "enum",
+        enumValues: ["gold", "silver"],
+        pii: false
+      }
     });
     expect(
       validateCreateExtensionField({
@@ -74,8 +66,21 @@ describe("validateCreateExtensionField", () => {
       })
     ).toMatchObject({
       valid: true,
-      value: { maxLength: null, enumValues: null }
+      value: { enumValues: null }
     });
+  });
+
+  test("free text is NOT an extension type, however it is spelled (it stays in the notes)", () => {
+    for (const raw of [
+      { key: "note", label: "N", type: "text", pii: false },
+      { key: "note", label: "N", type: "text", maxLength: 80, pii: false },
+      { key: "note", label: "N", type: "string", pii: false },
+      { key: "note", label: "N", type: "TEXT", pii: false }
+    ]) {
+      expect(validateCreateExtensionField(raw).valid, JSON.stringify(raw)).toBe(
+        false
+      );
+    }
   });
 
   test.each([
@@ -85,28 +90,30 @@ describe("validateCreateExtensionField", () => {
       { key: "tier", label: "T", type: "number", pii: "no" }
     ],
     [
-      "text without a cap",
-      { key: "tier", label: "T", type: "text", pii: false }
-    ],
-    [
-      "a cap on a number",
+      "a cap on a number (there is no maxLength any more)",
       { key: "tier", label: "T", type: "number", maxLength: 5, pii: false }
     ],
     [
-      "a cap above 200",
-      { key: "tier", label: "T", type: "text", maxLength: 201, pii: false }
+      "a cap on an enum",
+      {
+        key: "tier",
+        label: "T",
+        type: "enum",
+        enumValues: ["a"],
+        maxLength: 5,
+        pii: false
+      }
     ],
     [
       "enum without values",
       { key: "tier", label: "T", type: "enum", pii: false }
     ],
     [
-      "values on a text",
+      "values on a number",
       {
         key: "tier",
         label: "T",
-        type: "text",
-        maxLength: 5,
+        type: "number",
         enumValues: ["a"],
         pii: false
       }
@@ -265,18 +272,19 @@ describe("validateSetExtensionValues", () => {
 });
 
 describe("checkExtensionValue", () => {
-  const text = { type: "text", maxLength: 5, enumValues: null } as const;
   const enumField = {
     type: "enum",
-    maxLength: null,
     enumValues: ["gold", "silver"]
   } as const;
-  const number = { type: "number", maxLength: null, enumValues: null } as const;
-  const date = { type: "date", maxLength: null, enumValues: null } as const;
-  const bool = { type: "boolean", maxLength: null, enumValues: null } as const;
+  const number = { type: "number", enumValues: null } as const;
+  const date = { type: "date", enumValues: null } as const;
+  const bool = { type: "boolean", enumValues: null } as const;
+  // A declaration of a type the closed list no longer holds (a `text` row made
+  // before the owner removed the type): it can be cleared and never set.
+  const legacy = { type: "text", enumValues: null } as never;
 
   test("null clears, whatever the type", () => {
-    for (const field of [text, enumField, number, date, bool]) {
+    for (const field of [enumField, number, date, bool, legacy]) {
       expect(checkExtensionValue(field, null)).toEqual({
         ok: true,
         clear: true
@@ -284,30 +292,13 @@ describe("checkExtensionValue", () => {
     }
   });
 
-  test("text: trimmed, within the cap, never blank or NUL", () => {
-    expect(checkExtensionValue(text, "  abc ")).toEqual({
-      ok: true,
-      clear: false,
-      column: "text",
-      value: "abc"
-    });
-    expect(checkExtensionValue(text, "abcdef")).toEqual({
-      ok: false,
-      reason: "too_long"
-    });
-    expect(checkExtensionValue(text, "   ")).toEqual({
-      ok: false,
-      reason: "wrong_type"
-    });
-    expect(checkExtensionValue(text, "a\u0000b")).toEqual({
-      ok: false,
-      reason: "wrong_type"
-    });
-    expect(checkExtensionValue(text, 5)).toEqual({
-      ok: false,
-      reason: "wrong_type"
-    });
-    expect(MAX_EXTENSION_TEXT_LENGTH).toBe(200);
+  test("a declaration of a type outside the closed list takes no value (a legacy `text` row is inert, never a way to store free text)", () => {
+    for (const value of ["free text", 5, true, "2026-12-01"]) {
+      expect(checkExtensionValue(legacy, value)).toEqual({
+        ok: false,
+        reason: "wrong_type"
+      });
+    }
   });
 
   test("enum: a declared member only", () => {
@@ -374,6 +365,20 @@ describe("checkExtensionValue", () => {
     });
   });
 
+  test("date: not before 1900 (a year PostgreSQL cannot hold is a refusal, never a 500)", () => {
+    for (const day of ["0000-01-01", "0001-06-15", "1899-12-31"]) {
+      expect(checkExtensionValue(date, day), day).toEqual({
+        ok: false,
+        reason: "invalid_date"
+      });
+    }
+
+    expect(checkExtensionValue(date, "1900-01-01")).toMatchObject({
+      ok: true,
+      column: "date"
+    });
+  });
+
   test("boolean: a boolean only", () => {
     expect(checkExtensionValue(bool, false)).toMatchObject({
       ok: true,
@@ -388,23 +393,28 @@ describe("checkExtensionValue", () => {
 
   test("a refusal never carries the value", () => {
     expect(
-      JSON.stringify(checkExtensionValue(text, "secret-too-long"))
+      JSON.stringify(checkExtensionValue(enumField, "secret-not-a-member"))
     ).not.toContain("secret");
   });
 });
 
 describe("the contract: PII is refused in the migration, the API contract and the permission", () => {
-  test("sql/810 refuses a pii declaration for every role, and pins the closed type list", () => {
-    const sql = read("sql/810_awcms_crm_extensions.sql");
+  test("sql/810 refuses a pii declaration for every role; sql/822 closes the type list WITHOUT text and shapes value_text like an enum code", () => {
+    const first = read("sql/810_awcms_crm_extensions.sql");
+    const removal = read("sql/822_awcms_crm_extensions_no_text_type.sql");
 
-    expect(sql).toContain(
+    expect(first).toContain(
       "CONSTRAINT awcms_crm_extension_fields_no_pii_check CHECK (pii = false)"
     );
+    expect(first).toContain("FORCE ROW LEVEL SECURITY");
+    expect(removal).toContain(
+      "DROP CONSTRAINT IF EXISTS awcms_crm_extension_fields_type_check"
+    );
     for (const type of EXTENSION_FIELD_TYPES) {
-      expect(sql).toContain(`'${type}'`);
+      expect(removal).toContain(`'${type}'`);
     }
-    expect(sql).toContain(`BETWEEN 1 AND ${MAX_EXTENSION_TEXT_LENGTH}`);
-    expect(sql).toContain("FORCE ROW LEVEL SECURITY");
+    expect(removal).not.toMatch(/IN \([^)]*'text'/);
+    expect(removal).toContain("value_text ~ '^[a-z0-9_-]{1,40}$'");
   });
 
   test("the OpenAPI request and the field schema declare `pii` as false only", () => {
@@ -420,6 +430,17 @@ describe("the contract: PII is refused in the migration, the API contract and th
     expect(
       spec.components.schemas.CrmExtensionField.properties.pii.enum
     ).toEqual([false]);
+    // No `text` type and no length cap (owner decision 2026-12-07, M2).
+    expect(spec.components.schemas.CrmExtensionFieldType.enum).toEqual([
+      ...EXTENSION_FIELD_TYPES
+    ]);
+    expect(spec.components.schemas.CrmExtensionFieldType.enum).not.toContain(
+      "text"
+    );
+    expect(body.properties.maxLength).toBeUndefined();
+    expect(
+      spec.components.schemas.CrmExtensionField.properties.maxLength
+    ).toBeUndefined();
     expect(Object.keys(post.responses)).toContain("422");
     expect(post.responses["422"].description).toContain(
       "PII_EXTENSION_NOT_ALLOWED"

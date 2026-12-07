@@ -42,7 +42,7 @@ function stamps(input: {
 
 /** The lead's own person has no tenant membership; the controller erases it through the anonymize endpoint. */
 const LEAD_PERSON_NOTE =
-  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their request through POST /api/v1/crm-leads/leads/{id}/anonymize (found by an exact keyed-hash lookup), which erases the name, every contact point and every free-text reason and note while keeping the non-personal funnel facts (ADR-0153 section 7).";
+  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their request through POST /api/v1/crm-leads/leads/{id}/anonymize (found by an exact keyed-hash lookup), which erases the name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone while keeping the non-personal funnel facts (ADR-0153 section 7).";
 
 /**
  * `crm_leads` — the reusable lead/prospect pipeline (Issue #1166, ADR-0153).
@@ -348,9 +348,9 @@ export const crmLeadsModule = defineModule({
     },
     {
       table: "awcms_crm_lead_milestones",
-      appMay: ["SELECT", "INSERT"],
+      appMay: ["SELECT", "INSERT", "UPDATE"],
       reason:
-        "sql/800 (Issue #1680). A recorded milestone is an append-only fact: DELETE and UPDATE are removed, and the shared immutable-row trigger of sql/344 binds the owner as well."
+        "sql/800 + sql/821 (Issue #1680, audit M1). A recorded milestone is an append-only fact: DELETE is removed, and UPDATE is granted ONLY because the anonymising erasure must clear the evidence reference; the guard trigger of sql/821 allows that one change (the reference to NULL, for a milestone of an anonymised lead) and refuses every other, binding the owner as well."
     },
     {
       table: "awcms_crm_lead_notes",
@@ -518,7 +518,7 @@ export const crmLeadsModule = defineModule({
       key: "lead_extensions",
       tableName: "awcms_crm_lead_extensions",
       columns: ["updated_by"],
-      rationale: `The value of a typed extension on a lead. The only tenant-user column is the stamp of who last set it; every value is cleared on the prospect's erasure (a text value is whatever the staff typed, although the field is declared non-PII). ${LEAD_PERSON_NOTE}`,
+      rationale: `The value of a typed extension on a lead. The only tenant-user column is the stamp of who last set it; every value is cleared on the prospect's erasure (there is no free-text type since sql/822, but an enum member or a number is still a fact about the person). ${LEAD_PERSON_NOTE}`,
       redactedColumns: [
         "value_text",
         "value_number",
@@ -538,7 +538,8 @@ export const crmLeadsModule = defineModule({
       tableName: "awcms_crm_lead_milestones",
       columns: ["recorded_by"],
       rationale:
-        "A milestone recorded on a lead: a tenant-defined code, a time and an opaque evidence reference (never an identifier of the prospect; a contract on the caller). The only tenant-user column is the recorder's stamp. Kept on erasure: it is a non-personal funnel fact."
+        "A milestone recorded on a lead: a tenant-defined code, a time and an evidence reference that is meant to be opaque but is only a format-checked string (a phone number or a national identifier fits the pattern, audit M1). The only tenant-user column is the recorder's stamp. On the prospect's erasure the evidence reference is cleared (the row stays as a non-personal funnel fact).",
+      redactedColumns: ["evidence_ref"]
     }),
     stamps({
       key: "lead_notes",

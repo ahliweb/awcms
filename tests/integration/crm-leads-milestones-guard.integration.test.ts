@@ -41,6 +41,7 @@ let activeType = "";
 let archivedType = "";
 let strictType = "";
 let milestone = "";
+let withEvidence = "";
 
 async function seedLead(tx: Bun.SQL, tenant: string, user: string) {
   const pipeline = (await tx`
@@ -147,6 +148,27 @@ async function seed(): Promise<void> {
   `) as { id: string }[];
 
   milestone = recorded[0]!.id;
+
+  const evidenced = (await admin`
+    INSERT INTO awcms_crm_lead_milestones
+      (tenant_id, lead_id, milestone_type_id, occurred_at, evidence_ref, recorded_by)
+    VALUES (${TENANT}, ${leadId}, ${activeType}, now(), '3201234567890001', ${USER})
+    RETURNING id
+  `) as { id: string }[];
+
+  withEvidence = evidenced[0]!.id;
+}
+
+/** The lead is anonymised the way `anonymizeLead` leaves it, written with the triggers off (the guard under test is the milestone's, not the lead's). */
+async function anonymiseLeadRow(): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`
+      UPDATE awcms_crm_leads
+      SET status = 'anonymized', display_name = NULL, anonymized_at = now()
+      WHERE tenant_id = ${TENANT} AND id = ${leadId}
+    `;
+  });
 }
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -204,6 +226,73 @@ suite("crm_leads milestone guards (Issue #1680, sql/800)", () => {
         // awcms_app has neither grant (42501); the owner is stopped by the trigger (23514).
         expect(["42501", "23514"]).toContain(errno(update));
         expect(["42501", "23514"]).toContain(errno(remove));
+      });
+
+      test("the ONE change a milestone allows is its evidence reference going to NULL, and only once its lead is anonymised (audit M1)", async () => {
+        if (!usable(role)) return;
+
+        const erase = (tx: Bun.SQL, id = withEvidence) =>
+          tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL WHERE id = ${id}`;
+
+        // A live lead: not even the erasure is allowed, so the transition cannot be used to rewrite history.
+        const live = await assertRejected(
+          runAs(role, async (tx) => {
+            await erase(tx);
+          }),
+          "erasing the evidence of a milestone of a live lead"
+        );
+
+        expect(errno(live)).toBe("23514");
+
+        await anonymiseLeadRow();
+
+        // Everything else stays refused, even in the same statement as the erasure.
+        for (const change of [
+          (tx: Bun.SQL) =>
+            tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = 'ref-2' WHERE id = ${withEvidence}`,
+          (tx: Bun.SQL) =>
+            tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL, occurred_at = now() - interval '1 day' WHERE id = ${withEvidence}`,
+          (tx: Bun.SQL) =>
+            tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL, milestone_type_id = ${strictType} WHERE id = ${withEvidence}`,
+          (tx: Bun.SQL) =>
+            tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL, recorded_by = NULL WHERE id = ${withEvidence}`,
+          (tx: Bun.SQL) =>
+            tx`UPDATE awcms_crm_lead_milestones SET occurred_at = now() WHERE id = ${withEvidence}`,
+          // Nothing to erase: not a transition.
+          (tx: Bun.SQL) => erase(tx, milestone)
+        ]) {
+          const failure = await assertRejected(
+            runAs(role, async (tx) => {
+              await change(tx);
+            }),
+            "a change other than the erasure of the evidence"
+          );
+
+          // awcms_app: the grant now exists, so the trigger answers.
+          expect(errno(failure)).toBe("23514");
+        }
+
+        // The erasure itself, for a lead that is anonymised; the row stays.
+        await runAs(role, async (tx) => {
+          await erase(tx);
+        });
+
+        const kept = (await getAdminSql()`
+          SELECT evidence_ref, occurred_at IS NOT NULL AS has_time
+          FROM awcms_crm_lead_milestones WHERE id = ${withEvidence}
+        `) as { evidence_ref: string | null; has_time: boolean }[];
+
+        expect(kept).toEqual([{ evidence_ref: null, has_time: true }]);
+
+        // And it stays erased: a reference never comes back.
+        const back = await assertRejected(
+          runAs(role, async (tx) => {
+            await tx`UPDATE awcms_crm_lead_milestones SET evidence_ref = 'again' WHERE id = ${withEvidence}`;
+          }),
+          "writing the evidence back"
+        );
+
+        expect(errno(back)).toBe("23514");
       });
 
       test("a milestone type is never deleted, and keeps its code", async () => {
@@ -334,7 +423,7 @@ suite("crm_leads milestone guards (Issue #1680, sql/800)", () => {
     expect((await count(OTHER_TENANT, "awcms_crm_milestone_types"))[0]!.n).toBe(
       0
     );
-    expect((await count(TENANT, "awcms_crm_lead_milestones"))[0]!.n).toBe(1);
+    expect((await count(TENANT, "awcms_crm_lead_milestones"))[0]!.n).toBe(2);
     expect((await count(OTHER_TENANT, "awcms_crm_lead_milestones"))[0]!.n).toBe(
       0
     );

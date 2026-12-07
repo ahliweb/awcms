@@ -13,12 +13,12 @@ import {
   HTTP_INTAKE_SOURCE_KINDS,
   LEGAL_BASES,
   MAX_CONTACT_POINTS_PER_REQUEST,
+  EARLIEST_BUSINESS_DATE,
   EXTENSION_FIELD_STATUSES,
   EXTENSION_FIELD_TYPES,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_EXTENSION_ENUM_VALUES,
   MAX_EXTENSION_NUMBER,
-  MAX_EXTENSION_TEXT_LENGTH,
   MAX_EXTENSION_VALUES_PER_REQUEST,
   MAX_LEAD_NOTE_LENGTH,
   PII_KEY_TOKENS,
@@ -51,6 +51,10 @@ const UUID_PATTERN =
 const CODE_PATTERN = /^[a-z][a-z0-9_-]{1,39}$/;
 const STAGE_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+/** The earliest `occurredAt` of a milestone (audit L2): see `EARLIEST_BUSINESS_DATE`. */
+const EARLIEST_BUSINESS_INSTANT = new Date(
+  `${EARLIEST_BUSINESS_DATE}T00:00:00Z`
+);
 const CAMPAIGN_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 const UTM_PATTERN = /^[A-Za-z0-9._~+-]{1,100}$/;
 const PATH_PATTERN = /^\/[^?#%@\s]*$/;
@@ -209,7 +213,18 @@ class Reader {
     return value;
   }
 
-  instant(name: string, now: Date): Date | undefined {
+  /**
+   * An ISO-8601 instant with a zone, never in the future. `options.earliest`
+   * adds a lower bound (the milestone's `occurredAt`, audit L2): without one an
+   * instant of year 0 or a negative year parses fine here and PostgreSQL then
+   * refuses it as out of range, a 500. Only callers that pass it change; every
+   * other caller keeps its behaviour.
+   */
+  instant(
+    name: string,
+    now: Date,
+    options: { earliest?: Date } = {}
+  ): Date | undefined {
     const value = this.raw[name];
 
     if (value === undefined) return undefined;
@@ -231,6 +246,17 @@ class Reader {
 
     if (parsed.getTime() > now.getTime() + MAX_FUTURE_SKEW_MS) {
       this.error(name, `${name} cannot be in the future.`);
+      return undefined;
+    }
+
+    if (
+      options.earliest !== undefined &&
+      parsed.getTime() < options.earliest.getTime()
+    ) {
+      this.error(
+        name,
+        `${name} cannot be before ${options.earliest.toISOString().slice(0, 10)}.`
+      );
       return undefined;
     }
 
@@ -1208,7 +1234,9 @@ export function validateRecordMilestone(
   const reader = new Reader(raw);
   reader.closed(["milestoneTypeId", "occurredAt", "evidenceRef"]);
   const milestoneTypeId = reader.uuid("milestoneTypeId", { required: true });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
   const evidenceRef = reader.text("evidenceRef", {
     max: 128,
     pattern: REF_PATTERN
@@ -1233,8 +1261,6 @@ export type CreateExtensionFieldInput = {
   key: string;
   label: string;
   type: ExtensionFieldType;
-  /** Text only. */
-  maxLength: number | null;
   /** Enum only. */
   enumValues: string[] | null;
   /** The declaration's own statement; anything but `false` is refused by the route (O9). */
@@ -1269,7 +1295,9 @@ export function validateCreateExtensionField(
   if (!isRecord(raw)) return notAnObject();
 
   const reader = new Reader(raw);
-  reader.closed(["key", "label", "type", "maxLength", "enumValues", "pii"]);
+  // No `text` type and no `maxLength` (owner decision 2026-12-07, M2): an
+  // unknown key is a validation error, so a client still sending either is told.
+  reader.closed(["key", "label", "type", "enumValues", "pii"]);
   const key = reader.text("key", {
     required: true,
     max: 40,
@@ -1277,10 +1305,6 @@ export function validateCreateExtensionField(
   });
   const label = reader.text("label", { required: true, max: 120 });
   const type = reader.oneOf("type", EXTENSION_FIELD_TYPES, true);
-  const maxLength = reader.positiveInt("maxLength", {
-    min: 1,
-    max: MAX_EXTENSION_TEXT_LENGTH
-  });
   // Required, with no default: the person declaring says it in so many words.
   const pii = reader.bool("pii");
 
@@ -1318,14 +1342,6 @@ export function validateCreateExtensionField(
     }
   }
 
-  if (type === "text" && maxLength === undefined) {
-    reader.error("maxLength", "maxLength is required for a text field.");
-  }
-
-  if (type !== undefined && type !== "text" && raw.maxLength !== undefined) {
-    reader.error("maxLength", "maxLength applies to a text field only.");
-  }
-
   if (type === "enum" && enumValues === undefined) {
     reader.error("enumValues", "enumValues is required for an enum field.");
   }
@@ -1338,7 +1354,6 @@ export function validateCreateExtensionField(
     key: key!,
     label: label!,
     type: type!,
-    maxLength: type === "text" ? (maxLength ?? null) : null,
     enumValues: type === "enum" ? (enumValues ?? null) : null,
     pii: pii!
   }));
@@ -1350,7 +1365,7 @@ export type UpdateExtensionFieldInput = {
   status?: ExtensionFieldStatus;
 };
 
-/** Relabel or archive/reactivate; the key, type, cap, enum values and `pii` are not fields (refused, not ignored). */
+/** Relabel or archive/reactivate; the key, type, enum values and `pii` are not fields (refused, not ignored). */
 export function validateUpdateExtensionField(
   raw: unknown
 ): Validated<UpdateExtensionFieldInput> {
@@ -1437,7 +1452,6 @@ export function validateSetExtensionValues(
 /** The declaration a value is checked against (what the directory reads of `awcms_crm_extension_fields`). */
 export type ExtensionFieldRule = {
   type: ExtensionFieldType;
-  maxLength: number | null;
   enumValues: readonly string[] | null;
 };
 
@@ -1467,22 +1481,6 @@ export function checkExtensionValue(
   if (raw === null) return { ok: true, clear: true };
 
   switch (field.type) {
-    case "text": {
-      // A NUL cannot be stored by PostgreSQL: refuse it here, not as a 500.
-      if (
-        typeof raw !== "string" ||
-        raw.trim().length === 0 ||
-        raw.includes("\u0000")
-      ) {
-        return { ok: false, reason: "wrong_type" };
-      }
-
-      const text = raw.trim();
-
-      return text.length > (field.maxLength ?? MAX_EXTENSION_TEXT_LENGTH)
-        ? { ok: false, reason: "too_long" }
-        : { ok: true, clear: false, column: "text", value: text };
-    }
     case "enum":
       if (typeof raw !== "string") return { ok: false, reason: "wrong_type" };
 
@@ -1510,11 +1508,20 @@ export function checkExtensionValue(
 
       const parsed = new Date(`${raw}T00:00:00Z`);
 
+      // Not before 1900: a year PostgreSQL cannot store (0000, 0001) must be
+      // this refusal and not a 500 from the insert (audit L2). ISO strings of
+      // one length compare in date order.
       return !Number.isNaN(parsed.getTime()) &&
-        parsed.toISOString().slice(0, 10) === raw
+        parsed.toISOString().slice(0, 10) === raw &&
+        raw >= EARLIEST_BUSINESS_DATE
         ? { ok: true, clear: false, column: "date", value: raw }
         : { ok: false, reason: "invalid_date" };
     }
+    // A declaration of a type the closed list no longer holds (a `text` row
+    // made before it was removed, owner decision M2): it takes no value, so it
+    // can never be a way to store free text.
+    default:
+      return { ok: false, reason: "wrong_type" };
   }
 }
 

@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "4ef3e09b106b2cc009f4bd6457e31255bd028d793a98c0292b615bba957b1df6",
-  "contentSha256": "5b4c88c4e26e1e809b0a8b92dfc11f4662a7b08679a3216901ff1b29baa0836d",
+  "contractSha256": "fb5411319bdb986c28d4ed0d8f8ba89cced7e0a91d47bd0d2c4fa0c98e61badb",
+  "contentSha256": "1d71ae888a2402b0b6b49d0f4c49ab9b49daa051a12ca05259e438d207516a85",
   "summary": {
     "operations": 779,
     "fixtures": 1895,
@@ -15748,8 +15748,7 @@
                   "id": "00000000-0000-4000-8000-000000000000",
                   "key": "example",
                   "label": "example",
-                  "type": "text",
-                  "maxLength": 1,
+                  "type": "number",
                   "enumValues": [
                     "example"
                   ],
@@ -15803,8 +15802,7 @@
               "id": "00000000-0000-4000-8000-000000000000",
               "key": "example",
               "label": "example",
-              "type": "text",
-              "maxLength": 1,
+              "type": "number",
               "enumValues": [
                 "example"
               ],
@@ -15879,8 +15877,7 @@
         "value": {
           "key": "example",
           "label": "example",
-          "type": "text",
-          "maxLength": 1,
+          "type": "number",
           "enumValues": [
             "example"
           ],
@@ -15899,8 +15896,7 @@
               "id": "00000000-0000-4000-8000-000000000000",
               "key": "example",
               "label": "example",
-              "type": "text",
-              "maxLength": 1,
+              "type": "number",
               "enumValues": [
                 "example"
               ],
@@ -16672,6 +16668,7 @@
               "erasedContactPoints": 1,
               "erasedExtensionValues": 1,
               "erasedNotes": 1,
+              "erasedMilestoneEvidence": 1,
               "survivorOfLeadIds": [
                 "00000000-0000-4000-8000-000000000000"
               ]
@@ -17107,7 +17104,7 @@
                   "fieldId": "00000000-0000-4000-8000-000000000000",
                   "key": "example",
                   "label": "example",
-                  "type": "text",
+                  "type": "number",
                   "archived": true,
                   "value": "example",
                   "updatedAt": "2026-01-01T00:00:00Z"

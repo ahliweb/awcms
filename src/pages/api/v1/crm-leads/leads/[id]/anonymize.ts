@@ -19,7 +19,8 @@ import { CRM_LEADS_GUARDS } from "../../../../../../modules/crm-leads/domain/crm
 /**
  * `POST /api/v1/crm-leads/leads/{id}/anonymize` (ADR-0153 section 7, ADR-0094)
  * — anonymising ERASURE at a data subject's request: the display name, every
- * contact point and every free-text reason and note are erased irreversibly;
+ * contact point, every free-text reason and note, and the evidence reference
+ * of every milestone are erased irreversibly;
  * the lead row, its stage, source touches, transition and conversion facts are
  * kept so reported funnel counts do not change. Leads this one absorbed by
  * merge are listed in `survivorOfLeadIds` so the controller can erase them too.
@@ -85,6 +86,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
             erasedContactPoints: result.erasedContactPoints,
             erasedNotes: result.erasedNotes,
             erasedExtensionValues: result.erasedExtensionValues,
+            erasedMilestoneEvidence: result.erasedMilestoneEvidence,
             survivorOfLeadCount: result.survivorOfLeadIds.length
           }
         });
@@ -97,6 +99,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
             erasedContactPoints: result.erasedContactPoints,
             erasedNotes: result.erasedNotes,
             erasedExtensionValues: result.erasedExtensionValues,
+            erasedMilestoneEvidence: result.erasedMilestoneEvidence,
             survivorOfLeadIds: result.survivorOfLeadIds
           }
         };

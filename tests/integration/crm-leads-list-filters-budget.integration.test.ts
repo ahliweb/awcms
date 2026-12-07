@@ -255,21 +255,24 @@ suite(
         countLeadsByStage(tx, TENANT, {
           pipelineId: null,
           ownerTenantUserId: null,
-          unassigned: true
+          unassigned: true,
+          pipelineIds: null
         })
       );
       const unassignedOfOne = await measured((tx) =>
         countLeadsByStage(tx, TENANT, {
           pipelineId: bigPipeline,
           ownerTenantUserId: null,
-          unassigned: true
+          unassigned: true,
+          pipelineIds: null
         })
       );
       const rare = await measured((tx) =>
         countLeadsByStage(tx, TENANT, {
           pipelineId: null,
           ownerTenantUserId: null,
-          sourceKind: "website_form"
+          sourceKind: "website_form",
+          pipelineIds: null
         })
       );
 
@@ -334,7 +337,8 @@ suite(
             countQueries(tx, (counting) =>
               countLeadsByStage(counting, TENANT, {
                 pipelineId,
-                ownerTenantUserId: null
+                ownerTenantUserId: null,
+                pipelineIds: null
               })
             )
           );

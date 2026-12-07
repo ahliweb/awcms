@@ -36,7 +36,6 @@ const TENANT = "a1679000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "a1679000-0000-4000-8000-0000000000b1";
 const USER = "a1679000-0000-4000-8000-0000000000a2";
 let leadId = "";
-let textField = "";
 let numberField = "";
 let enumField = "";
 let boolField = "";
@@ -108,8 +107,7 @@ async function seed(): Promise<void> {
   const fields = (await admin`
     INSERT INTO awcms_crm_extension_fields
       (tenant_id, key, label, field_type, max_length, enum_values, status)
-    VALUES (${TENANT}, 'text_field', 'Text', 'text', 5, NULL, 'active'),
-           (${TENANT}, 'number_field', 'Number', 'number', NULL, NULL, 'active'),
+    VALUES (${TENANT}, 'number_field', 'Number', 'number', NULL, NULL, 'active'),
            (${TENANT}, 'enum_field', 'Enum', 'enum', NULL, ARRAY['gold', 'silver'], 'active'),
            (${TENANT}, 'bool_field', 'Bool', 'boolean', NULL, NULL, 'active'),
            (${TENANT}, 'date_field', 'Date', 'date', NULL, NULL, 'active'),
@@ -118,7 +116,6 @@ async function seed(): Promise<void> {
   `) as { id: string; key: string }[];
   const idOf = (key: string) => fields.find((f) => f.key === key)!.id;
 
-  textField = idOf("text_field");
   numberField = idOf("number_field");
   enumField = idOf("enum_field");
   boolField = idOf("bool_field");
@@ -128,44 +125,47 @@ async function seed(): Promise<void> {
 
 const suite = integrationEnabled ? describe : describe.skip;
 
-suite("crm_leads typed extension guards (Issue #1679, sql/810)", () => {
-  beforeAll(async () => {
-    await setupIntegrationDatabase();
-  });
+suite(
+  "crm_leads typed extension guards (Issue #1679, sql/810, sql/822)",
+  () => {
+    beforeAll(async () => {
+      await setupIntegrationDatabase();
+    });
 
-  afterAll(async () => {
-    await teardownIntegrationDatabase();
-  });
+    afterAll(async () => {
+      await teardownIntegrationDatabase();
+    });
 
-  beforeEach(async () => {
-    await resetDatabase();
-    await seed();
-  });
+    beforeEach(async () => {
+      await resetDatabase();
+      await seed();
+    });
 
-  type Role = "app" | "owner";
-  const roles: Role[] = ["app", "owner"];
-  const runAs = <T>(role: Role, fn: (tx: Bun.SQL) => Promise<T>) =>
-    withTenantOrThrow(
-      role === "app" ? getAppRoleSql() : getOwnerSql(),
-      TENANT,
-      fn
-    );
-  const usable = (role: Role) => {
-    if (role === "app" && !appRoleActivated) {
-      console.warn("SKIP awcms_app assertion: role not activated.");
-      return false;
-    }
+    type Role = "app" | "owner";
+    const roles: Role[] = ["app", "owner"];
+    const runAs = <T>(role: Role, fn: (tx: Bun.SQL) => Promise<T>) =>
+      withTenantOrThrow(
+        role === "app" ? getAppRoleSql() : getOwnerSql(),
+        TENANT,
+        fn
+      );
+    const usable = (role: Role) => {
+      if (role === "app" && !appRoleActivated) {
+        console.warn("SKIP awcms_app assertion: role not activated.");
+        return false;
+      }
 
-    return true;
-  };
-  const errno = (failure: Error) => (failure as { errno?: string }).errno ?? "";
-  const setValue = (
-    tx: Bun.SQL,
-    field: string,
-    column: "text" | "number" | "date" | "boolean",
-    value: string | number | boolean
-  ) =>
-    tx`
+      return true;
+    };
+    const errno = (failure: Error) =>
+      (failure as { errno?: string }).errno ?? "";
+    const setValue = (
+      tx: Bun.SQL,
+      field: string,
+      column: "text" | "number" | "date" | "boolean",
+      value: string | number | boolean
+    ) =>
+      tx`
       INSERT INTO awcms_crm_lead_extensions
         (tenant_id, lead_id, field_id, value_text, value_number, value_date, value_boolean)
       VALUES (${TENANT}, ${leadId}, ${field},
@@ -175,223 +175,276 @@ suite("crm_leads typed extension guards (Issue #1679, sql/810)", () => {
               ${column === "boolean" ? Boolean(value) : null}::boolean)
     `;
 
-  for (const role of roles) {
-    describe(`as ${role === "app" ? "the runtime role awcms_app" : "the table OWNER"}`, () => {
-      test("a pii declaration is refused (O9), whatever the type", async () => {
-        if (!usable(role)) return;
+    for (const role of roles) {
+      describe(`as ${role === "app" ? "the runtime role awcms_app" : "the table OWNER"}`, () => {
+        test("a pii declaration is refused (O9), whatever the type", async () => {
+          if (!usable(role)) return;
 
-        const failure = await assertRejected(
-          runAs(role, async (tx) => {
-            await tx`
+          const failure = await assertRejected(
+            runAs(role, async (tx) => {
+              await tx`
               INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, pii)
               VALUES (${TENANT}, 'pii_attempt', 'x', 'boolean', true)
             `;
-          }),
-          "a pii declaration"
-        );
-        const flip = await assertRejected(
-          runAs(role, async (tx) => {
-            await tx`UPDATE awcms_crm_extension_fields SET pii = true WHERE id = ${numberField}`;
-          }),
-          "flipping a declaration to pii"
-        );
-
-        expect(errno(failure)).toBe("23514");
-        expect(errno(flip)).toBe("23514");
-      });
-
-      test("a declaration is fixed once made: only the label and the status change", async () => {
-        if (!usable(role)) return;
-
-        for (const change of [
-          (tx: Bun.SQL) =>
-            tx`UPDATE awcms_crm_extension_fields SET key = 'renamed' WHERE id = ${numberField}`,
-          (tx: Bun.SQL) =>
-            tx`UPDATE awcms_crm_extension_fields SET field_type = 'text', max_length = 5 WHERE id = ${numberField}`,
-          (tx: Bun.SQL) =>
-            tx`UPDATE awcms_crm_extension_fields SET max_length = 99 WHERE id = ${textField}`,
-          (tx: Bun.SQL) =>
-            tx`UPDATE awcms_crm_extension_fields SET enum_values = ARRAY['gold', 'bronze'] WHERE id = ${enumField}`
-        ]) {
-          const failure = await assertRejected(
-            runAs(role, async (tx) => {
-              await change(tx);
             }),
-            "a change of a fixed column"
+            "a pii declaration"
+          );
+          const flip = await assertRejected(
+            runAs(role, async (tx) => {
+              await tx`UPDATE awcms_crm_extension_fields SET pii = true WHERE id = ${numberField}`;
+            }),
+            "flipping a declaration to pii"
           );
 
           expect(errno(failure)).toBe("23514");
-        }
-
-        await runAs(role, async (tx) => {
-          await tx`UPDATE awcms_crm_extension_fields SET label = 'Relabelled', status = 'archived' WHERE id = ${numberField}`;
-        });
-      });
-
-      test("no declaration and no value is ever removed", async () => {
-        if (!usable(role)) return;
-
-        await runAs(role, async (tx) => {
-          await setValue(tx, numberField, "number", 3);
+          expect(errno(flip)).toBe("23514");
         });
 
-        for (const remove of [
-          (tx: Bun.SQL) =>
-            tx`DELETE FROM awcms_crm_extension_fields WHERE id = ${numberField}`,
-          (tx: Bun.SQL) =>
-            tx`DELETE FROM awcms_crm_lead_extensions WHERE field_id = ${numberField}`
-        ]) {
-          const failure = await assertRejected(
+        test("the `text` type is gone (owner decision 2026-12-07, M2): no role declares a free-text field", async () => {
+          if (!usable(role)) return;
+
+          const insert = await assertRejected(
             runAs(role, async (tx) => {
-              await remove(tx);
+              await tx`
+              INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, max_length)
+              VALUES (${TENANT}, 'free_text', 'x', 'text', 50)
+            `;
             }),
-            "a DELETE"
+            "a text declaration"
+          );
+          const flip = await assertRejected(
+            runAs(role, async (tx) => {
+              await tx`UPDATE awcms_crm_extension_fields SET field_type = 'text', max_length = 5 WHERE id = ${enumField}`;
+            }),
+            "turning a declaration into text"
           );
 
-          // awcms_app has no DELETE grant (42501); the owner is stopped by the trigger (23514).
-          expect(["42501", "23514"]).toContain(errno(failure));
-        }
-      });
-
-      test("the database says it too: a value must match its declaration", async () => {
-        if (!usable(role)) return;
-
-        const bad: [
-          string,
-          "text" | "number" | "date" | "boolean",
-          string | number | boolean
-        ][] = [
-          [textField, "text", "toolong"],
-          [textField, "number", 5],
-          [numberField, "text", "five"],
-          [enumField, "text", "bronze"],
-          [boolField, "number", 1],
-          [dateField, "text", "2026-12-01"],
-          [archivedField, "number", 1]
-        ];
-
-        for (const [field, column, value] of bad) {
-          const failure = await assertRejected(
-            runAs(role, async (tx) => {
-              await setValue(tx, field, column, value);
-            }),
-            `a value ${column}=${String(value)} on a field of another type, cap or status`
-          );
-
-          expect(errno(failure)).toBe("23514");
-        }
-
-        await runAs(role, async (tx) => {
-          await setValue(tx, textField, "text", "fits");
-          await setValue(tx, enumField, "text", "gold");
-          await setValue(tx, dateField, "date", "2026-12-01");
-          await setValue(tx, boolField, "boolean", false);
+          expect(errno(insert)).toBe("23514");
+          expect(errno(flip)).toBe("23514");
         });
-      });
 
-      test("clearing is always allowed, an archived field's value included; a cleared row takes a value again", async () => {
-        if (!usable(role)) return;
+        test("a declaration is fixed once made: only the label and the status change", async () => {
+          if (!usable(role)) return;
 
-        await runAs(role, async (tx) => {
-          await setValue(tx, numberField, "number", 9);
+          for (const change of [
+            (tx: Bun.SQL) =>
+              tx`UPDATE awcms_crm_extension_fields SET key = 'renamed' WHERE id = ${numberField}`,
+            (tx: Bun.SQL) =>
+              tx`UPDATE awcms_crm_extension_fields SET field_type = 'text', max_length = 5 WHERE id = ${numberField}`,
+            (tx: Bun.SQL) =>
+              tx`UPDATE awcms_crm_extension_fields SET max_length = 99 WHERE id = ${numberField}`,
+            (tx: Bun.SQL) =>
+              tx`UPDATE awcms_crm_extension_fields SET enum_values = ARRAY['gold', 'bronze'] WHERE id = ${enumField}`
+          ]) {
+            const failure = await assertRejected(
+              runAs(role, async (tx) => {
+                await change(tx);
+              }),
+              "a change of a fixed column"
+            );
+
+            expect(errno(failure)).toBe("23514");
+          }
+
+          await runAs(role, async (tx) => {
+            await tx`UPDATE awcms_crm_extension_fields SET label = 'Relabelled', status = 'archived' WHERE id = ${numberField}`;
+          });
         });
-        await getAdminSql()`UPDATE awcms_crm_extension_fields SET status = 'archived' WHERE id = ${numberField}`;
-        await runAs(role, async (tx) => {
-          await tx`
+
+        test("no declaration and no value is ever removed", async () => {
+          if (!usable(role)) return;
+
+          await runAs(role, async (tx) => {
+            await setValue(tx, numberField, "number", 3);
+          });
+
+          for (const remove of [
+            (tx: Bun.SQL) =>
+              tx`DELETE FROM awcms_crm_extension_fields WHERE id = ${numberField}`,
+            (tx: Bun.SQL) =>
+              tx`DELETE FROM awcms_crm_lead_extensions WHERE field_id = ${numberField}`
+          ]) {
+            const failure = await assertRejected(
+              runAs(role, async (tx) => {
+                await remove(tx);
+              }),
+              "a DELETE"
+            );
+
+            // awcms_app has no DELETE grant (42501); the owner is stopped by the trigger (23514).
+            expect(["42501", "23514"]).toContain(errno(failure));
+          }
+        });
+
+        test("the database says it too: a value must match its declaration", async () => {
+          if (!usable(role)) return;
+
+          const bad: [
+            string,
+            "text" | "number" | "date" | "boolean",
+            string | number | boolean
+          ][] = [
+            [enumField, "number", 5],
+            [numberField, "text", "five"],
+            [enumField, "text", "bronze"],
+            [enumField, "text", "free text with spaces"],
+            [boolField, "number", 1],
+            [dateField, "text", "2026-12-01"],
+            [archivedField, "number", 1]
+          ];
+
+          for (const [field, column, value] of bad) {
+            const failure = await assertRejected(
+              runAs(role, async (tx) => {
+                await setValue(tx, field, column, value);
+              }),
+              `a value ${column}=${String(value)} on a field of another type, cap or status`
+            );
+
+            expect(errno(failure)).toBe("23514");
+          }
+
+          await runAs(role, async (tx) => {
+            await setValue(tx, enumField, "text", "gold");
+            await setValue(tx, dateField, "date", "2026-12-01");
+            await setValue(tx, boolField, "boolean", false);
+          });
+        });
+
+        test("clearing is always allowed, an archived field's value included; a cleared row takes a value again", async () => {
+          if (!usable(role)) return;
+
+          await runAs(role, async (tx) => {
+            await setValue(tx, numberField, "number", 9);
+          });
+          await getAdminSql()`UPDATE awcms_crm_extension_fields SET status = 'archived' WHERE id = ${numberField}`;
+          await runAs(role, async (tx) => {
+            await tx`
             UPDATE awcms_crm_lead_extensions
             SET value_number = NULL, updated_at = now()
             WHERE tenant_id = ${TENANT} AND field_id = ${numberField}
           `;
-        });
+          });
 
-        // The field is archived now: a value cannot come back.
-        const failure = await assertRejected(
-          runAs(role, async (tx) => {
-            await tx`
+          // The field is archived now: a value cannot come back.
+          const failure = await assertRejected(
+            runAs(role, async (tx) => {
+              await tx`
               UPDATE awcms_crm_lead_extensions SET value_number = 1
               WHERE tenant_id = ${TENANT} AND field_id = ${numberField}
             `;
+            }),
+            "a value on an archived field"
+          );
+
+          expect(errno(failure)).toBe("23514");
+        });
+      });
+    }
+
+    test("value_text can only hold an enum-shaped code: the TABLE refuses free text even when every trigger is off (sql/822)", async () => {
+      const admin = getAdminSql();
+
+      for (const text of [
+        "Budi Santoso 0812 3456 7890",
+        "free text with spaces",
+        "Capital",
+        "a@b.c",
+        "x".repeat(41)
+      ]) {
+        const failure = await assertRejected(
+          admin.begin(async (tx) => {
+            // The guard TRIGGERS are switched off for this transaction: only the
+            // CHECK constraint of the table is left to refuse it.
+            await tx`SET LOCAL session_replication_role = replica`;
+            await tx`
+            INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_text)
+            VALUES (${TENANT}, ${leadId}, ${enumField}, ${text})
+          `;
           }),
-          "a value on an archived field"
+          `free text ${text.slice(0, 12)}`
         );
 
         expect(errno(failure)).toBe("23514");
-      });
+      }
     });
-  }
 
-  test("the table constraints: one typed column at most, bounded text and numbers, enum shape, tenant-composite keys", async () => {
-    const admin = getAdminSql();
-    const attempts = [
-      // Two typed columns at once.
-      admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_text, value_number)
-            VALUES (${TENANT}, ${leadId}, ${textField}, 'a', 1)`,
-      // A number beyond 10^12.
-      admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_number)
+    test("the table constraints: one typed column at most, bounded text and numbers, enum shape, tenant-composite keys", async () => {
+      const admin = getAdminSql();
+      const attempts = [
+        // Two typed columns at once.
+        admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_text, value_number)
+            VALUES (${TENANT}, ${leadId}, ${enumField}, 'a', 1)`,
+        // A number beyond 10^12.
+        admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_number)
             VALUES (${TENANT}, ${leadId}, ${numberField}, 2000000000000)`,
-      // Text beyond 200 characters.
-      admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_text)
-            VALUES (${TENANT}, ${leadId}, ${textField}, ${"x".repeat(201)})`,
-      // A text cap above 200, an enum with a duplicate, an enum value with a space, a cap on a number.
-      admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, max_length)
-            VALUES (${TENANT}, 'too_long', 'x', 'text', 201)`,
-      admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, enum_values)
+        // A value_text that is not an enum code: beyond 40 characters, with a space, a capital.
+        admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_text)
+            VALUES (${TENANT}, ${leadId}, ${enumField}, ${"x".repeat(41)})`,
+        // A date no business fact has (and PostgreSQL may not even hold): before 1900.
+        admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_date)
+            VALUES (${TENANT}, ${leadId}, ${dateField}, DATE '0001-01-01')`,
+        // The removed type, an enum with a duplicate, an enum value with a space, a cap on a number.
+        admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, max_length)
+            VALUES (${TENANT}, 'too_long', 'x', 'text', 5)`,
+        admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, enum_values)
             VALUES (${TENANT}, 'dup_enum', 'x', 'enum', ARRAY['a', 'a'])`,
-      admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, enum_values)
+        admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, enum_values)
             VALUES (${TENANT}, 'bad_enum', 'x', 'enum', ARRAY['a b'])`,
-      admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, max_length)
+        admin`INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type, max_length)
             VALUES (${TENANT}, 'num_cap', 'x', 'number', 5)`
-    ];
+      ];
 
-    for (const [index, attempt] of attempts.entries()) {
-      expect(
-        errno(await assertRejected(attempt, `attempt ${index}`)),
-        `attempt ${index}`
-      ).toBe("23514");
-    }
+      for (const [index, attempt] of attempts.entries()) {
+        expect(
+          errno(await assertRejected(attempt, `attempt ${index}`)),
+          `attempt ${index}`
+        ).toBe("23514");
+      }
 
-    // A value cannot name another tenant's lead or field.
-    const otherField = (await admin`
+      // A value cannot name another tenant's lead or field.
+      const otherField = (await admin`
       INSERT INTO awcms_crm_extension_fields (tenant_id, key, label, field_type)
       VALUES (${OTHER_TENANT}, 'other_field', 'x', 'boolean') RETURNING id
     `) as { id: string }[];
 
-    expect(
-      errno(
-        await assertRejected(
-          admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_boolean)
+      expect(
+        errno(
+          await assertRejected(
+            admin`INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_boolean)
                 VALUES (${OTHER_TENANT}, ${leadId}, ${otherField[0]!.id}, true)`,
-          "a value on another tenant's lead"
+            "a value on another tenant's lead"
+          )
         )
-      )
-    ).toBe("23503");
-  });
+      ).toBe("23503");
+    });
 
-  test("row-level security: a tenant sees only its own declarations and values", async () => {
-    if (!appRoleActivated) return;
+    test("row-level security: a tenant sees only its own declarations and values", async () => {
+      if (!appRoleActivated) return;
 
-    await getAdminSql()`
+      await getAdminSql()`
       INSERT INTO awcms_crm_lead_extensions (tenant_id, lead_id, field_id, value_number)
       VALUES (${TENANT}, ${leadId}, ${numberField}, 1)
     `;
 
-    const count = (tenant: string, table: string) =>
-      withTenantOrThrow(
-        getAppRoleSql(),
-        tenant,
-        (tx) =>
-          tx.unsafe(`SELECT count(*)::int AS n FROM ${table}`) as Promise<
-            { n: number }[]
-          >
-      );
+      const count = (tenant: string, table: string) =>
+        withTenantOrThrow(
+          getAppRoleSql(),
+          tenant,
+          (tx) =>
+            tx.unsafe(`SELECT count(*)::int AS n FROM ${table}`) as Promise<
+              { n: number }[]
+            >
+        );
 
-    expect((await count(TENANT, "awcms_crm_extension_fields"))[0]!.n).toBe(6);
-    expect(
-      (await count(OTHER_TENANT, "awcms_crm_extension_fields"))[0]!.n
-    ).toBe(0);
-    expect((await count(TENANT, "awcms_crm_lead_extensions"))[0]!.n).toBe(1);
-    expect((await count(OTHER_TENANT, "awcms_crm_lead_extensions"))[0]!.n).toBe(
-      0
-    );
-  });
-});
+      expect((await count(TENANT, "awcms_crm_extension_fields"))[0]!.n).toBe(5);
+      expect(
+        (await count(OTHER_TENANT, "awcms_crm_extension_fields"))[0]!.n
+      ).toBe(0);
+      expect((await count(TENANT, "awcms_crm_lead_extensions"))[0]!.n).toBe(1);
+      expect(
+        (await count(OTHER_TENANT, "awcms_crm_lead_extensions"))[0]!.n
+      ).toBe(0);
+    });
+  }
+);

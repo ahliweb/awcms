@@ -244,11 +244,13 @@ export const MILESTONE_TYPE_STATUSES = ["active", "archived"] as const;
 export type MilestoneTypeStatus = (typeof MILESTONE_TYPE_STATUSES)[number];
 /**
  * Typed extensions (Issue #1679, ADR-0153 section 3, O9). NON-PII only in v1.
- * The types are the ADR's closed list; the bounds are repeated as CHECKs in
- * `sql/810`.
+ * The types are the ADR's closed list MINUS `text` (owner decision 2026-12-07,
+ * audit M2): a free-text value is whatever the staff type, so it cannot be
+ * proven non-PII; free text stays in the lead's notes. Adding a text type back
+ * is an O9 decision (ADR-0153), not a code change. The bounds are repeated as
+ * CHECKs in `sql/810` and `sql/822`.
  */
 export const EXTENSION_FIELD_TYPES = [
-  "text",
   "number",
   "date",
   "boolean",
@@ -259,11 +261,11 @@ export const EXTENSION_FIELD_STATUSES = ["active", "archived"] as const;
 export type ExtensionFieldStatus = (typeof EXTENSION_FIELD_STATUSES)[number];
 /** Declarations per tenant: authored by a holder of `extensions.configure`, so a ceiling. */
 export const MAX_EXTENSION_FIELDS_PER_TENANT = 50;
-/** The longest a `text` value may be, whatever the declaration's own cap. */
-export const MAX_EXTENSION_TEXT_LENGTH = 200;
 export const MAX_EXTENSION_ENUM_VALUES = 20;
 /** Values set in one request. */
 export const MAX_EXTENSION_VALUES_PER_REQUEST = 50;
+/** The earliest day a `date` extension and a milestone's `occurredAt` may name: a year PostgreSQL cannot store would be a 500, and a business fact older than this is a typo. */
+export const EARLIEST_BUSINESS_DATE = "1900-01-01";
 /** The most a number's magnitude may be (`sql/810` CHECK). */
 export const MAX_EXTENSION_NUMBER = 1_000_000_000_000;
 /**

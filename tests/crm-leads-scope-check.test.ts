@@ -20,6 +20,7 @@ import path from "node:path";
 
 import {
   LOADER_FILES,
+  REQUIRED_NAMED_HELPERS,
   SCOPE_EXEMPTIONS,
   collectHandlers,
   findScopeProblems,
@@ -366,10 +367,6 @@ void stray;
       "if (!(await pipelineVisible(a, g, id))) {\n      return notFound('Pipeline');\n    }\n    return 1;"
     ],
     [
-      "a callback handed to the runner",
-      "return runIdempotent(tx, async () => {\n      return leadVisible(a, g, id);\n    });"
-    ],
-    [
       "a local function that IS called",
       "const decide = async () => refuseUnlessLeadVisible(a, g, id);\n    const refused = await decide();\n    return refused ?? 1;"
     ],
@@ -405,5 +402,201 @@ export async function loadC() {
       ["src/x.ts#loadB", false],
       ["src/x.ts#loadC", false]
     ]);
+  });
+});
+
+describe("the scope is decided BEFORE the idempotent runner (audit M5)", () => {
+  const problemsOf = (body: string) => {
+    const handlers = sliceRouteHandlers("leads/order.ts", postWith(body));
+
+    return findScopeProblems(handlers, {}).filter(
+      (p) => p.handler === "leads/order.ts#POST"
+    );
+  };
+
+  test("a helper that runs before the runner is fine", () => {
+    expect(
+      problemsOf(
+        "const refused = await refuseUnlessLeadVisible(a, g, id);\n    if (refused) return refused;\n    return runIdempotent(tx, t, 's', k, u, p, async () => ({ status: 200, body: {} }));"
+      )
+    ).toEqual([]);
+  });
+
+  test("a helper only INSIDE the runner's callback is a finding: a replayed key would answer the stored success after the scope is gone", () => {
+    const problems = problemsOf(
+      "return runIdempotent(tx, t, 's', k, u, p, async () => {\n      const refused = await refuseUnlessLeadVisible(a, g, id);\n      if (refused) return refused;\n      return { status: 200, body: {} };\n    });"
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]!.message).toContain("BEFORE");
+  });
+
+  test("a helper that runs after a runner that already returned is a finding", () => {
+    expect(
+      problemsOf(
+        "const stored = await runIdempotent(tx, t, 's', k, u, p, async () => ({ status: 200, body: {} }));\n    await refuseUnlessLeadVisible(a, g, id);\n    return stored;"
+      )
+    ).toHaveLength(1);
+  });
+
+  test("the position is judged on live code: a helper named in a comment before the runner does not count", () => {
+    expect(
+      problemsOf(
+        "// refuseUnlessLeadVisible(a, g, id)\n    return runIdempotent(tx, t, 's', k, u, p, async () => {\n      return refuseUnlessLeadVisible(a, g, id);\n    });"
+      )
+    ).toHaveLength(1);
+  });
+
+  test("a handler with no runner (a read) is unaffected", () => {
+    expect(problemsOf("return refuseUnlessLeadVisible(a, g, id);")).toEqual([]);
+  });
+
+  test("on the real tree no handler decides its scope after its runner", async () => {
+    const handlers = await collectHandlers();
+
+    expect(handlers.filter((h) => h.scopeAfterRunner)).toEqual([]);
+    // The rule is not looking at nothing: many handlers do have a runner.
+    expect(handlers.filter((h) => h.hasRunner).length).toBeGreaterThan(10);
+  });
+});
+
+describe("the stage counts go through ONE scoped function (audit M4)", () => {
+  const COUNTS_ROUTE = "leads/stage-counts.ts";
+  const route = (body: string) => `
+export const GET = defineTenantRoute({
+  handler: async (context) => {
+    ${body}
+  }
+});
+`;
+
+  test("the real route and the real list loader name scopedStageCounts, and nothing calls the raw counter", async () => {
+    const handlers = await collectHandlers();
+    const route = handlers.find((h) => h.id === `${COUNTS_ROUTE}#GET`);
+    const loader = handlers.find(
+      (h) =>
+        h.id ===
+        "src/modules/crm-leads/application/screen-loaders.ts#loadLeadList"
+    );
+
+    expect(route?.covered).toBe(true);
+    expect(loader?.covered).toBe(true);
+    expect(Object.keys(REQUIRED_NAMED_HELPERS).sort()).toEqual([
+      "leads/stage-counts.ts#GET",
+      "src/modules/crm-leads/application/screen-loaders.ts#loadLeadList"
+    ]);
+    expect(handlers.filter((h) => h.missingNamedHelper)).toEqual([]);
+    expect(handlers.filter((h) => h.rawCalls.length > 0)).toEqual([]);
+  });
+
+  test("the OLD shape (covered pipelines handed to the raw counter) is a finding", () => {
+    const handlers = sliceRouteHandlers(
+      COUNTS_ROUTE,
+      route(
+        "const pipelineIds = await coveredPipelineIds(actor, guard);\n    return ok(await countLeadsByStage(tx, tenantId, { ...prepared, pipelineIds }));"
+      )
+    );
+    const problems = findScopeProblems(handlers, {});
+
+    expect(problems.map((p) => p.handler)).toEqual([
+      `${COUNTS_ROUTE}#GET`,
+      `${COUNTS_ROUTE}#GET`
+    ]);
+    expect(problems.map((p) => p.message).join("\n")).toContain(
+      "scopedStageCounts"
+    );
+  });
+
+  test("calling the raw counter from ANY handler is a finding, even one that also names a scope helper", () => {
+    const handlers = sliceRouteHandlers(
+      "leads/other.ts",
+      route(
+        "await refuseUnlessLeadsVisible(a, g, ids);\n    return ok(await countLeadsByStage(tx, tenantId, f));"
+      )
+    );
+    const problems = findScopeProblems(handlers, {});
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]!.message).toContain("countLeadsByStage");
+  });
+
+  test("the stage-counts route that forgets the shared function is a finding although it names another helper", () => {
+    const handlers = sliceRouteHandlers(
+      COUNTS_ROUTE,
+      route(
+        "const covered = await coveredPipelineIds(a, g);\n    return ok(covered);"
+      )
+    );
+
+    expect(
+      findScopeProblems(handlers, {})
+        .map((p) => p.message)
+        .join("\n")
+    ).toContain("scopedStageCounts");
+  });
+
+  test("the same route naming the shared function is clean", () => {
+    const handlers = sliceRouteHandlers(
+      COUNTS_ROUTE,
+      route("return ok(await scopedStageCounts(actor, guard, filter));")
+    );
+
+    expect(findScopeProblems(handlers, {})).toEqual([]);
+  });
+
+  test("a loader is held to the same two rules", () => {
+    const file = "src/modules/crm-leads/application/screen-loaders.ts";
+    const bad = sliceLoaders(
+      file,
+      `export async function loadLeadList() {
+  const covered = await screenCoveredPipelineIds(c, g);
+  return countLeadsByStage(tx, tenantId, { pipelineIds: covered });
+}`
+    );
+    const good = sliceLoaders(
+      file,
+      `export async function loadLeadList() {
+  return scopedStageCounts(actor, g, filter);
+}`
+    );
+
+    expect(findScopeProblems(bad, {}).length).toBeGreaterThan(0);
+    expect(findScopeProblems(good, {})).toEqual([]);
+  });
+});
+
+describe("the tenant-wide-only catalogue routes are covered by their helper, not exempt (audit M3)", () => {
+  test("the four configure handlers call refuseUnlessTenantWide and are not in the exemption list", async () => {
+    const handlers = await collectHandlers();
+
+    for (const id of [
+      "milestone-types/index.ts#POST",
+      "milestone-types/[id].ts#PATCH",
+      "extension-fields/index.ts#POST",
+      "extension-fields/[id].ts#PATCH"
+    ]) {
+      expect(id in SCOPE_EXEMPTIONS, id).toBe(false);
+      expect(handlers.find((h) => h.id === id)?.covered, id).toBe(true);
+    }
+
+    // The two reads stay exempt: they carry no lead and are read by anyone who may read leads.
+    expect("milestone-types/index.ts#GET" in SCOPE_EXEMPTIONS).toBe(true);
+    expect("extension-fields/index.ts#GET" in SCOPE_EXEMPTIONS).toBe(true);
+  });
+
+  test("removing the helper from one of them is a finding", () => {
+    const handlers = sliceRouteHandlers(
+      "milestone-types/index.ts",
+      `export const POST = defineTenantRoute({
+  handler: async (context) => {
+    const refused = mutationRefusal(context.auth);
+    return runIdempotent(tx, t, 's', k, u, p, async () => ({ status: 201, body: {} }));
+  }
+});`
+    );
+
+    expect(
+      findScopeProblems(handlers, SCOPE_EXEMPTIONS).map((p) => p.handler)
+    ).toContain("milestone-types/index.ts#POST");
   });
 });

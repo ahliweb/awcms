@@ -39,7 +39,6 @@ import {
   type StageCategory
 } from "../domain/crm-leads-constants";
 import {
-  countLeadsByStage,
   fetchLeadHistory,
   fetchLeadView,
   listLeads,
@@ -58,6 +57,7 @@ import {
   coveredPipelineIds,
   leadScopeActorFor,
   leadVisible,
+  scopedStageCounts,
   type LeadScopeGuard
 } from "./lead-scope";
 import { fetchSettings, type CrmLeadsSettings } from "./settings-directory";
@@ -306,13 +306,13 @@ export async function loadLeadList(input: {
     canRestore: input.writeGuards
       ? await can(input.writeGuards.restore)
       : false,
-    stageCounts: await countLeadsByStage(tx, tenantId, {
-      pipelineId,
-      ownerTenantUserId,
-      unassigned,
-      sourceKind,
-      pipelineIds
-    })
+    // The one scoped counter (audit M4): it resolves the covered pipelines
+    // itself (the same memoised answer the list above used).
+    stageCounts: await scopedStageCounts(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.readLeads,
+      { pipelineId, ownerTenantUserId, unassigned, sourceKind }
+    )
   };
 }
 

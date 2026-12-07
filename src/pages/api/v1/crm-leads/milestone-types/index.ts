@@ -5,6 +5,10 @@ import {
   listMilestoneTypes
 } from "../../../../../modules/crm-leads/application/milestone-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessTenantWide
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   mutationRefusal,
@@ -47,6 +51,9 @@ export const GET = defineTenantRoute({
  * unique per tenant (`409 MILESTONE_TYPE_CODE_TAKEN`) and never changes. High-risk
  * (`milestones.configure`): `Idempotency-Key`, audited at `warning`. Like the
  * pipeline catalogue it may be prepared while the tenant switch is off.
+ * TENANT-WIDE callers only (audit M3): a caller confined by business scope is
+ * `403 ACCESS_DENIED` (`refuseUnlessTenantWide`), before anything is read and
+ * before the idempotent runner, so a replayed key never answers a stored success.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;
@@ -60,6 +67,16 @@ export const POST = defineTenantRoute<{
     const refused = mutationRefusal(context.auth);
 
     if (refused) return refused;
+
+    // Tenant-wide configuration: a caller confined by business scope is
+    // refused before anything is read, so the answer is the same whatever the
+    // id or the replay (audit M3, ADR-0181 section 8).
+    const confined = await refuseUnlessTenantWide(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.configureMilestones
+    );
+
+    if (confined) return confined;
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
