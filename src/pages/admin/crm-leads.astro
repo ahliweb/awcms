@@ -65,7 +65,10 @@ import {
   sliceKeyset,
   type DataPageSpec
 } from "../../lib/ui/admin-data-page";
-import { loadLeadList } from "../../modules/crm-leads/application/screen-loaders";
+import {
+  effectiveLeadListFilters,
+  loadLeadList
+} from "../../modules/crm-leads/application/screen-loaders";
 import {
   SOURCE_KINDS,
   STAGE_CATEGORIES
@@ -111,7 +114,13 @@ const SPEC: DataPageSpec = {
   defaultSort: "created",
   defaultDir: "desc"
 };
-const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const parsedQuery = parseDataPageQuery(Astro.url.searchParams, SPEC);
+// Only the filters the query really applies (Issue #1830, audit L7): an unknown
+// value is dropped by the loader, so it must not show as a chip or a selection.
+const query = {
+  ...parsedQuery,
+  filters: effectiveLeadListFilters(parsedQuery.filters)
+};
 const filtered = hasActiveFilters(query);
 
 const screen = await loadAdminScreen({

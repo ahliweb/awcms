@@ -99,11 +99,13 @@ const HIERARCHY_PORT = officeScopeHierarchyPortAdapter;
  * decision of 8 December 2026: mitigate now, memoise later). Each DISTINCT
  * covered scope is one full chokepoint call, and a call re-resolves EVERY
  * scope the caller holds, so the cost is (decisions) x (held scopes) x ~3.3
- * statements. Measured by `crm-leads-scope-query-budget` with one pipeline per
- * held scope: N=10 420, N=20 1,420 and, once capped, N=30 2,535 and N=60 4,875
- * (the uncapped N=30 was 3,050 and N=60 11,480; the old cap of 200 was about
- * 10^5 at 200 held scopes). The worst case now is 25 decisions x 200 held
- * candidates, about 16,000 statements (8x less than before); lowering the
+ * statements. Measured by `crm-leads-scope-query-budget` as EXECUTED statements
+ * (Issue #1830; the figures first quoted here, 420 / 2,535 / 4,875, counted
+ * composed template literals), with one pipeline per held scope: N=10 401 and,
+ * once capped, N=30 2,501 and N=60 4,841 (uncapped, composed: N=30 3,050 and
+ * N=60 11,480; the old cap of 200 was about 10^5 at 200 held scopes). The worst
+ * case now is 25 decisions x 200 held candidates, about 16,000 statements (8x
+ * less than before); lowering the
  * constant lowers it in proportion. A caller who holds more pipelines than
  * this still reaches ANY single lead by its id (decided by the chokepoint with
  * every held scope as a fact); only the list is truncated, to the lowest

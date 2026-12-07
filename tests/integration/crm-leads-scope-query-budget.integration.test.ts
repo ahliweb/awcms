@@ -32,7 +32,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
-import { countQueries } from "./query-budget";
+import { countExecutedQueries } from "./query-budget";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { listLeads } from "../../src/modules/crm-leads/application/lead-directory";
@@ -261,7 +261,7 @@ async function listAsConfined(shape: Shape): Promise<Counted> {
   const { token, tenantUserId } = tokens.get(shape.tenant)!;
   const now = new Date();
   const out = await withTenantOrThrow(getRuntimeSql(), shape.tenant, (tx) =>
-    countQueries(tx, async (counting) => {
+    countExecutedQueries(tx, async (counting) => {
       const actor = leadScopeActorFor({
         tx: counting,
         tenantId: shape.tenant,
@@ -321,13 +321,14 @@ suite(
       expect(ten.ids).toHaveLength(10);
       expect(thirty.ids).toHaveLength(MAX_COVERED_PIPELINES);
       expect(sixty.ids).toHaveLength(MAX_COVERED_PIPELINES);
-      // Measured: 420, 2,535 and 4,875. The decisions stop at the cap, so the
-      // 60-scope caller costs the same number of DECISIONS as the 30-scope one
-      // (each decision still re-resolves every held scope: about twice the
-      // statements, never twice-plus-quadratic).
-      expect(ten.queries).toBeLessThanOrEqual(500);
-      expect(thirty.queries).toBeLessThanOrEqual(2_800);
-      expect(sixty.queries).toBeLessThanOrEqual(5_300);
+      // Measured as EXECUTED statements: 401, 2,501 and 4,841 (the composed
+      // counts quoted in `MAX_COVERED_PIPELINES` are 420, 2,535 and 4,875). The
+      // decisions stop at the cap, so the 60-scope caller costs the same number
+      // of DECISIONS as the 30-scope one (each decision still re-resolves every
+      // held scope: about twice the statements, never twice-plus-quadratic).
+      expect(ten.queries).toBeLessThanOrEqual(430);
+      expect(thirty.queries).toBeLessThanOrEqual(2_650);
+      expect(sixty.queries).toBeLessThanOrEqual(5_100);
       expect(sixty.queries).toBeLessThan(thirty.queries * 2.2);
     }, 120_000);
 
@@ -340,10 +341,12 @@ suite(
       expect(small.items).toBe(15);
       expect(large.items).toBe(15);
       expect(large.queries).toBe(small.queries);
-      // Measured: 75 for three held scopes (each scope's decision is a full
-      // chokepoint call, about 13 statements, and re-resolves the caller's facts).
-      // A ceiling, not a target: it moves only with the held scopes.
-      expect(large.queries).toBeLessThanOrEqual(90);
+      // Measured as EXECUTED statements (Issue #1830; the earlier figure, 75,
+      // counted composed template literals, fragments included): 65 for three
+      // held scopes (each scope's decision is a full chokepoint call and
+      // re-resolves the caller's facts). A ceiling, not a target: it moves only
+      // with the held scopes.
+      expect(large.queries).toBeLessThanOrEqual(70);
     });
 
     test("it grows only with the held scopes: one costs less than three, by a per-scope price", async () => {
@@ -352,10 +355,11 @@ suite(
 
       expect(one.items).toBe(5);
       expect(three.queries).toBeGreaterThan(one.queries);
-      // Measured: 30 -> 75. Two more scopes cost two more decisions (each of
-      // which also re-resolves one more fact: the price of keeping every scope
-      // question at the chokepoint), and nothing that depends on the leads.
-      expect(three.queries - one.queries).toBeLessThanOrEqual(2 * 26);
+      // Measured (executed): 23 -> 65. Two more scopes cost two more decisions
+      // (each of which also re-resolves one more fact: the price of keeping
+      // every scope question at the chokepoint), and nothing that depends on the
+      // leads.
+      expect(three.queries - one.queries).toBeLessThanOrEqual(2 * 22);
     });
 
     test("a tenant-wide caller pays for the confinement probe and runs the page query unfiltered", async () => {
@@ -365,16 +369,13 @@ suite(
       // means no predicate and the page is full.
       expect(wide.ids).toBeNull();
       expect(wide.items).toBe(100);
-      // Probe, grant check, page query, contact-point read: a handful. The
-      // counting proxy also counts every `tx\`...\`` the page statement is
-      // COMPOSED of, so the ceiling moved from 6 to 10 when Issue #1673 made the
-      // deleted, open-only, owner and first-source predicates fragments (four
-      // more, measured: 10) so a partial index can see them as literals. It is
-      // still a ceiling that depends on the code and not on the 100 rows of the
-      // page: an N+1 would blow through it.
-      // 11 since Issue #1820: the page statement gained two more fragments
-      // (the per-state predicate of `includeDeleted`); none is sent.
-      expect(wide.queries).toBeLessThanOrEqual(12);
+      // Probe, grant check, page query, contact-point read: measured 4 EXECUTED
+      // statements. The earlier ceiling (10) counted the fragments the page
+      // statement is composed of, which Issue #1673 added so a partial index can
+      // see the predicates as literals; they are never sent (Issue #1830). It
+      // depends on the code and not on the 100 rows of the page: an N+1 would
+      // blow through it.
+      expect(wide.queries).toBeLessThanOrEqual(5);
     });
 
     test("the real page statement does not scan the table and reads few index entries although the covered leads are the oldest", async () => {
