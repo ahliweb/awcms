@@ -19,13 +19,22 @@
 --      rests on) is NOT writable by the role the floor restricts.
 --   4. A BEFORE UPDATE guard that bounds the status values the worker may write.
 --   5. A RESTRICTIVE per-row DELETE floor for the worker.
---   6. Column-level SELECT for the worker on the few reference columns it did not
---      already read, so the two functions run with the worker's own view.
+--   6. The tombstone table (key, tenant, purge instant) that gives the bytes
+--      their 30 days, with its own DELETE floor and a column-limited INSERT.
+--   7. Column-level SELECT for the worker on the few reference columns it did not
+--      already read, so the two functions run with the worker's own view, and
+--      partial indexes on the reference columns that had none.
 --
--- The BYTES are not touched here (ADR-0006: no provider call in this path). Once
--- the row is gone the object in R2 has no registry row, and the existing
--- reconciliation treats exactly that as an orphan-in-R2 and deletes it after its
--- own grace period (`NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS`, minimum 30 days).
+-- The BYTES are not touched here (ADR-0006: no provider call in this path), and
+-- they are NOT left to the existing orphan-in-R2 rule alone. That rule ages an
+-- orphan by the object's own `lastModified`, and an object whose row has just
+-- been purged is by definition more than 180 days old, so the R2 step of the
+-- SAME run would delete its bytes at once. A restore of a database backup taken
+-- before the purge would then bring the row back without its object. Section 6
+-- therefore records every purged `object_key` with the instant it was purged
+-- (`awcms_news_media_purge_tombstones`), and the R2 step refuses to delete a key
+-- purged less than 30 days ago. The window is real: the clock is the purge, not
+-- the object.
 --
 -- ## "Referenced" -- one definition, two enforcement points
 --
@@ -104,6 +113,36 @@ CREATE INDEX IF NOT EXISTS awcms_news_media_objects_soft_deleted_idx
   ON awcms_news_media_objects (tenant_id, deleted_at, id)
   WHERE deleted_at IS NOT NULL;
 
+-- 1b. The column function asks "does ANY row of this tenant point at this id" for
+--     every candidate. Without an index each question is a scan of the tenant's
+--     posts, pages, institutions and publications. Partial (NOT NULL only): most
+--     rows reference nothing, and the index stays small. The ad placements
+--     already have one (sql/045); the seo settings and site profile are one row
+--     per tenant. Not CONCURRENTLY (the runner wraps the file in a transaction,
+--     as sql/143 explains): each build takes a SHARE lock, so writers of that
+--     table wait for it. Deploy note: on a tenant base with millions of posts,
+--     deploy in a quiet window; the runner's `lock_timeout` makes it fail fast
+--     and leaves the site up.
+CREATE INDEX IF NOT EXISTS awcms_blog_posts_featured_media_idx
+  ON awcms_blog_posts (tenant_id, featured_media_id)
+  WHERE featured_media_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS awcms_blog_posts_seo_image_media_idx
+  ON awcms_blog_posts (tenant_id, seo_image_media_id)
+  WHERE seo_image_media_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS awcms_blog_pages_featured_media_idx
+  ON awcms_blog_pages (tenant_id, featured_media_id)
+  WHERE featured_media_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS awcms_blog_institutions_logo_media_idx
+  ON awcms_blog_institutions (tenant_id, logo_media_id)
+  WHERE logo_media_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS awcms_social_publications_media_object_idx
+  ON awcms_social_publications (tenant_id, media_object_id)
+  WHERE media_object_id IS NOT NULL;
+
 -- 2a. Reference columns the worker could not read before. Column-only,
 --     read-only; the rows stay confined by the tables' tenant-isolation policy.
 GRANT SELECT (tenant_id, default_social_media_id, feed_logo_media_id,
@@ -118,6 +157,13 @@ GRANT SELECT (tenant_id, config)
 
 GRANT SELECT (tenant_id, config_json)
   ON awcms_news_portal_homepage_sections TO awcms_worker;
+
+-- The legacy advertisement image is a URL, matched against `public_url`. The
+-- worker already reads this table whole (`blog:ads:ingest`, sql/079). NOTE: the
+-- document function below names `awcms_blog_ads`; a migration that drops that
+-- table (the retirement ADR-0044 section 4 plans) must replace the function in the
+-- same file, or the purge fails at its first call (a function body is not a
+-- dependency PostgreSQL tracks).
 
 -- 2b. Where the uuid columns are. Every table named here is one the worker can
 --     read (table-level SELECT from an earlier migration, or the column grants
@@ -173,13 +219,20 @@ REVOKE ALL ON FUNCTION awcms_media_object_has_column_reference(uuid, uuid)
 GRANT EXECUTE ON FUNCTION awcms_media_object_has_column_reference(uuid, uuid)
   TO awcms_worker, awcms_app;
 
--- 2c. Which eligible rows a jsonb document mentions. Every uuid-shaped token of
---     each document is extracted ONCE (not once per candidate) and compared with
---     the tenant's rows that have been soft-deleted for 180 days. Every post,
---     page, section, settings row and config version counts, whatever its state:
---     fail-closed.
+-- 2c. Which eligible rows a jsonb document mentions, or a legacy advertisement
+--     shows by URL. The cutoff is an ARGUMENT, taken ONCE per tenant by the
+--     purge and handed to this function and to every delete pass: a row that
+--     crosses 180 days while the scan runs is not "eligible" for the scan, and
+--     must not become deletable by a later pass that used a newer clock (that
+--     would let a row that was never scanned be deleted although a document
+--     still mentions it). Every uuid-shaped token of each document is extracted
+--     ONCE (not once per candidate). Every post, page, section, settings row and
+--     config version counts, whatever its state: fail-closed. The legacy
+--     advertisement table stores the image as a URL: a row whose `image_url` is
+--     the registry row's `public_url` holds it back too.
 CREATE OR REPLACE FUNCTION awcms_media_registry_document_referenced_ids(
-  p_tenant_id uuid
+  p_tenant_id uuid,
+  p_cutoff timestamptz
 )
 RETURNS SETOF uuid
 LANGUAGE sql
@@ -187,11 +240,11 @@ STABLE
 SET search_path = public, pg_temp
 AS $function$
   WITH eligible AS (
-    SELECT m.id
+    SELECT m.id, m.public_url
     FROM awcms_news_media_objects m
     WHERE m.tenant_id = p_tenant_id
       AND m.deleted_at IS NOT NULL
-      AND m.deleted_at < now() - interval '180 days'
+      AND m.deleted_at < p_cutoff
   ), mentions AS MATERIALIZED (
     SELECT lower(g[1]) AS ref
     FROM awcms_blog_posts d
@@ -236,14 +289,17 @@ AS $function$
   SELECT e.id
   FROM eligible e
   WHERE e.id::text IN (SELECT ref FROM mentions)
+     OR EXISTS (
+          SELECT 1 FROM awcms_blog_ads a
+          WHERE a.tenant_id = p_tenant_id AND a.image_url = e.public_url)
 $function$;
 
-COMMENT ON FUNCTION awcms_media_registry_document_referenced_ids(uuid) IS
-  'Issue #1819 - the tenant''s media objects that have been soft-deleted for 180 days AND are mentioned inside a jsonb document (blog post/page bodies, homepage sections, blog settings, theme config versions). SECURITY INVOKER; one scan of those documents per call, so it belongs to the purge job and not to the per-row DELETE floor. Pinned exactly by security:readiness; a new document that stores a media id must be added here.';
+COMMENT ON FUNCTION awcms_media_registry_document_referenced_ids(uuid, timestamptz) IS
+  'Issue #1819 - the tenant''s media objects soft-deleted before p_cutoff AND mentioned inside a jsonb document (blog post/page bodies, homepage sections, blog settings, theme config versions) or shown by URL by a legacy advertisement. SECURITY INVOKER; the cutoff is taken once per tenant by the purge and shared with every delete pass; one scan of the documents per call, so it belongs to the purge job and not to the per-row DELETE floor. Pinned exactly by security:readiness; a new document that stores a media id must be added here.';
 
-REVOKE ALL ON FUNCTION awcms_media_registry_document_referenced_ids(uuid)
+REVOKE ALL ON FUNCTION awcms_media_registry_document_referenced_ids(uuid, timestamptz)
   FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION awcms_media_registry_document_referenced_ids(uuid)
+GRANT EXECUTE ON FUNCTION awcms_media_registry_document_referenced_ids(uuid, timestamptz)
   TO awcms_worker, awcms_app;
 
 -- 3. The worker's UPDATE narrowed to the columns the reconciliation writes.
@@ -304,3 +360,58 @@ CREATE POLICY awcms_news_media_objects_worker_retention_floor
     )
     OR (status = 'failed' AND deleted_at IS NULL)
   );
+
+-- 6. The bytes' 30 days. One row per purged registry row: the object key (which
+--    carries the tenant and a uuid, no person) and the instant it was purged.
+--    The R2 step of `news-media:reconcile` refuses to delete a key whose
+--    tombstone is younger than 30 days; the job's own tombstone sweep removes it
+--    after that. A tombstone is written in the SAME statement that deletes the
+--    row (a data-modifying CTE), so a row cannot be purged without one.
+CREATE TABLE IF NOT EXISTS awcms_news_media_purge_tombstones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES awcms_tenants (id),
+  object_key text NOT NULL,
+  purged_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT awcms_news_media_purge_tombstones_key_len_check
+    CHECK (char_length(object_key) BETWEEN 1 AND 1024)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS awcms_news_media_purge_tombstones_key_idx
+  ON awcms_news_media_purge_tombstones (tenant_id, object_key);
+
+-- The sweep's path: oldest tombstones first, per tenant.
+CREATE INDEX IF NOT EXISTS awcms_news_media_purge_tombstones_age_idx
+  ON awcms_news_media_purge_tombstones (tenant_id, purged_at, id);
+
+ALTER TABLE awcms_news_media_purge_tombstones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE awcms_news_media_purge_tombstones FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS awcms_news_media_purge_tombstones_tenant_isolation
+  ON awcms_news_media_purge_tombstones;
+
+CREATE POLICY awcms_news_media_purge_tombstones_tenant_isolation
+  ON awcms_news_media_purge_tombstones
+  USING (tenant_id = current_setting('app.current_tenant_id')::uuid);
+
+-- The worker: SELECT (the R2 step's question, and ON CONFLICT), INSERT of the
+-- key and the tenant ONLY (`purged_at` takes its default, so the worker cannot
+-- date a tombstone: a future date would make it undeletable under the floor
+-- below, an old one would shorten the bytes' window), DELETE (the sweep). No
+-- UPDATE: a tombstone is never edited.
+REVOKE ALL ON awcms_news_media_purge_tombstones FROM awcms_worker;
+GRANT SELECT, DELETE ON awcms_news_media_purge_tombstones TO awcms_worker;
+GRANT INSERT (tenant_id, object_key)
+  ON awcms_news_media_purge_tombstones TO awcms_worker;
+
+-- The worker's DELETE, bounded per row: a tombstone younger than 30 days is the
+-- bytes' protection and is not the worker's to remove. `purged_at` is not
+-- writable by the worker (no UPDATE, no INSERT column grant).
+DROP POLICY IF EXISTS awcms_news_media_purge_tombstones_worker_floor
+  ON awcms_news_media_purge_tombstones;
+
+CREATE POLICY awcms_news_media_purge_tombstones_worker_floor
+  ON awcms_news_media_purge_tombstones
+  AS RESTRICTIVE
+  FOR DELETE
+  TO awcms_worker
+  USING (purged_at < now() - interval '30 days');

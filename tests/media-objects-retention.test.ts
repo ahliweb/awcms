@@ -80,7 +80,7 @@ describe("media registry: the row follows its object, except once soft-deleted f
     expect(deletes.length).toBe(3);
 
     const ttl = deletes.find((sql) => sql.includes("status = 'failed'"))!;
-    const retention = deletes.find((sql) => sql.includes("make_interval"))!;
+    const retention = deletes.find((sql) => sql.includes("plan.cutoff"))!;
     const purge = deletes.find((sql) => sql !== ttl && sql !== retention)!;
 
     expect(ttl).toBeDefined();

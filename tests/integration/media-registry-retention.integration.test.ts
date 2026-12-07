@@ -47,8 +47,12 @@ import {
   releaseLegalHold
 } from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import { purgeNewsMediaObject } from "../../src/modules/media-library/application/media-object-directory";
+import { reconcileNewsMediaForTenant } from "../../src/modules/media-library/application/media-reconciliation";
 import { purgeMediaRegistryForAllTenants } from "../../src/modules/media-library/application/media-registry-purge";
+import type { NewsMediaR2Config } from "../../src/modules/media-library/domain/media-r2-config";
+import type { NewsMediaR2Client } from "../../src/modules/media-library/infrastructure/media-r2-client";
 import {
+  MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES,
   MEDIA_REGISTRY_REFERENCE_FUNCTIONS,
   MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
@@ -120,6 +124,70 @@ async function seedMedia(input: SeedMedia = {}): Promise<string> {
 
   return id;
 }
+
+async function objectKeyOf(id: string): Promise<string> {
+  const rows = (await getAdminSql()`
+    SELECT object_key FROM awcms_news_media_objects WHERE id = ${id}
+  `) as { object_key: string }[];
+
+  return rows[0]!.object_key;
+}
+
+async function tombstones(tenantId = TENANT_A): Promise<string[]> {
+  const rows = (await getAdminSql()`
+    SELECT object_key FROM awcms_news_media_purge_tombstones
+    WHERE tenant_id = ${tenantId} ORDER BY object_key
+  `) as { object_key: string }[];
+
+  return rows.map((row) => row.object_key);
+}
+
+/** A bucket that is a Map: key -> LastModified. Nothing here talks to a network. */
+function fakeBucket(objects: Map<string, string>): {
+  client: NewsMediaR2Client;
+  deleted: string[];
+} {
+  const deleted: string[] = [];
+  const client = {
+    presignUploadUrl: () => "",
+    headObject: async () => ({ ok: true, exists: false }),
+    getObject: async () => ({ ok: false, error: "unused" }),
+    listObjects: async () => ({
+      ok: true,
+      isTruncated: false,
+      objects: [...objects.entries()].map(([key, lastModified]) => ({
+        key,
+        sizeBytes: 1,
+        lastModified
+      }))
+    }),
+    deleteObject: async (key: string) => {
+      objects.delete(key);
+      deleted.push(key);
+
+      return { ok: true };
+    }
+  } as unknown as NewsMediaR2Client;
+
+  return { client, deleted };
+}
+
+const R2_CONFIG = {
+  enabled: true,
+  accountId: "it",
+  bucket: "it",
+  publicBaseUrl: "https://media.example",
+  presignedUploadTtlSeconds: 300,
+  maxUploadBytes: 1_000_000,
+  allowedMimeTypes: ["image/jpeg"],
+  pendingTtlMinutes: 60,
+  orphanGraceDays: 30,
+  accessKeyId: "it",
+  secretAccessKey: "it"
+} as NewsMediaR2Config;
+
+const longAgo = (): string =>
+  new Date(Date.now() - 400 * 86_400_000).toISOString();
 
 async function surviving(tenantId = TENANT_A): Promise<Set<string>> {
   const rows = (await getAdminSql()`
@@ -313,6 +381,14 @@ suite("media registry retention (integration, Issue #1819)", () => {
             INSERT INTO awcms_social_publications
               (tenant_id, source_kind, trigger_event, state, title, caption, content_hash, approval_required, media_object_id, media_snapshot)
             VALUES (${TENANT_A}, 'manual', 'manual_editor_action', 'ready', 't', 'c', ${"a".repeat(64)}, false, ${id}, '{"x":1}'::jsonb)`;
+        }
+      },
+      {
+        label: "a legacy advertisement whose image_url is the row's public_url",
+        seed: async (id) => {
+          await admin()`
+            INSERT INTO awcms_blog_ads (tenant_id, name, image_url)
+            VALUES (${TENANT_A}, 'ad', ${`https://media.example/${id}.jpg`})`;
         }
       },
       {
@@ -582,6 +658,324 @@ suite("media registry retention (integration, Issue #1819)", () => {
     }
   );
 
+  describe("the bytes outlive the row by 30 days from the PURGE (audit HIGH-1)", () => {
+    workerTest(
+      "purge, then the R2 step of the SAME run: the bytes stay; after 30 days they go",
+      async () => {
+        const row = await seedMedia({ deletedHoursAgo: OLD });
+        const key = await objectKeyOf(row);
+        const bucket = new Map([[key, longAgo()]]);
+        const { client, deleted } = fakeBucket(bucket);
+
+        const summary = await run();
+
+        expect(summary.purged).toBe(1);
+        expect(await tombstones()).toEqual([key]);
+
+        // The object is far older than any grace: its own lastModified alone
+        // would let the R2 step delete it right now.
+        const sameRun = await reconcileNewsMediaForTenant(
+          asWorker(),
+          TENANT_A,
+          R2_CONFIG,
+          client
+        );
+
+        expect(sameRun.orphanInR2.eligible).toBe(1);
+        expect(sameRun.orphanInR2.heldByPurgeGrace).toBe(1);
+        expect(sameRun.orphanInR2.deleted).toBe(0);
+        expect(deleted).toEqual([]);
+        expect(bucket.has(key)).toBe(true);
+
+        // 29 days after the purge: still held.
+        await getAdminSql()`
+          UPDATE awcms_news_media_purge_tombstones
+          SET purged_at = now() - make_interval(days => 29)
+        `;
+
+        const day29 = await reconcileNewsMediaForTenant(
+          asWorker(),
+          TENANT_A,
+          R2_CONFIG,
+          client
+        );
+
+        expect(day29.orphanInR2.deleted).toBe(0);
+        expect(bucket.has(key)).toBe(true);
+
+        // 31 days: the window has closed.
+        await getAdminSql()`
+          UPDATE awcms_news_media_purge_tombstones
+          SET purged_at = now() - make_interval(days => 31)
+        `;
+
+        const day31 = await reconcileNewsMediaForTenant(
+          asWorker(),
+          TENANT_A,
+          R2_CONFIG,
+          client
+        );
+
+        expect(day31.orphanInR2.deleted).toBe(1);
+        expect(deleted).toEqual([key]);
+
+        // The next purge run sweeps the expired tombstone.
+        const next = await run();
+
+        expect(next.tombstonesSwept).toBe(1);
+        expect(await tombstones()).toEqual([]);
+      }
+    );
+
+    workerTest(
+      "an object that was never in the registry still goes by its own age (the existing rule is unchanged)",
+      async () => {
+        const key = `news-media/${TENANT_A}/2026/01/${crypto.randomUUID()}.jpg`;
+        const bucket = new Map([[key, longAgo()]]);
+        const { client, deleted } = fakeBucket(bucket);
+
+        const result = await reconcileNewsMediaForTenant(
+          asWorker(),
+          TENANT_A,
+          R2_CONFIG,
+          client
+        );
+
+        expect(result.orphanInR2.deleted).toBe(1);
+        expect(result.orphanInR2.heldByPurgeGrace).toBe(0);
+        expect(deleted).toEqual([key]);
+      }
+    );
+
+    workerTest(
+      "a tombstone of another tenant does not hold this tenant's key",
+      async () => {
+        const key = `news-media/${TENANT_A}/2026/01/${crypto.randomUUID()}.jpg`;
+
+        await getAdminSql()`
+          INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key)
+          VALUES (${TENANT_B}, ${key})
+        `;
+
+        const { client, deleted } = fakeBucket(new Map([[key, longAgo()]]));
+
+        await reconcileNewsMediaForTenant(
+          asWorker(),
+          TENANT_A,
+          R2_CONFIG,
+          client
+        );
+
+        expect(deleted).toEqual([key]);
+      }
+    );
+
+    workerTest(
+      "the worker cannot shorten the window: no young-tombstone delete, no UPDATE, no own date, no foreign tenant",
+      async () => {
+        const key = `news-media/${TENANT_A}/2026/01/${crypto.randomUUID()}.jpg`;
+
+        await getAdminSql()`
+          INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key)
+          VALUES (${TENANT_A}, ${key})
+        `;
+
+        const gone = (await withTenantOrThrow(
+          asWorker(),
+          TENANT_A,
+          (tx) =>
+            tx`DELETE FROM awcms_news_media_purge_tombstones
+               WHERE object_key = ${key} RETURNING id`
+        )) as unknown[];
+
+        expect(gone).toEqual([]);
+
+        await expectRefused(
+          withTenantOrThrow(
+            asWorker(),
+            TENANT_A,
+            (tx) =>
+              tx`UPDATE awcms_news_media_purge_tombstones
+                 SET purged_at = now() - interval '999 days' WHERE object_key = ${key}`
+          ),
+          "the worker back-dating a tombstone",
+          "42501"
+        );
+        await expectRefused(
+          withTenantOrThrow(
+            asWorker(),
+            TENANT_A,
+            (tx) =>
+              tx`INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key, purged_at)
+                 VALUES (${TENANT_A}, 'k2', now() - interval '999 days')`
+          ),
+          "the worker dating a tombstone itself",
+          "42501"
+        );
+      }
+    );
+
+    workerTest("a legal hold on the tombstones stops the sweep", async () => {
+      const key = `news-media/${TENANT_A}/2026/01/${crypto.randomUUID()}.jpg`;
+
+      await getAdminSql()`
+          INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key, purged_at)
+          VALUES (${TENANT_A}, ${key}, now() - make_interval(days => 40))
+        `;
+      await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        createLegalHold(tx, TENANT_A, ACTOR, {
+          descriptorKey: "media_library.news_media_purge_tombstones",
+          scopeDescription: "Preserve data for an ongoing legal matter.",
+          reason: "Litigation hold opened 2026-12 - do not purge.",
+          authorityReference: "Court order 2026-12-CV-001",
+          endsAt: null
+        })
+      );
+
+      const held = await run({}, legalHoldGuardPortAdapter);
+
+      expect(held.tombstonesSwept).toBe(0);
+      expect(await tombstones()).toEqual([key]);
+    });
+  });
+
+  describe("one cutoff per tenant, and a budget of its own (audit MEDIUM-2, MEDIUM-3)", () => {
+    workerTest(
+      "a row that crosses 180 days AFTER the scan is not deleted although a document still mentions it",
+      async () => {
+        // Not yet eligible when the plan is taken, eligible a few seconds later.
+        const crossing = await seedMedia({});
+
+        await getAdminSql()`
+          UPDATE awcms_news_media_objects
+          SET deleted_at = now() - make_interval(days => 180) + make_interval(secs => 3),
+              deleted_by = ${ACTOR}
+          WHERE id = ${crossing}
+        `;
+        await getAdminSql()`
+          INSERT INTO awcms_blog_settings (tenant_id, settings)
+          VALUES (${TENANT_A}, ${JSON.stringify({ image: crossing })}::text::jsonb)
+        `;
+        // Something eligible, so the tenant has a pass at all.
+        const eligible = await seedMedia({ deletedHoursAgo: OLD });
+
+        let calls = 0;
+        const slowSecondCall: LegalHoldGuardPort = {
+          // 1st call: before the plan. 2nd: inside the pass, after the plan.
+          isDescriptorHeld: async () => {
+            calls += 1;
+            if (calls === 2) await Bun.sleep(4500);
+
+            return false;
+          }
+        };
+
+        const summary = await run({}, slowSecondCall);
+
+        expect(summary.purged).toBe(1);
+
+        const kept = await surviving();
+
+        expect(kept.has(eligible)).toBe(false);
+        // Past 180 days by the time the pass ran, but not by the plan's cutoff.
+        expect(kept.has(crossing)).toBe(true);
+      }
+    );
+
+    workerTest(
+      "a spent time budget ends the step partial without deleting, and the next run continues",
+      async () => {
+        const old = await seedMedia({ deletedHoursAgo: OLD });
+        const first = await run({ timeBudgetMs: 0 });
+
+        expect(first.aborted).toBe(true);
+        expect(first.purged).toBe(0);
+        expect((await surviving()).has(old)).toBe(true);
+
+        const second = await run();
+
+        expect(second.aborted).toBe(false);
+        expect(second.purged).toBe(1);
+      }
+    );
+
+    workerTest(
+      "the reference columns have partial indexes (a candidate is an index probe, not a table scan)",
+      async () => {
+        const rows = (await getAdminSql()`
+          SELECT indexname FROM pg_indexes
+          WHERE schemaname = 'public' AND indexdef LIKE '%IS NOT NULL%'
+            AND indexname IN (
+              'awcms_blog_posts_featured_media_idx',
+              'awcms_blog_posts_seo_image_media_idx',
+              'awcms_blog_pages_featured_media_idx',
+              'awcms_blog_institutions_logo_media_idx',
+              'awcms_social_publications_media_object_idx'
+            )
+        `) as { indexname: string }[];
+
+        expect(rows.length).toBe(5);
+      }
+    );
+  });
+
+  describe("dry run and audit (audit LOW-5)", () => {
+    workerTest(
+      "a dry run honours a legal hold: nothing counted, the tenant reported held",
+      async () => {
+        await seedMedia({ deletedHoursAgo: OLD });
+        await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+          createLegalHold(tx, TENANT_A, ACTOR, {
+            descriptorKey: null,
+            scopeDescription: "Preserve data for an ongoing legal matter.",
+            reason: "Litigation hold opened 2026-12 - do not purge.",
+            authorityReference: "Court order 2026-12-CV-001",
+            endsAt: null
+          })
+        );
+
+        const summary = await run({ dryRun: true }, legalHoldGuardPortAdapter);
+
+        expect(summary.purged).toBe(0);
+        expect(summary.tenantsHeld).toBe(1);
+      }
+    );
+
+    workerTest(
+      "the audit event lists the purged keys, bounded, and the tombstones match them",
+      async () => {
+        const ids = [
+          await seedMedia({ deletedHoursAgo: OLD }),
+          await seedMedia({ deletedHoursAgo: OLD + 1 }),
+          await seedMedia({ deletedHoursAgo: OLD + 2 })
+        ];
+        const keys = await Promise.all(ids.map(objectKeyOf));
+
+        await run();
+
+        const audit = (await getAdminSql()`
+          SELECT attributes FROM awcms_audit_events
+          WHERE tenant_id = ${TENANT_A}
+            AND action = 'news_media.registry.retention_purged'
+        `) as {
+          attributes: {
+            objectKeys: string[];
+            objectKeysTruncated: boolean;
+            bytesGraceDays: number;
+          };
+        }[];
+
+        expect(audit.length).toBe(1);
+        expect([...audit[0]!.attributes.objectKeys].sort()).toEqual(
+          [...keys].sort()
+        );
+        expect(audit[0]!.attributes.objectKeysTruncated).toBe(false);
+        expect(audit[0]!.attributes.bytesGraceDays).toBe(30);
+        expect(await tombstones()).toEqual([...keys].sort());
+      }
+    );
+  });
+
   describe("the floor holds WITHOUT the application (awcms_worker, real login)", () => {
     workerTest(
       "the worker cannot write deleted_at, the age the floor rests on",
@@ -765,6 +1159,10 @@ suite("media registry retention (integration, Issue #1819)", () => {
       expect(await pinPolicyExpression(admin, pin)).toBeNull();
     }
 
+    for (const pin of MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES) {
+      expect(await pinPolicyExpression(admin, pin)).toBeNull();
+    }
+
     for (const pin of MEDIA_REGISTRY_RETENTION_TRIGGERS) {
       expect(await pinTriggerFunction(admin, pin)).toBeNull();
     }
@@ -792,6 +1190,12 @@ suite("media registry retention (integration, Issue #1819)", () => {
           const db = tx as unknown as Bun.SQL;
 
           for (const pin of MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES) {
+            const finding = await pinPolicyExpression(db, pin);
+
+            if (finding) found.push(finding);
+          }
+
+          for (const pin of MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES) {
             const finding = await pinPolicyExpression(db, pin);
 
             if (finding) found.push(finding);
@@ -859,6 +1263,22 @@ suite("media registry retention (integration, Issue #1819)", () => {
         ])
       ).length
     ).toBeGreaterThan(0);
+    // The tombstone floor shortened, or gone.
+    expect(
+      (
+        await findings([
+          `DROP POLICY awcms_news_media_purge_tombstones_worker_floor ON awcms_news_media_purge_tombstones`,
+          `CREATE POLICY awcms_news_media_purge_tombstones_worker_floor ON awcms_news_media_purge_tombstones AS RESTRICTIVE FOR DELETE TO awcms_worker USING (purged_at < now() - interval '1 day')`
+        ])
+      ).length
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await findings([
+          `DROP POLICY awcms_news_media_purge_tombstones_worker_floor ON awcms_news_media_purge_tombstones`
+        ])
+      ).length
+    ).toBeGreaterThan(0);
     // Guard disabled.
     expect(
       (
@@ -887,7 +1307,7 @@ suite("media registry retention (integration, Issue #1819)", () => {
     expect(
       (
         await findings([
-          `ALTER FUNCTION awcms_media_registry_document_referenced_ids(uuid) SECURITY DEFINER`
+          `ALTER FUNCTION awcms_media_registry_document_referenced_ids(uuid, timestamptz) SECURITY DEFINER`
         ])
       ).length
     ).toBeGreaterThan(0);

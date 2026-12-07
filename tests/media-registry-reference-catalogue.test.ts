@@ -114,6 +114,10 @@ describe("media registry reference catalogue (sql/870)", () => {
     ]) {
       expect(body).toContain(`FROM ${table} d`);
     }
+
+    // The legacy advertisement stores the image as a URL, not an id.
+    expect(body).toContain("FROM awcms_blog_ads a");
+    expect(body).toContain("a.image_url = e.public_url");
   });
 
   test("both functions are SECURITY INVOKER and static (no dynamic statement)", () => {

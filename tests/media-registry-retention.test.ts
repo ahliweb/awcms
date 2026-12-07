@@ -9,7 +9,10 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { listModules } from "../src/modules";
-import { MEDIA_REGISTRY_RETENTION_DAYS } from "../src/modules/media-library/domain/media-registry-retention";
+import {
+  MEDIA_PURGED_BYTES_GRACE_DAYS,
+  MEDIA_REGISTRY_RETENTION_DAYS
+} from "../src/modules/media-library/domain/media-registry-retention";
 
 const ROOT = join(import.meta.dir, "..");
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
@@ -42,11 +45,55 @@ describe("media registry retention window", () => {
       Number(match[1])
     );
 
-    // The floor and the document function; nothing else in the file is an age.
-    expect(intervals.length).toBe(2);
-    for (const days of intervals) {
-      expect(days).toBe(MEDIA_REGISTRY_RETENTION_DAYS);
-    }
+    // Two ages and no more: the registry floor (180) and the tombstone floor
+    // (30). The document function takes its cutoff as an ARGUMENT, so no age is
+    // written in it.
+    expect(intervals.sort((a, b) => b - a)).toEqual([
+      MEDIA_REGISTRY_RETENTION_DAYS,
+      MEDIA_PURGED_BYTES_GRACE_DAYS
+    ]);
+  });
+
+  test("the bytes' window is 30 days, in the constant, the descriptor and the R2 check", () => {
+    expect(MEDIA_PURGED_BYTES_GRACE_DAYS).toBe(30);
+
+    const tombstone = listModules()
+      .find((module) => module.key === "media_library")!
+      .dataLifecycle!.find(
+        (entry) => entry.key === "media_library.news_media_purge_tombstones"
+      )!;
+
+    expect(tombstone.retentionMinDays).toBe(MEDIA_PURGED_BYTES_GRACE_DAYS);
+    expect(tombstone.retentionMaxDays).toBe(MEDIA_PURGED_BYTES_GRACE_DAYS);
+    expect(tombstone.defaultRetentionDays).toBe(MEDIA_PURGED_BYTES_GRACE_DAYS);
+
+    const check = read(
+      "src/modules/media-library/application/media-registry-tombstones.ts"
+    );
+
+    expect(check).toContain("MEDIA_PURGED_BYTES_GRACE_DAYS");
+    expect(check).toContain("purged_at > now()");
+  });
+
+  test("the R2 step asks the tombstone question before it deletes, and the purge writes the tombstone in the same statement", () => {
+    const reconcile = read(
+      "src/modules/media-library/application/media-reconciliation.ts"
+    );
+    const orphanStep = reconcile.slice(
+      reconcile.indexOf("async function cleanupOrphanInR2")
+    );
+    const ask = orphanStep.indexOf("isObjectKeyPurgedWithinGrace(tx");
+    const del = orphanStep.indexOf("r2Client.deleteObject(entry.objectKey)");
+
+    expect(ask).toBeGreaterThan(-1);
+    expect(del).toBeGreaterThan(ask);
+
+    const purge = read(
+      "src/modules/media-library/application/media-registry-purge.ts"
+    );
+
+    expect(purge).toContain("INSERT INTO awcms_news_media_purge_tombstones");
+    expect(purge).toContain("FROM deleted");
   });
 
   test("the purge compares with the DATABASE clock and never calls R2", () => {

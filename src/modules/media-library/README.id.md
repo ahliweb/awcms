@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c3b708b330332ad47d501a68ec60ca10682cd1bf3585c11597d40b29105c7c44 -->
+<!-- i18n-source-hash: sha256:34034eabe7682d1a7a98ed8b1044257023f2e1a223e0e3a662b6ae2b865f86ff -->
 
 # media_library
 
@@ -157,6 +157,7 @@ media-library/
     media-object-directory.ts                # registry data layer (internal symbols kept: fetchNewsMediaObjectById, ...)
     media-finalize-upload-session.ts | media-r2-verification.ts | media-reconciliation.ts
     media-registry-purge.ts                  # purgeMediaRegistryForAllTenants (Issue #1819, step of news-media:reconcile)
+    media-registry-tombstones.ts             # isObjectKeyPurgedWithinGrace: the R2 step's 30-day question
     media-library-port-adapter.ts            # mediaLibraryPortAdapter (imports ONLY media_library)
     media-library-tenant-state.ts            # markManagedMediaEnforced (only writer) + isManagedMediaEnforcedForTenant
     enable-managed-media-enforcement.ts      # sanctioned enforcement-enable entry point (readiness-gated + audited)
@@ -166,13 +167,13 @@ media-library/
 
 ## Migrations
 
-| Migration | What                                                                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)          |
-| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                         |
-| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                 |
-| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                      |
-| `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, UPDATE worker dipersempit, guard status, lantai DELETE |
+| Migration | What                                                                                                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                        |
+| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                       |
+| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                               |
+| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                    |
+| `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, indeks kolom rujukan, UPDATE worker dipersempit, guard status, lantai DELETE, tombstone purge (jendela byte 30 hari) |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -224,10 +225,21 @@ akan menghapus media hidup yang terlampir, jadi deskriptor
 
 - **Di mana berjalan.** Langkah pertama `news-media:reconcile`, sebelum rekonsiliasi
   R2, dan tidak bergantung pada `NEWS_MEDIA_R2_ENABLED` (langkah murni database).
-  Putaran terbatas per tenant (200 baris, `deleted_at` tertua dulu); batch dipilih
-  di SQL dari baris yang AKAN dihapus, jadi baris yang dirujuk tak pernah memakai
-  slot dan tidak ada yang kelaparan. Antrean melewati batas putaran mengakhiri job
-  `partial`; run berikutnya melanjutkan. `--dry-run` memberi hitungan persis.
+  Satu cutoff (`now() - 180 hari`, jam database) diambil per tenant dan dipakai
+  bersama oleh pemindaian dokumen dan setiap putaran hapus, sehingga baris yang
+  melewati 180 hari saat pemindaian berjalan tidak dapat dihapus putaran
+  berikutnya (ia belum pernah dipindai). Putaran terbatas per tenant (200 baris,
+  `deleted_at` tertua dulu); batch dipilih di SQL dari baris yang AKAN dihapus,
+  jadi baris yang dirujuk tak pernah memakai slot dan tidak ada yang kelaparan.
+  Antrean melewati batas putaran mengakhiri job `partial`; run berikutnya
+  melanjutkan. Langkah ini punya anggaran waktu sendiri (5 menit) dan batas waktu
+  per pernyataan (pemindaian 120 dtk, putaran 30 dtk): anggaran habis mengakhiri
+  langkah `partial` dan rekonsiliasi R2 tetap berjalan. Pemindaian dokumen hanya
+  berjalan untuk tenant yang punya baris eligible tanpa rujukan kolom uuid, sekali
+  per run (tenant yang semua baris eligible-nya ditahan dokumen dipindai lagi
+  malam berikutnya: biayanya dibatasi timeout, tidak dihilangkan). `--dry-run`
+  memberi hitungan persis, menghormati legal hold, dan melapor dengan kunci
+  telemetri sendiri (`registryWouldPurge`).
 - **"Dirujuk" punya satu definisi**, di dua fungsi database (`sql/870`):
   `awcms_media_object_has_column_reference` (kolom uuid: penempatan iklan, tulisan
   dan halaman blog, logo institusi, pengaturan seo, profil situs, publikasi sosial,
@@ -236,17 +248,35 @@ akan menghapus media hidup yang terlampir, jadi deskriptor
   pengaturan blog, versi konfigurasi tema, status apa pun, kunci apa pun). Rujukan
   menahan baris tanpa batas waktu: itu jawaban fail-closed.
   `tests/media-registry-reference-catalogue.test.ts` memerah bila migrasi menambah
-  kolom uuid berbau rujukan media yang tidak dibaca fungsi itu. **Sengaja tidak
-  diperiksa:** revisi tulisan (riwayat, ukurannya tak terbatas: revisi yang
-  dipulihkan dan menunjuk id yang sudah di-purge sudah tampil sebagai gambar hilang,
-  persis seperti objek ter-soft-delete mana pun), sesi pratinjau tema (singkat), dan
-  `awcms_blog_ads.image_url` lama (URL, bukan id).
-- **Byte** tidak disentuh di sini (ADR-0006): objek menjadi orphan-in-R2, yang
-  dihapus `news-media:reconcile` setelah masa tenggangnya sendiri
-  (`NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS`, minimal 30 hari). Backup sebelum purge masih
-  memuat barisnya, dan memulihkannya butuh objeknya kembali.
+  kolom uuid berbau rujukan media yang tidak dibaca fungsi itu. Baris `awcms_blog_ads`
+  lama yang `image_url`-nya sama dengan `public_url` baris itu juga menahannya;
+  indeks parsial `sql/870` pada kolom rujukan membuat tiap kandidat menjadi satu
+  probe indeks. **Sengaja tidak diperiksa:** revisi tulisan (riwayat, ukurannya
+  tak terbatas: memulihkan revisi lama yang menunjuk id yang sudah di-purge
+  ditolak saat tulis di mode terkelola, `422 NEWS_MEDIA_REFERENCE_INVALID`,
+  persis seperti untuk objek ter-soft-delete mana pun, jadi tak ada yang rusak
+  diam-diam) dan sesi pratinjau tema (singkat). Iklan lama yang merujuk objek
+  dengan selain `public_url` persis tidak dicocokkan. Fungsi dokumen menyebut
+  `awcms_blog_ads`: migrasi yang memensiunkan tabel itu harus mengganti fungsinya
+  dalam berkas yang sama.
+- **Byte** tidak disentuh di sini (ADR-0006), dan tidak diserahkan pada aturan
+  orphan-in-R2 saja: aturan itu menghitung umur objek dari `lastModified`-nya
+  sendiri, dan objek yang barisnya baru di-purge lebih tua dari masa tenggang
+  mana pun, sehingga langkah R2 pada run yang sama akan langsung menghapusnya.
+  Karena itu purge menulis **tombstone** (`awcms_news_media_purge_tombstones`:
+  kunci objek dan saat purge) dalam pernyataan YANG SAMA dengan penghapusan baris,
+  dan langkah R2 menolak menghapus kunci yang di-purge kurang dari **30 hari**
+  lalu (`MEDIA_PURGED_BYTES_GRACE_DAYS`, jam database). Sesudahnya aturan
+  orphan-in-R2 yang ada menghapusnya. Job yang sama menyapu tombstone lebih tua
+  dari 30 hari (deskriptor `media_library.news_media_purge_tombstones`,
+  delegated). Backup database yang dipulihkan dalam 30 hari sesudah purge
+  menemukan objeknya; yang dipulihkan lebih lambat mengembalikan baris tanpa
+  byte, itulah harga purge yang dinyatakan. `media.purge` manual satu objek tidak
+  menulis tombstone (tidak berubah: byte-nya mengikuti aturan orphan).
 - **Legal hold.** Hold aktif pada `media_library.news_media_objects`, atau satu
-  tenant penuh, melewati tenant itu (`LegalHoldGuardPort`). Tenant yang purge-nya
+  tenant penuh, melewati tenant itu, dry-run termasuk; hold pada
+  `media_library.news_media_purge_tombstones` menghentikan sapuan tombstone
+  (`LegalHoldGuardPort`). Tenant yang purge-nya
   melempar dihitung dan disebut namanya; yang lain tetap berjalan.
 - **Lantainya di database, bukan hanya di job** (`sql/870`, di-pin dan di-probe
   `security:readiness`). `awcms_worker` hanya boleh menghapus baris bila ia
@@ -255,7 +285,9 @@ akan menghapus media hidup yang terlampir, jadi deskriptor
   UPDATE-nya dipersempit ke `status` dan `updated_at`, jadi ia tak dapat menggeser
   `deleted_at`, dan trigger guard hanya membolehkan `status` pindah dari
   `pending_upload`/`uploaded` ke `failed`, sehingga objek hidup tak dapat dijadikan
-  kasus kedua. Pemeriksaan jsonb hanya milik job: pemindaian per baris atas setiap
+  kasus kedua. Tabel tombstone punya lantai sendiri: worker hanya boleh menghapus
+  tombstone 30 hari setelah `purged_at`, hanya boleh menyisipkan kunci dan tenant
+  (tak dapat memberinya tanggal), dan tak dapat meng-UPDATE. Pemeriksaan jsonb hanya milik job: pemindaian per baris atas setiap
   isi tulisan membuat DELETE berlantai tak terpakai. `media.purge` administrator dan
   `awcms_app` tidak terikat lantai.
 - **Keputusan terbuka.** Jendelanya tetap 180 hari (konstanta, bukan pengaturan:

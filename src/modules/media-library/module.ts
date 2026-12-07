@@ -1,5 +1,8 @@
 import { defineModule } from "../_shared/module-contract";
-import { MEDIA_REGISTRY_RETENTION_DAYS } from "./domain/media-registry-retention";
+import {
+  MEDIA_PURGED_BYTES_GRACE_DAYS,
+  MEDIA_REGISTRY_RETENTION_DAYS
+} from "./domain/media-registry-retention";
 import {
   MEDIA_ENFORCEMENT_PERMISSION_ACTIVITY_CODE,
   MEDIA_PERMISSION_ACTIVITY_CODE
@@ -11,6 +14,10 @@ import {
  */
 export const MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY =
   "media_library.news_media_objects";
+
+/** The tombstones that protect the bytes of a purged row for 30 days (audit HIGH-1). */
+export const MEDIA_LIBRARY_PURGE_TOMBSTONES_LIFECYCLE_KEY =
+  "media_library.news_media_purge_tombstones";
 
 /**
  * ADR-0036 media-library ownership inversion (adapting awcms-micro ADR-0026) —
@@ -215,6 +222,17 @@ export const mediaLibraryModule = defineModule({
         "Files this person uploaded, with the original filename, alt text and caption they wrote. The metadata is theirs and exports; the object itself belongs to the tenant's published content and is governed by this module's orphan lifecycle, not by an erasure."
     },
     {
+      key: "media_library.news_media_purge_tombstones",
+      tableName: "awcms_news_media_purge_tombstones",
+      ownerModuleKey: "media_library",
+      unreachableBySubject: true,
+      subjectColumns: [],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "An object key (a tenant id and a uuid) and the instant its registry row was purged, kept 30 days so the bytes outlive the row. No author column and no person in it; the original filename and the uploader live in the registry row, which is gone."
+    },
+    {
       key: "media_library.media_library_tenant_state",
       tableName: "awcms_media_library_tenant_state",
       ownerModuleKey: "media_library",
@@ -262,7 +280,7 @@ export const mediaLibraryModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Only a row that was soft-deleted (`media.delete`) 180 days ago AND that nothing references any more: no uuid column (ad placements, blog posts and pages, institution logos, seo settings, site profile, social publications), and no jsonb document (blog bodies, homepage sections, blog settings, theme config versions). A row that was never deleted has no clock: the registry row follows its object (#1691), and an age-only `generic` purge would delete live, attached media. The object in R2 is NOT deleted here (ADR-0006): it becomes an orphan-in-R2, which `news-media:reconcile` deletes after its own grace period."
+          "Only a row that was soft-deleted (`media.delete`) 180 days ago AND that nothing references any more: no uuid column (ad placements, blog posts and pages, institution logos, seo settings, site profile, social publications), and no jsonb document (blog bodies, homepage sections, blog settings, theme config versions). A row that was never deleted has no clock: the registry row follows its object (#1691), and an age-only `generic` purge would delete live, attached media. The object in R2 is NOT deleted here (ADR-0006). The same statement records its key in a tombstone, and the R2 step of `news-media:reconcile` refuses to delete a key purged less than 30 days ago, so the bytes outlive the row by 30 days from the PURGE (the orphan-in-R2 age rule alone would delete them at once: it ages by the object's own `lastModified`, always older than any grace here)."
       },
       legalHold: {
         applicable: true,
@@ -277,14 +295,68 @@ export const mediaLibraryModule = defineModule({
       ],
       batchLimit: 200,
       backupRestoreNotes:
-        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false). A backup taken before the 180-day mark still holds the row for as long as that backup is kept: backup retention is the operator's own control. Restoring a purged row from backup also needs its object: the R2 bytes follow the row only after the reconciliation grace period.",
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false). A backup taken before the 180-day mark still holds the row for as long as that backup is kept: backup retention is the operator's own control. A backup restored within 30 days of the purge finds the object in R2 (the tombstone window); a backup restored later brings the row back without its bytes, and that is the stated cost of purging.",
       executionMode: "delegated",
       existingAdopter: {
         jobCommand: "bun run news-media:reconcile",
         purgeFunctionRef:
           "src/modules/media-library/application/media-registry-purge.ts#purgeMediaRegistryForAllTenants",
         description:
-          "A step of the reconciliation job, run before the R2 reconciliation and independent of NEWS_MEDIA_R2_ENABLED (it is a pure database step). Deletes the oldest eligible rows first in bounded passes per tenant; a held or failing tenant never stops the others. An active legal hold covering this descriptor or the whole tenant skips that tenant (LegalHoldGuardPort, ADR-0037). The dry-run planner of data_lifecycle counts by `deleted_at` only and therefore OVER-counts the rows that a reference holds back; `--dry-run` of the job gives the exact figure. On the scheduled path awcms_worker is additionally bound by sql/870 (column-level UPDATE, a status guard trigger, a RESTRICTIVE DELETE floor), pinned by security:readiness."
+          "A step of the reconciliation job, run before the R2 reconciliation and independent of NEWS_MEDIA_R2_ENABLED (it is a pure database step), with its own time budget so it cannot starve the R2 step. One cutoff per tenant is shared by the document scan and every pass. Deletes the oldest eligible rows first in bounded passes per tenant and tombstones each key in the same statement; a held or failing tenant never stops the others. An active legal hold covering this descriptor or the whole tenant skips that tenant (LegalHoldGuardPort, ADR-0037). The dry-run planner of data_lifecycle counts by `deleted_at` only and therefore OVER-counts the rows that a reference holds back; `--dry-run` of the job gives the exact figure. On the scheduled path awcms_worker is additionally bound by sql/870 (column-level UPDATE, a status guard trigger, a RESTRICTIVE DELETE floor), pinned by security:readiness."
+      }
+    },
+    {
+      // Audit HIGH-1 of PR #1840: the 30 days of the bytes. One row per purged
+      // registry row (key + purge instant), swept by the same job once 30 days
+      // old. Without it the R2 step would delete the bytes of a purged row in
+      // the SAME run.
+      key: MEDIA_LIBRARY_PURGE_TOMBSTONES_LIFECYCLE_KEY,
+      tableName: "awcms_news_media_purge_tombstones",
+      ownerModuleKey: "media_library",
+      scope: "tenant",
+      cursorColumn: "purged_at",
+      retentionClass: "operational_queue",
+      // The floor `sql/870` enforces on `awcms_worker` (RESTRICTIVE DELETE on
+      // `purged_at`); equal to the default and the maximum.
+      retentionMinDays: MEDIA_PURGED_BYTES_GRACE_DAYS,
+      retentionMaxDays: MEDIA_PURGED_BYTES_GRACE_DAYS,
+      defaultRetentionDays: MEDIA_PURGED_BYTES_GRACE_DAYS,
+      partition: {
+        eligible: false,
+        rationale:
+          "At most one row per purged media registry row and removed 30 days later: the table holds a month of purges, never more."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A tombstone is a 30-day guard (a key and an instant). It has no value once the window has passed, and no person in it."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Deleted 30 days after `purged_at` by the same job that writes it. The window is what protects the bytes of a purged registry row from the R2 step; a tombstone deleted earlier would shorten it, which is why the database refuses to let the worker delete a younger one."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "purged_at"],
+          purpose:
+            "awcms_news_media_purge_tombstones_age_idx (sql/870) for the oldest-first sweep."
+        }
+      ],
+      batchLimit: 500,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists. A restored tombstone only extends the protection of a key by the time it still has to run; it never deletes anything.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run news-media:reconcile",
+        purgeFunctionRef:
+          "src/modules/media-library/application/media-registry-purge.ts#sweepMediaPurgeTombstonesPass",
+        description:
+          "The second half of the registry purge step: after the rows are purged, the tombstones older than 30 days are swept in bounded passes per tenant. An active legal hold covering this descriptor or the whole tenant skips that tenant. On the scheduled path awcms_worker is bound by sql/870 (INSERT of the key and tenant only, no UPDATE, a RESTRICTIVE DELETE floor), pinned by security:readiness."
       }
     }
   ],
@@ -297,7 +369,7 @@ export const mediaLibraryModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Purge soft-deleted, unreferenced registry rows past 180 days (a pure database step, Issue #1819), then reconcile awcms_news_media_objects metadata against the real R2 bucket contents; clean up expired pending uploads and grace-period-expired orphans (the bytes of a purged row among them) in bounded, race-safe batches (dry-run supported).",
+        "Purge soft-deleted, unreferenced registry rows past 180 days (a pure database step, Issue #1819), with its own time budget, then reconcile awcms_news_media_objects metadata against the real R2 bucket contents; clean up expired pending uploads and grace-period-expired orphans in bounded, race-safe batches (dry-run supported). The bytes of a purged row are kept 30 days after the PURGE (tombstone) before the R2 step may delete them.",
       recommendedSchedule: "Daily via cron/systemd timer.",
       environmentNotes:
         'The registry purge step needs only PostgreSQL and runs whatever NEWS_MEDIA_R2_ENABLED says. The R2 reconciliation step is a no-op when NEWS_MEDIA_R2_ENABLED is not "true"; it requires real network egress to the Cloudflare R2 API.',

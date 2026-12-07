@@ -1931,6 +1931,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // WORKER_COLUMN_GRANTS; its DELETE is bounded by a RESTRICTIVE floor and its
   // status values by a guard trigger (both pinned below).
   awcms_news_media_objects: ["SELECT", "DELETE"],
+  // media_library — the purge tombstones (sql/870 section 6, audit HIGH-1 of PR
+  // #1840): SELECT (the R2 step's question), DELETE (the sweep, floored at 30
+  // days); INSERT is column-only: see WORKER_COLUMN_GRANTS. No UPDATE.
+  awcms_news_media_purge_tombstones: ["SELECT", "DELETE"],
   // idn_admin_regions — idn-regions:import (sql/080, ADR-0046). The import job
   // INSERTs one dataset row plus its regions and UPDATEs the dataset row's
   // counters; it never DELETEs, because a dataset is superseded rather than
@@ -2415,6 +2419,9 @@ export const WORKER_COLUMN_GRANTS: Record<
   // DELETE floor rests on is not the worker's to move. The status VALUES are
   // bounded by awcms_news_media_objects_worker_guard.
   awcms_news_media_objects: { UPDATE: ["status", "updated_at"] },
+  // sql/870 section 6: the purge writes the key and the tenant of a tombstone
+  // and NOTHING else, so it cannot date one (`purged_at` takes its default).
+  awcms_news_media_purge_tombstones: { INSERT: ["tenant_id", "object_key"] },
   // sql/870 (Issue #1819): exactly the reference columns the two reference
   // functions read, so "is this media object still used?" is answered under the
   // worker's own view. Ids and the tenant only: no title, URL or setting value.
@@ -3424,6 +3431,22 @@ export const MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
   ];
 
 /**
+ * sql/870 section 6 (audit HIGH-1 of PR #1840): the worker's DELETE of a purge
+ * tombstone, floored at 30 days. A tombstone is what keeps the bytes of a purged
+ * registry row out of the R2 step for 30 days; a younger one is not the
+ * worker's to remove.
+ */
+export const MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_news_media_purge_tombstones",
+    policy: "awcms_news_media_purge_tombstones_worker_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression: "(purged_at < (now() - '30 days'::interval))"
+  }
+];
+
+/**
  * sql/870: the BEFORE UPDATE guard that bounds the `status` values
  * `awcms_worker` may write to `awcms_news_media_objects` (`pending_upload` or
  * `uploaded` -> `failed`, on a row that is not soft-deleted). It is what keeps
@@ -3464,10 +3487,11 @@ export const MEDIA_REGISTRY_REFERENCE_FUNCTIONS: readonly PinnedInvokerFunction[
       body: "SELECT EXISTS ( SELECT 1 FROM awcms_news_portal_ad_placements r WHERE r.tenant_id = p_tenant_id AND r.media_object_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_blog_posts r WHERE r.tenant_id = p_tenant_id AND (r.featured_media_id = p_media_object_id OR r.seo_image_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_blog_pages r WHERE r.tenant_id = p_tenant_id AND r.featured_media_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_blog_institutions r WHERE r.tenant_id = p_tenant_id AND r.logo_media_id = p_media_object_id) OR EXISTS ( SELECT 1 FROM awcms_seo_tenant_settings r WHERE r.tenant_id = p_tenant_id AND (r.default_social_media_id = p_media_object_id OR r.feed_logo_media_id = p_media_object_id OR r.organization_logo_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_site_profile r WHERE r.tenant_id = p_tenant_id AND (r.logo_media_id = p_media_object_id OR r.favicon_media_id = p_media_object_id)) OR EXISTS ( SELECT 1 FROM awcms_social_publications r WHERE r.tenant_id = p_tenant_id AND r.media_object_id = p_media_object_id)"
     },
     {
-      signature: "awcms_media_registry_document_referenced_ids(uuid)",
+      signature:
+        "awcms_media_registry_document_referenced_ids(uuid,timestamp with time zone)",
       returns: "SETOF uuid",
       executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
-      body: "WITH eligible AS ( SELECT m.id FROM awcms_news_media_objects m WHERE m.tenant_id = p_tenant_id AND m.deleted_at IS NOT NULL AND m.deleted_at < now() - interval '180 days' ), mentions AS MATERIALIZED ( SELECT lower(g[1]) AS ref FROM awcms_blog_posts d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_pages d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_news_portal_homepage_sections d CROSS JOIN LATERAL regexp_matches( d.config_json::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_settings d CROSS JOIN LATERAL regexp_matches( d.settings::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_theming_config_versions d CROSS JOIN LATERAL regexp_matches( d.config::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id ) SELECT e.id FROM eligible e WHERE e.id::text IN (SELECT ref FROM mentions)"
+      body: "WITH eligible AS ( SELECT m.id, m.public_url FROM awcms_news_media_objects m WHERE m.tenant_id = p_tenant_id AND m.deleted_at IS NOT NULL AND m.deleted_at < p_cutoff ), mentions AS MATERIALIZED ( SELECT lower(g[1]) AS ref FROM awcms_blog_posts d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_pages d CROSS JOIN LATERAL regexp_matches( coalesce(d.content_json::text, '') || ' ' || coalesce(d.body_portable_text::text, ''), '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_news_portal_homepage_sections d CROSS JOIN LATERAL regexp_matches( d.config_json::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_blog_settings d CROSS JOIN LATERAL regexp_matches( d.settings::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id UNION ALL SELECT lower(g[1]) FROM awcms_theming_config_versions d CROSS JOIN LATERAL regexp_matches( d.config::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'gi' ) AS g WHERE d.tenant_id = p_tenant_id ) SELECT e.id FROM eligible e WHERE e.id::text IN (SELECT ref FROM mentions) OR EXISTS ( SELECT 1 FROM awcms_blog_ads a WHERE a.tenant_id = p_tenant_id AND a.image_url = e.public_url)"
     }
   ];
 
@@ -4906,6 +4930,22 @@ export async function probeMediaRegistryRetentionFloors(
         VALUES (${tenant}, ${JSON.stringify({ x: oldDocumentReferenced })}::text::jsonb)
       `;
 
+      // Purge tombstones aged on the DATABASE clock: 10 days (the bytes' window
+      // is open) and 40 days (it has closed).
+      const tombstone = async (ageDays: number): Promise<string> => {
+        const key = `news-media/${tenant}/2026/11/${crypto.randomUUID()}.jpg`;
+
+        await tx`
+          INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key, purged_at)
+          VALUES (${tenant}, ${key}, now() - make_interval(days => ${ageDays}))
+        `;
+
+        return key;
+      };
+      const youngTombstone = await tombstone(10);
+      const oldTombstone = await tombstone(40);
+      const forgedTombstone = await tombstone(5);
+
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
       const attempt = async (
@@ -4974,8 +5014,42 @@ export async function probeMediaRegistryRetentionFloors(
       await attempt("deleting a live failed row", remove, failedLive, true);
       await attempt("deleting a 181-day unreferenced row", remove, old, true);
 
+      const removeTombstone =
+        "DELETE FROM awcms_news_media_purge_tombstones WHERE object_key = $1 RETURNING id";
+
+      await attempt(
+        "deleting a tombstone of 10 days",
+        removeTombstone,
+        youngTombstone,
+        false
+      );
+      await attempt(
+        "deleting a tombstone of 40 days",
+        removeTombstone,
+        oldTombstone,
+        true
+      );
+      await attempt(
+        "back-dating a tombstone",
+        "UPDATE awcms_news_media_purge_tombstones SET purged_at = now() - interval '999 days' WHERE object_key = $1 RETURNING id",
+        forgedTombstone,
+        false
+      );
+      await attempt(
+        "writing a tombstone with its own date",
+        "INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key, purged_at) VALUES (current_setting('app.current_tenant_id')::uuid, $1, now() - interval '999 days') RETURNING id",
+        `news-media/${tenant}/2026/11/${crypto.randomUUID()}.jpg`,
+        false
+      );
+      await attempt(
+        "writing a tombstone (key and tenant)",
+        "INSERT INTO awcms_news_media_purge_tombstones (tenant_id, object_key) VALUES (current_setting('app.current_tenant_id')::uuid, $1) RETURNING id",
+        `news-media/${tenant}/2026/11/${crypto.randomUUID()}.jpg`,
+        true
+      );
+
       const mentioned = (await tx`
-        SELECT r AS id FROM awcms_media_registry_document_referenced_ids(${tenant}) AS r
+        SELECT r AS id FROM awcms_media_registry_document_referenced_ids(${tenant}, now() - interval '180 days') AS r
       `) as { id: string }[];
 
       if (
@@ -7210,6 +7284,12 @@ export async function checkWorkerSetupRoleGrants(
       // two reference functions on the media registry, pinned exactly and then
       // PROBED on back-dated rows.
       for (const pin of MEDIA_REGISTRY_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of MEDIA_PURGE_TOMBSTONE_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
 
         if (finding) findings.push(finding);

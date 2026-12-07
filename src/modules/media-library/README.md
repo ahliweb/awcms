@@ -154,6 +154,7 @@ media-library/
     media-object-directory.ts                # registry data layer (internal symbols kept: fetchNewsMediaObjectById, ...)
     media-finalize-upload-session.ts | media-r2-verification.ts | media-reconciliation.ts
     media-registry-purge.ts                  # purgeMediaRegistryForAllTenants (Issue #1819, step of news-media:reconcile)
+    media-registry-tombstones.ts             # isObjectKeyPurgedWithinGrace: the R2 step's 30-day question
     media-library-port-adapter.ts            # mediaLibraryPortAdapter (imports ONLY media_library)
     media-library-tenant-state.ts            # markManagedMediaEnforced (only writer) + isManagedMediaEnforcedForTenant
     enable-managed-media-enforcement.ts      # sanctioned enforcement-enable entry point (readiness-gated + audited)
@@ -163,13 +164,13 @@ media-library/
 
 ## Migrations
 
-| Migration | What                                                                                                                                            |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)        |
-| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                       |
-| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                               |
-| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                    |
-| `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, worker UPDATE narrowed, status guard, DELETE floor |
+| Migration | What                                                                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                         |
+| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                        |
+| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                |
+| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                     |
+| `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window) |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -220,30 +221,56 @@ at `purgeMediaRegistryForAllTenants`, a step of `news-media:reconcile`.
 
 - **Where it runs.** The first step of `news-media:reconcile`, before the R2
   reconciliation, and independent of `NEWS_MEDIA_R2_ENABLED` (it is a pure
-  database step). Bounded passes per tenant (200 rows, oldest `deleted_at`
+  database step). One cutoff (`now() - 180 days`, database clock) is taken per
+  tenant and shared by the document scan and every delete pass, so a row that
+  crosses 180 days while the scan runs is not deletable by a later pass (it was
+  never scanned). Bounded passes per tenant (200 rows, oldest `deleted_at`
   first); the batch is selected in SQL from the rows that WILL be deleted, so a
   referenced row never takes a slot and nothing starves. A backlog past the pass
-  bound ends the job `partial`; the next run continues. `--dry-run` gives the
-  exact count.
+  bound ends the job `partial`; the next run continues. The step has its own
+  time budget (5 minutes) and per-statement timeouts (scan 120 s, pass 30 s): a
+  spent budget ends the step `partial` and the R2 reconciliation still runs. The
+  document scan runs only for a tenant that has an eligible row no uuid column
+  references, once per run (a tenant whose only eligible rows are held back by a
+  document is scanned again the next night: that cost is bounded by the
+  timeouts, not removed). `--dry-run` gives the exact count, honours a legal
+  hold, and reports under its own telemetry keys (`registryWouldPurge`).
 - **"Referenced" has one definition**, in two database functions (`sql/870`):
   `awcms_media_object_has_column_reference` (uuid columns: ad placements, blog
   posts and pages, institution logos, seo settings, site profile, social
   publications, ANY state) and `awcms_media_registry_document_referenced_ids`
   (a media id mentioned inside a jsonb document: blog post and page bodies,
   homepage sections, blog settings, theme config versions, any state, whatever
-  the key). A reference holds the row back indefinitely: that is the fail-closed
-  answer. `tests/media-registry-reference-catalogue.test.ts` fails when a
+  the key; and a legacy `awcms_blog_ads` row whose `image_url` is the row's
+  `public_url`). A reference holds the row back indefinitely: that is the
+  fail-closed answer. The partial indexes of `sql/870` on the reference columns
+  make each candidate an index probe. `tests/media-registry-reference-catalogue.test.ts` fails when a
   migration adds a media-looking uuid column the function does not read. **Not
-  consulted, deliberately:** post revisions (history, unbounded in size: a
-  restored revision pointing at a purged id already renders as a missing image,
-  exactly as for any soft-deleted object), live theme preview sessions
-  (short-lived), and the legacy `awcms_blog_ads.image_url` (a URL, not an id).
-- **The bytes** are not touched here (ADR-0006): the object becomes an
-  orphan-in-R2, which `news-media:reconcile` deletes after its own grace period
-  (`NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS`, at least 30 days). A backup taken before the
-  purge still holds the row, and restoring it needs its object back.
+  consulted, deliberately:** post revisions (history, unbounded in size: restoring
+  an old revision that points at a purged id is refused at write time in managed
+  mode, `422 NEWS_MEDIA_REFERENCE_INVALID`, exactly as it already is for any
+  soft-deleted object, so nothing silently breaks) and live theme preview
+  sessions (short-lived). A legacy advertisement that references an object by
+  anything other than its exact `public_url` is not matched. The document
+  function names `awcms_blog_ads`: the migration that retires that table must
+  replace the function in the same file.
+- **The bytes** are not touched here (ADR-0006), and they are not left to the
+  orphan-in-R2 rule alone: that rule ages an object by its own `lastModified`,
+  and an object whose row has just been purged is older than any grace, so the
+  R2 step of the same run would delete it at once. The purge therefore writes a
+  **tombstone** (`awcms_news_media_purge_tombstones`: the object key and the
+  purge instant) in the SAME statement that deletes the row, and the R2 step
+  refuses to delete a key purged less than **30 days** ago
+  (`MEDIA_PURGED_BYTES_GRACE_DAYS`, database clock). After that the existing
+  orphan-in-R2 rule deletes it. The same job sweeps tombstones older than 30
+  days (descriptor `media_library.news_media_purge_tombstones`, delegated). A
+  database backup restored within 30 days of the purge finds its objects; one
+  restored later brings the row back without the bytes, which is the stated cost
+  of purging. The manual `media.purge` of one object does not write a tombstone
+  (unchanged: its bytes follow by the orphan rule).
 - **Legal hold.** An active hold on `media_library.news_media_objects`, or a
-  tenant-wide one, skips that tenant (`LegalHoldGuardPort`). A tenant whose purge
+  tenant-wide one, skips that tenant (a dry run included; a hold on
+  `media_library.news_media_purge_tombstones` stops the tombstone sweep) (`LegalHoldGuardPort`). A tenant whose purge
   throws is counted and named; the others still run.
 - **The floor is in the database, not only in the job** (`sql/870`, pinned and
   probed by `security:readiness`). `awcms_worker` may delete a row only if it is
@@ -252,7 +279,9 @@ at `purgeMediaRegistryForAllTenants`, a step of `news-media:reconcile`.
   UPDATE is narrowed to `status` and `updated_at`, so it cannot move
   `deleted_at`, and a guard trigger lets `status` go only from
   `pending_upload`/`uploaded` to `failed`, so a live object cannot be turned into
-  the second case. The jsonb check is the job's alone: a per-row scan of every
+  the second case. The tombstone table has its own floor: the worker may delete a
+  tombstone only 30 days after `purged_at`, may insert only the key and the
+  tenant (it cannot date one), and cannot update. The jsonb check is the job's alone: a per-row scan of every
   post body would make a floored DELETE unusable. The administrator's `media.purge`
   and `awcms_app` are not bound by the floor.
 - **Open decisions.** The window is fixed at 180 days (a constant, not a setting:

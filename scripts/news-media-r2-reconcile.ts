@@ -127,12 +127,25 @@ async function main() {
           console.log(
             `news-media:reconcile registry purge — correlationId=${ctx.correlationId} ` +
               `tenants=${purge.tenantsChecked} ${ctx.dryRun ? "wouldPurge" : "purged"}=${purge.purged} ` +
-              `held=${purge.tenantsHeld} hitPassLimit=${purge.tenantsHitPassLimit.length} ` +
+              `tombstonesSwept=${purge.tombstonesSwept} held=${purge.tenantsHeld} hitPassLimit=${purge.tenantsHitPassLimit.length} ` +
               `failedTenants=${purge.failedTenants.length}` +
               (purge.failedTenants.length > 0
                 ? ` (${purge.failedTenants.map((f) => `${f.tenantId}:${f.errorClass}`).join(", ")})`
                 : "")
           );
+
+          // A dry run counts under its own key, so a telemetry consumer never
+          // reads "rows purged" off a run that deleted nothing (audit LOW-5).
+          const purgeCounts: Record<string, number> = ctx.dryRun
+            ? {
+                registryWouldPurge: purge.purged,
+                registryTenantsFailed: purge.failedTenants.length
+              }
+            : {
+                registryPurged: purge.purged,
+                registryTombstonesSwept: purge.tombstonesSwept,
+                registryTenantsFailed: purge.failedTenants.length
+              };
 
           const purgePartial =
             purge.aborted ||
@@ -142,10 +155,7 @@ async function main() {
           if (!r2Client) {
             return {
               status: purgePartial ? "partial" : "success",
-              itemCounts: {
-                registryPurged: purge.purged,
-                registryTenantsFailed: purge.failedTenants.length
-              },
+              itemCounts: purgeCounts,
               detail: purgePartial
                 ? "The registry purge did not finish for every tenant (a failing tenant, a backlog past the pass bound, or an abort) — retried next run."
                 : undefined
@@ -170,7 +180,7 @@ async function main() {
               `tenants=${totals.tenantsChecked} healthy=${totals.healthy} ` +
               `orphanInDb=${totals.orphanInDb} ` +
               `expiredPending(total=${totals.expiredPendingTotal},deleted=${totals.expiredPendingDeleted},racedSkipped=${totals.expiredPendingRacedSkipped},deferred=${totals.expiredPendingDeferred}) ` +
-              `orphanInR2(total=${totals.orphanInR2Total},eligible=${totals.orphanInR2Eligible},deleted=${totals.orphanInR2Deleted},raceAverted=${totals.orphanInR2RaceAverted},deferred=${totals.orphanInR2Deferred})` +
+              `orphanInR2(total=${totals.orphanInR2Total},eligible=${totals.orphanInR2Eligible},deleted=${totals.orphanInR2Deleted},raceAverted=${totals.orphanInR2RaceAverted},heldByPurgeGrace=${totals.orphanInR2HeldByPurgeGrace},deferred=${totals.orphanInR2Deferred})` +
               (ctx.dryRun ? " (dry-run: nothing was deleted/modified)" : "") +
               (totals.tenantsWithR2ListFailure > 0
                 ? ` (WARNING: ${totals.tenantsWithR2ListFailure} tenant(s) had an R2 listing failure this run — skipped, retried next run)`
@@ -189,8 +199,7 @@ async function main() {
                 ? "partial"
                 : "success",
             itemCounts: {
-              registryPurged: purge.purged,
-              registryTenantsFailed: purge.failedTenants.length,
+              ...purgeCounts,
               tenantsChecked: totals.tenantsChecked,
               healthy: totals.healthy,
               orphanInDb: totals.orphanInDb,

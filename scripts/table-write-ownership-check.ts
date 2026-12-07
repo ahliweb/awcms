@@ -177,7 +177,11 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "so it is a behavioural probe of the floors, not a second writer of this " +
       "table."
   },
-  ...["awcms_site_profile", "awcms_blog_settings"].map((table) => ({
+  ...[
+    "awcms_site_profile",
+    "awcms_blog_settings",
+    "awcms_news_media_purge_tombstones"
+  ].map((table) => ({
     table,
     excusedOwner: TOOLING,
     reason:

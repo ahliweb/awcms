@@ -87,6 +87,7 @@ import {
   objectKeyExistsForTenant,
   purgeExpiredPendingNewsMediaObject
 } from "./media-object-directory";
+import { isObjectKeyPurgedWithinGrace } from "./media-registry-tombstones";
 
 /** Safety bound on R2 `list()` pages fetched per tenant per run — mirrors `src/lib/jobs/batching.ts`'s `DEFAULT_MAX_PASSES` reasoning (a single run must never page through an unbounded bucket forever). At the R2 API's own default page size (1000 keys), 50 pages is up to 50,000 objects per tenant per run; a bucket with more is only PARTIALLY reconciled this run (`r2ListTruncated: true`), fully caught up over subsequent runs. */
 export const MAX_R2_LIST_PAGES = 50;
@@ -124,6 +125,8 @@ export type NewsMediaTenantReconciliationResult = {
     eligible: number;
     deleted: number;
     raceAverted: number;
+    /** Eligible by age but the registry row was purged less than the bytes' grace ago (Issue #1819): left in R2 this run. */
+    heldByPurgeGrace: number;
     deferred: number;
     /** Eligible-but-not-yet-acted-on entries (dry-run, or not reached due to `signal` abort) — capped for telemetry size. */
     reported: NewsMediaOrphanInR2Entry[];
@@ -279,9 +282,15 @@ async function cleanupOrphanInR2(
   orphanGraceDays: number,
   r2Client: NewsMediaR2Client,
   signal?: AbortSignal
-): Promise<{ deleted: number; raceAverted: number; deferred: number }> {
+): Promise<{
+  deleted: number;
+  raceAverted: number;
+  heldByPurgeGrace: number;
+  deferred: number;
+}> {
   let deleted = 0;
   let raceAverted = 0;
+  let heldByPurgeGrace = 0;
   let deferred = 0;
 
   for (const entry of entries) {
@@ -304,6 +313,22 @@ async function cleanupOrphanInR2(
       continue;
     }
 
+    // Issue #1819 (audit HIGH-1): the object of a registry row purged by the
+    // 180-day retention is older than any grace, so its `lastModified` would let
+    // it go in the SAME run. The tombstone carries the clock that matters: the
+    // purge. A backup restored inside the window still finds its bytes.
+    const withinPurgeGrace = await withTenantOrThrow(
+      sql,
+      tenantId,
+      (tx) => isObjectKeyPurgedWithinGrace(tx, tenantId, entry.objectKey),
+      { workClass: "maintenance" }
+    );
+
+    if (withinPurgeGrace) {
+      heldByPurgeGrace += 1;
+      continue;
+    }
+
     const deleteResult = await r2Client.deleteObject(entry.objectKey);
 
     if (deleteResult.ok) {
@@ -313,7 +338,7 @@ async function cleanupOrphanInR2(
     }
   }
 
-  return { deleted, raceAverted, deferred };
+  return { deleted, raceAverted, heldByPurgeGrace, deferred };
 }
 
 const REPORTED_ORPHAN_IN_R2_LIMIT = 100;
@@ -369,6 +394,7 @@ export async function reconcileNewsMediaForTenant(
         eligible: 0,
         deleted: 0,
         raceAverted: 0,
+        heldByPurgeGrace: 0,
         deferred: 0,
         reported: []
       }
@@ -409,6 +435,7 @@ export async function reconcileNewsMediaForTenant(
         ).length,
         deleted: 0,
         raceAverted: 0,
+        heldByPurgeGrace: 0,
         deferred: 0,
         reported: categorized.orphanInR2.slice(0, REPORTED_ORPHAN_IN_R2_LIMIT)
       }
@@ -470,6 +497,7 @@ export type NewsMediaReconciliationTotals = {
   orphanInR2Eligible: number;
   orphanInR2Deleted: number;
   orphanInR2RaceAverted: number;
+  orphanInR2HeldByPurgeGrace: number;
   orphanInR2Deferred: number;
 };
 
@@ -495,6 +523,7 @@ function emptyTotals(): NewsMediaReconciliationTotals {
     orphanInR2Eligible: 0,
     orphanInR2Deleted: 0,
     orphanInR2RaceAverted: 0,
+    orphanInR2HeldByPurgeGrace: 0,
     orphanInR2Deferred: 0
   };
 }
@@ -547,6 +576,7 @@ export async function reconcileNewsMediaForAllTenants(
     totals.orphanInR2Eligible += result.orphanInR2.eligible;
     totals.orphanInR2Deleted += result.orphanInR2.deleted;
     totals.orphanInR2RaceAverted += result.orphanInR2.raceAverted;
+    totals.orphanInR2HeldByPurgeGrace += result.orphanInR2.heldByPurgeGrace;
     totals.orphanInR2Deferred += result.orphanInR2.deferred;
   }
 
