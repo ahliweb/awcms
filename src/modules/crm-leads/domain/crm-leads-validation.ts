@@ -13,8 +13,17 @@ import {
   HTTP_INTAKE_SOURCE_KINDS,
   LEGAL_BASES,
   MAX_CONTACT_POINTS_PER_REQUEST,
+  EXTENSION_FIELD_STATUSES,
+  EXTENSION_FIELD_TYPES,
   MAX_DISPLAY_NAME_LENGTH,
+  MAX_EXTENSION_ENUM_VALUES,
+  MAX_EXTENSION_NUMBER,
+  MAX_EXTENSION_TEXT_LENGTH,
+  MAX_EXTENSION_VALUES_PER_REQUEST,
   MAX_LEAD_NOTE_LENGTH,
+  PII_KEY_TOKENS,
+  type ExtensionFieldStatus,
+  type ExtensionFieldType,
   MILESTONE_TYPE_STATUSES,
   type MilestoneTypeStatus,
   MAX_NOTE_LENGTH,
@@ -1208,6 +1217,303 @@ export function validateRecordMilestone(
     occurredAt: occurredAt ?? now,
     evidenceRef: evidenceRef ?? null
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Typed extensions (Issue #1679, ADR-0153 section 3, O9: NON-PII only).
+// ---------------------------------------------------------------------------
+
+const EXTENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+const ENUM_VALUE_PATTERN = /^[a-z0-9_-]{1,40}$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export type CreateExtensionFieldInput = {
+  key: string;
+  label: string;
+  type: ExtensionFieldType;
+  /** Text only. */
+  maxLength: number | null;
+  /** Enum only. */
+  enumValues: string[] | null;
+  /** The declaration's own statement; anything but `false` is refused by the route (O9). */
+  pii: boolean;
+};
+
+/**
+ * Why a declaration is refused as a PII extension (O9, fail-closed), or `null`:
+ * `declared_pii` (the declaration says so) or `likely_pii_key` (the key names
+ * personal data). The second is a heuristic for careless declarations, not a
+ * classifier; the explicit `pii: false` remains the declaration.
+ */
+export function extensionPiiRefusal(input: {
+  key: string;
+  pii: boolean;
+}): "declared_pii" | "likely_pii_key" | null {
+  if (input.pii) return "declared_pii";
+
+  const words = input.key.split("_");
+
+  return PII_KEY_TOKENS.some(
+    (token) =>
+      words.includes(token) || (token.length >= 5 && input.key.includes(token))
+  )
+    ? "likely_pii_key"
+    : null;
+}
+
+export function validateCreateExtensionField(
+  raw: unknown
+): Validated<CreateExtensionFieldInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["key", "label", "type", "maxLength", "enumValues", "pii"]);
+  const key = reader.text("key", {
+    required: true,
+    max: 40,
+    pattern: EXTENSION_KEY_PATTERN
+  });
+  const label = reader.text("label", { required: true, max: 120 });
+  const type = reader.oneOf("type", EXTENSION_FIELD_TYPES, true);
+  const maxLength = reader.positiveInt("maxLength", {
+    min: 1,
+    max: MAX_EXTENSION_TEXT_LENGTH
+  });
+  // Required, with no default: the person declaring says it in so many words.
+  const pii = reader.bool("pii");
+
+  if (pii === undefined) reader.error("pii", "pii is required.");
+
+  let enumValues: string[] | undefined;
+
+  if (raw.enumValues !== undefined) {
+    const list = reader.list("enumValues", {
+      max: MAX_EXTENSION_ENUM_VALUES,
+      min: 1
+    });
+
+    if (list) {
+      const seen = new Set<string>();
+
+      for (const item of list) {
+        if (typeof item !== "string" || !ENUM_VALUE_PATTERN.test(item)) {
+          reader.error(
+            "enumValues",
+            "enumValues must be codes of 1 to 40 characters from a-z, 0-9, _ and -."
+          );
+          break;
+        }
+
+        if (seen.has(item)) {
+          reader.error("enumValues", "enumValues must be distinct.");
+          break;
+        }
+
+        seen.add(item);
+      }
+
+      enumValues = list as string[];
+    }
+  }
+
+  if (type === "text" && maxLength === undefined) {
+    reader.error("maxLength", "maxLength is required for a text field.");
+  }
+
+  if (type !== undefined && type !== "text" && raw.maxLength !== undefined) {
+    reader.error("maxLength", "maxLength applies to a text field only.");
+  }
+
+  if (type === "enum" && enumValues === undefined) {
+    reader.error("enumValues", "enumValues is required for an enum field.");
+  }
+
+  if (type !== undefined && type !== "enum" && raw.enumValues !== undefined) {
+    reader.error("enumValues", "enumValues applies to an enum field only.");
+  }
+
+  return result(reader, () => ({
+    key: key!,
+    label: label!,
+    type: type!,
+    maxLength: type === "text" ? (maxLength ?? null) : null,
+    enumValues: type === "enum" ? (enumValues ?? null) : null,
+    pii: pii!
+  }));
+}
+
+export type UpdateExtensionFieldInput = {
+  expectedVersion: number;
+  label?: string;
+  status?: ExtensionFieldStatus;
+};
+
+/** Relabel or archive/reactivate; the key, type, cap, enum values and `pii` are not fields (refused, not ignored). */
+export function validateUpdateExtensionField(
+  raw: unknown
+): Validated<UpdateExtensionFieldInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["expectedVersion", "label", "status"]);
+  const expectedVersion = reader.positiveInt("expectedVersion", {
+    required: true
+  });
+  const label = reader.text("label", { max: 120 });
+  const status = reader.oneOf("status", EXTENSION_FIELD_STATUSES);
+
+  if (label === undefined && status === undefined) {
+    reader.error("body", "Nothing to change.");
+  }
+
+  return result(reader, () => ({
+    expectedVersion: expectedVersion!,
+    ...(label !== undefined && label !== null ? { label } : {}),
+    ...(status !== undefined ? { status } : {})
+  }));
+}
+
+export type ExtensionScalar = string | number | boolean | null;
+
+export type SetExtensionValuesInput = {
+  /** Field key -> value; `null` clears. Whether each key exists and each value fits is decided against the declarations. */
+  values: Record<string, ExtensionScalar>;
+};
+
+/** The SHAPE of a set-values request: 1 to 50 keys, each a scalar or null. The declarations decide the rest. */
+export function validateSetExtensionValues(
+  raw: unknown
+): Validated<SetExtensionValuesInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["values"]);
+  const values: Record<string, ExtensionScalar> = {};
+  const holder = reader.child("values", true);
+
+  if (holder) {
+    const entries = Object.entries(
+      (raw as { values: Record<string, unknown> }).values
+    );
+
+    if (
+      entries.length === 0 ||
+      entries.length > MAX_EXTENSION_VALUES_PER_REQUEST
+    ) {
+      reader.error(
+        "values",
+        `values must hold 1 to ${MAX_EXTENSION_VALUES_PER_REQUEST} entries.`
+      );
+    }
+
+    for (const [key, value] of entries) {
+      if (!EXTENSION_KEY_PATTERN.test(key)) {
+        reader.error("values", "A key of values is malformed.");
+        break;
+      }
+
+      if (
+        value !== null &&
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        typeof value !== "boolean"
+      ) {
+        reader.error(
+          "values",
+          "A value must be a string, number, boolean or null."
+        );
+        break;
+      }
+
+      values[key] = value as ExtensionScalar;
+    }
+  }
+
+  return result(reader, () => ({ values }));
+}
+
+/** The declaration a value is checked against (what the directory reads of `awcms_crm_extension_fields`). */
+export type ExtensionFieldRule = {
+  type: ExtensionFieldType;
+  maxLength: number | null;
+  enumValues: readonly string[] | null;
+};
+
+export type CheckedExtensionValue =
+  | { ok: true; clear: true }
+  | {
+      ok: true;
+      clear: false;
+      column: "text" | "number" | "date" | "boolean";
+      value: string | number | boolean;
+    }
+  | {
+      ok: false;
+      reason:
+        | "wrong_type"
+        | "too_long"
+        | "not_in_enum"
+        | "out_of_range"
+        | "invalid_date";
+    };
+
+/** One value against its declaration. `null` clears. The reason never echoes the value. */
+export function checkExtensionValue(
+  field: ExtensionFieldRule,
+  raw: ExtensionScalar
+): CheckedExtensionValue {
+  if (raw === null) return { ok: true, clear: true };
+
+  switch (field.type) {
+    case "text": {
+      // A NUL cannot be stored by PostgreSQL: refuse it here, not as a 500.
+      if (
+        typeof raw !== "string" ||
+        raw.trim().length === 0 ||
+        raw.includes("\u0000")
+      ) {
+        return { ok: false, reason: "wrong_type" };
+      }
+
+      const text = raw.trim();
+
+      return text.length > (field.maxLength ?? MAX_EXTENSION_TEXT_LENGTH)
+        ? { ok: false, reason: "too_long" }
+        : { ok: true, clear: false, column: "text", value: text };
+    }
+    case "enum":
+      if (typeof raw !== "string") return { ok: false, reason: "wrong_type" };
+
+      return (field.enumValues ?? []).includes(raw)
+        ? { ok: true, clear: false, column: "text", value: raw }
+        : { ok: false, reason: "not_in_enum" };
+    case "number":
+      if (typeof raw !== "number" || !Number.isFinite(raw)) {
+        return { ok: false, reason: "wrong_type" };
+      }
+
+      return Math.abs(raw) > MAX_EXTENSION_NUMBER
+        ? { ok: false, reason: "out_of_range" }
+        : { ok: true, clear: false, column: "number", value: raw };
+    case "boolean":
+      return typeof raw === "boolean"
+        ? { ok: true, clear: false, column: "boolean", value: raw }
+        : { ok: false, reason: "wrong_type" };
+    case "date": {
+      if (typeof raw !== "string") return { ok: false, reason: "wrong_type" };
+
+      if (!ISO_DATE_PATTERN.test(raw)) {
+        return { ok: false, reason: "invalid_date" };
+      }
+
+      const parsed = new Date(`${raw}T00:00:00Z`);
+
+      return !Number.isNaN(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === raw
+        ? { ok: true, clear: false, column: "date", value: raw }
+        : { ok: false, reason: "invalid_date" };
+    }
+  }
 }
 
 export type AddLeadNoteInput = { body: string };

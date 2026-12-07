@@ -797,6 +797,16 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/extension-fields/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/extension-fields/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/anonymize.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -818,6 +828,11 @@
     },
     {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/eligible-owners.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/extensions.ts",
       "workClass": "interactive",
       "source": "factory"
     },

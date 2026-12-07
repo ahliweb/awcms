@@ -1142,6 +1142,8 @@ export type AnonymizeResult =
       erasedContactPoints: number;
       /** The staff notes whose text was erased with the lead (Issue #1677). */
       erasedNotes: number;
+      /** The typed extension values cleared with the lead (Issue #1679). */
+      erasedExtensionValues: number;
       survivorOfLeadIds: string[];
     }
   | { outcome: "already_anonymized" }
@@ -1150,7 +1152,7 @@ export type AnonymizeResult =
 /**
  * Anonymising erasure (ADR-0153 section 7, ADR-0094): the display name, every
  * contact point (ciphertext, hash, masked form), every free-text reason and
- * note, and the text of every staff note (Issue #1677) are erased; the lead row, its stage, its source touches, its transition
+ * note, and the text of every staff note (Issue #1677) and every typed extension value (Issue #1679) are erased; the lead row, its stage, its source touches, its transition
  * facts and its conversion facts are KEPT, so a reported funnel does not change.
  * A lead this one absorbed by merge keeps its own data and is named in the
  * result, so the controller can erase it too when it is the same person.
@@ -1195,6 +1197,17 @@ export async function anonymizeLead(
       AND erased_at IS NULL
     RETURNING id
   `) as { id: string }[];
+  // The typed extension values (Issue #1679): declared non-PII, but a text
+  // value is whatever the staff typed, so every value goes with the person. The
+  // rows stay (one per lead and field) with no value.
+  const erasedExtensionValues = (await tx`
+    UPDATE awcms_crm_lead_extensions
+    SET value_text = NULL, value_number = NULL, value_date = NULL,
+        value_boolean = NULL, updated_at = now(), updated_by = ${actor}
+    WHERE tenant_id = ${tenantId} AND lead_id = ${leadId}
+      AND num_nonnulls(value_text, value_number, value_date, value_boolean) > 0
+    RETURNING id
+  `) as { id: string }[];
   await tx`
     UPDATE awcms_crm_lead_merges SET note = NULL
     WHERE tenant_id = ${tenantId}
@@ -1225,6 +1238,7 @@ export async function anonymizeLead(
     outcome: "anonymized",
     erasedContactPoints: erased.length,
     erasedNotes: erasedNotes.length,
+    erasedExtensionValues: erasedExtensionValues.length,
     survivorOfLeadIds: absorbed.map((row) => row.absorbed_lead_id)
   };
 }

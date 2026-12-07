@@ -84,6 +84,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
           attributes: {
             erasedContactPoints: result.erasedContactPoints,
             erasedNotes: result.erasedNotes,
+            erasedExtensionValues: result.erasedExtensionValues,
             survivorOfLeadCount: result.survivorOfLeadIds.length
           }
         });
@@ -95,6 +96,7 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
             anonymized: true,
             erasedContactPoints: result.erasedContactPoints,
             erasedNotes: result.erasedNotes,
+            erasedExtensionValues: result.erasedExtensionValues,
             survivorOfLeadIds: result.survivorOfLeadIds
           }
         };

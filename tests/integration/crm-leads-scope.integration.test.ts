@@ -100,6 +100,11 @@ import {
   POST as recordMilestone
 } from "../../src/pages/api/v1/crm-leads/leads/[id]/milestones";
 import { POST as createMilestoneType } from "../../src/pages/api/v1/crm-leads/milestone-types/index";
+import {
+  GET as listExtensions,
+  PUT as setExtensions
+} from "../../src/pages/api/v1/crm-leads/leads/[id]/extensions";
+import { POST as createExtensionField } from "../../src/pages/api/v1/crm-leads/extension-fields/index";
 import { POST as assignLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/assign";
 import { GET as eligibleOwners } from "../../src/pages/api/v1/crm-leads/leads/[id]/eligible-owners";
 import { GET as getCandidates } from "../../src/pages/api/v1/crm-leads/leads/[id]/candidates";
@@ -583,6 +588,27 @@ const scopeMilestoneType = () =>
     return res.body.data.id as string;
   })());
 
+/** One number extension field for the extension routes to set (declared once, by the owner). */
+let scopeExtensionKeyPromise: Promise<string> | undefined;
+const scopeExtensionKey = () =>
+  (scopeExtensionKeyPromise ??= (async () => {
+    const res = await call(createExtensionField, {
+      method: "POST",
+      path: `${BASE}/extension-fields`,
+      body: {
+        key: "scope_budget",
+        label: "Scope budget",
+        type: "number",
+        pii: false
+      },
+      token: world.owner.token
+    });
+
+    expect(res.status).toBe(201);
+
+    return res.body.data.key as string;
+  })());
+
 /** The id-addressed routes of a lead, each as one call for `(token, leadId)`. */
 type IdRoute = {
   name: string;
@@ -706,6 +732,27 @@ const idRoutes = (): IdRoute[] => [
           externalCustomerRef: "cust-1",
           evidenceRef: "evidence-1"
         },
+        token
+      })
+  },
+  {
+    // Issue #1679: the typed extension values are two more id-addressed routes of a lead.
+    name: "extensions GET",
+    run: (token, id) =>
+      call(listExtensions, {
+        path: `${BASE}/leads/${id}/extensions`,
+        params: { id },
+        token
+      })
+  },
+  {
+    name: "extensions PUT",
+    run: async (token, id) =>
+      call(setExtensions, {
+        method: "PUT",
+        path: `${BASE}/leads/${id}/extensions`,
+        params: { id },
+        body: { values: { [await scopeExtensionKey()]: 1 } },
         token
       })
   },
