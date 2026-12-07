@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:74bda7e472d4d7aec9b4c3d8fde91eec2bf9b3ae5e4555917711b2d57235676b -->
+<!-- i18n-source-hash: sha256:b9510e1264133b66885ec945fe534328da33d810411f88a8ef73e3cab5b82dff -->
 
 # media_library
 
@@ -204,6 +204,21 @@ here would mean two processes with different ideas of what is safe to remove.
 Accepted, stated cost: a window where the R2 object outlives its registry row,
 closed by the next reconciliation tick, which sees a key with no row and treats
 it as an orphan-in-R2.
+
+**Retensi: baris mengikuti objeknya (Issue #1691, keputusan pemilik 6 Des 2026).**
+`awcms_news_media_objects`, termasuk metadata hak cipta (`credit_line`,
+`source_name`, `rights_notes`, `original_filename`), tidak punya jam sendiri dan
+tidak punya deskriptor `dataLifecycle` berbasis umur: ini penolakan beralasan yang
+dinyatakan modul ini (`exemptions.boundedByDesign`). Sebuah baris ada selama
+objeknya ada. Ia hanya keluar lewat dua jalan: `news-media:reconcile` menghapus
+permanen unggahan yang tidak pernah selesai (`failed`) setelah melewati TTL-nya,
+dan administrator mem-purge SATU objek yang sudah di-soft-delete (`media.purge`,
+ditolak selama konten masih merujuknya). Purge generik berbasis umur akan
+menghapus media hidup yang terlampir. **Keputusan terbuka:** baris ter-soft-delete
+yang tidak di-purge siapa pun disimpan tanpa batas (inventaris PII mengusulkan 180
+hari; keputusan pemilik hanya menyatakan baris mengikuti objek).
+`tests/media-objects-retention.test.ts` memerah bila muncul `DELETE` lain pada
+tabel itu atau salah satu dari keduanya mendapat predikat umur saja.
 
 `awcms_news_portal_ad_placements.media_object_id` is a hard NOT NULL FK here, so
 purging a still-referenced object answers `409 MEDIA_OBJECT_REFERENCED`. That

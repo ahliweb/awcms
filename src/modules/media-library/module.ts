@@ -218,6 +218,17 @@ export const mediaLibraryModule = defineModule({
         "A single row per tenant recording whether managed-media enforcement has been switched on. A one-way operational latch with no author column and no person in it."
     }
   ],
+  // Issue #1691 (epic #1397, owner decision of 6 Dec 2026, class "Media"): the
+  // registry row follows its object and has no clock of its own.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_news_media_objects",
+        reason:
+          "ADR-0036 / Issue #1691. The row IS the registry entry of an object, and its copyright metadata (credit line, source name, rights notes, original filename) FOLLOWS that object: owner decision of 6 Dec 2026, no clock of its own. Growth is authored, not traffic: a row is created only by an authenticated holder of `media_library.media.create` starting an upload, a session that never completes (`pending_upload` / `failed`) is hard-deleted by `news-media:reconcile` once past its TTL, and a registered object leaves only through `media.delete` (soft) and then `media.purge`, which hard-deletes the registry row (the bytes follow at the next reconciliation, which treats a key with no row as an orphan-in-R2) and refuses while any content still references the row (foreign key). An age-based `generic` descriptor would be actively wrong: it deletes by age with no status predicate, so it would delete live, attached media and break every post that shows it, and it would drop the rights record while the bytes stay in R2 and the content still shows them. Not decided here: a limit for soft-deleted rows that nobody purges (the PII inventory proposed 180 days, the owner decision says only that the row follows the object), so they are kept."
+      }
+    ]
+  },
   jobs: [
     {
       command: "bun run news-media:reconcile",

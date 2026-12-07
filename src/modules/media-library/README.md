@@ -202,6 +202,20 @@ Accepted, stated cost: a window where the R2 object outlives its registry row,
 closed by the next reconciliation tick, which sees a key with no row and treats
 it as an orphan-in-R2.
 
+**Retention: the row follows its object (Issue #1691, owner decision of 6 Dec 2026).**
+`awcms_news_media_objects`, copyright metadata included (`credit_line`,
+`source_name`, `rights_notes`, `original_filename`), has no clock of its own and
+no age-based `dataLifecycle` descriptor: it is a reasoned refusal declared by
+this module (`exemptions.boundedByDesign`). A row exists while its object does.
+It leaves in exactly two ways: `news-media:reconcile` hard-deletes an upload
+that never completed (`failed`) once past its TTL, and an administrator purges
+ONE soft-deleted object (`media.purge`, refused while content still references
+it). A generic age purge would delete live, attached media. **Open decision:**
+a soft-deleted row nobody purges is kept without a limit (the PII inventory
+proposed 180 days; the owner decision says only that the row follows the
+object). `tests/media-objects-retention.test.ts` fails if another `DELETE` on
+the table appears or one of these two gains an age-only predicate.
+
 `awcms_news_portal_ad_placements.media_object_id` is a hard NOT NULL FK here, so
 purging a still-referenced object answers `409 MEDIA_OBJECT_REFERENCED`. That
 path runs inside a **savepoint**: in PostgreSQL a `23503` aborts the whole
