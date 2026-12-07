@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0185-workflow-instances-are-purged-whole-24-months-after-completion-by-one-definer-function-bound-to-a-purge-role-a-referencer-catalogue-and-a-clock-no-writer-can-set.md)
 
-<!-- i18n-source-hash: sha256:8457ff645a42dd4273068302895d4c4788e023eae1ce15743a980dff5eafea02 -->
+<!-- i18n-source-hash: sha256:ee7ce9dc491d0a86b2d98e70d261fbe82b50dc80bb3e6312d6b5897a62d2d15d -->
 
 # ADR-0185 — Instance workflow dipurge utuh, 24 bulan setelah selesai, oleh satu fungsi definer yang terikat ke role purge, katalog pereferensi, dan jam yang tidak dapat ditulis penulis mana pun
 
-- **Status:** Diusulkan (Proposed)
+- **Status:** Diterima
 - **Tanggal:** 2026-12-07
-- **Pengambil keputusan:** ahliweb (pemilik). **Periode retensi** sudah diputuskan: tabel kelas pemilik 2026-12-06 (Issue #1397, komentar tercatat di sana) menyatakan "Workflow `awcms_workflow_*`: 24 bulan setelah instance selesai". Yang **belum** diputuskan, dan yang diusulkan ADR ini, adalah **bagaimana** purge boleh ada sama sekali: ia melonggarkan invarian append-only (#999) dan menyentuh bukti yang dipakai modul lain. Tidak ada yang diterima sebelum pemilik menjawab pertanyaan terbuka di bawah. Tanpa kode dan tanpa migrasi dalam perubahan ini.
+- **Pengambil keputusan:** ahliweb (pemilik). **Periode retensi** sudah diputuskan: tabel kelas pemilik 2026-12-06 (Issue #1397, komentar tercatat di sana) menyatakan "Workflow `awcms_workflow_*`: 24 bulan setelah instance selesai". Yang diputuskan ADR ini adalah **bagaimana** purge boleh ada sama sekali: ia melonggarkan invarian append-only (#999) dan menyentuh bukti yang dipakai modul lain. Pemilik **menerima ADR ini pada 2026-12-07 dengan rekomendasi pada masing-masing dari tujuh pertanyaan** (bagian Keputusan pemilik; tercatat di Issue #1818). Tanpa kode dan tanpa migrasi dalam perubahan ini.
 - **Terkait:** Issue [#1818](https://github.com/ahliweb/awcms/issues/1818) (keputusan ini, dipecah dari #1693 pada 2026-12-07), Issue #1693 (`[#1397/8]` tinjauan retensi tabel workflow), Issue #1397 (program retensi), Issue #999 dan `sql/252` (decision log append-only, instance final), `sql/301` (pengikatan engine, penjaga delete), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (hak subjek per tenant), [ADR-0132](0132-hr-payroll-module-family-admission.md) (koreksi absensi HR disetujui lewat `workflow_approval`), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md), [ADR-0175](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md) (fungsi definer terpin, pola yang dipakai ulang di sini), serta preseden purge terdelegasi `sql/550`, `sql/610`, dan dua irisan terbuka program yang sama, migrasi retensi PR #1835 (kredensial sementara) dan PR #1840 (registry media).
 
 ## Konteks
@@ -104,13 +104,13 @@ Kolom baru yang menyimpan id instance adalah mode kegagalan yang sudah pernah me
 
 **Tabel rujukan global** `awcms_workflow_resource_retention (resource_type text primary key, min_retention_months integer not null check (min_retention_months >= 24), basis text not null)`, **ditulis hanya oleh migrasi** (tidak ada role aplikasi yang punya INSERT/UPDATE/DELETE; tidak ada tenant yang mengeditnya). Kelayakan menambahkan `completed_at + min_retention_months`. `resource_type` yang tak terdaftar bawaannya 24 bulan, yaitu yang diputuskan pemilik untuk "yang lain".
 
-Gerbang statis kedua gagal bila sebuah `resourceType:` yang diteruskan ke awal workflow di `src/` tidak terdaftar, sehingga modul baru tidak dapat mulai menyetujui resource beregulasi tanpa menyatakan lantainya. Nilai seed usulan adalah **pertanyaan pemilik 3**, tidak diputuskan di sini.
+Gerbang statis kedua gagal bila sebuah `resourceType:` yang diteruskan ke awal workflow di `src/` tidak terdaftar, sehingga modul baru tidak dapat mulai menyetujui resource beregulasi tanpa menyatakan lantainya. Nilai seed adalah **Keputusan pemilik 3**.
 
 Registri sengaja **tidak** dapat diedit tenant: tenant tidak boleh dapat memendekkan lantai bukti yang menjadi sandaran kewajiban payroll atau pajak, dan satu hal yang sah dibutuhkan tenant ("simpan ini untuk audit") adalah legal hold yang sudah ada, yang hanya memperpanjang.
 
 ### 7. Penghancuran meninggalkan catatan: tombstone
 
-`awcms_workflow_purge_tombstones` (tenant, id instance, `resource_type`, `resource_id`, status akhir, `completed_at`, `purged_at`, hitungan per tabel anak, dan **digest SHA-256** atas teks kanonik baris decision: keputusan, id pengguna pemutus, id atas-nama, instan, urut id). Ia tidak memuat teks bebas, `facts`, maupun alasan. Ia append-only (trigger plus tanpa UPDATE/DELETE bagi role mana pun, dua lapis yang sama), disimpan tanpa purge sendiri, dan ditulis **hanya** oleh fungsi definer. Tujuan: "sebuah catatan dengan digest ini pernah ada dan dihancurkan menurut kebijakan pada tanggal ini" adalah satu-satunya pernyataan terbukti yang tersisa, untuk sengketa yang datang setelah jendela. `resource_id` adalah id bisnis (teks uuid) dan deskriptor mengklasifikasikannya demikian; bila sampling pertanyaan 5 menemukan sebuah resource id membawa seseorang, tombstone menyimpan hash berkuncinya (pola ADR-0179).
+`awcms_workflow_purge_tombstones` (tenant, id instance, `resource_type`, `resource_id`, status akhir, `completed_at`, `purged_at`, hitungan per tabel anak, dan **digest SHA-256** atas teks kanonik baris decision: keputusan, id pengguna pemutus, id atas-nama, instan, urut id). Ia tidak memuat teks bebas, `facts`, maupun alasan. Ia append-only (trigger plus tanpa UPDATE/DELETE bagi role mana pun, dua lapis yang sama), disimpan tanpa purge sendiri, dan ditulis **hanya** oleh fungsi definer. Tujuan: "sebuah catatan dengan digest ini pernah ada dan dihancurkan menurut kebijakan pada tanggal ini" adalah satu-satunya pernyataan terbukti yang tersisa, untuk sengketa yang datang setelah jendela. `resource_id` adalah id bisnis (teks uuid) dan deskriptor mengklasifikasikannya demikian; bila sampling Keputusan pemilik 5 menemukan sebuah resource id membawa seseorang, tombstone menyimpan hash berkuncinya (pola ADR-0179).
 
 ### 8. Delegasi: jam sendiri, ditahan selama otoritasnya masih dibuktikan
 
@@ -220,14 +220,14 @@ Ditambah: tes plan (index scan, tanpa sequential scan) untuk query kandidat terh
 
 - **Bahaya fungsi definer.** Search path, penyimpangan kepemilikan, grant EXECUTE yang melebar. Mitigasi: `search_path` terpin, `security:readiness` mem-pin pemilik, ACL, `proconfig`, keanggotaan role pemilik kosong, dan probe yang menjalankan fungsi sebagai role yang salah.
 - **Pereferensi non-FK yang tak dideklarasikan siapa pun.** Kolom procurement adalah contoh yang ada. Mitigasi: gerbang katalog; dan fungsi kelayakan adalah satu-satunya pembaca, sehingga pereferensi yang terlewat ditambahkan di satu tempat.
-- **Bukti dihapus pada jam yang dilampaui sengketa.** 24 bulan dapat lebih pendek dari masa daluwarsa. Mitigasi: lantai resource, legal hold, digest tombstone; pemilik memutuskan angkanya (pertanyaan 2 dan 3).
+- **Bukti dihapus pada jam yang dilampaui sengketa.** 24 bulan dapat lebih pendek dari masa daluwarsa. Mitigasi: lantai resource, legal hold, digest tombstone; pemilik telah memutuskan angkanya (Keputusan pemilik 2 dan 3).
 - **Jam baris terminal untuk baris lama** (bagian 3): `updated_at` yang dimundurkan sebelum perubahan ini tidak dapat dideteksi. Diterima dan dicatat.
 - **Interaksi kunci.** Fungsi mengunci instance `FOR UPDATE`; trigger HR dan procurement mengambil `FOR SHARE` padanya. Purge dan penyelesaian instance yang sama berserial; instance terminal berumur 24 bulan tidak diselesaikan dalam praktik.
 - **Pertumbuhan sampai diaktifkan.** Dengan job mati, tabel terus tumbuh. Laporan dry-run mengukurnya.
 
-## Pertanyaan terbuka untuk pemilik (dengan rekomendasi masing-masing)
+## Pertanyaan yang diajukan ke pemilik (semuanya terjawab, lihat Keputusan pemilik)
 
-1. **Apakah 24 bulan adalah bawaan, atau langit-langit mutlak?** Inventaris (`legal-ledger-pii-inventory.md`, kelompok WF) menawarkan 1825 hari, 3650 hari, atau "ikuti sumber daya yang diatur", dan `data-lifecycle.md` memperingatkan bukti keuangan dan payroll berada di bawah kewajiban KUP. Tabel kelas menyatakan 24 bulan. **Rekomendasi:** baca sebagai **bawaan untuk resource tanpa kewajiban lebih panjang**, dan biarkan aturan pereferensi dan lantai per-resource (pertanyaan 3) menimpanya. Ini pembacaan yang diimplementasikan ADR ini; bila pemilik bermaksud 24 bulan mutlak untuk bukti HR dan procurement, bagian 5 dan 6 berubah dan konsekuensi HR di atas berlaku.
+1. **Apakah 24 bulan adalah bawaan, atau langit-langit mutlak?** Inventaris (`legal-ledger-pii-inventory.md`, kelompok WF) menawarkan 1825 hari, 3650 hari, atau "ikuti sumber daya yang diatur", dan `data-lifecycle.md` memperingatkan bukti keuangan dan payroll berada di bawah kewajiban KUP. Tabel kelas menyatakan 24 bulan. **Rekomendasi:** baca sebagai **bawaan untuk resource tanpa kewajiban lebih panjang**, dan biarkan aturan pereferensi dan lantai per-resource (Keputusan pemilik 3) menimpanya. Ini pembacaan yang diimplementasikan ADR ini; bila pemilik bermaksud 24 bulan mutlak untuk bukti HR dan procurement, bagian 5 dan 6 berubah dan konsekuensi HR di atas berlaku.
 2. **Bolehkah instance yang dirujuk koreksi HR, dokumen procurement, atau permintaan OMES dipurge sebelum baris perujuknya?** **Rekomendasi:** tidak (gagal-tertutup), sesuai desain. Bila ya untuk OMES, alternatifnya `SET NULL` setelah baris OMES terminal 24 bulan, diaudit; ADR ini tidak melakukannya tanpa jawaban eksplisit.
 3. **Lantai mana per `resource_type`?** **Rekomendasi:** `hr_attendance_correction` dan `procurement_document` **120 bulan** (tepi atas jendela `financial_tax` repo, 3650 hari), `omes_operation_request` dan `omes_ai_egress_approval` 24 bulan. Pemilik, bersama penanggung jawab kewajiban pajak dan ketenagakerjaan, memutuskan; tabel di-seed migrasi, sehingga mengubahnya kelak adalah migrasi, bukan edit.
 4. **Delegasi:** jam `COALESCE(revoked_at, effective_to) + 24 bulan`, ditahan selama ada decision atas-nama yang masih cocok. **Rekomendasi:** terima jam dan penahanan atas-nama; penahanan itu bagian yang tidak dinyatakan isu dan yang menjaga baris decision tetap bermakna.
@@ -235,6 +235,16 @@ Ditambah: tes plan (index scan, tanpa sequential scan) untuk query kandidat terh
 6. **Isi dan umur tombstone.** Digest baris decision, tanpa batas waktu. **Rekomendasi:** terima: ia tidak memuat data pribadi maupun teks bebas, dan satu-satunya bukti setelah purge. Alternatifnya (tanpa tombstone) membuat penghancuran tak dapat dibuktikan.
 7. **Siapa yang boleh mengaktifkan job di produksi.** **Rekomendasi:** pemilik mengaktifkan `WORKFLOW_PURGE_ENABLED` per lingkungan **setelah** membaca laporan dry-run, dengan laporan dilampirkan pada catatan pengaktifan (EKS-19). Run commit pertama dibatasi pada satu tenant oleh flag eksplisit.
 
-## Keputusan pemilik
+## Keputusan pemilik (2026-12-07)
 
-Belum ada. ADR ini berstatus **Diusulkan (Proposed)**. Ketika pemilik menjawab, jawabannya dicatat di sini dengan tanggal dan opsi terpilih, dan status berpindah ke Diterima; implementasi tidak dimulai sebelum itu.
+Pemilik menjawab ketujuh pertanyaan pada 2026-12-07 (sekitar 16.45 WIB, dialog pilihan; tercatat di Issue #1818) dan memilih opsi yang direkomendasikan pada masing-masing:
+
+1. **24 bulan adalah bawaan**, bukan langit-langit mutlak: aturan pereferensi dan lantai per-resource (keputusan 3) dapat memperpanjangnya.
+2. **Instance yang dirujuk koreksi HR, dokumen procurement, atau permintaan OMES tidak dipurge** sebelum baris perujuknya (gagal-tertutup; tanpa `SET NULL` senyap).
+3. **Lantai per `resource_type`:** `hr_attendance_correction` dan `procurement_document` 120 bulan; `omes_operation_request` dan `omes_ai_egress_approval` 24 bulan. Di-seed migrasi.
+4. **Delegasi:** jam `COALESCE(revoked_at, effective_to)` ditambah 24 bulan, ditahan selama ada decision atas-nama yang cocok; delegasi tanpa akhir yang aktif tidak pernah dipurge.
+5. **`facts`:** ditahan utuh sampai instance dipurge, tanpa jalur pseudonimisasi; sampling PII adalah isu tersendiri.
+6. **Tombstone:** digest baris decision, disimpan tanpa batas waktu.
+7. **Mengaktifkan job di produksi:** pemilik mengaktifkannya per lingkungan setelah membaca laporan dry-run; run commit pertama dibatasi pada satu tenant.
+
+Implementasi mengikuti irisan bagian 12, masing-masing PR sendiri; perubahan ADR ini sendiri tanpa kode dan tanpa migrasi.

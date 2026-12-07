@@ -2,9 +2,9 @@
 
 # ADR-0185 — Workflow instances are purged whole, 24 months after completion, by one definer function bound to a purge role, a referencer catalogue and a clock no writer can set
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
-- **Decision maker:** ahliweb (owner). The **retention period** is already decided: the owner's class table of 2026-12-06 (Issue #1397, comment recorded there) says "Workflow `awcms_workflow_*`: 24 months after the instance completes". What is **not** decided, and what this ADR proposes, is **how** a purge is allowed to exist at all: it loosens an append-only invariant (#999) and touches evidence that other modules rely on. Nothing here is accepted until the owner answers the open questions below. No code and no migration in this change.
+- **Decision maker:** ahliweb (owner). The **retention period** is already decided: the owner's class table of 2026-12-06 (Issue #1397, comment recorded there) says "Workflow `awcms_workflow_*`: 24 months after the instance completes". What this ADR decides is **how** a purge is allowed to exist at all: it loosens an append-only invariant (#999) and touches evidence that other modules rely on. The owner **accepted this ADR on 2026-12-07 with the recommendation on each of the seven questions** (Owner decisions section; recorded on Issue #1818). No code and no migration in this change.
 - **Related:** Issue [#1818](https://github.com/ahliweb/awcms/issues/1818) (this decision, split from #1693 on 2026-12-07), Issue #1693 (`[#1397/8]` retention review of the workflow tables), Issue #1397 (retention programme), Issue #999 and `sql/252` (append-only decision log, final instances), `sql/301` (engine binding, delete guards), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (subject rights per tenant), [ADR-0132](0132-hr-payroll-module-family-admission.md) (HR attendance corrections approved through `workflow_approval`), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md), [ADR-0175](0175-payroll-boundary-moves-to-allow-lists-pinned-definer-functions-atomic-bodies-and-table-fingerprints.md) (pinned definer functions, the pattern reused here), and the delegated-purge precedents `sql/550`, `sql/610`, and the two open slices of the same programme, the retention migrations of PR #1835 (temporary credentials) and PR #1840 (media registry).
 
 ## Context
@@ -102,13 +102,13 @@ A new column that stores an instance id is the failure mode that already cost `m
 
 A **global reference table** `awcms_workflow_resource_retention (resource_type text primary key, min_retention_months integer not null check (min_retention_months >= 24), basis text not null)`, **written only by migrations** (no application role has INSERT/UPDATE/DELETE; no tenant edits it). Eligibility adds `completed_at + min_retention_months`. Unregistered `resource_type` defaults to 24 months, which is what the owner decided for "everything else".
 
-A second static gate fails when a `resourceType:` passed to a workflow start in `src/` is not registered, so a new module cannot start approving a regulated resource without stating its floor. Proposed seed values are **owner question 3**, not decided here.
+A second static gate fails when a `resourceType:` passed to a workflow start in `src/` is not registered, so a new module cannot start approving a regulated resource without stating its floor. The seed values are **Owner decision 3**.
 
 The registry is deliberately **not** tenant-editable: a tenant must not be able to shorten the floor of evidence a payroll or tax obligation depends on, and the one thing a tenant legitimately needs ("keep this for the audit") is the existing legal hold, which only lengthens.
 
 ### 7. Destruction leaves a record: the tombstone
 
-`awcms_workflow_purge_tombstones` (tenant, instance id, `resource_type`, `resource_id`, final status, `completed_at`, `purged_at`, counts per child table, and a **SHA-256 digest** over the canonical text of the decision rows: decision, deciding user id, on-behalf-of id, instant, in id order). It holds no free text, no `facts`, no reason. It is append-only (trigger plus no UPDATE/DELETE for any role, the same two layers), kept without a purge of its own, and written **only** by the definer function. Purpose: "a record with this digest existed and was destroyed by policy on this date" is the one provable statement left, for a dispute that arrives after the window. `resource_id` is a business id (uuid text) and the descriptor classifies it as such; if the sampling of question 5 finds that some resource id carries a person, the tombstone stores its keyed hash instead (ADR-0179 pattern).
+`awcms_workflow_purge_tombstones` (tenant, instance id, `resource_type`, `resource_id`, final status, `completed_at`, `purged_at`, counts per child table, and a **SHA-256 digest** over the canonical text of the decision rows: decision, deciding user id, on-behalf-of id, instant, in id order). It holds no free text, no `facts`, no reason. It is append-only (trigger plus no UPDATE/DELETE for any role, the same two layers), kept without a purge of its own, and written **only** by the definer function. Purpose: "a record with this digest existed and was destroyed by policy on this date" is the one provable statement left, for a dispute that arrives after the window. `resource_id` is a business id (uuid text) and the descriptor classifies it as such; if the sampling of Owner decision 5 finds that some resource id carries a person, the tombstone stores its keyed hash instead (ADR-0179 pattern).
 
 ### 8. Delegations: a clock of their own, held while their authority is still evidenced
 
@@ -218,14 +218,14 @@ Plus: a plan test (index scan, no sequential scan) for the candidate query again
 
 - **Definer function hazards.** Search path, ownership drift, an EXECUTE grant that widens. Mitigation: pinned `search_path`, `security:readiness` pins owner, ACL, `proconfig`, empty membership of the owner role, and probes that run the function as the wrong roles.
 - **Non-FK referencers nobody declared.** The procurement column is the existing example. Mitigation: the catalogue gate; and the eligibility function is the only reader, so a missed referencer is added in one place.
-- **Evidence deleted on a clock that a dispute outlives.** 24 months can be shorter than a limitation period. Mitigation: the resource floor, the legal hold, the tombstone digest; the owner decides the numbers (questions 2 and 3).
+- **Evidence deleted on a clock that a dispute outlives.** 24 months can be shorter than a limitation period. Mitigation: the resource floor, the legal hold, the tombstone digest; the owner decided the numbers (Owner decisions 2 and 3).
 - **Terminal-row clock for legacy rows** (section 3): a back-dated `updated_at` written before this change cannot be detected. Accepted and recorded.
 - **Lock interaction.** The function locks the instance `FOR UPDATE`; the HR and procurement triggers take `FOR SHARE` on it. A purge and a settlement of the same instance serialise; a 24-month-old terminal instance is not settled in practice.
 - **Growth until enabled.** With the job off, tables keep growing. The dry-run report quantifies it.
 
-## Open questions for the owner (with a recommendation each)
+## Questions put to the owner (each answered, see Owner decisions)
 
-1. **Is 24 months a default, or an absolute ceiling?** The inventory (`legal-ledger-pii-inventory.md`, group WF) offered 1825 days, 3650 days, or "follow the governed resource", and `data-lifecycle.md` warns that financial and payroll evidence runs under the KUP obligation. The class table says 24 months. **Recommendation:** read it as the **default for resources with no longer obligation**, and let the referencer rule and the per-resource floor (question 3) override it. This is the reading this ADR implements; if the owner means an absolute 24 months for HR and procurement evidence, sections 5 and 6 change and the HR consequence below applies.
+1. **Is 24 months a default, or an absolute ceiling?** The inventory (`legal-ledger-pii-inventory.md`, group WF) offered 1825 days, 3650 days, or "follow the governed resource", and `data-lifecycle.md` warns that financial and payroll evidence runs under the KUP obligation. The class table says 24 months. **Recommendation:** read it as the **default for resources with no longer obligation**, and let the referencer rule and the per-resource floor (Owner decision 3) override it. This is the reading this ADR implements; if the owner means an absolute 24 months for HR and procurement evidence, sections 5 and 6 change and the HR consequence below applies.
 2. **May an instance referenced by an HR correction, a procurement document or an OMES request be purged before the referencing row is?** **Recommendation:** no (fail-closed), as designed. If yes for OMES, the alternative is `SET NULL` after the OMES row has been terminal for 24 months, audited; this ADR does not do it without an explicit answer.
 3. **Which floors per `resource_type`?** **Recommendation:** `hr_attendance_correction` and `procurement_document` **120 months** (the upper edge of the repo's `financial_tax` window, 3650 days), `omes_operation_request` and `omes_ai_egress_approval` 24 months. The owner, with the person responsible for tax and employment obligations, decides; the table is seeded by migration, so changing it later is a migration, not an edit.
 4. **Delegations:** clock `COALESCE(revoked_at, effective_to) + 24 months`, held while a surviving on-behalf decision matches. **Recommendation:** accept both the clock and the on-behalf hold; the hold is the part the issue did not state and the one that keeps the decision rows meaningful.
@@ -233,6 +233,16 @@ Plus: a plan test (index scan, no sequential scan) for the candidate query again
 6. **Tombstone content and life.** The digest of the decision rows, indefinitely. **Recommendation:** accept: it holds no personal data and no free text, and it is the only proof after the purge. The alternative (no tombstone) leaves destruction unprovable.
 7. **Who may enable the job in production.** **Recommendation:** the owner enables `WORKFLOW_PURGE_ENABLED` per environment **after** reading the dry-run report, with the report attached to the enabling record (EKS-19). The first commit run is limited to one tenant by an explicit flag.
 
-## Owner decisions
+## Owner decisions (2026-12-07)
 
-None yet. This ADR is **Proposed**. When the owner answers, the answers are recorded here with the date and the option chosen, and the status moves to Accepted; implementation does not start before then.
+The owner answered the seven questions on 2026-12-07 (about 16:45 WIB, choice dialog; recorded on Issue #1818) and chose the recommended option on each:
+
+1. **24 months is the default**, not an absolute ceiling: the referencer rule and the per-resource floor (decision 3) can lengthen it.
+2. **An instance referenced by an HR correction, a procurement document or an OMES request is not purged** before the referencing row is (fail-closed; no silent `SET NULL`).
+3. **Floors per `resource_type`:** `hr_attendance_correction` and `procurement_document` 120 months; `omes_operation_request` and `omes_ai_egress_approval` 24 months. Seeded by migration.
+4. **Delegations:** clock `COALESCE(revoked_at, effective_to)` plus 24 months, held while a surviving on-behalf decision matches; an open-ended active delegation is never purged.
+5. **`facts`:** kept whole until the instance is purged, with no pseudonymisation path; the PII sampling is its own issue.
+6. **Tombstone:** the digest of the decision rows, kept without a time limit.
+7. **Enabling the job in production:** the owner enables it per environment after reading the dry-run report; the first commit run is limited to one tenant.
+
+Implementation follows in the slices of section 12, each its own PR; this ADR change itself has no code and no migration.
