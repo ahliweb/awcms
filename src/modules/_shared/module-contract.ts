@@ -325,6 +325,37 @@ export type ModuleNavigationEntry = {
    * when a composed entry actually has one.
    */
   badgeCount?: number;
+  /**
+   * The labelled sub-group of the sidebar this entry sits in (`4.20.0`, Issue
+   * #1779). A catalogue key: `SIDEBAR_SECTION_LABELS` (or the shared table) in
+   * `module-management/domain/sidebar-menu.ts` resolves it, and a key that
+   * table does not know renders as its own text, which is also its gettext msgid
+   * — so a module can name a section without editing that file (see
+   * `sectionLabel`).
+   *
+   * Entries of ONE module that name the same section render as one fold under
+   * the module's menu type; a module that declares none renders exactly as it
+   * did before this field. Presentation only: it changes no
+   * `requiredPermission`, route, guard or tenant-module filter, so it can never
+   * reveal a link. `tests/sidebar-sections.test.ts` proves, per permission set,
+   * that the visible paths are identical before and after grouping.
+   */
+  sectionLabelKey?: string;
+  /**
+   * The ENGLISH text of `sectionLabelKey` (`4.20.0`, Issue #1779), the section
+   * twin of `label`: also the gettext msgid, declared in `locales/*.po`. The
+   * central section tables WIN when they have the key, so a descriptor can add a
+   * heading nobody owns and never rewrite one that is owned.
+   */
+  sectionLabel?: string;
+  /**
+   * `"shared"` makes every entry — of ANY module in the same menu type — that
+   * names this `sectionLabelKey` render as ONE fold (`4.20.0`, Issue #1779). It
+   * is how the platform ("System") menu gathers entries of many modules under
+   * six common headings. Absent, a section groups per module. Meaningless
+   * without `sectionLabelKey`.
+   */
+  sectionScope?: "shared";
 };
 
 export type ModuleSettingsContract = {
@@ -1765,6 +1796,13 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.20.0` (Issue #1779) — added the optional `ModuleNavigationEntry.sectionLabelKey`,
+ * `sectionLabel` and `sectionScope`, so a module declares the labelled sidebar
+ * sub-group of each entry and the shell renders one fold per section. MINOR:
+ * purely additive; omitting them means "one block per module", which every
+ * existing descriptor meant. Presentation only: no permission, route or guard
+ * changes.
+ *
  * `4.19.0` (Issue #1471) — added the optional `ModuleDescriptor.expectedPrivileges`
  * (`{ table, appMay, reason }[]`), the descriptor-side half of the narrowed
  * `awcms_app` privilege matrix. MINOR: purely additive; omitting it means "the
@@ -1857,7 +1895,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.19.0";
+export const MODULE_CONTRACT_VERSION = "4.20.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

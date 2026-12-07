@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:4fbe452312d44136fe32606caa3c80e51c16df2f5f22170f958ced47c663cd08 -->
+<!-- i18n-source-hash: sha256:3395be96ffc1d353a747a477078baff587826766e517e3edbfdbf101fb391390 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -324,14 +324,21 @@ Aturan yang berlaku untuk keduanya:
 - **Nama seksi untuk entri domain berasal dari deskriptor modul, bukan dari
   shell.** Shell tidak memuat nama seksi khusus produk.
 
-Posisi kode hari ini: shell, navigasi tersaring izin, dan seksi sidebar yang
-dapat dilipat sudah ada (lihat _Admin shell_ di bawah). **Target:** deskriptor
-yang menyatakan seksi sidebar (`sectionLabelKey`, `sectionScope`,
-[#1779](https://github.com/ahliweb/awcms/issues/1779)); menu System dalam enam
+Posisi kode hari ini: shell, navigasi tersaring izin, seksi sidebar yang
+dapat dilipat, dan seksi sidebar yang dideklarasikan deskriptor
+(`sectionLabelKey`, `sectionLabel`, `sectionScope`, kontrak modul `4.20.0`,
+[#1779](https://github.com/ahliweb/awcms/issues/1779), di bawah) sudah ada
+(lihat _Admin shell_ di bawah). **Target:** menu System dalam enam
 seksi tetap ([#1781](https://github.com/ahliweb/awcms/issues/1781)); alat
 sidebar (saring menu, tampilkan semua, ciutkan semua, lipatan diingat,
 [#1780](https://github.com/ahliweb/awcms/issues/1780)); slot indikator topbar
 ([#1782](https://github.com/ahliweb/awcms/issues/1782)).
+
+### Seksi sidebar yang dideklarasikan modul (Issue #1779)
+
+Modul mengelompokkan entri sidebar-nya ke dalam lipatan berlabel dengan mendeklarasikan `sectionLabelKey` pada tiap `ModuleNavigationEntry` (kontrak modul `4.20.0`), dengan `sectionLabel` opsional (teks Inggris, sekaligus msgid gettext) dan `sectionScope: "shared"`. Entri satu modul yang menyebut seksi yang sama dirender sebagai SATU lipatan (`<details class="admin-sidebar-subgroup">`, terbuka secara bawaan) di bawah tipe menu modul itu; dengan `sectionScope: "shared"`, entri BEBERAPA modul pada tipe menu yang sama yang menyebut seksi yang sama dirender sebagai satu lipatan. Modul yang tidak mendeklarasikan seksi dirender persis seperti sebelumnya. Shell tidak membawa kode khusus produk: `AdminSidebarGroup.astro` menggambar apa pun yang dideklarasikan deskriptor.
+
+Pengelompokan hanya presentasi. Ia tidak mengubah `requiredPermission`, rute, guard, atau filter modul-tenant, dan `tests/sidebar-sections.test.ts` membuktikan, untuk sebaran himpunan izin, bahwa himpunan path yang terlihat identik sebelum dan sesudah pengelompokan. Lipatan yang semua entrinya tersaring dibuang, tidak pernah tampil sebagai judul kosong.
 
 ### Enam templat halaman
 
@@ -404,16 +411,16 @@ Posisi kode hari ini: aturan 5 (kelasnya ada), 6 (pola data-page, diadopsi di
 (`design:token-contrast:check`) punya gerbang atau primitif bersama. **Target,
 belum benar di semua layar:**
 
-| Aturan                         | Pekerjaan terbuka                                                                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3 kartu formulir               | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                                                                                                          |
-| 2 kelas tombol                 | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                                                                                                          |
-| 4 baris kotak centang ya/tidak | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                                                                                                          |
-| 4 tanpa `<select multiple>`    | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                                                                                                          |
-| 5 petunjuk melekat pada isian  | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                                                                                                          |
-| 6 pencarian dan paging         | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, daftar System)                                                                                           |
-| 8 aksi baris                   | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                                                                                                          |
-| Seksi menu, alat               | [#1779](https://github.com/ahliweb/awcms/issues/1779), [#1780](https://github.com/ahliweb/awcms/issues/1780), [#1781](https://github.com/ahliweb/awcms/issues/1781) |
+| Aturan                         | Pekerjaan terbuka                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| 3 kartu formulir               | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                                                   |
+| 2 kelas tombol                 | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                                                   |
+| 4 baris kotak centang ya/tidak | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                                                   |
+| 4 tanpa `<select multiple>`    | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                                                   |
+| 5 petunjuk melekat pada isian  | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                                                   |
+| 6 pencarian dan paging         | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, daftar System)                                    |
+| 8 aksi baris                   | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                                                   |
+| Seksi menu, alat               | [#1780](https://github.com/ahliweb/awcms/issues/1780), [#1781](https://github.com/ahliweb/awcms/issues/1781) |
 
 Aturan 9, 10, 11, dan 13 hari ini ditegakkan layar demi layar lewat tinjauan;
 belum ada gerbang yang mengukurnya, dan tidak ada yang diklaim.

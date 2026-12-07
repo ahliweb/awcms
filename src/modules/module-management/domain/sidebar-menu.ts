@@ -499,6 +499,40 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   "admin.layout.nav_omes_mission_control": "globe"
 };
 
+/**
+ * `sectionLabelKey` -> the English heading of a sub-group a module's navigation
+ * entries name (Issue #1779). A section is a heading, not a link, so it is a
+ * separate table from `SIDEBAR_LABELS`. A key absent here falls back to the
+ * descriptor's own `sectionLabel`, then to the key itself (which is also a
+ * gettext msgid), so a module can name a section without editing this file.
+ * The values are msgids: `tests/i18n-sidebar-labels.test.ts` reads this table.
+ */
+export const SIDEBAR_SECTION_LABELS: Readonly<Record<string, string>> = {};
+
+/**
+ * Headings of sections that gather entries of SEVERAL modules
+ * (`sectionScope: "shared"`). Empty until the platform menu declares them
+ * (Issue #1781).
+ */
+export const SIDEBAR_SHARED_SECTION_LABELS: Readonly<Record<string, string>> =
+  {};
+
+/**
+ * Display text of a section key. Central tables win, then the descriptor's own
+ * English text, then the key — the same precedence `resolveSidebarLabel` uses.
+ */
+export function resolveSidebarSectionLabel(
+  sectionLabelKey: string,
+  declaredLabel?: string
+): string {
+  return (
+    SIDEBAR_SHARED_SECTION_LABELS[sectionLabelKey] ??
+    SIDEBAR_SECTION_LABELS[sectionLabelKey] ??
+    declaredLabel ??
+    sectionLabelKey
+  );
+}
+
 /** Display name for the synthetic core group. Rendered as a module sub-label. */
 export const CORE_GROUP_LABEL = "General";
 
@@ -535,6 +569,12 @@ export type SidebarDefaultEntry = {
   labelKey: string;
   /** See `ModuleNavigationEntry.label` — the descriptor-declared English text, if any. */
   label?: string;
+  /** See `ModuleNavigationEntry.sectionLabelKey` (Issue #1779): the labelled sub-group inside the menu type. */
+  sectionLabelKey?: string;
+  /** See `ModuleNavigationEntry.sectionLabel` — the descriptor-declared English heading, if any. */
+  sectionLabel?: string;
+  /** See `ModuleNavigationEntry.sectionScope`: `"shared"` gathers the entries that name this section across modules. */
+  sectionScope?: "shared";
   icon?: string;
   order: number;
   /** Exact permission key required to see the link, if any. */
@@ -564,8 +604,13 @@ export type ComposedEntry = {
 
 export type ComposedModuleGroup = {
   moduleKey: string;
-  /** `null` for the core group — rendered without a module sub-label. */
+  /** `null` for the core group — rendered without a module sub-label. For a section group (`isSection`) it is the section heading. */
   moduleLabel: string | null;
+  /**
+   * True when this group is a declared section (Issue #1779): the shell draws it
+   * as a fold of its own instead of a plain module sub-label.
+   */
+  isSection: boolean;
   entries: ComposedEntry[];
 };
 
@@ -613,6 +658,17 @@ export function buildDefaultSidebarModel(
           DEFAULT_FALLBACK_TYPE,
         labelKey: nav.labelKey,
         ...(nav.label !== undefined ? { label: nav.label } : {}),
+        ...(nav.sectionLabelKey !== undefined
+          ? {
+              sectionLabelKey: nav.sectionLabelKey,
+              ...(nav.sectionLabel !== undefined
+                ? { sectionLabel: nav.sectionLabel }
+                : {}),
+              ...(nav.sectionScope !== undefined
+                ? { sectionScope: nav.sectionScope }
+                : {})
+            }
+          : {}),
         // ADR-0120 — the descriptor's own `icon` WINS; the table is the
         // default. That ordering is what makes the contract field live rather
         // than ceremonial: a module that wants its own glyph sets one and it
@@ -637,8 +693,26 @@ function typeRank(typeKey: string): number {
 }
 
 /**
+ * The bucket an entry is grouped into inside its menu type (Issue #1779).
+ *
+ * No section: the owning module, exactly as before. A section: one bucket per
+ * (module, section), or — for `sectionScope: "shared"` — one bucket per section
+ * across every module. The NUL separators cannot appear in a module key or a
+ * section key, so a section can never collide with a module key.
+ */
+function sectionGroupKey(entry: SidebarDefaultEntry): string {
+  if (entry.sectionLabelKey === undefined) {
+    return entry.moduleKey;
+  }
+
+  return entry.sectionScope === "shared"
+    ? `\u0000shared\u0000${entry.sectionLabelKey}`
+    : `${entry.moduleKey}\u0000${entry.sectionLabelKey}`;
+}
+
+/**
  * Filter the default model for one caller and group it into
- * type -> module -> entries.
+ * type -> module (or section) -> entries.
  *
  * Dropped: entries whose module the tenant disabled (core is never
  * tenant-disabled) and entries whose `requiredPermission` the caller lacks.
@@ -681,35 +755,50 @@ export function composeSidebarSections(
       byType.set(entry.typeKey, groups);
     }
 
-    const bucket = groups.get(entry.moduleKey);
+    const groupKey = sectionGroupKey(entry);
+    const bucket = groups.get(groupKey);
 
     if (bucket) {
       bucket.push(entry);
     } else {
-      groups.set(entry.moduleKey, [entry]);
+      groups.set(groupKey, [entry]);
     }
   }
 
   const composed: ComposedType[] = [];
 
   for (const [typeKey, groups] of byType) {
-    const ranked: { rank: number; group: ComposedModuleGroup }[] = [];
+    const ranked: {
+      rank: number;
+      groupKey: string;
+      group: ComposedModuleGroup;
+    }[] = [];
 
-    for (const [moduleKey, bucket] of groups) {
+    for (const [groupKey, bucket] of groups) {
       const sorted = [...bucket].sort(
         (a, b) => a.order - b.order || a.path.localeCompare(b.path)
       );
 
+      const first = sorted[0];
+      const moduleKey = first?.moduleKey ?? CORE_MODULE_KEY;
+      const isSection = first?.sectionLabelKey !== undefined;
+
       ranked.push({
         // The group's own position is its earliest entry — already at index 0
         // after the sort above.
-        rank: sorted[0]?.order ?? 0,
+        rank: first?.order ?? 0,
+        groupKey,
         group: {
           moduleKey,
-          moduleLabel:
-            moduleKey === CORE_MODULE_KEY
+          moduleLabel: isSection
+            ? resolveSidebarSectionLabel(
+                first?.sectionLabelKey ?? "",
+                first?.sectionLabel
+              )
+            : moduleKey === CORE_MODULE_KEY
               ? null
-              : (sorted[0]?.moduleName ?? null),
+              : (first?.moduleName ?? null),
+          isSection,
           entries: sorted.map((entry) => ({
             path: entry.path,
             label: resolveSidebarLabel(entry.labelKey, entry.label),
@@ -722,8 +811,7 @@ export function composeSidebarSections(
     }
 
     ranked.sort(
-      (a, b) =>
-        a.rank - b.rank || a.group.moduleKey.localeCompare(b.group.moduleKey)
+      (a, b) => a.rank - b.rank || a.groupKey.localeCompare(b.groupKey)
     );
 
     composed.push({

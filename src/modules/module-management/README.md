@@ -177,6 +177,7 @@ reason }]` for a tenant-scoped (FORCE RLS) table of its own that `awcms_app` hol
   needs a migration and is a separate increment; the model here is the default
   those overrides apply on top of, so it arrives without rework.
 
+- **Sidebar sections** (`ModuleNavigationEntry.sectionLabelKey` / `sectionLabel` / `sectionScope`, contract `4.20.0`, Issue #1779) — a module names the labelled fold each entry sits in; entries of one module naming one section render as one fold, and `sectionScope: "shared"` gathers the entries of several modules in a menu type into one. Presentation only (no permission, route or guard changes); `tests/sidebar-sections.test.ts` proves the visible paths are identical before and after grouping.
 - **Module presets** (`domain/module-presets.ts`, `application/module-presets.ts`)
   — named profiles (`minimal`, `website`, `news_portal`, `back_office`) a tenant
   can be brought TO in one action. A preset ENABLES what it lists and DISABLES
