@@ -242,7 +242,9 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
   logging: ["awcms_audit_events", "awcms_sensitive_read_windows"],
   media_library: [
     "awcms_media_library_tenant_state",
-    "awcms_news_media_objects"
+    "awcms_news_media_objects",
+    // written by the media_library purge (`application/media-registry-purge.ts`, sql/870); only a root key to awcms_tenants, so no composite key is owed
+    "awcms_news_media_purge_tombstones"
   ],
   module_management: [
     "awcms_module_dependencies",
