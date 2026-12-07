@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "e39597e078f7aae3335ff28d0f2106f5cffa5c4702520c625dbbfcdd775d6900",
-  "contentSha256": "017b3830bb9265c444920c4b7e7ef36f68a2b77d28952131146f1a9d7c71fa82",
+  "contractSha256": "88b210cacc46e0d823a1bde21b3c68230ef1eecef9a00c20fa3999d8bf0e2474",
+  "contentSha256": "8c2557d8abc3fbd77c94f5958923e50d22138f7d9146a479923b324c811dfcd9",
   "summary": {
-    "operations": 760,
-    "fixtures": 1831,
+    "operations": 762,
+    "fixtures": 1835,
     "declared": 21,
-    "generated": 1810,
+    "generated": 1814,
     "skipped": 6
   },
   "sharedResponses": {
@@ -30153,6 +30153,96 @@
         }
       },
       "operationId": "listOmnichannelInboxEligibleAssignees"
+    },
+    "GET /api/v1/omnichannel-inbox/conversations/{id}/notes": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "code": "needs_follow_up",
+                  "authorTenantUserId": "00000000-0000-4000-8000-000000000000",
+                  "createdAt": "2026-01-01T00:00:00Z"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        }
+      },
+      "operationId": "listOmnichannelInboxNotes"
+    },
+    "POST /api/v1/omnichannel-inbox/conversations/{id}/notes": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "note": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "code": "needs_follow_up",
+                "authorTenantUserId": "00000000-0000-4000-8000-000000000000",
+                "createdAt": "2026-01-01T00:00:00Z"
+              }
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "addOmnichannelInboxNote",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "code": "needs_follow_up"
+        }
+      }
     },
     "POST /api/v1/omnichannel-inbox/conversations/{id}/responses": {
       "responses": {
