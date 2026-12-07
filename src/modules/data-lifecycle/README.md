@@ -304,7 +304,7 @@ The same class, the part ADR-0184 left to a sub-issue. A profile (`awcms_profile
 - **The floor is in the database.** The owner role has UPDATE on those columns and `updated_at` only (never `deleted_at`), and RESTRICTIVE policies limit it to rows soft-deleted for 90 days or more and to the sentinel values, so an edited function body still cannot reach further.
 - **"Due" is one function** (`awcms_retained_profile_eligible`): 90 days on the DATABASE clock, no `awcms_identities` row refers to the profile, not already erased, no active legal hold with no descriptor or on a `profile_identity.*` descriptor (the whole class pauses). Identifiers of a due profile follow it (`softDeleteParty` does not cascade). Rows are matched by their own id, never through an actor stamp.
 - **Bounded, no starvation.** At most 100 rows of each kind per pass, oldest first, erased rows drop out of the predicate; the job loops passes per tenant to a ceiling and reports `partial` when it hits it. One tenant's failure does not stop the others. The audit row carries counts only.
-- **`--dry-run`** counts what a run would reach per tenant and writes nothing. Run it before enabling the cron line: a row soft-deleted more than 90 days before the release is due on the first pass (open decision in ADR-0188).
+- **`--dry-run`** counts what a run would reach per tenant and writes nothing. The job ships registered but NOT active (`backlog: "review-before-first-run"`, owner decision of 2026-12-08, ADR-0188): its crontab line is commented out until the operator has read `--dry-run` per production tenant, because a row soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Activation procedure in ADR-0188.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6d768d11098de7179ad38e7193f719bd639f7c33a2ff024be5aee80aa00dd90f -->
+<!-- i18n-source-hash: sha256:04816033771d9e6915523bd9fc607dec01eeac5c850e1754d32b5b7e423022a2 -->
 
 # Data Lifecycle
 
@@ -324,7 +324,7 @@ Kelas yang sama, bagian yang oleh ADR-0184 diserahkan ke sub-isu. Sebuah profil 
 - **Lantainya di basis data.** Role pemilik punya UPDATE hanya pada kolom itu dan `updated_at` (tidak pernah `deleted_at`), dan policy RESTRICTIVE membatasinya pada baris yang di-soft-delete 90 hari atau lebih dan pada nilai sentinel, sehingga badan fungsi yang diedit pun tidak dapat menjangkau lebih jauh.
 - **"Jatuh tempo" satu fungsi** (`awcms_retained_profile_eligible`): 90 hari menurut jam BASIS DATA, tidak ada baris `awcms_identities` yang merujuk profil, belum dihapus, tidak ada legal hold aktif tanpa descriptor atau pada descriptor `profile_identity.*` (seluruh kelas berhenti). Pengenal milik profil yang jatuh tempo mengikutinya (`softDeleteParty` tidak melakukan cascade). Baris dicocokkan lewat id-nya sendiri, tidak pernah lewat stempel aktor.
 - **Berbatas, tanpa kelaparan.** Paling banyak 100 baris per jenis per putaran, terlama dulu, baris yang sudah dihapus keluar dari predikat; job mengulang putaran per tenant sampai batas dan melapor `partial` bila menyentuhnya. Kegagalan satu tenant tidak menghentikan yang lain. Baris audit hanya memuat hitungan.
-- **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Jalankan sebelum mengaktifkan baris cron: baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama (keputusan terbuka di ADR-0188).
+- **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Job dikirim terdaftar tetapi TIDAK aktif (`backlog: "review-before-first-run"`, keputusan pemilik 2026-12-08, ADR-0188): baris crontab-nya dikomentari sampai operator membaca `--dry-run` per tenant produksi, karena baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama dan ditimpa tanpa bisa dibalik. Prosedur aktivasi ada di ADR-0188.
 
 ## Konfigurasi
 

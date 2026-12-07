@@ -159,7 +159,9 @@ export const dataLifecycleModule = defineModule({
       schedule: {
         mode: "cron",
         expression: "50 3 * * *",
-        backlog: "bounded"
+        backlog: "review-before-first-run",
+        backlogNote:
+          "The clock is deleted_at, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before the release is due on the first pass and is overwritten at once and irreversibly. Owner decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
       },
       purpose:
         "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run.",

@@ -42,7 +42,17 @@ That is a deliberate difference from the account class, so the build has to make
 - Rows soft-deleted before the release are anonymised on the first pass after it if they are already past 90 days (their `deleted_at` is an existing, human-set fact, unlike the account clock of ADR-0184 which had to start at the migration). The owner has been told this in Issue #1843; the dry run (`--dry-run`) shows the count first.
 - The behaviour is covered by `tests/integration/retained-profile-anonymization.integration.test.ts` and the readiness probe, and the floors are exercised AS the owner role.
 
+## Owner decision of 2026-12-08 (choice dialogue): "wait for the operator's dry run"
+
+The release-day backlog question is decided: the job ships REGISTERED BUT NOT ACTIVE. Its schedule is `{ mode: "cron", backlog: "review-before-first-run", backlogNote }` (the existing mechanism of `ModuleJobSchedule`), so `jobs:crontab:generate` renders its line COMMENTED OUT, with the reason, in `ops/awcms-jobs.crontab`, and `jobs:crontab:check` counts it under "awaiting a first-run review". Installing the crontab cannot fire the first mass overwrite.
+
+**Activation procedure (operator, per deployment):**
+
+1. Run `bun run data-lifecycle:retained-profile-anonymization:run --dry-run` and read the per-tenant counts (a tenant that hits the counting cap reports a lower bound). Restore any row that should be kept FIRST (a restore inside the window clears `deleted_at`).
+2. Place a legal hold on the `profile_identity` class for any tenant whose rows must be kept for a reason the soft delete does not capture.
+3. Uncomment the line in the installed crontab (do not edit the generated file's commented line in the repo to enable it for everyone; to enable it by default, change the descriptor to `backlog: "bounded"` in a reviewed change).
+4. After the first run, check the audit row `retained_profile.anonymized` against the dry-run counts.
+
 ## Open decisions
 
-1. **The release-day backlog (recommendation: run `--dry-run` per tenant before the first scheduled pass).** The clock is `deleted_at`, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before this release is due on the first pass and is overwritten at once and irreversibly. ADR-0184 started the account clock at the migration because that clock did not exist; this one does. The owner's policy ("90 days after a soft delete") reads as intended to apply to them, so this build does not hide them; the open question is whether the owner wants the existing backlog reviewed (the dry run lists the counts per tenant) before the cron line in `ops/awcms-jobs.crontab` is enabled on a production host.
-2. Recommendation recorded and implemented: the 90-day rule applies to an identifier soft-deleted on its own even when its profile belongs to an account, as the policy text reads.
+None. (Recommendation recorded and implemented: the 90-day rule applies to an identifier soft-deleted on its own even when its profile belongs to an account, as the policy text reads.)

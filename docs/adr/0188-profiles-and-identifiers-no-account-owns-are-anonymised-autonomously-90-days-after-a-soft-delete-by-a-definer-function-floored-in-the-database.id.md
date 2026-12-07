@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:216662ee6cd27099ac63cacd108d3476a5548445e4a6263c5189b50a5683b944 -->
+<!-- i18n-source-hash: sha256:5dfecd9d9f273c7ba4c58a4cbbcd5bb162592ad38aa08746c99c25e9f7d22c2e -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
@@ -44,7 +44,17 @@ Itu perbedaan yang disengaja dari kelas akun, jadi pembangunannya harus membuat 
 - Baris yang di-soft-delete sebelum rilis dianonimkan pada putaran pertama setelahnya bila sudah lewat 90 hari (`deleted_at`-nya fakta yang sudah ada dan diisi manusia, tidak seperti jam akun ADR-0184 yang harus mulai pada migrasi). Dry run (`--dry-run`) menunjukkan hitungannya lebih dulu.
 - Perilaku ini dicakup `tests/integration/retained-profile-anonymization.integration.test.ts` dan probe readiness, dan lantai diuji SEBAGAI role pemilik.
 
+## Keputusan pemilik 2026-12-08 (dialog pilihan): "tunggu dry-run operator"
+
+Pertanyaan backlog hari rilis diputuskan: job dikirim TERDAFTAR TETAPI TIDAK AKTIF. Jadwalnya `{ mode: "cron", backlog: "review-before-first-run", backlogNote }` (mekanisme `ModuleJobSchedule` yang sudah ada), sehingga `jobs:crontab:generate` merender barisnya DIKOMENTARI beserta alasannya di `ops/awcms-jobs.crontab`, dan `jobs:crontab:check` menghitungnya sebagai "awaiting a first-run review". Memasang crontab tidak dapat memicu penimpaan massal pertama.
+
+**Prosedur aktivasi (operator, per deployment):**
+
+1. Jalankan `bun run data-lifecycle:retained-profile-anonymization:run --dry-run` dan baca hitungan per tenant (tenant yang menyentuh batas hitung melapor batas bawah). Pulihkan lebih dulu baris yang harus dipertahankan (pemulihan dalam jendela mengosongkan `deleted_at`).
+2. Pasang legal hold pada kelas `profile_identity` untuk tenant yang barisnya harus dipertahankan karena alasan yang tidak ditangkap soft delete.
+3. Hapus tanda komentar baris itu pada crontab terpasang (jangan mengaktifkan untuk semua orang dengan mengedit baris berkomentar di repo; untuk aktif secara default, ubah descriptor menjadi `backlog: "bounded"` lewat perubahan yang ditinjau).
+4. Setelah run pertama, cocokkan baris audit `retained_profile.anonymized` dengan hitungan dry run.
+
 ## Keputusan terbuka
 
-1. **Backlog hari rilis (rekomendasi: jalankan `--dry-run` per tenant sebelum putaran terjadwal pertama).** Jamnya `deleted_at`, fakta yang diisi seseorang sejak lama, sehingga profil atau pengenal yang di-soft-delete lebih dari 90 hari sebelum rilis ini jatuh tempo pada putaran pertama dan ditimpa seketika dan tak dapat dibalik. ADR-0184 memulai jam akun pada migrasi karena jam itu belum ada; yang ini sudah ada. Kebijakan pemilik ("90 hari setelah soft delete") terbaca dimaksudkan berlaku untuk mereka, jadi build ini tidak menyembunyikannya; pertanyaan terbukanya apakah pemilik ingin backlog yang ada ditinjau (dry run mencantumkan hitungan per tenant) sebelum baris cron di `ops/awcms-jobs.crontab` diaktifkan di host produksi.
-2. Rekomendasi dicatat dan diimplementasikan: aturan 90 hari berlaku untuk pengenal yang di-soft-delete sendiri bahkan bila profilnya milik akun, sebagaimana teks kebijakan.
+Tidak ada. (Rekomendasi dicatat dan diimplementasikan: aturan 90 hari berlaku untuk pengenal yang di-soft-delete sendiri bahkan bila profilnya milik akun, sebagaimana teks kebijakan.)
