@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0bf11601ab100f0ebeda11885fa18c6249ba5bdcd423a50fafb71a660ec1e09e -->
+<!-- i18n-source-hash: sha256:a748802436b4ea1bc7795ecec54e8bbd2ac401edeb69912dd7f888a7f139083b -->
 
 # Email
 
@@ -808,6 +808,12 @@ operator tidak lagi menambah baris lewat SQL:
   memakainya. Perubahan
   berikutnya yang menginginkan lebih dapat mendeklarasikan
   `requiresMfaEnrolment: true` pada izin ini (ADR-0141) tanpa migrasi.
+
+## Progres realtime (Issue #1597, ADR-0178)
+
+`GET /api/v1/email/progress` (snapshot, fallback polling) dan `GET /api/v1/email/progress/stream` (SSE, diotorisasi ulang tiap tick) memproyeksikan `awcms_email_messages` sebagai topik `email.delivery.progress`, di bawah izin `email.progress.read` (`sql/590`, terpisah dari `email.message.read`). Satu frame membawa hitungan per status selama tujuh hari terakhir dan, per pesan yang berubah, hanya id, status dan waktunya: tidak pernah alamat penerima (mentah, ter-mask atau hash), subjek, kunci atau variabel template, pengirim, business scope, nama atau id pesan provider, kategori, correlation id maupun teks galat. Hitungan dibatasi per status 10.000 (`countCap`; nilai sama dengan batas berarti "setidaknya"), masing-masing dihitung atas rentang indeks ber-LIMIT pada `awcms_email_messages_progress_status_idx`, sehingga satu tick paling banyak membaca tujuh kali batas entri indeks sebesar apa pun antreannya (`tests/integration/email-progress-query-budget.integration.test.ts`). `sql/590` menambah dua indeks dan dua trigger wake-hint (hanya INSERT dan perubahan STATUS; mati kecuali `awcms.realtime_wake = 'on'`); baca catatan kunci-nya sebelum menjalankannya pada antrean yang sibuk. Belum ada layar admin yang memakainya (`screensPending` pada descriptor).
+
+**Keputusan terbuka (alternatif fail-closed dicatat).** Pesan boleh membawa business scope (`sql/346`). Tidak ada filter baris: `email.message.read` pun tidak membatasi baris dengan scope, dan topik ini menampilkan lebih sedikit daripada daftar itu. Pemegang `email.progress.read` karena itu melihat seluruh antrean tenant sebagai hitungan, id dan status. Bila pemilik memutuskan pemanggil yang dibatasi scope hanya boleh melihat baris scope-nya sendiri, polanya adalah `whatsapp.sender.progress` (filter baris pada hitungan, perubahan, daftar terbaru dan cursor); itu juga harus berlaku pada `GET /api/v1/email/messages`.
 
 ## Perilaku saat nonaktif / offline-LAN
 
