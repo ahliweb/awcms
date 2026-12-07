@@ -285,6 +285,158 @@ flowchart TD
 
 Menu items are filtered by the user's effective permissions (RBAC/ABAC). Menus without access are hidden, but the endpoints stay protected by ABAC.
 
+## Admin role profiles, page templates and screen rules
+
+> **Status of this section.** It states the standard every admin screen is
+> held to ([epic #1786](https://github.com/ahliweb/awcms/issues/1786), owner
+> decision of 7 December 2026, internal cross-portfolio standard). What the
+> code already does is stated as fact; what it does not do yet is marked
+> **Target** with the issue that tracks it. A target is not a claim.
+
+### Two role profiles in one shell
+
+There is **one** admin shell (`/admin/*`, `AdminLayout.astro`). It shows one of
+two menu profiles depending on what the signed-in principal may do:
+
+| Profile               | Who                      | Menu                                                                                                                                                                       |
+| --------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Owner / platform**  | `owner`, platform admins | The **System** menu in six fixed sections (tenant and organisation, users and access, log and audit, data and privacy, modules/menu/sync, email), then the domain menu     |
+| **Operational admin** | Tenant staff             | The **domain menu grouped by kind** (summary, master data, programmes, verification, import/export, and so on). The System menu does not appear without System permissions |
+
+Rules that hold for both:
+
+- **Permissions decide what appears.** The menu is filtered by effective
+  permission, so an operational admin without System permissions never sees
+  the System sections. This is presentation only: **authorisation stays on the
+  server** (`authorizeInTransaction`, default deny, RLS). Hiding an entry never
+  replaces the check behind it.
+- **One shell, no second product.** A screen built by a domain module and a
+  screen shipped by the platform look the same to the operator: same header
+  band, same templates, same rules below.
+- **Section names for domain entries come from the module descriptor, not from
+  the shell.** The shell holds no product-specific section name.
+
+Where the code stands today: the shell, permission-filtered navigation and
+collapsible sidebar sections exist (see _Admin shell_ below). **Target:**
+descriptors declaring sidebar sections (`sectionLabelKey`, `sectionScope`,
+[#1779](https://github.com/ahliweb/awcms/issues/1779)); the System menu as six
+fixed sections ([#1781](https://github.com/ahliweb/awcms/issues/1781)); sidebar
+tools (filter menu, expand all, collapse all, remembered folds,
+[#1780](https://github.com/ahliweb/awcms/issues/1780)); a topbar indicator slot
+([#1782](https://github.com/ahliweb/awcms/issues/1782)).
+
+### Six page templates
+
+Every admin screen uses one of these. The template fixes the frame; the
+content follows the components.
+
+| Template                         | When                                                      | Frame                                                                                                                                                    | Components                                                                               |
+| -------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **T1 Register**                  | A list of records that is searched, filtered, then opened | Page head, KPI row only if a state is being watched, one flush card: status segments with counts, filter bar, table, pager, then empty / no-result state | `DataListToolbar`, table, `SortableHeader`, `KeysetPager`, `DataEmptyState`, row actions |
+| **T2 Form and settings**         | One set of values saved together                          | Page head, one form card per set (about 760 px wide, or main plus aside with a rules card), risky zone last                                              | Form card, field, choice list, settings save bar (ADR-0125)                              |
+| **T3 Detail / profile**          | One record with many aspects                              | Head with status, sensitivity class and provenance, banner (revision, restriction), tabs, one card per aspect                                            | Tabs, masked value, sensitivity badge, timeline                                          |
+| **T4 Stepped wizard**            | Creating a record in steps, or an import                  | Stepper, one form card per step, summary aside, sticky bottom bar on phones                                                                              | Stepper, form card, file upload                                                          |
+| **T5 Master-detail / matrix**    | Pick one entry then edit its detail; review queues        | List on the left (search, count, `aria-current`), form card on the right (matrix or review panel), risky zone                                            | Choice list, matrix table, confirm dialog (ADR-0125)                                     |
+| **T6 Dashboard, report and map** | Aggregates and spatial layers                             | KPI row labelled with what is counted, chart plus its equivalent table, secondary cards                                                                  | Stat card, chart, coverage bars                                                          |
+
+**Page head (all templates).** The shell owns it (see _Admin shell_): a
+breadcrumb, the `<h1>` once, one sentence of purpose that names the limit or
+the consequence, and at most two page actions on the right (one secondary then
+one primary).
+
+Where the code stands today: T1 is built from the ADR-0149 data-page
+primitives, and `/admin/users` is the first adopter. The other templates exist
+as screens, not as shared components; every screen is **Target** to conform to
+its template as the rule issues below land.
+
+### Fourteen mandatory screen rules
+
+A screen is finished when all fourteen are true.
+
+1. **One primary.** At most one `.btn-primary` per card or dialog, rightmost.
+2. **No browser-default buttons.** Every `<button>` carries a button class
+   (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`,
+   `.btn-small`, or an icon button). The label is a verb plus an object.
+3. **Forms live in a form card.** Header, body, then an action bar at the foot
+   of the card. Buttons are never stretched to column width.
+4. **Choice lists, never `<select multiple>`.** A single yes/no that has a
+   consequence is a check row stating the consequence and is never ticked by
+   default. `CheckboxChoiceList.astro` is the shared component.
+5. **Hints tied to fields.** `.admin-field-hint` / an error under the field,
+   wired with `aria-describedby`. A sentence about the whole form goes in the
+   card head. `page-description` is for the page head only.
+6. **Search and keyset paging on every list**, with page sizes 10 / 25 / 50
+   (the ADR-0149 pattern), including lists in the System menu.
+7. **Four states:** loading (skeleton), empty (explanation plus action),
+   no results (distinct from empty, with "Clear search"), and error (banner,
+   retry, correlation id).
+8. **Row actions.** One secondary verb, the rest under "More". A destructive
+   action is last and opens a confirm dialog with a mandatory reason. No solid
+   red button inside a row.
+9. **Risky actions go last, in a risky zone, and permission changes ask for
+   step-up.** Anything that changes rights (roles, permissions, credentials)
+   requires a fresh step-up.
+10. **Read-only is visible.** A principal who may not edit gets a disabled
+    fieldset and one sentence naming the missing permission. Nothing is hidden
+    silently, and the server still refuses.
+11. **Personal values are masked and carry a sensitivity label.** An e-mail
+    shows as `pe•••@example.test`; revealing the full value is audit-logged.
+12. **360 px without horizontal scroll.** Tables stack with `data-label`,
+    and the end-of-flow action sits in a bottom bar.
+13. **Words do not drift, and menu labels are unique.** No two menu entries
+    share a label.
+14. **Tokens only.** Colours, sizes, radii and shadows come from the tokens in
+    _Design tokens_. A new pattern enters the tokens first, in the same change.
+
+Where the code stands today: rules 5 (the class exists), 6 (data-page pattern,
+adopted on `/admin/users`), 7 (_Mandatory state pattern_), 12 (the
+responsive-360 e2e), and 14 (`design:token-contrast:check`) have a gate or a
+shared primitive. **Target, not yet true everywhere:**
+
+| Rule                     | Open work                                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3 form cards             | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                                                                                                          |
+| 2 button classes         | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                                                                                                          |
+| 4 yes/no check rows      | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                                                                                                          |
+| 4 no `<select multiple>` | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                                                                                                          |
+| 5 hints tied to fields   | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                                                                                                          |
+| 6 search and paging      | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, System lists)                                                                                            |
+| 8 row actions            | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                                                                                                          |
+| Menu sections, tools     | [#1779](https://github.com/ahliweb/awcms/issues/1779), [#1780](https://github.com/ahliweb/awcms/issues/1780), [#1781](https://github.com/ahliweb/awcms/issues/1781) |
+
+Rules 9, 10, 11 and 13 are enforced screen by screen through review today;
+no gate measures them yet, and none is claimed.
+
+### Accessibility and quality base
+
+WCAG 2.2 AA (see _Accessibility_), ISO 9241-110 (task suitability,
+self-description, error tolerance), ISO 9241-210 (human-centred design), and
+ISO/IEC 25010 interaction capability (recognisable, learnable, protects against
+user error).
+
+### Static audit checklist
+
+For each screen in `src/pages/admin/**`, answer yes or no and file a defect
+for every no. The audit reads source; it does not render, so confirm a finding
+on screen before fixing it.
+
+- [ ] Template named (T1-T6) and the frame matches.
+- [ ] No own `<h1>`; the title goes through `AdminLayout`.
+- [ ] At most one `.btn-primary` per card or dialog.
+- [ ] Every `<button>` has a button class (`grep` for `<button` without `class`).
+- [ ] Every form sits in a form card with a foot action bar.
+- [ ] No `<select multiple>` (`grep -rn "select[^>]*multiple" src/pages/admin`).
+- [ ] No `page-description` inside a form; hints use `.admin-field-hint` with `aria-describedby`.
+- [ ] Every list has search and keyset paging (10/25/50).
+- [ ] Loading, empty, no-result and error states all exist.
+- [ ] Row actions: one secondary verb, destructive last, with a reason.
+- [ ] Risky zone is last; permission changes require step-up.
+- [ ] Read-only state is visible and names the permission.
+- [ ] Personal values are masked and labelled.
+- [ ] No horizontal scroll at 360 px.
+- [ ] No two menu entries share a label.
+- [ ] No literal colour or size outside the tokens.
+
 ## Layout shell
 
 ### Auth screen (login) — split panel, mobile-first
