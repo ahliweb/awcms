@@ -21,7 +21,18 @@
  * 1. Every `export const <METHOD>` of every file under
  *    `src/pages/api/v1/crm-leads/` is a handler and is judged ON ITS OWN (the
  *    ADR-0063 lesson: a file whose `GET` is covered and whose `PATCH` is not is
- *    not covered). It must name one of {@link ROUTE_SCOPE_HELPERS}.
+ *    not covered). It must CALL one of {@link ROUTE_SCOPE_HELPERS} in code that
+ *    can run: a name in a comment or a string, in a branch the compiler folds
+ *    away (`if (false)`), after a `return`, in a local function nothing uses, or
+ *    in text that belongs to another top-level statement does not count. The
+ *    text is judged AFTER `Bun.Transpiler` (comments gone, constant branches
+ *    folded, one statement per line), so the gate reads what would run, not what
+ *    was typed.
+ * 1b. The tree accepts ONE handler shape, `export const <GET|POST|PATCH|PUT|DELETE> =`.
+ *    Any other export (`export async function GET`, `export const ALL`/`OPTIONS`/
+ *    `HEAD`, `export { x as GET }`, `export { … } from`, `export *`, `export
+ *    default`, `export let`, a second declarator) is a finding of its own, never
+ *    exempt: discovery would not see it, so the handler would escape the rule.
  * 2. Every exported `load*` function of the two screen loader files must name
  *    one of {@link LOADER_SCOPE_HELPERS}.
  * 3. The only way out is {@link SCOPE_EXEMPTIONS}, keyed per HANDLER with a
@@ -37,8 +48,6 @@
  */
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-
-import { stripComments } from "./lib/source-text";
 
 export const ROUTES_ROOT = "src/pages/api/v1/crm-leads";
 
@@ -95,56 +104,230 @@ export type Handler = {
   /** `<file>#<METHOD>` (routes) or `<repo path>#<function>` (loaders). */
   id: string;
   covered: boolean;
+  /**
+   * Set when the export is not of the one shape discovery understands. Never
+   * exemptible: a handler the gate cannot see is a handler it cannot judge.
+   */
+  rejected?: string;
 };
 
-/** Splits a route module on `export const <METHOD>` and judges each handler alone. */
+export const HANDLER_METHODS: readonly string[] = [
+  "GET",
+  "POST",
+  "PATCH",
+  "PUT",
+  "DELETE"
+];
+
+/** Constant branches folded away, comments and types gone, one statement per line, top-level statements at column 0. */
+const normaliser = new Bun.Transpiler({
+  loader: "ts",
+  deadCodeElimination: true
+});
+const exportScanner = new Bun.Transpiler({ loader: "ts" });
+
+/** The printed text of one top-level statement, led by its first line (column 0). */
+type Chunk = { head: string; text: string };
+
+/** Splits printed code at column-0 lines that open a statement (a closer at column 0 continues the previous one). */
+export function topLevelChunks(printed: string): Chunk[] {
+  const chunks: { head: string; lines: string[] }[] = [];
+
+  for (const line of printed.split("\n")) {
+    if (/^[^\s}\])]/.test(line)) chunks.push({ head: line, lines: [line] });
+    else chunks[chunks.length - 1]?.lines.push(line);
+  }
+
+  return chunks.map((chunk) => ({
+    head: chunk.head,
+    text: chunk.lines.join("\n")
+  }));
+}
+
+const indentOf = (line: string): number =>
+  line.length - line.trimStart().length;
+const isCloser = (line: string): boolean => /^\s*[}\])]/.test(line);
+
+/** Index of the last line of the statement or declaration that starts on line `from`. */
+function statementEnd(lines: readonly string[], from: number): number {
+  const indent = indentOf(lines[from]!);
+  let end = from;
+
+  while (end + 1 < lines.length) {
+    const next = lines[end + 1]!;
+
+    if (next.trim() === "") break;
+
+    if (
+      indentOf(next) > indent ||
+      (indentOf(next) === indent && isCloser(next))
+    ) {
+      end += 1;
+    } else break;
+  }
+
+  return end;
+}
+
+/**
+ * Takes out of a statement's printed text what can never run: the lines after
+ * an unconditional `return`/`throw` in the same block, and local functions that
+ * nothing in the statement refers to (repeatedly, so a function used only by
+ * another unused function goes too). A helper named only there is not a call.
+ */
+export function pruneDeadCode(text: string): string {
+  const lines = text.split("\n");
+  const dead = new Set<number>();
+
+  for (let i = 0; i < lines.length; i += 1) {
+    if (dead.has(i) || !/^\s*(?:return|throw)\b/.test(lines[i]!)) continue;
+
+    const indent = indentOf(lines[i]!);
+
+    for (let k = statementEnd(lines, i) + 1; k < lines.length; k += 1) {
+      if (lines[k]!.trim() !== "" && indentOf(lines[k]!) < indent) break;
+
+      dead.add(k);
+    }
+  }
+
+  const declaration =
+    /^\s*(?:async\s+)?function\s*\*?\s*([\w$]+)\s*\(|^\s*(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s+)?(?:function\b|(?:\([^\n]*?\)|[\w$]+)\s*=>)/;
+
+  for (let changed = true; changed;) {
+    changed = false;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      if (dead.has(i)) continue;
+
+      const match = declaration.exec(lines[i]!);
+      const name = match?.[1] ?? match?.[2];
+
+      if (!name) continue;
+
+      const end = statementEnd(lines, i);
+      const own = new Set<number>();
+
+      for (let k = i; k <= end; k += 1) own.add(k);
+
+      const referenced = lines.some(
+        (line, k) =>
+          !dead.has(k) &&
+          !own.has(k) &&
+          new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(
+            line
+          )
+      );
+
+      if (!referenced) {
+        for (const k of own) dead.add(k);
+
+        changed = true;
+      }
+    }
+  }
+
+  return lines.filter((_, k) => !dead.has(k)).join("\n");
+}
+
+/** Blanks the content of single- and double-quoted strings: a name inside prose is not a call. */
+function blankStrings(text: string): string {
+  return text
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
+}
+
+/** Whether the live code of `text` CALLS one of `helpers`. */
+export function callsHelper(text: string, helpers: readonly string[]): boolean {
+  const live = blankStrings(pruneDeadCode(text));
+
+  return helpers.some((helper) => new RegExp(`\\b${helper}\\(`).test(live));
+}
+
+/** Judges each `export const <METHOD>` of a route module on its own, and rejects any other export shape. */
 export function sliceRouteHandlers(
   relativeFile: string,
   source: string,
   helpers: readonly string[] = ROUTE_SCOPE_HELPERS
 ): Handler[] {
-  const code = stripComments(source);
-  const marks = [
-    ...code.matchAll(/^export const (GET|POST|PATCH|PUT|DELETE)\b/gm)
-  ].map((match) => ({ method: match[1]!, index: match.index! }));
+  const printed = normaliser.transformSync(source);
+  const chunks = topLevelChunks(printed);
+  const handlers: Handler[] = [];
+  const seen = new Set<string>();
 
-  return marks.map((mark, position) => {
-    const end =
-      position + 1 < marks.length ? marks[position + 1]!.index : code.length;
-    const body = code.slice(mark.index, end);
+  for (const chunk of chunks) {
+    if (!/^export\b/.test(chunk.head)) continue;
 
-    return {
-      id: `${relativeFile}#${mark.method}`,
-      covered: helpers.some((helper) =>
-        new RegExp(`\\b${helper}\\(`).test(body)
-      )
-    };
-  });
+    const method = new RegExp(
+      `^export const (${HANDLER_METHODS.join("|")}) =`
+    ).exec(chunk.head)?.[1];
+
+    if (method) {
+      seen.add(method);
+      handlers.push({
+        id: `${relativeFile}#${method}`,
+        covered: callsHelper(chunk.text, helpers)
+      });
+    } else {
+      handlers.push({
+        id: `${relativeFile}#(export: ${chunk.head.slice(0, 48)})`,
+        covered: false,
+        rejected:
+          "is not `export const <GET|POST|PATCH|PUT|DELETE> =`, the one handler shape this gate can judge. Rewrite it in that shape; a handler written another way (function declaration, `ALL`/`OPTIONS`/`HEAD`, a re-export, a default export) would escape the scope rule."
+      });
+    }
+  }
+
+  // The compiler's own list of exported names is the cross-check: a name that
+  // is exported but was not seen as a handler (a second declarator in one
+  // `export const`, an `export { … }` spelling the printer put elsewhere) is a
+  // finding too.
+  for (const name of exportScanner.scan(source).exports) {
+    if (!seen.has(name) && !handlers.some((h) => h.rejected)) {
+      handlers.push({
+        id: `${relativeFile}#(export: ${name})`,
+        covered: false,
+        rejected: `exports \`${name}\` outside the one handler shape \`export const <METHOD> =\`: the gate cannot judge it.`
+      });
+    }
+  }
+
+  return handlers;
 }
 
-/** Splits a loader module on `export async function load*` and judges each alone. */
+/** Judges each `export async function load*` of a loader module on its own, and rejects the spellings discovery would miss. */
 export function sliceLoaders(
   repoRelativeFile: string,
   source: string,
   helpers: readonly string[] = LOADER_SCOPE_HELPERS
 ): Handler[] {
-  const code = stripComments(source);
-  const marks = [...code.matchAll(/^export async function (load\w+)\b/gm)].map(
-    (match) => ({ name: match[1]!, index: match.index! })
-  );
+  const chunks = topLevelChunks(normaliser.transformSync(source));
+  const handlers: Handler[] = [];
 
-  return marks.map((mark, position) => {
-    const end =
-      position + 1 < marks.length ? marks[position + 1]!.index : code.length;
-    const body = code.slice(mark.index, end);
+  for (const chunk of chunks) {
+    const loader = /^export async function (load\w+)\b/.exec(chunk.head)?.[1];
 
-    return {
-      id: `${repoRelativeFile}#${mark.name}`,
-      covered: helpers.some((helper) =>
-        new RegExp(`\\b${helper}\\(`).test(body)
-      )
-    };
-  });
+    if (loader) {
+      handlers.push({
+        id: `${repoRelativeFile}#${loader}`,
+        covered: callsHelper(chunk.text, helpers)
+      });
+    } else if (
+      /^export (?:const|let|var|function\*?|class)\s+load\w*\b/.test(
+        chunk.head
+      ) ||
+      /^export\s*\{/.test(chunk.head)
+    ) {
+      handlers.push({
+        id: `${repoRelativeFile}#(export: ${chunk.head.slice(0, 48)})`,
+        covered: false,
+        rejected:
+          "is a loader written in a shape other than `export async function load<Name>`: discovery would not see it, so it would escape the scope rule."
+      });
+    }
+  }
+
+  return handlers;
 }
 
 /** The rule, over discovered handlers. */
@@ -164,7 +347,15 @@ export function findScopeProblems(
     });
   }
 
-  const required = handlers.filter((handler) => !(handler.id in exemptions));
+  for (const handler of handlers) {
+    if (handler.rejected) {
+      problems.push({ handler: handler.id, message: handler.rejected });
+    }
+  }
+
+  const required = handlers.filter(
+    (handler) => !handler.rejected && !(handler.id in exemptions)
+  );
 
   if (handlers.length > 0 && required.length === 0) {
     problems.push({
@@ -179,7 +370,7 @@ export function findScopeProblems(
       problems.push({
         handler: handler.id,
         message:
-          "reads or writes a lead without deciding the caller's business scope: it must name a helper of `crm-leads/application/lead-scope.ts` (ADR-0181). Without it a caller confined to one brand answers about every brand's leads."
+          "reads or writes a lead without deciding the caller's business scope: it must CALL a helper of `crm-leads/application/lead-scope.ts` in code that can run (ADR-0181); a name in a comment, a string, a dead branch or an unused function does not count. Without it a caller confined to one brand answers about every brand's leads."
       });
     }
   }
@@ -244,7 +435,9 @@ export async function collectHandlers(
 async function main(): Promise<void> {
   const handlers = await collectHandlers();
   const problems = findScopeProblems(handlers);
-  const required = handlers.filter((h) => !(h.id in SCOPE_EXEMPTIONS));
+  const required = handlers.filter(
+    (h) => !h.rejected && !(h.id in SCOPE_EXEMPTIONS)
+  );
 
   console.log(
     `crm-leads:scope:check — ${handlers.length} handler(s) discovered, ${required.length} must decide scope, ${required.filter((h) => h.covered).length} do, ${handlers.length - required.length} exempt.`
