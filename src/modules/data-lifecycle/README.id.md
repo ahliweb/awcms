@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5ad5e2c991f962eeed9130912054620e758c26c1033858369f06729ba5cf545b -->
+<!-- i18n-source-hash: sha256:00ee3dce6680e3a3c555db808b7322b85a8929224f5e4864d8c0da31c4b877d9 -->
 
 # Data Lifecycle
 
@@ -102,9 +102,12 @@ sendiri** (`data_lifecycle.data_lifecycle_runs`, dideklarasikan di `module.ts`
 modul ini sendiri) — modul ini memakan makanan anjingnya sendiri dengan
 menjalankan engine generik-nya di atas data yang sepenuhnya ia miliki,
 satu-satunya cara membuktikan eksekusi archive/purge sungguhan (non-delegated)
-tanpa menjangkau schema modul lain. Dua tabel yang sudah ada terdaftar sebagai
-adopter `"delegated"`: `logging.audit_events` dan
-`visitor_analytics.visit_events`.
+tanpa menjangkau schema modul lain. Di antara tabel yang terdaftar sebagai
+adopter `"delegated"` (kini jauh lebih banyak) adalah `logging.audit_events`,
+`visitor_analytics.visit_events` dan, sejak Issue #1686,
+`visitor_analytics.visitor_sessions` — pilot tinjauan retensi PII (epik #1397):
+deskriptor terdelegasi yang job-nya menganonimkan pada hari ke-90 dan menghapus
+pada bulan ke-13, menggantikan entri tabel itu di ledger warisan.
 
 ## Gerbang validasi registry
 

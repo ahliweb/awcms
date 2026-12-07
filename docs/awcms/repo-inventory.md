@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 331   |
+| Migrations                          | 332   |
 | `awcms_*` tables                    | 287   |
 | Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1049  |
+| Test files                          | 1051  |
 | Route files                         | 729   |
 | ADR                                 | 366   |
 
@@ -396,6 +396,7 @@
 | 329 | `sql/590_awcms_email_delivery_progress_stream.sql`                     |
 | 330 | `sql/600_awcms_inbox_notes.sql`                                        |
 | 331 | `sql/601_awcms_inbox_notes_permissions.sql`                            |
+| 332 | `sql/610_awcms_visitor_sessions_retention.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -693,9 +694,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 762        |
+| `(root)`      | 763        |
 | `e2e`         | 34         |
-| `integration` | 251        |
+| `integration` | 252        |
 | `unit`        | 2          |
 
 ### Routes

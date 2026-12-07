@@ -454,7 +454,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_theming_preview_sessions",
   "awcms_theming_tenant_state",
   "awcms_visitor_daily_rollups",
-  "awcms_visitor_sessions",
   "awcms_workflow_decisions",
   "awcms_workflow_definitions",
   "awcms_workflow_delegations",

@@ -230,20 +230,23 @@ suite("data_lifecycle module (integration)", () => {
 
   test("legal hold preserves ALL visitor-analytics data — session PII + rollups, not just events (M2)", async () => {
     const runtime = getRuntimeSql();
-    const oldTs = daysAgo(200);
     const oldDate = daysAgo(800).toISOString().slice(0, 10); // past 730d rollup cutoff
 
     // An ORPHANED old session (no visit_events) WITH raw PII, plus an old
-    // rollup — absent a hold, step 2 clears the PII, step 3 deletes the session,
-    // step 4 deletes the rollup. (No event, so this is distinct from the prior
-    // test where the event transitively protected the session.)
+    // rollup — absent a hold, step 2 clears the raw PII, step 4 ANONYMISES the
+    // session (idle 200 days: past the 90-day anonymise window, inside the
+    // 395-day delete window, Issue #1686), step 5 deletes the rollup. (No
+    // event, so this is distinct from the prior test where the event
+    // transitively protected the session.) The session steps read the DATABASE
+    // clock, so the row is aged on it too, not from the fixed NOW above.
     await withTenantOrThrow(runtime, TENANT_A, async (tx) => {
       await tx`
         INSERT INTO awcms_visitor_sessions
           (tenant_id, visitor_key_hash, area, first_seen_at, last_seen_at,
-           ip_address, login_identifier_snapshot)
-        VALUES (${TENANT_A}, 'sha256:orphan', 'public', ${oldTs}, ${oldTs},
-           '203.0.113.5', 'hash:user@example')
+           ip_address, login_identifier_snapshot, ip_hash)
+        VALUES (${TENANT_A}, 'sha256:orphan', 'public',
+           now() - make_interval(days => 200), now() - make_interval(days => 200),
+           '203.0.113.5', 'hash:user@example', 'sha256:iphash')
       `;
       await tx`
         INSERT INTO awcms_visitor_daily_rollups (tenant_id, date, area)
@@ -270,6 +273,7 @@ suite("data_lifecycle module (integration)", () => {
     expect(held).toEqual({
       eventsDeleted: 0,
       sessionsRawDetailCleared: 0,
+      sessionsAnonymized: 0,
       sessionsDeleted: 0,
       rollupsDeleted: 0,
       // Finding C2 — a hold is not "more to purge". Looping on it would spin
@@ -280,11 +284,13 @@ suite("data_lifecycle module (integration)", () => {
     // The PII column is physically untouched, and both rows still exist.
     const preserved = await withTenantOrThrow(runtime, TENANT_A, async (tx) => {
       const s = (await tx`
-        SELECT ip_address, login_identifier_snapshot
+        SELECT ip_address, login_identifier_snapshot, ip_hash, visitor_key_hash
         FROM awcms_visitor_sessions WHERE tenant_id = ${TENANT_A}
       `) as {
         ip_address: string | null;
         login_identifier_snapshot: string | null;
+        ip_hash: string | null;
+        visitor_key_hash: string;
       }[];
       const r = (await tx`
         SELECT count(*)::int AS n FROM awcms_visitor_daily_rollups WHERE tenant_id = ${TENANT_A}
@@ -294,9 +300,13 @@ suite("data_lifecycle module (integration)", () => {
     expect(preserved.s).toHaveLength(1);
     expect(preserved.s[0]!.ip_address).toBe("203.0.113.5");
     expect(preserved.s[0]!.login_identifier_snapshot).toBe("hash:user@example");
+    // The hashes too: an anonymisation held back is held back whole.
+    expect(preserved.s[0]!.ip_hash).toBe("sha256:iphash");
+    expect(preserved.s[0]!.visitor_key_hash).toBe("sha256:orphan");
     expect(preserved.rollups).toBe(1);
 
-    // Release → normal retention resumes: PII cleared, session + rollup deleted.
+    // Release → normal retention resumes: raw PII cleared, session anonymised
+    // (not yet deletable at 200 days), rollup deleted.
     await withTenantOrThrow(runtime, TENANT_A, async (tx) => {
       const active = await fetchActiveLegalHoldsForPlanning(tx, TENANT_A);
       for (const hold of active) {
@@ -316,7 +326,8 @@ suite("data_lifecycle module (integration)", () => {
     );
     if (after instanceof Response) throw new Error("unexpected 503");
     expect(after.sessionsRawDetailCleared).toBe(1);
-    expect(after.sessionsDeleted).toBe(1);
+    expect(after.sessionsAnonymized).toBe(1);
+    expect(after.sessionsDeleted).toBe(0);
     expect(after.rollupsDeleted).toBe(1);
   });
 
