@@ -551,7 +551,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         // labelled, so they are never read as the person's own data.
         if (actorRows.length > 0) {
           const actorNote = document.createElement("p");
-          actorNote.className = "page-description";
+          actorNote.className = "admin-card-hint";
           actorNote.textContent = result.dataset.actorRows ?? "";
           const actorDetail = document.createElement("pre");
           actorDetail.dataset.actorStampedRows = "true";
