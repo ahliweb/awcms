@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md)
 
-<!-- i18n-source-hash: sha256:695f6aa92560ebaeb06a42204572bf8f8628899c1f9dc7c2ffb979f23cf411d7 -->
+<!-- i18n-source-hash: sha256:91ab83a54838903dca28bce31cf36a758dabddc12fbc5099af47e1f221dc2e00 -->
 
 # ADR-0186 — Objek media privat adalah kelas `visibility` dari registry, hanya dilayani oleh presigned GET berbatas di bawah permission download yang terpisah
 
-- **Status:** Diusulkan
-- **Tinjauan:** menunggu pemilik. _Admisi_ sudah diputuskan pada 2026-12-08 (di bawah); rincian desain dalam ADR ini diterima pemilik pada langkah berikutnya. Perubahan ini tanpa kode dan tanpa migrasi.
+- **Status:** Diterima
+- **Tinjauan:** diterima pemilik pada 2026-12-08 dengan rekomendasi pada tiap pertanyaan terbuka; jawabannya ada di bagian Keputusan pemilik. Perubahan ini sendiri tanpa kode dan tanpa migrasi.
 - **Tanggal:** 2026-12-08
 - **Pengambil keputusan:** ahliweb (pemilik). Diputuskan 2026-12-08 00:16 WIB, tercatat di Issue #1745: kelas objek privat diadmisi sebagai kapabilitas repo ini, "ADR admission dulu". ADR ini adalah admisi itu; rinciannya diterima pemilik secara terpisah.
 - **Terkait:** Issue [#1745](https://github.com/ahliweb/awcms/issues/1745) (keputusan ini; pelacak hilir ahliweb/awcms-one#420 butir A), [ADR-0036](0036-media-library-module-admission-ownership-inversion.md) (media_library memiliki registry dan kapabilitasnya), [ADR-0056](0056-media-library-admin-surface.md) (siklus hidup objek dan `/admin/media`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (otorisasi lewat `authorizeInTransaction`), [ADR-0006](0006-offline-first-sync-outbox.md) (outbox; provider di luar transaksi), Issue #1120/#1132 (job menerima secret yang dapat dijangkau graf impornya), `sql/152` (preseden permission media high-risk yang dapat diberikan terpisah).
@@ -55,7 +55,7 @@ Permission baru bercakupan tenant, action `download`, activity `media`, dideklar
 - **TTL.** Konfigurasi `presignedDownloadTtlSeconds` (default 300) berada di `media-r2-public-config.ts` di samping TTL lain (angka, bukan secret) dengan batas atas `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 900). `media-r2-config.ts` membawa `boundPresignedDownloadTtlSeconds` (nilai permintaan di-clamp ke batas atas; kosong, nol, negatif, atau bukan bilangan bulat memakai default) dan `isPresignedDownloadTtlTooLong` (peringatan `security:readiness` bila nilai deployment melebihi batas atas). Respons menyebut TTL yang diberikan, sehingga permintaan yang di-clamp terlihat, bukan galat.
 - **Urutan.** Penandatanganan adalah HMAC lokal (tanpa jaringan, jadi ADR-0006 tidak terlibat). Handler mengotorisasi dan menulis baris audit dalam satu transaksi, commit, dan **baru setelah itu** menandatangani dan mengembalikan. Kegagalan setelah commit meninggalkan baris audit tanpa tautan (audit berlebih); kebalikannya (tautan tanpa baris audit) tidak mungkin.
 - **Audit.** Satu baris per pencetakan, action `media.download_url.minted`, berisi id objek, TTL yang diberikan, jenis aktor (orang atau kredensial mesin) dan penanda clamp. Tidak pernah URL, tanda tangannya, kunci, atau nama berkas. Penolakan menulis baris decision-log otorisasi yang biasa.
-- **Rate limit.** Per principal dan tenant, serta per objek, lewat `src/lib/security/rate-limit.ts`, berkunci pada principal terautentikasi dan bukan nilai yang dipilih pemanggil. Default di Pertanyaan 3.
+- **Rate limit.** Per principal dan tenant, serta per objek, lewat `src/lib/security/rate-limit.ts`, berkunci pada principal terautentikasi dan bukan nilai yang dipilih pemanggil. Default di Keputusan pemilik 3.
 - **Idempotency.** Tanpa `Idempotency-Key`: panggilan tidak mengubah state resource, dan pengulangan mencetak tautan berumur pendek baru dan baris audit baru secara sengaja. Ini dinyatakan di operasi OpenAPI agar klien tidak mengharapkan semantik replay. Pembuatan sesi unggah mempertahankan idempotency-nya, dan `visibility` masuk ke fingerprint permintaannya.
 
 ### 7. Keamanan referensi memperhitungkan visibilitas, dan objek privat tidak pernah menjadi referensi publik
@@ -120,9 +120,11 @@ Tes terikat role login sebagai role sungguhan, bukan superuser. `awcms-security-
 - **Satu pasangan kredensial per bucket.** Pasangan privat harus dibatasi ke bucket privat saja; pemeriksaan kesiapan tak dapat melihat kebijakan R2, sehingga runbook menyatakannya dan S2 mencatatnya sebagai langkah operator.
 - **Urutan ketergantungan.** Purge registry (Issue #1819, PR #1840) terbuka dan menyentuh baris yang sama; S3 di-rebase di atasnya dan tidak menyalin penanganan bucket-nya.
 
-## Pertanyaan untuk pemilik
+## Keputusan pemilik (2026-12-08)
 
-1. **Default dan batas atas TTL.** Rekomendasi: default 300 dtk, batas atas 900 dtk (tautan adalah kredensial; batas atas 3600 dtk untuk unggahan ditujukan bagi unggahan interaktif, bukan unduhan yang dapat diminta ulang). Alternatif: nilai hilir, bila berbeda dan ada konsumen yang bergantung padanya.
-2. **Bucket terpisah atau prefiks kunci.** Rekomendasi: bucket privat terpisah (bagian 3). Alternatif: prefiks di bucket yang sama, hanya bila deployment menjamin domain publik tak dapat melayaninya; ADR tidak dapat memverifikasinya dari kode.
-3. **Default rate limit.** Rekomendasi: 30 pencetakan per menit per principal dan tenant, dan 10 per menit per objek. Alternatif: diatur per deployment lewat variabel lingkungan, dengan angka ini sebagai default.
-4. **Tenant yang ada dan permission baru.** Rekomendasi: ikuti perlakuan `sql/152` persis (`owner` tenant baru lewat grant blanket, tanpa backfill ke peran lain, tak ada yang diberikan ke kredensial mesin). Alternatif: backfill eksplisit ke peran `owner` yang ada di migration `891`; ia lalu harus cocok dengan byte hilir.
+Pemilik menerima ADR ini pada 2026-12-08 dengan rekomendasi pada masing-masing dari empat pertanyaan (tercatat di Issue #1745):
+
+1. **Keputusan pemilik 1.** TTL default 300 dtk, batas atas 900 dtk (bagian 6).
+2. **Keputusan pemilik 2.** Bucket R2 privat terpisah, bukan prefiks kunci (bagian 3).
+3. **Keputusan pemilik 3.** Rate limit 30 pencetakan per menit per principal dan tenant, dan 10 per menit per objek (bagian 6).
+4. **Keputusan pemilik 4.** Tenant yang ada mengikuti perlakuan `sql/152`, tanpa backfill (bagian 5).

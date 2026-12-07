@@ -2,8 +2,8 @@
 
 # ADR-0186 — Private media objects are a `visibility` class of the registry, served only by a bounded presigned GET under a separate download permission
 
-- **Status:** Proposed
-- **Review:** waiting for the owner. The _admission_ was decided on 2026-12-08 (below); the design details in this ADR are for the owner to accept at the next step. This change has no code and no migration.
+- **Status:** Accepted
+- **Review:** accepted by the owner on 2026-12-08 with the recommendation on each open question; the answers are in the Owner decisions section. This change itself has no code and no migration.
 - **Date:** 2026-12-08
 - **Decision maker:** ahliweb (owner). Decided 2026-12-08 00:16 WIB, recorded on Issue #1745: the private object class is admitted as a capability of this repository, "ADR admission first". This ADR is that admission; the owner accepts its details separately.
 - **Related:** Issue [#1745](https://github.com/ahliweb/awcms/issues/1745) (this decision; the downstream tracker is ahliweb/awcms-one#420 item A), [ADR-0036](0036-media-library-module-admission-ownership-inversion.md) (media_library owns the registry and the capability), [ADR-0056](0056-media-library-admin-surface.md) (object lifecycle and `/admin/media`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (authorize through `authorizeInTransaction`), [ADR-0006](0006-offline-first-sync-outbox.md) (outbox; providers outside a transaction), Issue #1120/#1132 (jobs receive the secrets their import graph can reach), `sql/152` (the precedent for a separately grantable high-risk media permission).
@@ -53,7 +53,7 @@ A new tenant-scope permission, action `download`, activity `media`, declared in 
 - **TTL.** Config `presignedDownloadTtlSeconds` (default 300) lives in `media-r2-public-config.ts` beside the other TTLs (a number, not a secret) with the ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 900). `media-r2-config.ts` carries `boundPresignedDownloadTtlSeconds` (the request value clamps to the ceiling; absent, zero, negative or non-integer takes the default) and `isPresignedDownloadTtlTooLong` (a `security:readiness` warning when the deployment value exceeds the ceiling). The response states the granted TTL, so a clamped request is visible, never an error.
 - **Sequence.** Signing is a local HMAC (no network, so ADR-0006 is not engaged). The handler authorizes and writes the audit row in one transaction, commits, and **only then** signs and returns. A failure after commit leaves an audit row without a link (over-audit); the reverse (a link with no audit row) cannot happen.
 - **Audit.** One row per mint, action `media.download_url.minted`, with object id, granted TTL, actor kind (person or machine credential) and the clamp flag. Never the URL, its signature, the key or the filename. A denial writes the normal authorization decision-log row.
-- **Rate limit.** Per principal and tenant, and per object, through `src/lib/security/rate-limit.ts`, keyed on the authenticated principal and not on a value the caller chooses. Defaults in Question 3.
+- **Rate limit.** Per principal and tenant, and per object, through `src/lib/security/rate-limit.ts`, keyed on the authenticated principal and not on a value the caller chooses. Defaults in Owner decision 3.
 - **Idempotency.** No `Idempotency-Key`: the call changes no resource state, and a replay mints a new short-lived link and a new audit row by design. This is stated in the OpenAPI operation so a client does not expect replay semantics. Upload-session creation keeps its existing idempotency, and `visibility` joins its request fingerprint.
 
 ### 7. Reference safety takes visibility, and a private object is never a public reference
@@ -118,9 +118,11 @@ Role-bound tests log in as the real role, not as a superuser. `awcms-security-au
 - **One credential pair per bucket.** The private pair must be scoped to the private bucket only; the readiness check cannot see R2 policy, so the runbook states it and S2 records it as an operator step.
 - **Dependency order.** Registry purge (Issue #1819, PR #1840) is open and touches the same rows; S3 rebases on it and does not copy its bucket handling.
 
-## Questions for the owner
+## Owner decisions (2026-12-08)
 
-1. **TTL default and ceiling.** Recommendation: default 300 s, ceiling 900 s (a link is a credential; the upload TTL ceiling of 3600 s is for an interactive upload, not for a download that can be re-requested). Alternative: the downstream values, if they differ and a consumer relies on them.
-2. **Separate bucket or key prefix.** Recommendation: a separate private bucket (section 3). Alternative: a prefix in the same bucket, acceptable only if the deployment guarantees the public domain cannot serve it; the ADR cannot verify that from code.
-3. **Rate limit defaults.** Recommendation: 30 mints per minute per principal and tenant, and 10 per minute per object. Alternative: set them per deployment through environment variables, with these as defaults.
-4. **Existing tenants and the new permission.** Recommendation: follow the `sql/152` treatment exactly (new tenants' `owner` through the blanket grant, no backfill of other roles, nothing granted to machine credentials). Alternative: an explicit backfill to existing `owner` roles in migration `891`; it must then match the downstream bytes.
+The owner accepted this ADR on 2026-12-08 with the recommendation on each of the four questions (recorded on Issue #1745):
+
+1. **Owner decision 1.** TTL default 300 s, ceiling 900 s (section 6).
+2. **Owner decision 2.** A separate private R2 bucket, not a key prefix (section 3).
+3. **Owner decision 3.** Rate limit 30 mints per minute per principal and tenant, and 10 per minute per object (section 6).
+4. **Owner decision 4.** Existing tenants follow the `sql/152` treatment, with no backfill (section 5).
