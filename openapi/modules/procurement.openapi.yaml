@@ -383,6 +383,12 @@ paths:
         (`sensitive` for tax/business identifiers, `confidential` otherwise). The add is IDEMPOTENT, so re-adding a value the supplier already holds returns the same `201` uniform acknowledgement (type, label, maskedValue, classification; no id, no timestamp) as a fresh add
         (and audits nothing), so a caller without `suppliers.reveal` cannot use this operation as a value-equality oracle.
         Audited with the identifier type and classification, never the value.
+        EVERY identifier type is PROTECTED at rest (ADR-0182, release N of the four-release migration), stored as AES-256-GCM
+        ciphertext plus a keyed hash beside the mask (and, during the migration, still beside the
+        plaintext and the legacy hash). It needs the procurement key rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS`
+        and `PROCUREMENT_IDENTIFIER_HASH_KEYS`); without them the add is refused with `503
+        IDENTIFIER_PROTECTION_UNCONFIGURED` (answered before the supplier is read, so the same for
+        every supplier, type and value, with no plaintext fallback).
       parameters:
         - name: id
           in: path
@@ -421,6 +427,14 @@ paths:
                     type: object
         "409":
           description: SUPPLIER_DELETED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description:
+            "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed
+            or overlapping. Nothing is stored."
           content:
             application/json:
               schema:
@@ -485,7 +499,11 @@ paths:
         "Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `suppliers.read`
         or `.update`. The ONLY operation that returns an identifier value. Writes a warning-severity audit
         row naming the identifier (never the value) in the same transaction, and the response is `Cache-Control:
-        no-store`. POST so no cache or proxy treats it as a replayable read."
+        no-store`. POST so no cache or proxy treats it as a replayable read. Without the procurement key
+        rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS`, `PROCUREMENT_IDENTIFIER_HASH_KEYS`) it answers
+        `503 IDENTIFIER_PROTECTION_UNCONFIGURED` before any lookup (ADR-0182, Issue #1704): the same answer for a
+        supplier or identifier that does not exist, and never a plaintext fallback. Release N still reads the
+        value from the legacy column; the read switch to the ciphertext is release N+2."
       parameters:
         - name: id
           in: path
@@ -522,6 +540,14 @@ paths:
                     $ref: "#/components/schemas/ProcurementRevealedIdentifier"
                   meta:
                     type: object
+        "503":
+          description:
+            "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed
+            or overlapping. Nothing is disclosed and no reveal is audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404": *id002
   /api/v1/procurement/documents:
     get:

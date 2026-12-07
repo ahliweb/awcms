@@ -433,6 +433,17 @@ describe("ci:local ↔ the e2e-smoke start/seed script it reimplements", () => {
     );
     expect(script).toContain('CRM_LEADS_ENCRYPTION_KEYS="k1:$(openssl rand');
     expect(script).toContain('CRM_LEADS_HASH_KEYS="h1:$(openssl rand');
+    // ADR-0182: the four identifier-protection rings, generated the same way.
+    for (const name of [
+      "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+      "PROFILE_IDENTIFIER_HASH_KEYS",
+      "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+      "PROCUREMENT_IDENTIFIER_HASH_KEYS"
+    ]) {
+      expect(script).toMatch(
+        new RegExp(`${name}="[a-z0-9]+:\\$\\(openssl rand -base64 32\\)"`)
+      );
+    }
   });
 
   test("the seed body is the JSON the workflow posts", () => {

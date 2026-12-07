@@ -1585,6 +1585,26 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "a secret: the HMAC ring that keys the hash of an email recipient address stored without the address (ADR-0179, ADR-0137 section 3, Issue #1663); read only by the request handlers that add to or consult the test-recipient allow-list. awcms_worker and every cron job stay key-free by design (ADR-0179 section 2, Option D rejected): the dispatcher compares stored hashes by equality and the cancel-on-suppress guard of the next slice runs in the request transaction"
   },
   {
+    name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts national_id and tax_id profile identifiers (ADR-0182, ADR-0137 section 3); read only by POST /api/v1/profiles/{id}/identifiers. In release N no job holds it: the backfill and rekey jobs of releases N+1 and later run as a dedicated role with their own scoped grant, and awcms_worker holds no grant on the table"
+  },
+  {
+    name: "PROFILE_IDENTIFIER_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring that keys the national_id and tax_id lookup hash (ADR-0182, ADR-0137 section 3); read only by POST /api/v1/profiles/{id}/identifiers in release N. No job holds it; awcms_worker holds no grant on the table"
+  },
+  {
+    name: "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts supplier identifiers (ADR-0182, ADR-0137 section 3); read only by the /api/v1/procurement/suppliers/{id}/identifiers routes (add and reveal). In release N no job holds it: the backfill and rekey jobs of releases N+1 and later run as a dedicated role, and awcms_worker holds no grant on the table"
+  },
+  {
+    name: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring that keys the supplier identifier hash (ADR-0182, ADR-0137 section 3); read only by the supplier identifier add route in release N. No job holds it; awcms_worker holds no grant on the table"
+  },
+  {
     name: "SETUP_DATABASE_URL",
     reason:
       "the awcms_setup bootstrap connection, used by POST /api/v1/setup/initialize only; handing it to cron jobs would defeat the role split"

@@ -26,6 +26,26 @@ export const profileIdentityModule = defineModule({
       requiredPermission: "profile_identity.profile_management.read"
     }
   ],
+  /**
+   * The two key rings that protect `national_id` and `tax_id` at rest (ADR-0182,
+   * Issue #1704). Declared here, where `identifier-protection.ts` reads them.
+   * Optional as a whole: an install that never stores a NIK or NPWP carries no
+   * secret for it; a protected write without them answers `503
+   * IDENTIFIER_PROTECTION_UNCONFIGURED` (no plaintext fallback). The pair rules
+   * (set together, share no key with each other or with any other ring) are in
+   * `identifierProtectionKeyProblems`; the secrets are web-only (central
+   * `WEB_ONLY`: no job holds them in release N).
+   */
+  environment: {
+    rules: [
+      {
+        name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+        type: "string",
+        secret: true
+      },
+      { name: "PROFILE_IDENTIFIER_HASH_KEYS", type: "string", secret: true }
+    ]
+  },
   permissions: [
     {
       activityCode: "profile_management",
@@ -107,19 +127,39 @@ export const profileIdentityModule = defineModule({
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "Every email address, phone number and national identifier held for this person. The most sensitive rows in the schema and the ones a subject most needs to see; `normalized_value` is the identifier in the clear, so the export carries the MASKED form only.",
+        "Every email address, phone number and national identifier held for this person. The most sensitive rows in the schema and the ones a subject most needs to see; `normalized_value` is the identifier in the clear, so the export carries the MASKED form only until the export projection of ADR-0182 (release N+2 and later) hands the subject their own value through the export authority.",
       // `normalized_value` is the plaintext identifier and `value_hash` is the
       // lookup key derived from it — handing back either would turn a subject's
       // own export into a re-identification oracle for the hashing scheme every
-      // other row in this table uses.
-      redactedColumns: ["normalized_value", "value_hash"],
+      // other row in this table uses. `value_encrypted` and `value_hash_keyed`
+      // (ADR-0182, release N) are the ciphertext and the keyed lookup key of the
+      // same value: the generic export never decrypts, and never hands out a
+      // ciphertext or a hash.
+      redactedColumns: [
+        "normalized_value",
+        "value_hash",
+        "value_encrypted",
+        "value_hash_keyed"
+      ],
       // `masked_value` is the third one, and it was never written by anything:
       // `j***@e***` alongside a name is a re-identification, so an erasure that
       // scrubs the clear value and the hash while leaving the mask has erased
       // the parts nobody reads. `value_hash` is under a partial unique index —
       // the executor derives that and gives each row its own sentinel, so a
       // person with two identifiers no longer aborts the erasure.
-      anonymizedColumns: ["normalized_value", "value_hash", "masked_value"]
+      //
+      // `value_encrypted` and `value_hash_keyed` (ADR-0182) are overwritten too:
+      // an erasure that scrubs the plaintext and leaves the ciphertext beside it
+      // has erased the part nobody reads. `value_hash_keyed` is under a partial
+      // unique index, so it receives the per-row `[erased]:<uuid>` sentinel the
+      // format CHECK of sql/690 admits (tests/integration/identifier-protection).
+      anonymizedColumns: [
+        "normalized_value",
+        "value_hash",
+        "masked_value",
+        "value_encrypted",
+        "value_hash_keyed"
+      ]
     },
     {
       key: "profile_identity.profile_entity_links",

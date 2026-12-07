@@ -50,6 +50,15 @@ import {
   resolveCrmLeadsEncryptionRingUnchecked,
   resolveCrmLeadsHashRingUnchecked
 } from "../src/modules/crm-leads/domain/crm-leads-config";
+import { identifierRingsShareAKey } from "../src/lib/security/identifier-protection";
+import {
+  resolveProfileIdentifierEncryptionRingUnchecked,
+  resolveProfileIdentifierHashRingUnchecked
+} from "../src/modules/profile-identity/domain/identifier-protection";
+import {
+  resolveProcurementIdentifierEncryptionRingUnchecked,
+  resolveProcurementIdentifierHashRingUnchecked
+} from "../src/modules/procurement/domain/procurement-identifier-protection";
 import { readPayrollAddendumFromEnv } from "../src/modules/_shared/payroll-dpia-addendum-gate";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import { resolveTelegramEngagementRing } from "../src/modules/telegram-engagement/domain/telegram-engagement-config";
@@ -159,6 +168,11 @@ export const CRM_LEADS_FOREIGN_KEY_VARIABLES = [
   "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
   "WHATSAPP_RECIPIENT_HASH_KEYS",
   "EMAIL_RECIPIENT_HASH_KEYS",
+  // ADR-0182 (Issue #1704): the identifier-protection rings of two datasets.
+  "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+  "PROFILE_IDENTIFIER_HASH_KEYS",
+  "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+  "PROCUREMENT_IDENTIFIER_HASH_KEYS",
   // Single-key secrets (one base64 value, not a ring).
   "AUTH_MFA_SECRET_ENCRYPTION_KEY",
   "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
@@ -176,6 +190,11 @@ export const WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES = [
   "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
   "WHATSAPP_RECIPIENT_HASH_KEYS",
   "EMAIL_RECIPIENT_HASH_KEYS",
+  // ADR-0182 (Issue #1704): the identifier-protection rings of two datasets.
+  "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+  "PROFILE_IDENTIFIER_HASH_KEYS",
+  "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+  "PROCUREMENT_IDENTIFIER_HASH_KEYS",
   // Single-key secrets (one base64 value, not a ring).
   "AUTH_MFA_SECRET_ENCRYPTION_KEY",
   "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
@@ -401,6 +420,137 @@ export function emailRecipientKeyProblems(env: EnvBag): string[] {
 }
 
 /**
+ * The identifier-protection rings, one pair per dataset (ADR-0182, Issue
+ * #1704). Never one ring: a hash key that is also an encryption key would make
+ * the keyed hash a function of the key material protecting the ciphertext, and
+ * separate pairs per dataset keep one leaked key to one dataset.
+ */
+export const IDENTIFIER_PROTECTION_PAIRS = [
+  {
+    dataset: "profile_identity",
+    encryptionName: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+    hashName: "PROFILE_IDENTIFIER_HASH_KEYS",
+    resolveEncryption: resolveProfileIdentifierEncryptionRingUnchecked,
+    resolveHash: resolveProfileIdentifierHashRingUnchecked
+  },
+  {
+    dataset: "procurement",
+    encryptionName: "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+    hashName: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+    resolveEncryption: resolveProcurementIdentifierEncryptionRingUnchecked,
+    resolveHash: resolveProcurementIdentifierHashRingUnchecked
+  }
+] as const;
+
+/** Every OTHER secret key an identifier-protection ring must not share material with (the other dataset's pair is added per pair). */
+export const IDENTIFIER_PROTECTION_FOREIGN_KEY_VARIABLES = [
+  "CRM_LEADS_ENCRYPTION_KEYS",
+  "CRM_LEADS_HASH_KEYS",
+  "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
+  "WEBSITE_ENGAGEMENT_HASH_KEYS",
+  "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
+  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
+  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
+  "TELEGRAM_CHAT_HASH_KEYS",
+  "TELEGRAM_ENGAGEMENT_KEYS",
+  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
+  "WHATSAPP_RECIPIENT_HASH_KEYS",
+  // Single-key secrets (one base64 value, not a ring).
+  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
+  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
+  "AUTH_URL_PARAM_ENCRYPTION_KEY",
+  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
+] as const;
+
+/**
+ * The identifier-protection key problems (ADR-0182, ADR-0137 section 3). The
+ * rings are optional as a whole (an install that never stores a NIK needs none),
+ * but a PRESENT ring must parse, a pair must be set together, its two rings
+ * must share no key, and no ring may share a key with the other dataset's pair,
+ * with any other module's ring, or with a single-key secret. Same predicates as
+ * the runtime resolvers. No value is ever echoed.
+ */
+export function identifierProtectionKeyProblems(env: EnvBag): string[] {
+  const problems: string[] = [];
+  const resolved: { name: string; keys: Buffer[] }[] = [];
+
+  for (const pair of IDENTIFIER_PROTECTION_PAIRS) {
+    const encryptionSet = (env[pair.encryptionName] ?? "").trim() !== "";
+    const hashSet = (env[pair.hashName] ?? "").trim() !== "";
+
+    if (!encryptionSet && !hashSet) continue;
+
+    if (encryptionSet !== hashSet) {
+      problems.push(
+        `${pair.encryptionName} dan ${pair.hashName} harus diisi bersama (pengenal ${pair.dataset} dienkripsi dengan yang satu dan di-hash dengan yang lain; tanpa pasangannya tulis dan reveal pengenal terlindungi ditolak 503).`
+      );
+      continue;
+    }
+
+    const encryption = pair.resolveEncryption(env as NodeJS.ProcessEnv);
+    const hash = pair.resolveHash(env as NodeJS.ProcessEnv);
+
+    if (!encryption.ok) {
+      problems.push(
+        `${encryption.reason} Cincin kunci enkripsi pengenal ${pair.dataset} tidak valid (tanpa kunci yang sah, pengenal terlindungi tidak dapat disimpan; tidak ada fallback plaintext).`
+      );
+    }
+
+    if (!hash.ok) {
+      problems.push(
+        `${hash.reason} Cincin kunci hash pengenal ${pair.dataset} tidak valid (tanpa kunci yang sah, pengenal terlindungi tidak dapat dicari atau dibuat unik).`
+      );
+    }
+
+    if (!encryption.ok || !hash.ok) continue;
+
+    if (identifierRingsShareAKey(encryption, hash)) {
+      problems.push(
+        `${pair.encryptionName} dan ${pair.hashName} tidak boleh berbagi kunci yang sama (ADR-0137 bagian 3: kunci HMAC tidak pernah melindungi ciphertext).`
+      );
+    }
+
+    resolved.push(
+      { name: pair.encryptionName, keys: encryption.keys.map((k) => k.key) },
+      { name: pair.hashName, keys: hash.keys.map((k) => k.key) }
+    );
+  }
+
+  for (const ring of resolved) {
+    const others = [
+      ...IDENTIFIER_PROTECTION_FOREIGN_KEY_VARIABLES,
+      ...IDENTIFIER_PROTECTION_PAIRS.flatMap((pair) => [
+        pair.encryptionName,
+        pair.hashName
+      ])
+    ].filter((name) => name !== ring.name);
+
+    for (const other of others) {
+      // A pair's own two rings were compared above with a better message.
+      const samePair = IDENTIFIER_PROTECTION_PAIRS.some(
+        (pair) =>
+          (pair.encryptionName === ring.name && pair.hashName === other) ||
+          (pair.hashName === ring.name && pair.encryptionName === other)
+      );
+
+      if (samePair) continue;
+
+      const shares = keyMaterialOf(env, other).some((material) =>
+        ring.keys.some((key) => key.equals(material))
+      );
+
+      if (shares) {
+        problems.push(
+          `${ring.name} dan ${other} tidak boleh berbagi kunci yang sama; tiap dataset dan modul memakai kunci terpisah.`
+        );
+      }
+    }
+  }
+
+  return problems;
+}
+
+/**
  * Non-fatal advisories printed by `config:validate` (never change its exit
  * code). Today: Mailketing v2 selected without the stage-2 acknowledgement.
  */
@@ -611,6 +761,24 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     warnings.push(
       "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: daftar penerima uji menolak entri baru (503 KEY_RING_UNAVAILABLE) dan menjawab 'tidak terdaftar' (ADR-0179, Issue #1663). Tabel hash-penerima lain (suppression, provider events, outbox) ikut memerlukannya pada irisan berikutnya; siapkan cincin ini sekarang (openssl rand -base64 32)."
     );
+  }
+
+  // ADR-0182 (Issue #1704): a production deployment without a dataset's rings
+  // refuses to store that dataset's protected identifiers (503, no plaintext
+  // fallback). Not an error: an install that never stores a NIK, NPWP or
+  // supplier identifier needs no secret for it. Production only, so a
+  // development environment is not nagged.
+  if (env.APP_ENV === "production") {
+    for (const pair of IDENTIFIER_PROTECTION_PAIRS) {
+      if (
+        (env[pair.encryptionName] ?? "").trim() === "" &&
+        (env[pair.hashName] ?? "").trim() === ""
+      ) {
+        warnings.push(
+          `${pair.encryptionName} dan ${pair.hashName} belum diisi: pengenal terlindungi ${pair.dataset} (NIK/NPWP atau pengenal pemasok) akan ditolak dengan 503 IDENTIFIER_PROTECTION_UNCONFIGURED sampai kedua cincin disediakan (tidak ada fallback plaintext).`
+        );
+      }
+    }
   }
 
   const v1Notice = mailketingV1DeprecationNotice(env as NodeJS.ProcessEnv);
@@ -1051,6 +1219,10 @@ export function validateEnv(
   // email recipient-hash ring (ADR-0179, Issue #1663): optional, but a PRESENT
   // ring must parse strictly and share no key with another ring.
   problems.push(...emailRecipientKeyProblems(env));
+  // identifier protection (ADR-0182, Issue #1704): TWO rings per dataset
+  // (profile_identity, procurement), each pair set together, parsing, sharing no
+  // key within or across pairs or with any other ring. Optional as a whole.
+  problems.push(...identifierProtectionKeyProblems(env));
   // telegram_engagement (ADR-0152, Issue #1156): enabling the CUSTOMER bot
   // module requires its own ring (parsed by the runtime's helper), the
   // channel-account registry and its ring (a bot IS a channel account, its token

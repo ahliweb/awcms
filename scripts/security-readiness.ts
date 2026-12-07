@@ -85,6 +85,8 @@ import {
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { countPushAuthSecretsByKeyId } from "../src/modules/push-delivery/application/push-auth-secret-backfill";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
+import { resolveProcurementIdentifierRings } from "../src/modules/procurement/domain/procurement-identifier-protection";
+import { resolveProfileIdentifierRings } from "../src/modules/profile-identity/domain/identifier-protection";
 import { countTelegramChatsByKeyId } from "../src/modules/telegram-delivery/application/telegram-chat-rekey";
 import { resolveTelegramEncryptionRingUnchecked } from "../src/modules/telegram-delivery/domain/telegram-config";
 import {
@@ -7588,6 +7590,13 @@ export const CREDENTIAL_COLUMNS: readonly string[] = [
   // oracle for a low-entropy identifier, so treated as credential material.
   "awcms_profile_identifiers.value_hash",
   "awcms_procurement_supplier_identifiers.value_hash",
+  // ADR-0182 (Issue #1704, sql/690 and sql/691): the envelope ciphertext of a
+  // national or tax identifier (or any supplier identifier) and its keyed
+  // lookup hash. Credential material for every role but awcms_app.
+  "awcms_profile_identifiers.value_encrypted",
+  "awcms_profile_identifiers.value_hash_keyed",
+  "awcms_procurement_supplier_identifiers.value_encrypted",
+  "awcms_procurement_supplier_identifiers.value_hash_keyed",
   // Channel accounts control plane (sql/318, ADR-0148): per-account webhook
   // callback token hashes and in-flight OAuth state hashes. The envelope-
   // encrypted provider secret (`awcms_channel_secrets.ciphertext`) is a
@@ -7621,13 +7630,13 @@ export const WORKER_CREDENTIAL_COLUMN_EXCEPTIONS: Readonly<
 
 /**
  * Column names that look like a credential to a name-based scan. Deliberately
- * WIDE (any `_hash`, ciphertext, encrypted value, verifier, OTP, seed, salt or
- * nonce): a new column of that shape is not assumed harmless, it forces a
+ * WIDE (any `_hash` or `_hash_keyed` (ADR-0182), ciphertext, encrypted value,
+ * verifier, OTP, seed, salt or nonce): a new column of that shape is not assumed harmless, it forces a
  * decision, either `CREDENTIAL_COLUMNS` or `NON_CREDENTIAL_LOOKALIKES` with a
  * reason.
  */
 export const CREDENTIAL_LOOKING_COLUMN_PATTERN =
-  /(password_hash|secret_hash|secret_ciphertext|client_secret|token_hash|code_hash|pin_hash|challenge_hash|auth_secret|secret_ref|recovery_code|_hash$|ciphertext|_encrypted|verifier|otp|seed|salt|nonce)/;
+  /(password_hash|secret_hash|secret_ciphertext|client_secret|token_hash|code_hash|pin_hash|challenge_hash|auth_secret|secret_ref|recovery_code|_hash$|_hash_keyed$|ciphertext|_encrypted|verifier|otp|seed|salt|nonce)/;
 
 /**
  * Columns the pattern above matches that are NOT credentials, each with the
@@ -10056,6 +10065,107 @@ export function checkPushAuthSecretRingConfigured(
 }
 
 // ---------------------------------------------------------------------------
+// Identifier-protection key rings, per active module (critical in production)
+// ---------------------------------------------------------------------------
+
+/**
+ * ADR-0182 (Issue #1704), release N: a production deployment whose
+ * `profile_identity` or `procurement` module is ACTIVE must carry that dataset's
+ * two key rings (`PROFILE_IDENTIFIER_*`, `PROCUREMENT_IDENTIFIER_*`). Without
+ * them every protected write (a NIK or NPWP on a profile, any supplier
+ * identifier) is refused with 503 `IDENTIFIER_PROTECTION_UNCONFIGURED` and the
+ * supplier reveal is refused too, so a deployment that upgraded without
+ * provisioning them has a feature that silently stopped working (audit MEDIUM-2
+ * of PR #1787). `critical` for the same reason the MFA and SSO key checks are:
+ * the control fails closed, and an operator who believes it is on has a
+ * non-functional path.
+ *
+ * "Active" is the module's registered status (`active` in its descriptor), not a
+ * per-tenant switch: `security:readiness` runs as `awcms_app` with no tenant
+ * context, where FORCE RLS hides `awcms_tenant_modules` and a count of enabled
+ * rows would read 0 and pass (fail-open). Both modules are `active` in this
+ * template, so both pairs are required in production.
+ *
+ * A ring that is PRESENT but unparseable, half of a pair, or shared with the
+ * other pair is a failure regardless (the runtime resolvers refuse it with the
+ * same 503). Production only: development and the offline profile are not
+ * nagged. Reports variable names and the problem class, never key material.
+ */
+const IDENTIFIER_RING_DATASETS = [
+  {
+    moduleKey: "profile_identity",
+    encryptionName: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+    hashName: "PROFILE_IDENTIFIER_HASH_KEYS",
+    resolve: resolveProfileIdentifierRings
+  },
+  {
+    moduleKey: "procurement",
+    encryptionName: "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
+    hashName: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
+    resolve: resolveProcurementIdentifierRings
+  }
+] as const;
+
+export function checkIdentifierProtectionRingsConfigured(
+  env: NodeJS.ProcessEnv = process.env,
+  modules: readonly { key: string; status: string }[] = listModules()
+): SecurityCheckResult {
+  const name =
+    "Identifier-protection key rings are valid for every active module that stores protected identifiers (production)";
+  const severity: CheckSeverity = "critical";
+
+  if (env.APP_ENV !== "production") {
+    return {
+      name,
+      severity: "info",
+      status: "pass",
+      evidence:
+        'APP_ENV is not "production": the identifier-protection rings are not checked here (config:validate still checks any ring that is set).'
+    };
+  }
+
+  const problems: string[] = [];
+  let checked = 0;
+
+  for (const dataset of IDENTIFIER_RING_DATASETS) {
+    const registered = modules.find((entry) => entry.key === dataset.moduleKey);
+
+    if (!registered || registered.status !== "active") continue;
+
+    checked += 1;
+
+    const missing =
+      (env[dataset.encryptionName] ?? "").trim() === "" &&
+      (env[dataset.hashName] ?? "").trim() === "";
+    const resolved = dataset.resolve(env);
+
+    if (resolved.ok) continue;
+
+    problems.push(
+      missing
+        ? `${dataset.moduleKey}: ${dataset.encryptionName} and ${dataset.hashName} are not set, so protected identifiers are refused with 503 IDENTIFIER_PROTECTION_UNCONFIGURED (provide both rings BEFORE deploying release N)`
+        : `${dataset.moduleKey}: ${resolved.reason} (the rings are set but unusable, so protected identifiers are refused with 503)`
+    );
+  }
+
+  if (problems.length > 0) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: problems.join("; ") + "."
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence: `The identifier-protection rings of the ${checked} active module(s) that store protected identifiers parse, share no key within a pair, and share no key with the other dataset's pair.`
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Ciphertext rows per key id, per ring (warning) — Issue #1098
 // ---------------------------------------------------------------------------
 
@@ -11674,6 +11784,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkResponseCompressionOwnership(),
     await checkPushAuthSecretsEncryptedAtRest(),
     checkPushAuthSecretRingConfigured(),
+    checkIdentifierProtectionRingsConfigured(),
     await checkPushAuthSecretKeyIds(),
     await checkTelegramChatKeyIds(),
     await checkWebsiteEngagementTokenKeyIds(),

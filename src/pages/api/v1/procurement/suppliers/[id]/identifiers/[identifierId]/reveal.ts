@@ -35,7 +35,7 @@ export const POST = defineTenantRoute<Prepared>({
   },
   authorize: PROCUREMENT_GUARDS.suppliers.reveal,
   handler: async ({ tx, tenantId, auth, prepared, locals }) => {
-    const revealed = await revealIdentifier(
+    const result = await revealIdentifier(
       tx,
       tenantId,
       prepared.id,
@@ -46,12 +46,20 @@ export const POST = defineTenantRoute<Prepared>({
       }
     );
 
-    if (!revealed) {
+    if (result.outcome === "protection_unconfigured") {
+      return fail(
+        503,
+        "IDENTIFIER_PROTECTION_UNCONFIGURED",
+        "Identifier protection keys are not configured on this deployment."
+      );
+    }
+
+    if (result.outcome === "not_found") {
       return fail(404, "RESOURCE_NOT_FOUND", "Identifier not found.");
     }
 
     return jsonResponse(
-      { success: true, data: revealed, meta: {} },
+      { success: true, data: result.identifier, meta: {} },
       { headers: { "cache-control": "no-store" } }
     );
   }

@@ -214,6 +214,15 @@ jobs:
           CRM_LEADS_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
           CRM_LEADS_HASH_KEYS="h1:$(openssl rand -base64 32)"
           export CRM_LEADS_ENCRYPTION_KEYS CRM_LEADS_HASH_KEYS
+          # ADR-0182 (Issue #1704): the identifier-protection rings. The
+          # procurement write spec adds a supplier identifier, which is refused
+          # (503) without them. Four DISTINCT keys, generated at run time.
+          PROFILE_IDENTIFIER_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
+          PROFILE_IDENTIFIER_HASH_KEYS="h1:$(openssl rand -base64 32)"
+          PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
+          PROCUREMENT_IDENTIFIER_HASH_KEYS="h1:$(openssl rand -base64 32)"
+          export PROFILE_IDENTIFIER_ENCRYPTION_KEYS PROFILE_IDENTIFIER_HASH_KEYS
+          export PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS PROCUREMENT_IDENTIFIER_HASH_KEYS
           bun ./dist/standalone-entry.mjs &
           APP_PID=$!
           cleanup() { kill "$APP_PID" 2>/dev/null || true; }

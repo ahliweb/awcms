@@ -20,7 +20,10 @@
  *
  * `tx` is the caller's tenant transaction. A failed statement aborts a Postgres
  * transaction, so every "already exists" case is handled with `ON CONFLICT ...
- * DO NOTHING RETURNING` rather than by catching a unique violation.
+ * DO NOTHING RETURNING` rather than by catching a unique violation. The ONE
+ * exception is `addIdentifier`: a conflict clause takes a single target, and
+ * there are two dedup indexes (legacy and keyed), so it inserts inside a
+ * savepoint and swallows a 23505 of those two named constraints only.
  */
 import {
   decodeKeysetCursor,
@@ -28,10 +31,22 @@ import {
   keysetCursorCreatedAtSql,
   type KeysetCursor
 } from "../../_shared/keyset-pagination";
+import {
+  identifierHashCandidates,
+  identifierWriteLockName,
+  protectIdentifierValue
+} from "../../../lib/security/identifier-protection";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { prepareIdentifier } from "../domain/procurement-identifier";
+import {
+  resolveProcurementIdentifierRings,
+  supplierIdentifierPurpose
+} from "../domain/procurement-identifier-protection";
 import { PROCUREMENT_MODULE_KEY } from "../domain/procurement-permissions";
-import { classifyIdentifier } from "../domain/procurement-types";
+import {
+  classifyIdentifier,
+  type SupplierIdentifierType
+} from "../domain/procurement-types";
 import type {
   AddIdentifierInput,
   CreateSupplierInput,
@@ -461,7 +476,44 @@ export async function listIdentifiers(
 export type AddIdentifierOutcome =
   | { outcome: "ok"; acknowledgement: IdentifierAcknowledgement }
   | { outcome: "supplier_not_found" }
-  | { outcome: "supplier_deleted" };
+  | { outcome: "supplier_deleted" }
+  /**
+   * ADR-0182: the procurement identifier key rings are missing, malformed or
+   * overlapping. EVERY supplier identifier type is protected, so the add is
+   * refused whatever the type, the supplier or the value (no plaintext
+   * fallback). Decided BEFORE any read, so it is the same answer whether or not
+   * the supplier exists.
+   */
+  | { outcome: "protection_unconfigured" };
+
+/**
+ * Whether the supplier already holds this value for this type, in EITHER hash
+ * form (ADR-0182 section 8, release N): the legacy unkeyed hash, or any keyed
+ * hash a ring key could have written. One statement. The two unique indexes
+ * cannot see each other's form, so this is the check that closes the gap.
+ * Exported so a test can prove each form on its own.
+ */
+export async function supplierIdentifierExists(
+  tx: Bun.SQL,
+  tenantId: string,
+  supplierId: string,
+  identifierType: SupplierIdentifierType,
+  legacyHash: string,
+  keyedCandidates: readonly string[]
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1 AS present FROM awcms_procurement_supplier_identifiers
+    WHERE tenant_id = ${tenantId} AND supplier_id = ${supplierId}
+      AND identifier_type = ${identifierType}
+      AND (
+        value_hash = ${legacyHash}
+        OR value_hash_keyed = ANY(${tx.array([...keyedCandidates], "text")})
+      )
+    LIMIT 1
+  `) as { present: number }[];
+
+  return rows.length > 0;
+}
 
 /**
  * The UNIFORM response of an identifier add (security audit M1/B1): identical
@@ -477,13 +529,45 @@ export type IdentifierAcknowledgement = {
   classification: string;
 };
 
+/**
+ * The two unique indexes that mean "this supplier already holds this value":
+ * the legacy one on the unkeyed hash (sql/174) and the keyed one (sql/691).
+ */
+export const SUPPLIER_IDENTIFIER_DEDUP_CONSTRAINTS: readonly string[] = [
+  "awcms_procurement_supplier_identifiers_dedup_key",
+  "awcms_procurement_supplier_identifiers_keyed_dedup_key"
+];
+
+/** True for a unique violation (23505) of one of the two dedup indexes and of nothing else. */
+export function isSupplierIdentifierDedupViolation(error: unknown): boolean {
+  const { errno, constraint } = (error ?? {}) as {
+    errno?: unknown;
+    constraint?: unknown;
+  };
+
+  return (
+    errno === "23505" &&
+    typeof constraint === "string" &&
+    SUPPLIER_IDENTIFIER_DEDUP_CONSTRAINTS.includes(constraint)
+  );
+}
+
 export async function addIdentifier(
   tx: Bun.SQL,
   tenantId: string,
   supplierId: string,
   actor: Actor,
-  input: AddIdentifierInput
+  input: AddIdentifierInput,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<AddIdentifierOutcome> {
+  // Before ANY read: a deployment without the rings refuses the same way for
+  // every supplier, type and value, so the refusal says nothing about the data.
+  const resolved = resolveProcurementIdentifierRings(env);
+
+  if (!resolved.ok) {
+    return { outcome: "protection_unconfigured" };
+  }
+
   const supplier = await getSupplier(tx, tenantId, supplierId, {
     includeDeleted: true
   });
@@ -505,37 +589,81 @@ export async function addIdentifier(
     classification
   };
 
-  // At most two attempts: if the conflicting row vanishes between the INSERT
-  // (DO NOTHING) and the existence check (a concurrent remove), insert again
-  // rather than ever surfacing a distinguishing 409.
+  // The row id is chosen HERE, before the insert: the ciphertext is bound to it
+  // (AAD), so it must be known at encryption time.
+  const rowId = crypto.randomUUID();
+  const purpose = supplierIdentifierPurpose(input.type);
+  const protection = protectIdentifierValue(
+    prepared.normalizedValue,
+    { purpose, tenantId, rowId },
+    resolved.rings
+  );
+  const keyedCandidates = identifierHashCandidates(
+    prepared.normalizedValue,
+    { purpose, tenantId },
+    resolved.rings
+  );
+
+  // A per-tenant lock, then the duplicate check in both hash forms (ADR-0182
+  // section 8): the legacy and the keyed unique index do not see each other, so
+  // without the lock two writers could both pass the check. Released at
+  // COMMIT/ROLLBACK, so it cannot outlive the request.
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended(${identifierWriteLockName("procurement", tenantId)}, 0))
+  `;
+
+  // At most two attempts: if the conflicting row vanishes between the check and
+  // the INSERT (a concurrent remove), insert again rather than ever surfacing a
+  // distinguishing 409. The INSERT runs in a SAVEPOINT and a unique violation on
+  // EITHER dedup index (legacy or keyed) is the same quiet no-op. Only those two
+  // constraint names are swallowed: an untargeted `ON CONFLICT DO NOTHING` would
+  // also have hidden a collision on the primary key or the tenant/id key (audit
+  // LOW-1 of PR #1787), which is a bug, not a duplicate, and must surface.
   let rows: IdentifierRow[] = [];
+  // A named handle, so `db:transaction-swallow:check` sees the savepoint that
+  // the catch below relies on (it reads `handle.savepoint(`, not a cast).
+  const trx = tx as Bun.TransactionSQL;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    rows = (await tx`
-      INSERT INTO awcms_procurement_supplier_identifiers
-        (tenant_id, supplier_id, identifier_type, label, normalized_value,
-         value_hash, masked_value, classification, created_by)
-      VALUES (${tenantId}, ${supplierId}, ${input.type}, ${input.label},
-              ${prepared.normalizedValue}, ${prepared.valueHash},
-              ${prepared.maskedValue}, ${classification}, ${actor.actorTenantUserId})
-      ON CONFLICT (tenant_id, supplier_id, identifier_type, value_hash) DO NOTHING
-      RETURNING ${tx.unsafe(IDENTIFIER_COLUMNS)}
-    `) as IdentifierRow[];
+    if (
+      await supplierIdentifierExists(
+        tx,
+        tenantId,
+        supplierId,
+        input.type,
+        prepared.valueHash,
+        keyedCandidates
+      )
+    ) {
+      // IDEMPOTENT: already held. Same acknowledgement, nothing audited.
+      return { outcome: "ok", acknowledgement };
+    }
+
+    try {
+      rows = await trx.savepoint(
+        async (sp) =>
+          (await sp`
+            INSERT INTO awcms_procurement_supplier_identifiers
+              (id, tenant_id, supplier_id, identifier_type, label, normalized_value,
+               value_hash, masked_value, classification, created_by,
+               value_encrypted, value_hash_keyed)
+            VALUES (${rowId}, ${tenantId}, ${supplierId}, ${input.type}, ${input.label},
+                    ${prepared.normalizedValue}, ${prepared.valueHash},
+                    ${prepared.maskedValue}, ${classification}, ${actor.actorTenantUserId},
+                    ${protection.valueEncrypted}, ${protection.valueHashKeyed})
+            RETURNING ${sp.unsafe(IDENTIFIER_COLUMNS)}
+          `) as IdentifierRow[]
+      );
+    } catch (error) {
+      if (!isSupplierIdentifierDedupViolation(error)) {
+        throw error;
+      }
+
+      rows = [];
+    }
 
     if (rows[0]) {
       break;
-    }
-
-    const existing = (await tx`
-      SELECT 1 AS present FROM awcms_procurement_supplier_identifiers
-      WHERE tenant_id = ${tenantId} AND supplier_id = ${supplierId}
-        AND identifier_type = ${input.type}
-        AND value_hash = ${prepared.valueHash}
-    `) as { present: number }[];
-
-    if (existing.length > 0) {
-      // IDEMPOTENT: already held. Same acknowledgement, nothing audited.
-      return { outcome: "ok", acknowledgement };
     }
   }
 
@@ -618,20 +746,37 @@ export type RevealedIdentifier = {
   value: string;
 };
 
+export type RevealOutcome =
+  | { outcome: "ok"; identifier: RevealedIdentifier }
+  | { outcome: "not_found" }
+  /** ADR-0182: the procurement identifier key rings are missing; see `AddIdentifierOutcome`. */
+  | { outcome: "protection_unconfigured" };
+
 /**
  * Returns ONE identifier in clear and writes the disclosure to the audit trail
  * IN THE SAME TRANSACTION — a reveal that cannot be audited does not happen.
  * The audit row names the identifier (id, type, classification), never the value.
+ *
+ * Release N of ADR-0182 still reads the plaintext column (the read switch is
+ * release N+2), but a deployment without the protection rings already refuses
+ * the reveal: it decides before any lookup, so the refusal is the same for a
+ * supplier or identifier that does not exist, and it is the posture the switch
+ * will need. No plaintext fallback is ever added to it.
  */
 export async function revealIdentifier(
   tx: Bun.SQL,
   tenantId: string,
   supplierId: string,
   identifierId: string,
-  actor: Actor
-): Promise<RevealedIdentifier | null> {
+  actor: Actor,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<RevealOutcome> {
+  if (!resolveProcurementIdentifierRings(env).ok) {
+    return { outcome: "protection_unconfigured" };
+  }
+
   if (!(await getSupplier(tx, tenantId, supplierId))) {
-    return null;
+    return { outcome: "not_found" };
   }
 
   const rows = (await tx`
@@ -651,7 +796,7 @@ export async function revealIdentifier(
   const row = rows[0];
 
   if (!row) {
-    return null;
+    return { outcome: "not_found" };
   }
 
   await recordAuditEvent(tx, {
@@ -672,11 +817,14 @@ export async function revealIdentifier(
   });
 
   return {
-    id: row.id,
-    supplierId: row.supplier_id,
-    type: row.identifier_type,
-    label: row.label,
-    classification: row.classification,
-    value: row.normalized_value
+    outcome: "ok",
+    identifier: {
+      id: row.id,
+      supplierId: row.supplier_id,
+      type: row.identifier_type,
+      label: row.label,
+      classification: row.classification,
+      value: row.normalized_value
+    }
   };
 }

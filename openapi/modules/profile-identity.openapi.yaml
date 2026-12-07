@@ -322,6 +322,15 @@ paths:
       tags:
         - Profile Identity
       summary: Attach a typed identifier (email/phone/national_id/tax_id/...) to a profile.
+      description:
+        "`national_id` (NIK) and `tax_id` (NPWP) are PROTECTED at rest (ADR-0182, Issue #1704, release N):
+        stored as AES-256-GCM ciphertext plus a keyed hash beside the mask (and, during the four-release
+        migration, still beside the plaintext and the legacy hash). The response is the MASKED value only,
+        for every type. A protected type needs the `profile_identity` key rings
+        (`PROFILE_IDENTIFIER_ENCRYPTION_KEYS` and `PROFILE_IDENTIFIER_HASH_KEYS`); without them the write is
+        refused with `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (uniform: the same body for every profile, type
+        and cause, answered before the profile is read, with no plaintext fallback). `email`, `phone`,
+        `whatsapp`, `external_code` and `other` need no ring."
       parameters:
         - name: id
           in: path
@@ -351,6 +360,10 @@ paths:
                     - other
                 value:
                   type: string
+                  description: >-
+                    The identifier value. After trimming it must be 1 to 512
+                    bytes in UTF-8 (the limit is in bytes, not characters); a
+                    longer value is a 400 VALIDATION_ERROR.
                 isPrimary:
                   type: boolean
       responses:
@@ -377,6 +390,14 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: An identifier of this type with the same value already exists for this tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description:
+            "`IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose
+            profile identifier key rings are missing, malformed or overlapping. Nothing is stored."
           content:
             application/json:
               schema:
