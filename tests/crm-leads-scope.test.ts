@@ -244,7 +244,7 @@ describe("the rollback switch CRM_LEADS_SCOPE_ENFORCED", () => {
     );
   });
 
-  test("security:readiness reports it OFF as a warning, and is quiet when ON or when the module is off", () => {
+  test("security:readiness reports it OFF (a warning outside production), and is quiet when ON or when the module is off", () => {
     const off = checkCrmLeadsScopeEnforced({
       CRM_LEADS_ENABLED: "true",
       CRM_LEADS_SCOPE_ENFORCED: "false"
@@ -266,6 +266,52 @@ describe("the rollback switch CRM_LEADS_SCOPE_ENFORCED", () => {
     // The module is off for this deployment: the switch changes nothing.
     expect(
       checkCrmLeadsScopeEnforced({ CRM_LEADS_SCOPE_ENFORCED: "false" }).status
+    ).toBe("pass");
+  });
+
+  test("security:readiness polarity: OFF is a CRITICAL failure in production (it blocks go-live) and a warning elsewhere; ON and module-off pass in production", () => {
+    const off = (env: Record<string, string>) =>
+      checkCrmLeadsScopeEnforced({
+        CRM_LEADS_ENABLED: "true",
+        CRM_LEADS_SCOPE_ENFORCED: "false",
+        ...env
+      });
+
+    const production = off({ APP_ENV: "production" });
+
+    expect(production.status).toBe("fail");
+    expect(production.severity).toBe("critical");
+
+    for (const appEnv of ["development", "test", "staging", ""]) {
+      const result = off({ APP_ENV: appEnv });
+
+      expect(result.status, appEnv).toBe("fail");
+      expect(result.severity, appEnv).toBe("warning");
+    }
+
+    // No APP_ENV at all is not production.
+    expect(off({}).severity).toBe("warning");
+
+    // ON in production, and the module being off in production, never fail.
+    expect(
+      checkCrmLeadsScopeEnforced({
+        APP_ENV: "production",
+        CRM_LEADS_ENABLED: "true"
+      }).status
+    ).toBe("pass");
+    expect(
+      checkCrmLeadsScopeEnforced({
+        APP_ENV: "production",
+        CRM_LEADS_SCOPE_ENFORCED: "false"
+      }).status
+    ).toBe("pass");
+    // Only the exact value `false` is OFF, in production too.
+    expect(
+      checkCrmLeadsScopeEnforced({
+        APP_ENV: "production",
+        CRM_LEADS_ENABLED: "true",
+        CRM_LEADS_SCOPE_ENFORCED: "0"
+      }).status
     ).toBe("pass");
   });
 

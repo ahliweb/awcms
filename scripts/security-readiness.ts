@@ -11738,8 +11738,11 @@ export async function checkNoViewBypassesRls(): Promise<SecurityCheckResult> {
  * to one brand or office can once more list, read, edit, assign, merge, convert
  * and anonymise the leads of every other brand. The switch exists so a planned
  * rollout can be undone without a redeploy of code; it must never be a quiet
- * permanent setting, so it is REPORTED here while it is OFF (a `warning`: the
- * deployment chose it, and it stays visible in every readiness run). Only the
+ * permanent setting, so it is REPORTED here while it is OFF: a `warning` outside
+ * production (the deployment chose it, and it stays visible in every readiness
+ * run) and a `critical` failure when `APP_ENV=production` (it blocks go-live: a
+ * production deployment must not ship with the confinement of leads off; pre-merge
+ * audit L3 of #1814). Only the
  * exact value `false` turns it off; an unset or any other value keeps the
  * confinement on, and `config:validate` rejects a non-boolean outright.
  *
@@ -11752,6 +11755,8 @@ export function checkCrmLeadsScopeEnforced(
 ): SecurityCheckResult {
   const name =
     "CRM leads are confined to the business scope of their pipeline (ADR-0181 rollback switch is not OFF)";
+  const severity: CheckSeverity =
+    env.APP_ENV === "production" ? "critical" : "warning";
 
   if (env.CRM_LEADS_ENABLED !== "true") {
     return {
@@ -11766,7 +11771,7 @@ export function checkCrmLeadsScopeEnforced(
   if (!isCrmLeadsScopeEnforced(env)) {
     return {
       name,
-      severity: "warning",
+      severity,
       status: "fail",
       evidence:
         "CRM_LEADS_SCOPE_ENFORCED=false — the confinement of leads to the business scope of their pipeline is OFF (fail-open): every caller is treated as tenant-wide, so a person confined to one brand or office can reach the leads of every other. The switch exists for ONE release; turn it back on (unset it) and delete it from the environment."
@@ -11775,7 +11780,7 @@ export function checkCrmLeadsScopeEnforced(
 
   return {
     name,
-    severity: "warning",
+    severity,
     status: "pass",
     evidence:
       'CRM_LEADS_SCOPE_ENFORCED is not "false" — leads are confined to the business scope of their pipeline.'
