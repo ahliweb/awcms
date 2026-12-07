@@ -17724,6 +17724,61 @@ Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSI
 | 422    | `STAGE_NOT_FOUND` or `CONVERSION_MODE_MISMATCH`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/{id}/milestones` — The milestones recorded on a lead
+
+- **operationId**: `listCrmLeadMilestones`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. Latest occurrence first, at most `limit` (100), each with its type's code and label and its opaque evidence reference; there is no cursor. Requires `crm_leads.leads.read`. A milestone has no scope of its own: a lead outside the caller's business scope is the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead's milestones.                                                      | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/milestones` — Record a milestone on a lead
+
+- **operationId**: `recordCrmLeadMilestone`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. An ACTIVE type of the tenant, when it happened (never in the future) and an opaque evidence reference (`422 EVIDENCE_REF_REQUIRED` when the type demands one; never an e-mail, a phone or a name). Append-only: a mistaken record is answered by a later one. Needs an open lead (`409 LEAD_NOT_OPEN`), the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`), `409 MILESTONE_TYPE_ARCHIVED`, `422 MILESTONE_TYPE_NOT_FOUND`, `409 LEAD_MILESTONES_LIMIT_REACHED` at 100. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer carries ids and the time only. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The milestone was recorded.                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `MILESTONE_TYPE_ARCHIVED`, `LEAD_MILESTONES_LIMIT_REACHED`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `MILESTONE_TYPE_NOT_FOUND` or `EVIDENCE_REF_REQUIRED`.                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                         | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/move` — Move a lead along an allowed edge
 
 - **operationId**: `moveCrmLead`
@@ -17974,6 +18029,85 @@ Within the tenant's undo window the absorbed lead is open again exactly as it wa
 | 404    | Resource not found.                                                                                       | [`ApiError`](#standard-error-envelope) |
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `ALREADY_REVERTED`, `UNDO_WINDOW_CLOSED`, `ABSORBED_LEAD_CHANGED`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.     | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/milestone-types` — The tenant's milestone types
+
+- **operationId**: `listCrmMilestoneTypes`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. The catalogue of business milestone codes, active and archived, by code (at most `limit` = 200, so no cursor). Configuration like the pipeline catalogue: it holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business scope (ADR-0181 section 8).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The milestone types.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/milestone-types` — Add a milestone type
+
+- **operationId**: `createCrmMilestoneType`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. A tenant-chosen code (unique per tenant, never changes) and label, and whether recording it needs an evidence reference. Nothing is seeded: the codes are the tenant's data. High-risk (`crm_leads.milestones.configure`): `Idempotency-Key`, audited at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Like the pipeline catalogue it may be prepared while the tenant switch is off. `409 MILESTONE_TYPE_CODE_TAKEN`, `409 MILESTONE_TYPE_LIMIT_REACHED` at 200 types.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The milestone type was added.                                               | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `MILESTONE_TYPE_CODE_TAKEN`, `MILESTONE_TYPE_LIMIT_REACHED`.      | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PATCH /api/v1/crm-leads/milestone-types/{id}` — Relabel, change the evidence flag of, archive or reactivate a milestone type
+
+- **operationId**: `updateCrmMilestoneType`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. The code never changes and a type is never deleted: archiving stops new records and keeps every old one meaningful. `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk (`crm_leads.milestones.configure`), audited at warning with the names of the fields that changed; a request that changes nothing writes nothing and audits nothing. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The milestone type.                                                         | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/pipelines` — The tenant's pipelines
 

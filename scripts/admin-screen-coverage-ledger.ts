@@ -286,6 +286,12 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "crm_leads.contact_links.create",
   "crm_leads.contact_links.read",
   "crm_leads.contact_links.revoke",
+  // crm_leads.milestones.configure (1) — Issue #1680. API-first: the tenant's
+  // milestone-type catalogue is configured through
+  // `/api/v1/crm-leads/milestone-types`; its screen (next to the read-only
+  // pipeline catalogue on `/admin/crm-leads/settings`) is the recorded follow-up.
+  // SYSTEM admin, built here.
+  "crm_leads.milestones.configure",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

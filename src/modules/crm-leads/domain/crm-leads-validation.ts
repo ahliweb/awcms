@@ -15,6 +15,8 @@ import {
   MAX_CONTACT_POINTS_PER_REQUEST,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_LEAD_NOTE_LENGTH,
+  MILESTONE_TYPE_STATUSES,
+  type MilestoneTypeStatus,
   MAX_NOTE_LENGTH,
   MAX_REASON_LENGTH,
   MAX_STAGES_PER_REVISION,
@@ -1109,6 +1111,102 @@ export function validateReverseConversion(
     evidenceRef: evidenceRef!,
     reason: reason ?? null,
     occurredAt: occurredAt ?? now
+  }));
+}
+
+export type CreateMilestoneTypeInput = {
+  code: string;
+  label: string;
+  requiresEvidence: boolean;
+};
+
+/** A milestone type (Issue #1680): a tenant-chosen code and label, and whether recording it needs an evidence reference. */
+export function validateCreateMilestoneType(
+  raw: unknown
+): Validated<CreateMilestoneTypeInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["code", "label", "requiresEvidence"]);
+  const code = reader.text("code", {
+    required: true,
+    max: 40,
+    pattern: CODE_PATTERN
+  });
+  const label = reader.text("label", { required: true, max: 120 });
+  const requiresEvidence = reader.bool("requiresEvidence");
+
+  return result(reader, () => ({
+    code: code!,
+    label: label!,
+    requiresEvidence: requiresEvidence ?? false
+  }));
+}
+
+export type UpdateMilestoneTypeInput = {
+  expectedVersion: number;
+  label?: string;
+  requiresEvidence?: boolean;
+  status?: MilestoneTypeStatus;
+};
+
+/** Relabel, change the evidence flag or archive/reactivate a type; the code never changes (the closed key list refuses it). */
+export function validateUpdateMilestoneType(
+  raw: unknown
+): Validated<UpdateMilestoneTypeInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["expectedVersion", "label", "requiresEvidence", "status"]);
+  const expectedVersion = reader.positiveInt("expectedVersion", {
+    required: true
+  });
+  const label = reader.text("label", { max: 120 });
+  const requiresEvidence = reader.bool("requiresEvidence");
+  const status = reader.oneOf("status", MILESTONE_TYPE_STATUSES);
+
+  if (
+    label === undefined &&
+    requiresEvidence === undefined &&
+    status === undefined
+  ) {
+    reader.error("body", "Nothing to change.");
+  }
+
+  return result(reader, () => ({
+    expectedVersion: expectedVersion!,
+    ...(label !== undefined && label !== null ? { label } : {}),
+    ...(requiresEvidence !== undefined ? { requiresEvidence } : {}),
+    ...(status !== undefined ? { status } : {})
+  }));
+}
+
+export type RecordMilestoneInput = {
+  milestoneTypeId: string;
+  occurredAt: Date;
+  evidenceRef: string | null;
+};
+
+/** Recording a milestone on a lead (Issue #1680): its type, when it happened (never in the future), an opaque evidence reference. */
+export function validateRecordMilestone(
+  raw: unknown,
+  now: Date = new Date()
+): Validated<RecordMilestoneInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["milestoneTypeId", "occurredAt", "evidenceRef"]);
+  const milestoneTypeId = reader.uuid("milestoneTypeId", { required: true });
+  const occurredAt = reader.instant("occurredAt", now);
+  const evidenceRef = reader.text("evidenceRef", {
+    max: 128,
+    pattern: REF_PATTERN
+  });
+
+  return result(reader, () => ({
+    milestoneTypeId: milestoneTypeId!,
+    occurredAt: occurredAt ?? now,
+    evidenceRef: evidenceRef ?? null
   }));
 }
 

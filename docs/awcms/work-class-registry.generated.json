@@ -832,6 +832,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/milestones.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/move.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -873,6 +878,16 @@
     },
     {
       "path": "src/pages/api/v1/crm-leads/merges/[id]/revert.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/milestone-types/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/milestone-types/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },
