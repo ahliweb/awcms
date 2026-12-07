@@ -1693,8 +1693,14 @@ export const READER_BUDGET_BYTES = 39_000;
  * usual 140 B margin. The delta was measured against the pre-rebase base, so
  * on the stacked tree this is an estimate and CI re-measures the combined
  * bundle.
+ *
+ * **Raised again on 7 December 2026 for the #1780 E2E fix**: +200 B
+ * (433,889 -> 434,089). The theme toggle script now guards its two
+ * `localStorage` accesses (two small try/catch functions, about 130 B
+ * minified); the branch had only the 140 B margin left. Estimated, not
+ * measured (the local build is over the 60 s CI limit); CI re-measures.
  */
-export const APP_BUDGET_BYTES = 433_889;
+export const APP_BUDGET_BYTES = 434_089;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

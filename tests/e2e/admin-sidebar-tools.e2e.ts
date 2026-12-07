@@ -45,10 +45,26 @@ test.describe("admin sidebar tools", () => {
       total
     );
 
-    // A word of a link's own label keeps it and hides the others.
-    await filter.fill("account");
+    // A word of a link's own label keeps it and hides the others. The word is
+    // read from the page, not written here: the tenant's default locale decides
+    // the language the menu renders in (it is `id` for the E2E tenant, ahead of
+    // `Accept-Language`), so a literal English word would be a test of the
+    // locale rather than of the filter.
+    const lastLabel =
+      (await links.last().locator(".admin-sidebar-link-label").textContent()) ??
+      "";
+    const word = lastLabel
+      .split(/\s+/)
+      .map((candidate) => candidate.replace(/[^\p{L}\p{N}]/gu, ""))
+      .filter((candidate) => candidate.length >= 4)
+      .sort((a, b) => b.length - a.length)[0];
+    expect(word, "the last menu label has a word to filter on").toBeTruthy();
+
+    await filter.fill(word as string);
     await expect(
-      page.locator(".admin-sidebar-links a:visible", { hasText: /account/i })
+      page.locator(".admin-sidebar-links a:visible", {
+        hasText: new RegExp(word as string, "i")
+      })
     ).not.toHaveCount(0);
     expect(
       await page.locator(".admin-sidebar-links a:visible").count()
