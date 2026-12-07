@@ -64,6 +64,12 @@ engine be driven from a fixture registry in tests.
    configured, an unresolvable sentinel is stored rather than plaintext.
 6. **Tenant isolation.** All seven tables carry `ENABLE` **and** `FORCE` RLS.
    `ENABLE` alone is inert while the app connects as table owner.
+   Beyond RLS, the database itself refuses a row that names another tenant's
+   thread or comment: every reference between the comments tables (`thread_id`,
+   `parent_id`, `comment_id`) has a composite twin
+   `(tenant_id, col) -> parent (tenant_id, id)` (Issue #1640 phase 2,
+   `sql/780`-`sql/782`), added `NOT VALID` and then validated. The
+   single-column keys stay for one release and are dropped by a follow-up.
 
 ## Layout
 

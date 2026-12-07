@@ -24,7 +24,13 @@
  *    tenant-safe" (the key carries `tenant_id` on both sides, so the reference
  *    cannot cross a tenant) or it must be in the shrink-only single-column
  *    ledger (`TENANT_SCOPED_FOREIGN_KEY_LEDGER`, #1640). A new one that is
- *    neither fails.
+ *    neither fails. A single-column key that has a VALIDATED composite twin
+ *    (same child column, same parent, `(tenant_id, col) -> parent
+ *    (tenant_id, refcol)`, see `hasValidatedCompositeTwin`) is tenant-safe
+ *    already, because the twin refuses what the single-column key would accept:
+ *    it needs no ledger entry, and keeping one is a finding (the ledger only
+ *    shrinks). Dropping or un-validating the twin makes the single-column key
+ *    unsafe again and the gate red, which a ledger entry alone never did.
  * 3. CROSS-OWNER EDGES. A foreign key from a table of one owner to a table of
  *    another (the parent is not `awcms_tenants`) must have its owner PAIR in
  *    `CROSS_OWNER_FK_PAIRS`. The pair, not the constraint, is the unit: it is
@@ -56,6 +62,8 @@ export type CatalogueFk = {
   deleteAction: string;
   childTenantScoped: boolean;
   parentTenantScoped: boolean;
+  /** `pg_constraint.convalidated`: false while the key is `NOT VALID` (old rows unchecked). */
+  validated: boolean;
 };
 
 export type FkClass =
@@ -88,6 +96,7 @@ export const CATALOGUE_FKS_SQL = `
             FROM unnest(c.confkey) WITH ORDINALITY k(n, ord)
             JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n) AS "refCols",
          c.confdeltype::text AS "deleteAction",
+         c.convalidated AS validated,
          EXISTS (SELECT 1 FROM pg_attribute x
                  WHERE x.attrelid = c.conrelid AND x.attname = 'tenant_id'
                    AND NOT x.attisdropped) AS "childTenantScoped",
@@ -125,6 +134,49 @@ export function classifyFk(fk: CatalogueFk): FkClass {
     );
 
   return pairsTenant ? "composite-tenant-safe" : "unsafe-key";
+}
+
+/**
+ * True when `fk` is a single-column key `child(col) -> parent(refcol)` and the
+ * catalog also holds a VALIDATED composite key on the same child and parent that
+ * pairs `tenant_id` with `tenant_id` and `col` with `refcol` (a key of exactly
+ * those two columns, in either order). Such a twin refuses every row the
+ * single-column key would accept and that names another tenant's parent, so the
+ * single-column key no longer needs a ledger entry (#1640).
+ *
+ * A twin that is still `NOT VALID` does not count: it checks new and updated
+ * rows only, so rows written before it could still cross a tenant.
+ */
+export function hasValidatedCompositeTwin(
+  fk: CatalogueFk,
+  all: readonly CatalogueFk[]
+): boolean {
+  if (fk.cols.length !== 1 || fk.refCols.length !== 1) {
+    return false;
+  }
+
+  const col = fk.cols[0]!;
+  const refCol = fk.refCols[0]!;
+
+  return all.some((twin) => {
+    if (
+      twin === fk ||
+      !twin.validated ||
+      twin.child !== fk.child ||
+      twin.parent !== fk.parent ||
+      twin.cols.length !== 2 ||
+      twin.refCols.length !== 2
+    ) {
+      return false;
+    }
+
+    const pairs = twin.cols.map((c, i) => `${c}>${twin.refCols[i]}`).sort();
+
+    return (
+      pairs.join(",") ===
+      [`${col}>${refCol}`, "tenant_id>tenant_id"].sort().join(",")
+    );
+  });
 }
 
 /**
@@ -295,6 +347,7 @@ export function findCatalogueProblems(input: CatalogueInput): string[] {
   const usedPairs = new Set<string>();
   const usedExceptions = new Set<string>();
   const unsafeKeys = new Set<string>();
+  const twinnedKeys = new Set<string>();
 
   for (const fk of input.fks) {
     const key = fkKey(fk);
@@ -302,7 +355,11 @@ export function findCatalogueProblems(input: CatalogueInput): string[] {
     const childOwner = input.owners.get(fk.child);
     const parentOwner = input.owners.get(fk.parent);
 
-    if (kind === "unsafe-key") {
+    if (kind === "unsafe-key" && hasValidatedCompositeTwin(fk, input.fks)) {
+      // Protected by its composite twin: not ledgered, and a ledger entry for
+      // it is stale (checked below), so the ledger shrinks as twins land.
+      twinnedKeys.add(key);
+    } else if (kind === "unsafe-key") {
       unsafeKeys.add(key);
 
       if (!input.singleColumnLedger.has(key)) {
@@ -363,7 +420,11 @@ export function findCatalogueProblems(input: CatalogueInput): string[] {
   }
 
   for (const key of input.singleColumnLedger) {
-    if (!unsafeKeys.has(key)) {
+    if (twinnedKeys.has(key)) {
+      problems.push(
+        `the single-column ledger lists ${key} but a validated composite (tenant_id, id) twin now protects it (the ledger only shrinks: delete the entry)`
+      );
+    } else if (!unsafeKeys.has(key)) {
       problems.push(
         `the single-column ledger lists ${key} but the catalog no longer classifies it as an unsafe key (the ledger only shrinks: delete the entry)`
       );

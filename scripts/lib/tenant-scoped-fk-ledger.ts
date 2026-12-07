@@ -9,7 +9,7 @@
  *
  * The entries below are the keys that exist today. Each is written only by
  * application paths that resolve the parent inside the caller's tenant first
- * ("app-lookup"); migrating them to composite keys is a separate, later phase.
+ * ("app-lookup"); migrating them to composite keys is phased (#1640).
  *
  * `tests/integration/tenant-scoped-foreign-keys.integration.test.ts` reads
  * `pg_constraint` after migrating and fails when:
@@ -20,19 +20,33 @@
  * - an entry here no longer exists in the catalog (the ledger only shrinks:
  *   delete the entry in the same change that migrates the key).
  *
- * ## Keys that already have a composite twin (Issue #1640, phase 1)
+ * ## Keys that have a composite twin leave the ledger (Issue #1640)
  *
- * The single-column key is dropped one release AFTER its composite twin lands
- * (sql/540-542), so these nine entries stay until that later migration deletes
- * them. The gate does not read the twin; this list is the record:
- * awcms_abac_decision_logs.tenant_user_id, awcms_engagement_source_domains.
- * tenant_domain_id, awcms_hr_attendance_corrections.workflow_instance_id,
- * awcms_news_portal_ad_placements.media_object_id,
- * awcms_omes_ai_egress_approvals.requested_by_tenant_user_id and
- * .workflow_instance_id, awcms_omes_operation_requests.workflow_instance_id,
- * awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
- * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`
- * pins the twins.
+ * A single-column key that has a VALIDATED composite twin `(tenant_id, col) ->
+ * parent (tenant_id, id)` is protected by the twin, which refuses every
+ * cross-tenant row the single-column key would accept. Both gates therefore
+ * stop asking for a ledger entry for it, and a leftover entry FAILS them ("the
+ * ledger only shrinks"). The single-column key itself stays in the database for
+ * one release after its twin lands (it is the fallback) and is dropped by a
+ * later migration; dropping or un-validating a twin turns its single-column key
+ * back into an unledgered unsafe key and turns the gate red.
+ *
+ * - Phase 1 (sql/540-542, 9 keys): awcms_abac_decision_logs.tenant_user_id,
+ *   awcms_engagement_source_domains.tenant_domain_id,
+ *   awcms_hr_attendance_corrections.workflow_instance_id,
+ *   awcms_news_portal_ad_placements.media_object_id,
+ *   awcms_omes_ai_egress_approvals.requested_by_tenant_user_id and
+ *   .workflow_instance_id, awcms_omes_operation_requests.workflow_instance_id,
+ *   awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
+ * - Phase 2 (sql/780-782, 15 keys): every single-column key of the comments
+ *   module (6) and of the blog_content module (9).
+ * - Already twinned before #1640 (1 key, an older entry the ledger never
+ *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
+ *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
+ *
+ * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts` and
+ * `...-phase2.integration.test.ts` pin the twins; what remains below (38) is
+ * the identity phase and the rest of the schema.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -48,75 +62,11 @@ export type TenantScopedForeignKeyEntry = {
 export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEntry[] =
   [
     {
-      key: "awcms_abac_decision_logs.tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_access_assignments.role_id -> awcms_roles(id)",
       classification: "app-lookup"
     },
     {
       key: "awcms_access_assignments.tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_ad_placements.ad_id -> awcms_blog_ads(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_menu_items.menu_id -> awcms_blog_menus(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_menu_items.parent_item_id -> awcms_blog_menu_items(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_pages.parent_page_id -> awcms_blog_pages(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_post_institutions.institution_id -> awcms_blog_institutions(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_post_institutions.post_id -> awcms_blog_posts(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_post_terms.post_id -> awcms_blog_posts(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_post_terms.term_id -> awcms_blog_terms(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_blog_terms.parent_id -> awcms_blog_terms(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_comments.parent_id -> awcms_comments_comments(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_comments.thread_id -> awcms_comments_threads(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_moderation_events.comment_id -> awcms_comments_comments(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_reply_subscriptions.comment_id -> awcms_comments_comments(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_reply_subscriptions.thread_id -> awcms_comments_threads(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_comments_reports.comment_id -> awcms_comments_comments(id)",
       classification: "app-lookup"
     },
     {
@@ -145,15 +95,7 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_engagement_source_domains.tenant_domain_id -> awcms_tenant_domains(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_external_identities.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_hr_attendance_corrections.workflow_instance_id -> awcms_workflow_instances(id)",
       classification: "app-lookup"
     },
     {
@@ -177,10 +119,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_news_portal_ad_placements.media_object_id -> awcms_news_media_objects(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_object_sync_queue.node_id -> awcms_sync_nodes(id)",
       classification: "app-lookup"
     },
@@ -189,19 +127,7 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_omes_ai_egress_approvals.requested_by_tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_omes_ai_egress_approvals.workflow_instance_id -> awcms_workflow_instances(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_omes_jobs.operation_request_id -> awcms_omes_operation_requests(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_omes_operation_requests.workflow_instance_id -> awcms_workflow_instances(id)",
       classification: "app-lookup"
     },
     {
@@ -278,14 +204,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_visit_events.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_visitor_sessions.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_workflow_decisions.workflow_task_id -> awcms_workflow_tasks(id)",
       classification: "app-lookup"
     },
@@ -295,10 +213,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_workflow_join_arrivals.workflow_instance_id -> awcms_workflow_instances(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_workflow_task_assignments.workflow_task_id -> awcms_workflow_tasks(id)",
       classification: "app-lookup"
     },
     {
