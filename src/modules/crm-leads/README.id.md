@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:98bccc4f31b30808f466eb74d0471ad27cf14fea38fd57fe8c47a6d6647955ed -->
+<!-- i18n-source-hash: sha256:53a25355f649992295cdf3217ef81266c56df8234a492d404abedbc8a4b645fc -->
 
 # `crm_leads`
 
