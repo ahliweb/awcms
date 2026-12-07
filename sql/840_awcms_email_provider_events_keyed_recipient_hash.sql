@@ -28,11 +28,17 @@
 --
 -- ## Locking
 --
--- The table is retention-bound and small, but the swap is still written the way
--- that holds the lock briefly: the new constraint is added `NOT VALID` (a
--- catalogue change, no scan) and then validated (a scan under a lock that does
--- not block reads or writes). Validation cannot fail on existing rows: every one
--- of them satisfies the old, narrower constraint, which is a subset of the new.
+-- The table is retention-bound and small, and that is what keeps this safe, not
+-- the statement order. DROP and ADD CONSTRAINT each take an ACCESS EXCLUSIVE
+-- lock, and the runner wraps the whole file in ONE transaction, so that lock is
+-- held until the file commits, validation scan included: reads and writes of the
+-- table wait for it. `NOT VALID` then `VALIDATE` is still the right shape (the
+-- ADD itself scans nothing, and VALIDATE's own lock level is the weaker
+-- SHARE UPDATE EXCLUSIVE), but it only shortens the exclusive window on a large
+-- table when the validation runs in a LATER transaction; here it does not, and
+-- a table large enough for that to matter would need the two steps split into
+-- two migrations. Validation cannot fail on existing rows: every one of them
+-- satisfies the old, narrower constraint, which is a subset of the new.
 --
 -- No explicit BEGIN/COMMIT: the migration runner wraps each file.
 

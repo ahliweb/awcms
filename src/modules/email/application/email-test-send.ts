@@ -208,7 +208,7 @@ export async function enqueueEmailTestSend(
     recipient: EmailTestRecipient;
     sender: EmailSenderSnapshot;
   }
-): Promise<{ messageId: string }> {
+): Promise<{ messageId: string; status: "queued" | "suppressed" }> {
   const { tenantId, recipient, sender } = input;
   // The subject line is stored on the row (the dispatcher prefers it), in the
   // tenant's default locale like the body the dispatcher renders for it.
@@ -252,5 +252,10 @@ export async function enqueueEmailTestSend(
     RETURNING id
   `) as { id: string }[];
 
-  return { messageId: rows[0]!.id };
+  return {
+    messageId: rows[0]!.id,
+    // What the row IS (audit L-3 of #1828), so the route never reports `queued`
+    // for a message the suppression guard already held back.
+    status: suppressed ? "suppressed" : "queued"
+  };
 }

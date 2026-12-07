@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 
-import { collectEnvWarnings, validateEnv } from "../scripts/validate-env";
+import {
+  collectEnvWarnings,
+  emailRecipientKeyProblems,
+  validateEnv
+} from "../scripts/validate-env";
 
 const base = {
   APP_ENV: "development",
@@ -388,6 +392,43 @@ describe("validateEnv", () => {
       expect(
         collectEnvWarnings({ ...withoutRing, EMAIL_ENABLED: "false" })
       ).toEqual([]);
+    });
+
+    test("owner decision of 2026-12-07 (ADR-0179 section 4.5 narrowed): outside production the missing ring is a WARNING that says security mail is not queued either (fail-closed, no unkeyed fallback); in production it is the config:validate ERROR, not a second warning", () => {
+      const { EMAIL_RECIPIENT_HASH_KEYS: _ring, ...withoutRing } = email;
+      const development = collectEnvWarnings({
+        ...withoutRing,
+        APP_ENV: "development"
+      }).filter((warning) => warning.includes("EMAIL_RECIPIENT_HASH_KEYS"));
+
+      expect(development).toHaveLength(1);
+      expect(development[0]).toMatch(/security/i);
+      expect(development[0]).toMatch(/tanpa fallback/i);
+
+      // Staging-like and unset environments warn as well.
+      for (const appEnv of [undefined, "staging", "test"]) {
+        expect(
+          collectEnvWarnings({ ...withoutRing, APP_ENV: appEnv }).some(
+            (warning) => warning.includes("EMAIL_RECIPIENT_HASH_KEYS")
+          )
+        ).toBe(true);
+      }
+
+      const production = { ...withoutRing, APP_ENV: "production" };
+
+      expect(
+        collectEnvWarnings(production).some((warning) =>
+          warning.includes("EMAIL_RECIPIENT_HASH_KEYS")
+        )
+      ).toBe(false);
+      expect(
+        validateEnv(production).some((problem) =>
+          problem.includes("EMAIL_RECIPIENT_HASH_KEYS")
+        ) ||
+          emailRecipientKeyProblems(production).some((problem) =>
+            problem.includes("EMAIL_RECIPIENT_HASH_KEYS")
+          )
+      ).toBe(true);
     });
 
     test("the acknowledgement silences the warning; v1 and unset never warn", () => {

@@ -351,13 +351,16 @@ type SuppressibleEvent = Pick<
  *    (`to_address`): hash it under every key and accept it only if one of the
  *    forms equals what the event stored, so a swapped or erased message proves
  *    nothing;
- * 2. the event's own hash, when it is KEYED under a key the ring still holds
- *    (it then matches under the candidate list like any other keyed row).
+ * 2. the event's own hash, when it is KEYED under the ACTIVE key (the one a new
+ *    row is written under). A hash under an older key of the ring is NOT
+ *    enough: it is one of several forms of the address, and a suppression
+ *    written under it alone misses the mail queued under the active key.
  *
- * An event that stored the pre-#1663 unkeyed hash whose message is gone has
- * neither: writing that value into the suppression list would be a NEW unkeyed
- * write, so the answer is `address_unavailable` and the operator adds the
- * address by hand (which keys it).
+ * An event that stored the pre-#1663 unkeyed hash, or an older key's, whose
+ * message is gone has neither: writing that value into the suppression list
+ * would be a NEW unkeyed write (or a partial one), so the answer is
+ * `address_unavailable` and the operator adds the address by hand (which keys
+ * it under the active key and cancels every form).
  */
 async function resolveEventEmailRecipientForms(
   tx: Bun.SQL,
@@ -392,7 +395,13 @@ async function resolveEventEmailRecipientForms(
     ? null
     : emailRecipientHashKeyId(row.recipient_hash);
 
-  if (keyId !== null && ring.keys.some((key) => key.id === keyId)) {
+  // Only the ACTIVE key (audit M-1 of #1828). After a rotation (ring k2,k1) an
+  // event keyed under k1 would write a k1-only suppression, while mail queued
+  // since the rotation carries the k2 form: the cancel guard would miss it and
+  // the dispatcher (equality on stored hashes) would send to a suppressed
+  // address. Only the raw address can supply every form, so an older key's event
+  // is `address_unavailable` and the operator adds the address by hand.
+  if (keyId !== null && keyId === ring.keys[0]!.id) {
     return {
       ok: true,
       forms: { primary: row.recipient_hash, all: [row.recipient_hash] }

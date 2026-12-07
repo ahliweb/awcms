@@ -31,7 +31,10 @@ import {
   runJob,
   writeJobTelemetry
 } from "../src/lib/jobs/job-runner";
-import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
+import {
+  emailRecipientRingPreflightRefusal,
+  installEmailRecipientRingFromEnv
+} from "../src/modules/email/domain/email-recipient-ring-env";
 import { createEmailWorkflowNotificationAdapter } from "../src/modules/email/application/workflow-notification-port-adapter";
 import { runSlaJob } from "../src/modules/omnichannel-inbox/application/sla-job";
 import { officeScopeHierarchyPortAdapter } from "../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
@@ -42,6 +45,18 @@ import { officeScopeHierarchyPortAdapter } from "../src/modules/tenant-admin/app
 installEmailRecipientRingFromEnv();
 
 async function main() {
+  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
+  // answers "queued: 0", which this job's callers read as "handled" and consume
+  // their pending work. Refuse BEFORE any statement; the work stays pending.
+  const refusal = emailRecipientRingPreflightRefusal("omnichannel-inbox:sla");
+
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exitCode = 1;
+
+    return;
+  }
+
   const sql = getDatabaseClient();
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 

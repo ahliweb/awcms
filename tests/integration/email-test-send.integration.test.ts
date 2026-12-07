@@ -642,6 +642,9 @@ suite("email test send (Issue #1521)", () => {
     });
 
     expect(res.status).toBe(202);
+    // Audit L-3 of #1828: the answer says what the row IS. `queued` here would
+    // tell the operator a mail is on its way that the guard has already held back.
+    expect(res.body.data?.status).toBe("suppressed");
 
     const rows = await testMessages(env.tenantId);
 
@@ -650,6 +653,7 @@ suite("email test send (Issue #1521)", () => {
       status: "suppressed",
       last_error: "Recipient is on the suppression list."
     });
+    expect(res.body.data?.messageId).toBe(rows[0]!.id);
   });
 
   test("the allowlist is tenant-scoped: another tenant's entry never admits this tenant's caller", async () => {

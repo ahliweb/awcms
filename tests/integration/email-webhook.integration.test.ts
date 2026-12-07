@@ -2318,6 +2318,101 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     expect(await suppressions(world.tenantId)).toHaveLength(2);
   });
 
+  test("#1663 audit M-1: after a rotation (ring k2,k1) an event keyed under the OLD key whose message is purged is refused, so no suppression lands under a form the queued mail does not carry; one under the ACTIVE key is applied", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const review = (id: string) =>
+      authed(reviewEvent, world, {
+        method: "POST",
+        path: `/api/v1/email/provider-events/${id}/review`,
+        params: { id },
+        body: { decision: "confirm" }
+      });
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+    const address = "rotated.reader@recipient.example";
+    // k1 as the ring held it before the rotation.
+    const underK1 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+
+    expect(underK1).toMatch(/^k1:/);
+
+    // The event was recorded under k1 and its message has since been purged.
+    const purged = await sentMessageWithHash(
+      world,
+      "mk-rot-1",
+      address,
+      underK1
+    );
+    const staleEvent = await pendingEventWithHash(world, purged, underK1);
+
+    await admin()`DELETE FROM awcms_email_messages WHERE id = ${purged}`;
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      const underK2 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+
+      expect(underK2).toMatch(/^k2:/);
+
+      // Mail to the same address queued AFTER the rotation carries the k2 form.
+      const queued = (await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        VALUES (${world.tenantId}, 'system.announcement', 'system.announcement',
+                ${address}, ${underK2}, 'r***', 'Hi', 'transactional')
+        RETURNING id
+      `) as { id: string }[];
+
+      const before = (await suppressions(world.tenantId)).length;
+      const refused = await review(staleEvent);
+
+      // Writing the k1 form alone would leave the k2 message to be sent to a
+      // suppressed address (the dispatcher compares stored hashes by equality).
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+      expect(await suppressions(world.tenantId)).toHaveLength(before);
+
+      const stillPending = (await admin()`
+        SELECT review_status FROM awcms_email_provider_events WHERE id = ${staleEvent}
+      `) as { review_status: string }[];
+
+      expect(stillPending[0]!.review_status).toBe("pending");
+
+      // The same event under the ACTIVE key (k2) is applied, as keyed.
+      const activeMessage = await sentMessageWithHash(
+        world,
+        "mk-rot-2",
+        address,
+        underK2
+      );
+      const activeEvent = await pendingEventWithHash(
+        world,
+        activeMessage,
+        underK2
+      );
+
+      await admin()`DELETE FROM awcms_email_messages WHERE id = ${activeMessage}`;
+
+      expect((await review(activeEvent)).status).toBe(200);
+      expect(
+        (await suppressions(world.tenantId)).some(
+          (row) => row.recipient_hash === underK2
+        )
+      ).toBe(true);
+
+      // The queued k2 message was cancelled by the guard.
+      const cancelled = (await admin()`
+        SELECT status FROM awcms_email_messages WHERE id = ${queued[0]!.id}
+      `) as { status: string }[];
+
+      expect(cancelled[0]!.status).toBe("suppressed");
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
   test("#1663 (sql/840): the event's recipient hash admits the keyed and the unkeyed shapes and nothing else", async () => {
     if (!handlerReady) return;
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:21982e8526d5866dc60b4f069aca73d463da684c7b4c188bb1827c4f0a1d8233 -->
+<!-- i18n-source-hash: sha256:2c914c59d9520dded721ae5f0e6eb0fd1aebb74b9b1d617ff150caeb9ec0563c -->
 
 # Email
 
@@ -239,16 +239,22 @@ sebagai `WORKER_COLUMN_GRANTS`).
 
 **Cincin hash penerima (Issue #1663, ADR-0179).** `EMAIL_RECIPIENT_HASH_KEYS`
 adalah cincin HMAC rahasia (pasangan `keyId:base64`, tepat 32 byte acak per
-kunci, kunci pertama menulis, semua kunci membaca) yang mengunci hash alamat
-penerima pada tabel yang menyimpan hash tanpa alamatnya. Tanpa bawaan dan tanpa
-fallback hash tak berkunci: tanpa cincin yang dapat dipakai, penerima uji baru
-ditolak (`503 KEY_RING_UNAVAILABLE`) dan daftar izin menjawab "tidak terdaftar".
-`config:validate` menolak cincin yang malformed atau berbagi kunci dengan cincin
-dataset lain dan **memperingatkan** bila `EMAIL_ENABLED=true` dengan cincin
-kosong; cincin ini hanya dipegang role request (`awcms_worker` dan semua job
-tetap tanpa kunci, sehingga ia `WEB_ONLY` di `jobs:env-allowlist`). Cadangkan
-bersama cincin lain: kunci yang hilang membuat baris hanya-hash tak dapat
-dicocokkan. Rincian di bagian "Hash penerima berkunci" di bawah.
+kunci, kunci pertama menulis, semua kunci membaca) yang mengunci hash penerima
+pada keempat tabel `email`: outbox, daftar suppression, provider events, dan
+daftar izin penerima uji. **Wajib di produksi bila `EMAIL_ENABLED=true`**
+(`config:validate` gagal tanpanya; keputusan pemilik 2026-12-07); di luar produksi
+kondisi yang sama adalah PERINGATAN `config:validate`, bukan kesalahan. Tanpa bawaan dan
+tanpa fallback hash tak berkunci: tanpa cincin yang dapat dipakai, jalur enqueue,
+penulisan suppression, dan callback provider menolak atau tidak mengantrekan
+apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
+atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
+diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
+dan ketiga job yang mengantrekan surel (`crm-follow-up:dispatch`,
+`omnichannel-inbox:sla`, `domain-events:dispatch`), tidak pernah oleh
+`email:dispatch` (`jobScoped` pada descriptor modul ini, `jobs:env-allowlist`).
+Cadangkan bersama cincin lain: kunci yang hilang membuat baris hanya-hash,
+terutama suppression, tak dapat dicocokkan. Rincian di bagian "Hash penerima
+berkunci" di bawah.
 
 **v2 produksi BELUM disetujui** sampai pemeriksaan live tahap 2 (nama field body
 kirim, skema auth, bentuk `/credits`) selesai. Selama
@@ -863,57 +869,118 @@ kesetaraan (ADR-0179 bagian 4); `tests/email-recipient-hash-coverage.test.ts`
 mendaftar berkas yang masih men-hash tanpa kunci dan daftar itu hanya boleh
 menyusut.
 
-- **Tulis berkunci, baca keduanya.** Entri baru ditulis di bawah kunci PERTAMA
-  cincin. Pencarian mencocokkan satu kandidat per kunci cincin (selalu sebanyak
-  ukuran cincin, agar waktu tidak mengungkap kunci mana yang menulis baris)
-  DITAMBAH nilai tak berkunci lama selama baris lama masih ada.
-- **Upgrade saat disentuh, tanpa backfill.** Baris dari sebelum perubahan tidak
-  memuat apa pun untuk di-hash, sehingga tidak ada job massal. Setiap kali
-  aplikasi melihat alamat mentah dan mencocokkan baris lama (menambah alamat yang
-  sama lagi, atau pengiriman uji yang diloloskan baris itu), baris ditulis ulang di
-  bawah kunci aktif dalam transaksi yang sama, dengan id, bentuk tersamar, penulis
-  dan waktu pembuatan yang sama. Role request tidak memegang UPDATE pada tabel
-  (`sql/490`), sehingga penulisan ulang adalah DELETE dan INSERT baris yang sama,
-  aman dibalap (DELETE menyebut nilai lama yang persis, INSERT adalah `ON CONFLICT
-DO NOTHING`). Baris yang tak pernah disentuh tetap selemah semula, tidak lebih
-  lemah. Upgrade mengambil kunci advisory per-tenant yang sama dengan tambah dan
-  hapus (`email_test_recipients:<tenant>`, ditahan sampai akhir transaksi),
-  sehingga hapus yang berjalan bersamaan menunggu lalu menghapus baris yang sudah
-  ditulis ulang, bukan menjawab 404 sementara baris tetap ada.
-- **Upgrade tidak diaudit.** Ia juga berjalan dari pengiriman uji (tanpa baris
-  audit sendiri: pengiriman itu diaudit sebagai pengiriman). Ia hanya mengubah
-  REPRESENTASI PENYIMPANAN hash; baris, id, bentuk tersamar, penulis dan waktu
-  pembuatannya sama, dan tidak ada yang berubah tentang siapa yang boleh menerima
-  email uji. Tambah dan hapus tetap diaudit dengan alamat tersamar saja.
-- **Gagal tertutup.** Tanpa cincin yang dapat dipakai: menambah adalah satu
-  `503 KEY_RING_UNAVAILABLE` seragam (sesudah otorisasi dan validasi, sebelum
-  penulisan apa pun, tidak dicatat di bawah `Idempotency-Key`); pencarian daftar
-  izin pada pengiriman uji menjawab `RECIPIENT_NOT_ALLOWED` yang sama dengan
-  alamat tak terdaftar mana pun (tanpa oracle), sedangkan alamat login milik orang
-  itu sendiri, yang tidak butuh hash, tetap berfungsi. Tidak pernah ada yang
-  ditulis di bawah hash tak berkunci.
-- **Rotasi.** Tambahkan `k2` di depan cincin lalu deploy: baris baru memakai `k2`,
-  pencarian mencocokkan keduanya. Baris tanpa nilai mentah tidak dapat di-key-ulang,
-  sehingga key id dipensiunkan hanya bila hitungan baca-saja atas prefiks key id
-  tersimpan (`split_part(recipient_hash, ':', 1)`) menunjukkan tak ada baris di
-  atasnya di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Untuk
-  tabel ini itu retensi, bukan key-ulang. Nilai lama tidak punya key id; batas
-  waktu bertanggal untuk baris lama pada tabel sementara (keputusan 3 ADR-0179)
-  hadir bersama irisan yang menambah retensinya.
-- **Di luar jangkauan cincin.** `awcms_worker` dan semua job tidak memegang cincin
-  (ADR-0179 bagian 2, Opsi D ditolak); tidak ada yang diimpor job boleh mengimpor
-  `domain/email-recipient-hash.ts`.
+- **Tulis berkunci, baca semua bentuk.** Setiap penulis menulis di bawah kunci
+  PERTAMA cincin. Pencarian mencocokkan satu kandidat per kunci cincin (selalu
+  sebanyak ukuran cincin, sehingga waktu tidak menunjukkan kunci mana yang menulis
+  baris) DITAMBAH nilai tak berkunci pra-#1663, yang tetap ada di daftar kandidat
+  selama baris semacam itu mungkin ada (ADR tidak menetapkan tanggal untuk daftar
+  suppression). Penyaring suppression saat enqueue, pengikatan pesan oleh webhook,
+  dan hitungan soft-bounce semuanya memakai daftar itu.
+- **Upgrade saat disentuh, tanpa backfill.** Baris hanya-hash tidak menyimpan bahan
+  untuk di-hash, jadi tidak ada job massal. Setiap kali aplikasi melihat alamat
+  mentah dan menemukan alamat itu dalam bentuk lain, ia menulis ulang baris di bawah
+  kunci aktif: daftar suppression dengan `UPDATE` (id, alasan, sumber tetap) pada
+  penambahan manual ulang dan pada provider event, daftar izin penerima uji dengan
+  DELETE dan INSERT (role request tidak punya UPDATE di sana, `sql/490`), kini untuk
+  bentuk non-aktif APA PUN, bukan hanya yang tak berkunci (audit F-5 #1775), sehingga
+  kunci lama bisa dipensiunkan secepat baris-barisnya tersentuh. Provider event tidak
+  dapat diubah (`sql/379`) dan kedaluwarsa lewat retensi modul. Pesan antrean tidak
+  pernah ditulis ulang: sifatnya sementara.
+- **Batalkan-saat-suppress (ADR-0179 bagian 4.4).** `email:dispatch` tidak memegang
+  cincin dan memeriksa ulang pesan antrean dengan membandingkan hash yang dibawa
+  pesan dengan hash yang dibawa suppression. Kesetaraan itu hanya bukti "alamat yang
+  sama" selama alamat punya satu bentuk, sehingga transaksi yang menambah atau
+  meng-upgrade suppression juga menandai `suppressed` setiap pesan antrean alamat itu
+  di bawah bentuk APA PUN yang diblokir suppression, menurut aturan purpose dispatcher
+  sendiri (`suppressionBlocksPurpose`: entri `unsubscribed` atau laporan provider
+  membiarkan surel `security` yang mengantre; entri operator manual, bounced, atau
+  complained menghentikannya). Setiap enqueue juga memeriksa setiap bentuk, dan
+  kesetaraan dispatcher tetap sebagai lapis cadangan. Satu celah tersisa dan dicatat:
+  suppression yang ditulis rilis LAMA saat rolling deploy membawa bentuk tak berkunci
+  dan tidak terlihat oleh kesetaraan dispatcher baru; kosongkan antrean (atau deploy
+  sekali jalan) saat merotasi.
+- **Gagal tertutup, dan wujudnya.** Tanpa cincin yang dapat dipakai: penulisan
+  suppression `503 KEY_RING_UNAVAILABLE`; `POST /email/announcements` dan
+  pratinjaunya 503 yang sama; callback provider 503 (provider mencoba lagi); review
+  event 503 bila harus menurunkan alamat. Jalur auth, workflow, dan newsletter tidak
+  pernah membocorkannya: mereka mencatat `email.recipient_ring.unavailable` dan tidak
+  mengantrekan apa pun (seperti tenant tanpa template aktif). Pengiriman uji ditolak
+  dengan `RECIPIENT_NOT_ALLOWED` yang seragam, **termasuk login pemanggil sendiri**
+  (baris antrean memerlukan hash berkunci; dulu ia dikecualikan karena tidak ada yang
+  di-hash). ADR-0179 bagian 4.5 membolehkan surel `security` tetap menyimpan nilai tak
+  berkunci tanpa cincin; pemilik MENCABUT pengecualian itu (keputusan 2026-12-07,
+  bagian 4.5 dipersempit): surel `security` gagal tertutup seperti purpose lain dan
+  tidak pernah ada hash tak berkunci baru yang ditulis. `config:validate` gagal di
+  produksi dan MEMPERINGATKAN di tempat lain bila `EMAIL_ENABLED=true` tanpa cincin.
+- **Mengonfirmasi event yang alamatnya sudah hilang.** Review menurunkan alamat dari
+  pesan yang diikat event (diterima hanya bila salah satu bentuknya sama dengan hash
+  tersimpan event) atau, bila tidak ada, dari hash event sendiri bila berkunci di
+  bawah kunci AKTIF (yang pertama di cincin; audit M-1 #1828). Hash kunci lama hanyalah
+  satu dari beberapa bentuk alamat: setelah rotasi (`k2,k1`), suppression yang ditulis
+  di bawah `k1` saja akan membiarkan surel yang diantrekan di bawah `k2` terkirim ke
+  alamat ter-suppress. Event yang dicatat sebelum irisan ini dengan hash tak berkunci,
+  atau di bawah kunci lama, yang pesannya sudah dibersihkan tidak punya keduanya:
+  menegaskannya akan menulis hash tak berkunci (atau parsial) BARU, sehingga ia `409
+ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
+/email/suppressions`), yang mengunci-nya di bawah kunci aktif dan membatalkan setiap
+  bentuk antrean.
+- **Siapa memegang cincin.** Cincin dibaca di SATU berkas
+  (`domain/email-recipient-ring-env.ts`) yang hanya diimpor composition root; kode
+  hashing me-resolve-nya dari sumber yang dipasang root
+  (`domain/email-recipient-ring-source.ts`, bentuk sumber extension-point ADR-0164).
+  Root-nya `src/middleware.ts` dan job yang mengantrekan surel. Ini disengaja: impor
+  malas adapter workflow oleh `hr_workforce` menaruh kode enqueue di closure impor
+  setiap skrip yang memuat registri modul, sehingga berkas yang sekadar MENYEBUT
+  variabel itu akan membuat tujuh puluhan job tampak sebagai pemegang (dan
+  memberi mereka cincin). `email:dispatch` tidak memasang sumber dan mengimpor
+  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin. Job
+  yang mengantrekan tanpa memasang sumber gagal tertutup dengan baris log, tidak
+  pernah dengan hash tak berkunci; `tests/email-recipient-ring-source.test.ts`
+  menahan kedua arah ke kode, dan juga bahwa `src/middleware.ts` MEMANGGIL pemasangan
+  itu (preload tes memasang cincin acak, sehingga panggilan yang terlupa akan tetap
+  hijau). Ketiga job pengantre menjalankan PREFLIGHT lebih dulu
+  (`emailRecipientRingPreflightRefusal`, audit M-2 #1828): dengan `EMAIL_ENABLED=true`
+  tanpa cincin yang dapat dipakai, ia mencatat satu baris
+  (`email.recipient_ring.preflight_failed`, tanpa rahasia) dan keluar nonzero, karena
+  port workflow menjawab "queued: 0" dan pemanggilnya akan membacanya sebagai
+  "selesai" lalu menghabiskan pekerjaan yang hanya menunggu cincin
+  (`tests/email-recipient-ring-preflight.test.ts`).
+- **Pengiriman uji ke alamat ter-suppress** menjawab `202` dengan status SEBENARNYA
+  baris itu, `suppressed`, bukan `queued` (audit L-3 #1828): penjaga mencatat pesan
+  sebagai suppressed dan tidak ada yang akan dikirim.
+- **Rotasi.** Tambahkan `k2` di depan cincin dan deploy: baris baru memakai `k2`,
+  pencarian mencocokkan semua. Baris tanpa nilai mentah tidak dapat di-key ulang,
+  sehingga key id dipensiunkan hanya ketika `security:readiness` ("Email recipient
+  hashes are all under a key id in the ring") tidak menunjukkan baris padanya, di
+  database maupun cadangan yang masih disimpan (ADR-0137 bagian 2). Pemeriksaan itu
+  GAGAL bila ada baris pada key id yang tidak ada di cincin (suppression yang diam-diam
+  berhenti menyuppress), bila sebuah id dipakai ulang untuk bahan berbeda (probe bahan
+  atas outbox, satu-satunya tabel yang masih punya alamat), bila ada baris berkunci
+  tanpa cincin, dan di produksi dengan email aktif tanpa cincin; ia LULUS dengan
+  hitungan legacy dan non-aktif dalam buktinya. Daftar izin penerima uji dan provider
+  events bersifat sementara dan hilang karena dipakai atau karena retensi; daftar
+  suppression tanpa batas waktu (keputusan pemilik 2).
+- **Idempotensi (audit F-4 #1775).** Hash permintaan `POST /email/test-recipients`
+  dan pengiriman uji membawa alamat TERNORMALISASI, bukan hash penerima: yang
+  tersimpan adalah HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`, dan hash berkunci di sana
+  berubah pada setiap rotasi sehingga pemutaran ulang kunci lama menjawab 409.
 
 ### Keputusan terbuka irisan ini
 
-- `config:validate` hanya **memperingatkan** bila email aktif dan cincin kosong
-  (ADR-0179 bagian 4.5 menyebut cincin wajib di produksi selama modul aktif). Ia
-  menjadi syarat keras pada irisan yang membuat jalur suppression bergantung
-  padanya; menjadikannya keras sekarang akan menghentikan `config:validate`
-  deployment yang ada demi fitur yang sekadar menolak penerima uji baru.
-- Hash permintaan `Idempotency-Key` pada `POST /email/test-recipients` membawa hash
-  primer BERKUNCI. Setelah rotasi, percobaan ulang permintaan yang sedang berjalan
-  di bawah kunci yang sama menjawab `409 IDEMPOTENCY_CONFLICT` satu kali.
+- **Surel security tanpa cincin: DIPUTUSKAN (pemilik, 2026-12-07).** ADR-0179 bagian
+  4.5 dulu membolehkan surel `security` tetap terkirim, menyimpan nilai tak berkunci,
+  bila cincin tak dapat dipakai. Pemilik mencabut pengecualian itu: surel `security`
+  tetap gagal tertutup (tidak diantrekan, dicatat, tidak pernah dibocorkan) dan
+  `config:validate` memperingatkan di luar produksi, gagal di produksi. Biayanya,
+  reset sandi atau undangan tidak diantrekan pada deployment yang cincinnya hilang,
+  diterima.
+- **Batas waktu bertanggal untuk tabel sementara** (ADR-0179 keputusan 3) bukan bagian
+  irisan ini: provider events sudah hilang lewat retensi modul, dan daftar izin
+  penerima uji belum punya.
+- **Dedupe provider event.** Kunci event click atau unsubscribe per (akun, tipe, hash
+  penerima, hari UTC), sehingga rotasi dalam satu hari membiarkan satu baris duplikat
+  masuk (indeks unik unsubscribe-pending juga per hash penerima). Dibatasi kuota
+  pending; kunci yang stabil lintas rotasi tidak sepadan, karena harus memuat alamat.
 
 ## Perilaku saat nonaktif / offline-LAN
 

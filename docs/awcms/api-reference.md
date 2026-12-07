@@ -4503,16 +4503,16 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                         | Schema                                 |
-| ------ | --------------------------------------------------- | -------------------------------------- |
-| 202    | The test message was queued.                        | object                                 |
-| 400    | Validation error.                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                         | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.    | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                     | [`ApiError`](#standard-error-envelope) |
-| 422    | SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.        | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED (per sender or per tenant, last hour). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 202    | The test message was recorded. `status` is what the queue row actually is: `queued` (the dispatcher will send it) or `suppressed` (the recipient is on the suppression list under some form of the address, so nothing will be sent). | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED (per sender or per tenant, last hour).                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/suppressions` — List the email suppression list (masked recipient only).
 

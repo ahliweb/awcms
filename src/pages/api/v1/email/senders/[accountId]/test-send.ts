@@ -255,8 +255,12 @@ export const POST = defineTenantRoute<Prepared>({
           resourceType: "email_message",
           resourceId: queued.messageId,
           severity: "warning",
-          message: "A test email was queued through a tenant sender.",
+          message:
+            queued.status === "queued"
+              ? "A test email was queued through a tenant sender."
+              : "A test email was recorded as suppressed through a tenant sender (the recipient is on the suppression list).",
           attributes: {
+            status: queued.status,
             senderAccountId: sender.accountId,
             recipientSource: recipient.source,
             correlationId
@@ -268,7 +272,7 @@ export const POST = defineTenantRoute<Prepared>({
           status: 202,
           body: {
             messageId: queued.messageId,
-            status: "queued",
+            status: queued.status,
             senderAccountId: sender.accountId,
             recipientMasked: recipient.masked,
             recipientSource: recipient.source

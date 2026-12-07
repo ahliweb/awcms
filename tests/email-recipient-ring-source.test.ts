@@ -12,7 +12,11 @@
  * 2. only the listed composition roots import the env file;
  * 3. every job script that can ENQUEUE mail installs the source and is granted the
  *    ring, and `email:dispatch` (the job that SENDS) does neither: it compares
- *    stored hashes by equality and stays key-free (ADR-0179 section 4.4).
+ *    stored hashes by equality and stays key-free (ADR-0179 section 4.4);
+ * 4. the web entry (`src/middleware.ts`) CALLS the install at module level (audit
+ *    M-3 of #1828: the test preload installs a random ring for every test
+ *    process, so a forgotten call in the middleware would stay green everywhere
+ *    and fail closed only in production, as a 503 on every admin path).
  *
  * `jobs:env-allowlist:check` / `tests/jobs-env-scoped-reach.test.ts` prove the
  * same from the import graph; this file proves the part the graph cannot: that a
@@ -157,5 +161,29 @@ describe("the jobs that enqueue install the source and hold the ring; the job th
         code("src/modules/email/application/email-dispatch.ts")
       )
     ).toBe(false);
+  });
+});
+
+describe("the web entry installs the ring source (audit M-3 of #1828)", () => {
+  // Comments stripped, so a sentence that names the call is not the call.
+  const middleware = code("src/middleware.ts");
+
+  test("src/middleware.ts imports AND calls the install, at module level", () => {
+    expect(middleware).toContain(`import { ${INSTALL} }`);
+    // A call at column 0 is a module-level statement: it runs once when the
+    // middleware is first loaded, before any request, not inside a handler
+    // (where an early return could skip it) and not behind a condition.
+    expect(new RegExp(`^${INSTALL}\\(\\);?\\s*$`, "m").test(middleware)).toBe(
+      true
+    );
+  });
+
+  test("the call is not the import line, a string or a comment", () => {
+    const withoutImport = middleware.replace(
+      new RegExp(`import \\{ ${INSTALL} \\}[^;]*;`),
+      ""
+    );
+
+    expect(withoutImport.includes(`${INSTALL}(`)).toBe(true);
   });
 });

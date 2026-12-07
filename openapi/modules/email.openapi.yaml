@@ -200,7 +200,11 @@ paths:
                     - true
       responses:
         "202":
-          description: The test message was queued.
+          description: >-
+            The test message was recorded. `status` is what the queue row
+            actually is: `queued` (the dispatcher will send it) or `suppressed`
+            (the recipient is on the suppression list under some form of the
+            address, so nothing will be sent).
           content:
             application/json:
               schema:
@@ -220,6 +224,7 @@ paths:
                         type: string
                         enum:
                           - queued
+                          - suppressed
                       senderAccountId:
                         type: string
                         format: uuid

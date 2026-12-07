@@ -36,7 +36,10 @@ import {
   writeJobTelemetry,
   type JobContext
 } from "../src/lib/jobs/job-runner";
-import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
+import {
+  emailRecipientRingPreflightRefusal,
+  installEmailRecipientRingFromEnv
+} from "../src/modules/email/domain/email-recipient-ring-env";
 import {
   collectDomainEventBacklogRows,
   dispatchDomainEventsForTenant,
@@ -164,6 +167,18 @@ export async function runDomainEventsDispatch(
 installEmailRecipientRingFromEnv();
 
 async function main() {
+  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
+  // answers "queued: 0", which this job's callers read as "handled" and consume
+  // their pending work. Refuse BEFORE any statement; the work stays pending.
+  const refusal = emailRecipientRingPreflightRefusal("domain-events:dispatch");
+
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exitCode = 1;
+
+    return;
+  }
+
   const sql = getWorkerDatabaseClient();
 
   const cliOptions = parseJobCliArgs(process.argv.slice(2));

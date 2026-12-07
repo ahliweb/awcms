@@ -784,12 +784,17 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     );
   }
 
+  // Outside production only: in production the same condition is a
+  // `config:validate` ERROR (`emailRecipientKeyProblems`), and one condition
+  // should not be reported twice. Owner decision of 2026-12-07 (ADR-0179 section
+  // 4.5, narrowed): security mail is fail-closed too, so the warning says so.
   if (
+    env.APP_ENV !== "production" &&
     env.EMAIL_ENABLED?.trim() === "true" &&
     (env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === ""
   ) {
     warnings.push(
-      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE) dan surel otentikasi/workflow tidak diantrekan (ADR-0179, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
+      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: tanpa fallback hash tanpa kunci, pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE), surel otentikasi/workflow/newsletter TIDAK diantrekan (surel security termasuk: tidak ada pengecualian), dan job pengantre (crm-follow-up:dispatch, omnichannel-inbox:sla, domain-events:dispatch) menolak berjalan (ADR-0179 bagian 4.5, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
     );
   }
 

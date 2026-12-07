@@ -225,7 +225,8 @@ the secret HMAC ring (`keyId:base64` pairs, exactly 32 random bytes each, first
 key writes, all keys read) that keys the recipient hash of all four `email`
 tables: the outbox, the suppression list, provider events and the test-recipient
 allow-list. **Required in production when `EMAIL_ENABLED=true`**
-(`config:validate` fails without it; owner decision of 2026-12-07). No default and
+(`config:validate` fails without it; owner decision of 2026-12-07); outside
+production the same condition is a `config:validate` WARNING, not an error. No default and
 no unkeyed fallback: with no usable ring the enqueue paths, the suppression write
 and the provider callback refuse or queue nothing (details below).
 `config:validate` also refuses a malformed ring or one that shares a key with ANY
@@ -297,16 +298,21 @@ pin the unkeyed shape.
   with the uniform `RECIPIENT_NOT_ALLOWED`, **including the caller's own login**
   (the queue row needs the keyed hash; it used to be exempt because nothing was
   hashed for it). ADR-0179 section 4.5 let `security` mail keep storing the unkeyed
-  value without a ring; this slice does NOT, because the ring is now mandatory in
-  production and a new unkeyed write is the thing the ADR exists to stop (recorded
-  as an open decision below).
+  value without a ring; the owner WITHDREW that exception (decision of 2026-12-07,
+  section 4.5 narrowed): `security` mail is fail-closed like every other purpose and
+  no new unkeyed hash is ever written. `config:validate` fails in production and
+  WARNS elsewhere when `EMAIL_ENABLED=true` has no ring.
 - **Confirming an event whose address is gone.** The review derives the address from
   the message the event is bound to (accepted only if one of its forms equals the
   event's stored hash) or, failing that, from the event's own hash when it is keyed
-  under a key the ring holds. An event recorded before this slice with the unkeyed
-  hash whose message was purged has neither: confirming it would write a NEW unkeyed
-  hash, so it is `409 ADDRESS_UNAVAILABLE` and the operator adds the address by hand
-  (`POST /email/suppressions`), which keys it.
+  under the ACTIVE key (the first of the ring; audit M-1 of #1828). An older key's
+  hash is one of several forms of the address: after a rotation (`k2,k1`) a
+  suppression written under `k1` alone would leave mail queued under `k2` to be sent
+  to a suppressed address. An event recorded before this slice with the unkeyed hash,
+  or under an older key, whose message was purged has neither: confirming it would
+  write a NEW unkeyed (or partial) hash, so it is `409 ADDRESS_UNAVAILABLE` and the
+  operator adds the address by hand (`POST /email/suppressions`), which keys it under
+  the active key and cancels every queued form.
 - **Who holds the ring.** The ring is read in ONE file
   (`domain/email-recipient-ring-env.ts`) that only a composition root imports; the
   hashing code resolves it from a source the root installed
@@ -319,7 +325,18 @@ pin the unkeyed shape.
   imports `application/suppression-index.ts`, which imports nothing from the ring.
   A job that enqueues without installing one fails closed with a log line, never
   with an unkeyed hash; `tests/email-recipient-ring-source.test.ts` holds both
-  directions to the code.
+  directions to the code, and also that `src/middleware.ts` CALLS the install (the
+  test preload installs a random ring, so a forgotten call would otherwise stay
+  green). The three enqueuing jobs run a PREFLIGHT before anything else
+  (`emailRecipientRingPreflightRefusal`, audit M-2 of #1828): with
+  `EMAIL_ENABLED=true` and no usable ring they log one line
+  (`email.recipient_ring.preflight_failed`, no secret) and exit non-zero, because the
+  workflow port answers "queued: 0" and their callers would read it as "handled" and
+  consume work that was only waiting for the ring
+  (`tests/email-recipient-ring-preflight.test.ts`).
+- **A test send to a suppressed address** answers `202` with the REAL status of the
+  row, `suppressed`, not `queued` (audit L-3 of #1828): the guard records the message
+  as suppressed and nothing will be sent.
 - **Rotation.** Prepend `k2` to the ring and deploy: new rows use `k2`, lookups match
   all. A row without a raw value cannot be re-keyed, so a key id is retired only when
   `security:readiness` ("Email recipient hashes are all under a key id in the ring")
@@ -338,13 +355,12 @@ pin the unkeyed shape.
 
 ### Open decisions of this slice
 
-- **Security mail without a ring.** ADR-0179 section 4.5 lets `security` mail keep
-  sending, storing the unkeyed value, when the ring is unusable. Not implemented: the
-  owner made the ring mandatory in production, and writing a new unkeyed hash is what
-  the ADR forbids. The cost is that a password reset or an invitation is silently not
-  queued (logged, never revealed) on a deployment whose ring is missing, which
-  `config:validate` and `security:readiness` refuse to start without. Say if the
-  carve-out should return.
+- **Security mail without a ring: DECIDED (owner, 2026-12-07).** ADR-0179 section
+  4.5 let `security` mail keep sending, storing the unkeyed value, when the ring is
+  unusable. The owner withdrew the exception: `security` mail stays fail-closed
+  (queued nowhere, logged, never revealed) and `config:validate` warns outside
+  production, fails in production. The cost, that a password reset or an invitation
+  is not queued on a deployment whose ring is missing, is accepted.
 - **Dated cut-off for the transient tables** (ADR-0179 decision 3) is not part of
   this slice: provider events already leave under the module retention, and the
   test-recipient allow-list has none yet.
