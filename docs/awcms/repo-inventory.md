@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 330   |
+| Migrations                          | 331   |
 | `awcms_*` tables                    | 287   |
 | Tables with `FORCE` RLS             | 266   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1046  |
-| Route files                         | 727   |
+| Test files                          | 1049  |
+| Route files                         | 729   |
 | ADR                                 | 366   |
 
 ### Modules
@@ -393,8 +393,9 @@
 | 326 | `sql/551_awcms_principal_webauthn_user_handle.sql`                     |
 | 327 | `sql/570_awcms_social_dispatch_telegram_channel.sql`                   |
 | 328 | `sql/580_awcms_end_everywhere_idle_check.sql`                          |
-| 329 | `sql/600_awcms_inbox_notes.sql`                                        |
-| 330 | `sql/601_awcms_inbox_notes_permissions.sql`                            |
+| 329 | `sql/590_awcms_email_delivery_progress_stream.sql`                     |
+| 330 | `sql/600_awcms_inbox_notes.sql`                                        |
+| 331 | `sql/601_awcms_inbox_notes_permissions.sql`                            |
 
 ### Tables & Row-Level Security
 
@@ -692,16 +693,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 761        |
+| `(root)`      | 762        |
 | `e2e`         | 34         |
-| `integration` | 249        |
+| `integration` | 251        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 587   |
+| `/api/v1/**`    | 589   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 

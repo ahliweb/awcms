@@ -1,14 +1,14 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b99bd9b9c9cb5a588bc07dc4ea2e3acae35d7515847e3c3629ab27bd9f024b56",
-  "contentSha256": "d7fc7bfcd6373d0bffe686da31d29c409ba74cc64d6275f4ac44483df1658797",
+  "contractSha256": "6503d344dc0001fad737adeb8197e9f54e0a341a50374267c2be4baf26e8f33c",
+  "contentSha256": "c2cee60a6deb139f1b2d1cb3419103ed2110f66f99eb9f9e5cb129e5e6ea31d8",
   "summary": {
-    "operations": 762,
-    "fixtures": 1836,
+    "operations": 764,
+    "fixtures": 1839,
     "declared": 21,
-    "generated": 1815,
-    "skipped": 6
+    "generated": 1818,
+    "skipped": 7
   },
   "sharedResponses": {
     "BadRequest": {
@@ -18751,6 +18751,94 @@
         }
       },
       "operationId": "emailCancelMessage"
+    },
+    "GET /api/v1/email/progress": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "v": 1,
+              "topic": "email.delivery.progress",
+              "resourceId": "email",
+              "cursor": "example",
+              "at": "2026-01-01T00:00:00Z",
+              "counts": {
+                "queued": 1,
+                "retry_wait": 1,
+                "sending": 1,
+                "sent": 1,
+                "failed": 1,
+                "cancelled": 1,
+                "suppressed": 1
+              },
+              "countWindowDays": 7,
+              "countCap": 10000,
+              "recent": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "status": "queued",
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "getEmailDeliveryProgress"
+    },
+    "GET /api/v1/email/progress/stream": {
+      "responses": {
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "streamEmailDeliveryProgress"
     },
     "GET /api/v1/email/provider-events": {
       "responses": {
@@ -44389,6 +44477,11 @@
     }
   },
   "skipped": [
+    {
+      "operation": "GET /api/v1/email/progress/stream",
+      "slot": "200",
+      "reason": "media type text/event-stream is not JSON"
+    },
     {
       "operation": "GET /api/v1/omnichannel-inbox/progress/stream",
       "slot": "200",
