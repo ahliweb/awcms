@@ -24,9 +24,13 @@ import {
 } from "../../../../../../modules/data-lifecycle/application/subject-data-executor";
 import {
   claimPendingErasure,
+  readPendingErasureForDecision,
   recordErasureOutcome,
-  resolveSubject
+  resolveSubject,
+  type SubjectResolution
 } from "../../../../../../modules/data-lifecycle/application/subject-request-service";
+import { descriptorsForScope } from "../../../../../../modules/data-lifecycle/domain/subject-request-scope";
+import { isStillDueForRetentionAnonymization } from "../../../../../../modules/data-lifecycle/application/retention-anonymization";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -153,6 +157,52 @@ export const POST = defineTenantRoute<Prepared>({
       });
     }
 
+    // Everything that can REFUSE an approval is decided here, before the claim
+    // writes anything: a refusal returned after the claim would commit the flip
+    // (see `readPendingErasureForDecision`).
+    const pending = await readPendingErasureForDecision(
+      tx,
+      tenantId,
+      requestId
+    );
+    let resolution: SubjectResolution | null = null;
+
+    if (pending && prepared.decision === "approve") {
+      resolution = await resolveSubject(
+        tx,
+        tenantId,
+        pending.subjectTenantUserId
+      );
+
+      if (!resolution.resolved) {
+        return fail(
+          404,
+          "RESOURCE_NOT_FOUND",
+          "The subject of that request no longer exists in this tenant."
+        );
+      }
+
+      // Issue #1834. A retention proposal can sit for days, and what made the
+      // account due can stop being true meanwhile: it can be reactivated, a legal
+      // hold can reach the class, it can become the last administrator. Ask the
+      // same function the sweep asked, for this account, now. A proposal that is
+      // no longer due is refused (the checker rejects it), never executed.
+      if (
+        pending.scope === "account_class" &&
+        !(await isStillDueForRetentionAnonymization(
+          tx,
+          tenantId,
+          pending.subjectTenantUserId
+        ))
+      ) {
+        return fail(
+          409,
+          "SUBJECT_NOT_DUE",
+          "The account is no longer due for retention anonymisation (it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days). Reject this request."
+        );
+      }
+    }
+
     const claim = await claimPendingErasure(
       tx,
       tenantId,
@@ -196,25 +246,26 @@ export const POST = defineTenantRoute<Prepared>({
     let tablesUnanswered = 0;
 
     if (prepared.decision === "approve") {
-      const resolution = await resolveSubject(
-        tx,
-        tenantId,
-        claim.request.subjectTenantUserId
-      );
-
-      if (!resolution.resolved) {
-        // The membership disappeared between request and approval. Failing the
-        // whole transaction rolls the claim back too, so the request stays
-        // pending rather than being marked completed with nothing erased.
-        return fail(
-          404,
-          "RESOURCE_NOT_FOUND",
-          "The subject of that request no longer exists in this tenant."
+      if (!resolution?.resolved || claim.request.scope !== pending?.scope) {
+        // Not reachable: the pre-read above refused an unresolvable subject, and
+        // the claim only matches a request the pre-read saw pending, whose scope
+        // it re-reads. If either assumption ever breaks, fail closed by throwing,
+        // which (unlike returning a Response) rolls the claim back: a scope the
+        // due-check did not see must never reach the executor.
+        throw new Error(
+          "Erasure approved without a resolved subject; refusing to execute."
         );
       }
 
+      // `scope` decides which descriptors reach the executor: the whole plan for
+      // a person's own request, only the "Identitas & akun" class for a
+      // retention proposal (Issue #1834). It is read from the claimed row, the
+      // one the decision was written to.
       const plan = buildSubjectPlan(
-        collectSubjectDataDescriptors(listModules()),
+        descriptorsForScope(
+          collectSubjectDataDescriptors(listModules()),
+          claim.request.scope
+        ),
         resolution.subject
       );
       const targets = erasureTargets(plan);

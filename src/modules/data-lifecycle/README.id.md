@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:00ee3dce6680e3a3c555db808b7322b85a8929224f5e4864d8c0da31c4b877d9 -->
+<!-- i18n-source-hash: sha256:532fc03bed7dfde7030f96ca0928d45d74f2a53089dc16ad5cfd696613d8294e -->
 
 # Data Lifecycle
 
@@ -303,6 +303,15 @@ Cocok kata-per-kata dengan `DATA_LIFECYCLE_PERMISSIONS` di
 
 Eksekusi archive/purge sungguhan sengaja **tidak** dipaparkan lewat HTTP — ia
 operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
+
+## Usulan anonimisasi akun 90 hari (Issue #1834, ADR-0184 Diusulkan)
+
+Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dianonimkan 90 hari setelah akun dinonaktifkan, lewat ADR-0094. Modul ini memiliki ledger yang membawanya dan job yang mengisinya.
+
+- **`bun run data-lifecycle:retention-anonymization:propose`** (harian, `awcms_worker`) memanggil `awcms_propose_retention_anonymizations` (`sql/881`, fungsi SECURITY DEFINER sempit) yang membuka satu permintaan penghapusan `pending_approval` per akun yang jatuh tempo, yang tertua dulu, dibatasi per pass. **Ia tidak menghapus apa pun.** Permintaannya ber-`origin = 'retention_sweep'`, `scope = 'account_class'` dan tanpa maker (`requested_by` NULL, diizinkan CHECK hanya untuk origin ini), dan paling banyak satu tertunda per akun (indeks unik parsial).
+- **Manusia memutuskannya** lewat `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Sebelum klaim menulis apa pun, endpoint menanyakan lagi `awcms_retention_anonymization_eligible` untuk akun itu (setelah kunci SHARE pada baris keanggotaan) dan menolak usulan yang tak lagi jatuh tempo dengan `409 SUBJECT_NOT_DUE`: akun diaktifkan kembali, menjadi administrator terakhir, berada di bawah legal hold yang menjangkau kelas ini, atau sudah dihapus. Permintaan `account_class` yang disetujui hanya menyerahkan deskriptor `identity_access` dan `profile_identity` ke eksekutor; permintaan `full` milik seseorang tidak berubah.
+- **`--dry-run`** mendaftar berapa akun yang akan diusulkan run sungguhan, per tenant, dan tidak membuka apa pun.
+- **Keputusan terbuka pemilik** ada di ADR-0184: menghapus checker untuk kelas ini (rekomendasi: tidak), profil dan pengenal tanpa akun (rekomendasi: sub-isu terpisah), akun nonaktif sebelum rilis, granularitas legal hold.
 
 ## Konfigurasi
 

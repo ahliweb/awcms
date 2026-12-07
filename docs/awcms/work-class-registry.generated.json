@@ -2795,6 +2795,12 @@
       "rationale": "Scheduled bounded archive/purge (data-lifecycle:archive-purge, Issue #745) — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/form-draft-purge; every withTenantOrThrow call inside archive-purge-job.ts already passes workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/data-lifecycle-retention-anonymization-propose.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/domain-event-deliveries-purge.ts",
       "workClass": "maintenance",
       "source": "registry",

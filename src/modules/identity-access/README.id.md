@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:851323897cff0ab48a5d22588ed846faeb930f18639d83856857a60983cb4702 -->
+<!-- i18n-source-hash: sha256:7821416d0a4d378968bddc6e5607ab142fac2ae47faf4c9d2d2a9991fcff3b0a -->
 
 # Identity & Access
 
@@ -27,7 +27,7 @@ Keputusan pemilik 6 Desember 2026 (komentar di #1397). Tujuh tabel di bawah **ti
 | Identitas dan akun | `awcms_identities`, `awcms_tenant_users`, `awcms_external_identities`                                                              | Ditahan selama akun aktif; dianonimkan 90 hari setelah dinonaktifkan (ADR-0094).                                                          |
 | Bukti tata kelola  | `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` | Bukti retensi audit, pengecualian beralasan, tanpa purge berbasis umur. Pertumbuhan log evaluasi SoD tanpa batas waktu, sesuai keputusan. |
 
-**Yang belum otomatis:** anonimisasi 90 hari setelah penonaktifan. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu akun nonaktif, dan itu perlu sub-isu sendiri. Juga tidak tercakup di sini dan masih di ledger warisan: `awcms_tenant_auth_policies` (tidak punya kelas di tabel pemilik). Keempat tabel kredensial sementara punya bagian sendiri di bawah.
+**Anonimisasi 90 hari setelah penonaktifan (Issue #1834, ADR-0184 Diusulkan).** Jamnya adalah `awcms_tenant_users.deactivated_at` (`sql/880`): trigger BEFORE menurunkannya dari `status` pada setiap insert dan update (distempel saat akun menjadi nonaktif, dipertahankan selama tetap nonaktif sehingga tidak ada statement yang bisa memundurkan atau mengatur ulangnya, dikosongkan saat diaktifkan kembali); baris yang sudah nonaktif saat rilis itu mulai menghitung dari waktu migrasi. Job terjadwal `data-lifecycle:retention-anonymization:propose` (`sql/881`, modul `data_lifecycle`) **mengusulkan** permintaan penghapusan ADR-0094 `pending_approval` untuk setiap akun yang jatuh tempo (nonaktif 90 hari menurut jam basis data, bukan administrator terakhir, tanpa legal hold yang menjangkau kelas ini, belum dihapus), dan **checker manusia memutuskannya** lewat endpoint decide biasa, yang memeriksa ulang bahwa akun masih jatuh tempo dan hanya mengeksekusi deskriptor `identity_access` dan `profile_identity`; `awcms_tenant_users.id` tidak pernah ditulis ulang. Job itu tidak menghapus apa pun. **Keputusan terbuka pemilik** (ADR-0184): menghapus checker untuk kelas ini (rekomendasi: tidak), dan akun nonaktif sebelum rilis (rekomendasi: pertahankan awal pada waktu migrasi). Juga tidak tercakup di sini, dan masih di ledger warisan: `awcms_tenant_auth_policies` (tidak ada kelas di tabel pemilik). Keempat tabel kredensial sementara punya bagian sendiri di bawah.
 
 ## Retensi kredensial sementara (Issue #1833, epik #1397)
 

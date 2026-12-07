@@ -353,7 +353,7 @@ export const BOUNDED_BY_DESIGN: readonly {
   {
     table: "awcms_profile_entity_links",
     reason:
-      "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). NOTHING in src/ or scripts/ inserts, updates or deletes a row today (the module only reads it, identifier-directory.ts), so the table cannot grow at runtime and a module-level refusal is impossible because no module code writes it. It is a reserved association map, one row per (tenant, module, entity type, entity) by unique index, so if a writer is added the ceiling is the number of linked business entities, never traffic. Policy: kept while the profile exists and removed with it; a subject erasure hard-deletes the rows of the profile (ADR-0094). The row holds an association, no name and no identifier. When a writer is added it must declare its own removal path."
+      "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). NOTHING in src/ or scripts/ inserts, updates or deletes a row today (the module only reads it, identifier-directory.ts), so the table cannot grow at runtime and a module-level refusal is impossible because no module code writes it. It is a reserved association map, one row per (tenant, module, entity type, entity) by unique index, so if a writer is added the ceiling is the number of linked business entities, never traffic. Policy: kept while the profile exists and removed with it; a subject erasure hard-deletes the rows of the profile (ADR-0094), including the approved 90-day anonymisation of an account's profile (Issue #1834). The row holds an association, no name and no identifier. When a writer is added it must declare its own removal path."
   }
 ];
 

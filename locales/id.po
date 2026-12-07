@@ -2965,6 +2965,9 @@ msgstr "Diminta pada"
 msgid "Requested by"
 msgstr "Diminta oleh"
 
+msgid "Retention sweep (automatic)"
+msgstr "Sapuan retensi (otomatis)"
+
 msgid "Request erasure"
 msgstr "Ajukan penghapusan"
 

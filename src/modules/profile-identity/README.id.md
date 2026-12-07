@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7ff3b4d178777c1046491aa26aede94dae9f8b7af744315f6f2e024cc3ecd722 -->
+<!-- i18n-source-hash: sha256:f7fbb4df89e0dbd14bf26c97dbe0544594e8e241c0b9e26deb73dae496d7bf45 -->
 
 # Profile Identity
 
@@ -75,7 +75,7 @@ bisa dipanggil lewat permukaan normalnya).
 
 Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Identitas & akun": ketiga tabel profil ditahan selama akun aktif dan dianonimkan 90 hari setelah soft delete (ADR-0094). Tidak ada yang dihapus berdasarkan umur. `awcms_profiles` dan `awcms_profile_identifiers` membawa pengecualian beralasan di `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` tidak punya di sana karena tidak ada kode yang menulisnya, sehingga jawabannya ada di daftar pusat `scripts/data-lifecycle-table-coverage-check.ts`. Ketiganya sudah keluar dari ledger retensi warisan.
 
-**Yang belum otomatis:** langkah 90 hari. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu profil yang sudah di-soft-delete, dan itu perlu sub-isu sendiri. Saat dibangun, ia harus menimpa setiap kolom `awcms_profile_identifiers` yang dapat memuat nilainya, yaitu lima kolom setelah ADR-0182 release N (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`), daftar yang sudah dianonimkan deskriptor subject-data.
+**Langkah 90 hari (Issue #1834, ADR-0184 Diusulkan).** Untuk profil sebuah **akun**, langkah ini otomatis: ketika akun pemiliknya nonaktif 90 hari, pengusul retensi membuka permintaan penghapusan ADR-0094 (`data_lifecycle:retention-anonymization:propose`, lihat identity_access), checker manusia menyetujuinya, dan penghapusan yang sama menimpa nama profil dan setiap pengenal (pasca ADR-0182 rilis N kelima kolom nilai `normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`, daftar yang dianonimkan deskriptor subject-data), dibuktikan di `tests/integration/retention-anonymization-decide.integration.test.ts`. **Belum otomatis, keputusan terbuka pemilik:** profil tanpa akun (pelanggan, pemasok, atau pihak lain yang terdaftar) yang soft delete selama 90 hari, dan satu pengenal yang soft delete sendiri, karena ledger ADR-0094 berkunci tenant user dan tidak punya permintaan untuk sebuah pihak (rekomendasi di ADR-0184: sub-isu terpisah yang bertindak otonom, karena soft delete yang berizin, teraudit, dan dapat dipulihkan adalah tindakan manusianya).
 
 ## Belum tersedia
 

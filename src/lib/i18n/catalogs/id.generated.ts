@@ -2626,6 +2626,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Resume": ["Lanjutkan"],
   "Retention (days)": ["Retensi (hari)"],
   "Retention override (days, optional)": ["Penimpaan retensi (hari, opsional)"],
+  "Retention sweep (automatic)": ["Sapuan retensi (otomatis)"],
   "Retention, archive and purge for the high-volume tables each module declares — plus the legal holds that override them. Real archive and purge run only as the scheduled": ["Retensi, arsip, dan pembersihan untuk tabel bervolume tinggi yang dideklarasikan tiap modul — plus penahanan hukum yang menimpanya. Arsip dan pembersihan sungguhan hanya berjalan sebagai"],
   "Retire": ["Pensiunkan"],
   "Retire live theme": ["Pensiunkan tema aktif"],

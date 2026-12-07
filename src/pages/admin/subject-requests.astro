@@ -308,7 +308,9 @@ const pending = requests.filter(
                   <td data-label={t("Subject")}>
                     {request.subjectTenantUserId}
                   </td>
-                  <td data-label={t("Requested by")}>{request.requestedBy}</td>
+                  <td data-label={t("Requested by")}>
+                    {request.requestedBy ?? t("Retention sweep (automatic)")}
+                  </td>
                   <td data-label={t("Requested at")}>{request.requestedAt}</td>
                   <td data-label={t("Ground")}>{request.reason}</td>
                   {canDecide && (
@@ -388,7 +390,9 @@ const pending = requests.filter(
                       {REQUEST_STATUS_LABEL[request.status]}
                     </span>
                   </td>
-                  <td data-label={t("Requested by")}>{request.requestedBy}</td>
+                  <td data-label={t("Requested by")}>
+                    {request.requestedBy ?? t("Retention sweep (automatic)")}
+                  </td>
                   <td data-label={t("Decided by")}>
                     {request.decidedBy ?? "—"}
                   </td>
