@@ -75,6 +75,8 @@ const TENANT_B = "a1473c03-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1473s3-fixture-password";
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
+// sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
+const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
 const CORRELATION = "a1473c03-0000-4000-8000-0000000000cc";
 const NEW_ACCESS = "NEWaccessTOKEN-0000000000000001";
 const NEW_REFRESH = "NEWrefreshTOKEN-000000000000002";
@@ -401,13 +403,16 @@ async function readinessAround(
 
 /** The statement starting at `head` and ending at `end` in the current text (sql/830). */
 async function s3Statement(head: string, end: string): Promise<string> {
-  const text = await Bun.file(S3_FILE).text();
-  const from = text.indexOf(head);
-  const to = text.indexOf(end, from);
+  // sql/831 re-creates the audit policy; its text wins where it has the statement.
+  for (const file of [S4_FILE, S3_FILE]) {
+    const text = await Bun.file(file).text();
+    const from = text.indexOf(head);
+    const to = text.indexOf(end, from);
 
-  if (from < 0 || to < 0) throw new Error(`no ${head} in ${S3_FILE}`);
+    if (from >= 0 && to >= 0) return text.slice(from, to + end.length);
+  }
 
-  return text.slice(from, to + end.length);
+  throw new Error(`no ${head} in ${S4_FILE} or ${S3_FILE}`);
 }
 
 const suite = integrationEnabled ? describe : describe.skip;

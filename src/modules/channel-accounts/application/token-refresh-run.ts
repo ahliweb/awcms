@@ -43,8 +43,11 @@
  * Every call of a refresher is cut off at `callDeadlineMs` (20 s by default,
  * above the 15 s transport timeout), an attempt makes at most two calls, and
  * the lease is taken for `refreshLeaseSeconds(callDeadlineMs)`: both calls plus
- * a 60 s margin for the lease, decryption and swap transactions. The lease thus
- * always outlives the attempt that holds it.
+ * a 90 s margin for the lease, decryption and swap transactions (issue #1825,
+ * L-b: 30 s for each of those transactions at its timeout, and 30 s for the
+ * pool). The lease thus outlives the attempt that holds it with margin; it is
+ * not a hard guarantee (see `REFRESH_LEASE_MARGIN_SECONDS`): a lapsed lease is
+ * `lease_lost`, not a corrupted grant.
  *
  * ## Failure codes are declared, errors are tuples (issue #1778, L3 and L6)
  *
@@ -344,25 +347,41 @@ async function leaseAndLoad(
 
 /**
  * One call of the refresher, cut off at `deadlineMs` (issue #1778, L5): an
- * answer that has not come by then is a LOST answer (`unknown`), the call keeps
- * running unobserved and its result is discarded, so the time a lease is held
- * is bounded by the budget `refreshLeaseSeconds` is sized to.
+ * answer that has not come by then is a LOST answer (`unknown`) and its result
+ * is discarded, so the time a lease is held is bounded by the budget
+ * `refreshLeaseSeconds` is sized to.
+ *
+ * Issue #1825 (audit L-c): the cut-off is also CANCELLED. The call receives an
+ * `AbortSignal` that is aborted the moment the deadline passes, so a refresher
+ * that honours it stops instead of running on unobserved; for a refresher that
+ * rotates the refresh token that is what keeps the one retry with the same
+ * token from running beside the first call (a provider reads two uses of a
+ * rotating token as a reuse). A call that has already finished is never
+ * aborted, and a refresher that ignores the signal behaves as before: the late
+ * answer is dropped.
  */
 const DEADLINE_PASSED = Symbol("refresh-call-deadline");
 
 async function callWithDeadline(
   refresher: ChannelTokenRefresher,
-  input: TokenRefreshInput,
+  input: Omit<TokenRefreshInput, "signal">,
   deadlineMs: number
 ): Promise<TokenRefreshResult | typeof DEADLINE_PASSED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const pending = refresher.refresh(input);
+  const controller = new AbortController();
+  const pending = refresher.refresh({ ...input, signal: controller.signal });
   const timeout = new Promise<typeof DEADLINE_PASSED>((resolve) => {
-    timer = setTimeout(() => resolve(DEADLINE_PASSED), deadlineMs);
+    timer = setTimeout(() => {
+      // Resolve first: aborting may reject `pending` synchronously, and the
+      // verdict of this call is the deadline, not the abort it caused.
+      resolve(DEADLINE_PASSED);
+      controller.abort();
+    }, deadlineMs);
   });
 
-  // The call outlives the deadline: whatever it later settles with is dropped,
-  // and a late rejection must not surface as an unhandled one.
+  // A call that outlives the deadline (one that ignores the signal): whatever
+  // it later settles with is dropped, and a late rejection must not surface as
+  // an unhandled one.
   pending.catch(() => undefined);
 
   try {

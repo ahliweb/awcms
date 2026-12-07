@@ -26,7 +26,16 @@ import {
   socialTokenExchangeProblems,
   validateEnv
 } from "../scripts/validate-env";
-import { createFacebookTokenExchanger } from "../src/modules/social-publishing/infrastructure/facebook-token-exchange";
+import {
+  FACEBOOK_EXCHANGE_FAILURE_CODES,
+  createFacebookTokenExchanger
+} from "../src/modules/social-publishing/infrastructure/facebook-token-exchange";
+import {
+  MAX_DECLARED_EXCHANGE_FAILURE_CODES,
+  RESERVED_EXCHANGE_FAILURE_CODES,
+  auditedExchangeFailureCode,
+  exchangeFailureCodesProblem
+} from "../src/modules/channel-accounts/domain/channel-token-exchange";
 import { composeTokenExchangers } from "../src/modules/social-publishing/infrastructure/social-token-exchangers";
 import { tokenExchangeExitCode } from "../scripts/social-publishing-token-exchange";
 import { assertStartupConfig } from "../src/lib/server/standalone-entry";
@@ -324,6 +333,19 @@ describe("the Facebook exchanger against a fake Graph (needs verification upstre
     expect(JSON.stringify(await run({ status: 400 }))).not.toContain(
       input.code
     );
+
+    // Issue #1825 (audit L-d): every code it returns is one it DECLARED.
+    for (const answer of [
+      await run({ status: 400 }),
+      await run({ status: 502 }),
+      await run({ reason: "request_failed" }),
+      await run({ reason: "blocked_address" })
+    ]) {
+      expect(answer.outcome).toBe("failed");
+      expect(FACEBOOK_EXCHANGE_FAILURE_CODES).toContain(
+        (answer as { code: string }).code
+      );
+    }
   });
 
   test("paging follows our own cursor, never the provider's URL, and stops at the bound", async () => {
@@ -432,5 +454,101 @@ describe("the exit code", () => {
     expect(tokenExchangeExitCode(summary(1, 0), 0)).toBe(1);
     expect(tokenExchangeExitCode(summary(0, 1), 0)).toBe(1);
     expect(tokenExchangeExitCode(summary(0, 0), 1)).toBe(1);
+  });
+});
+
+describe("the declared exchange failure vocabulary (issue #1825, audit L-d)", () => {
+  test("the Facebook exchanger declares a sound vocabulary", () => {
+    expect(
+      exchangeFailureCodesProblem(FACEBOOK_EXCHANGE_FAILURE_CODES)
+    ).toBeNull();
+    expect(
+      createFacebookTokenExchanger({
+        appId: "123456",
+        appSecret: APP_SECRET,
+        http: fakeFacebookGraph({ pages: [] }).http
+      }).failureCodes
+    ).toBe(FACEBOOK_EXCHANGE_FAILURE_CODES);
+    // Its call failures are the product of the four calls and five outcomes.
+    expect(FACEBOOK_EXCHANGE_FAILURE_CODES).toContain("FB_PAGES_ANSWER_LOST");
+    expect(new Set(FACEBOOK_EXCHANGE_FAILURE_CODES).size).toBe(
+      FACEBOOK_EXCHANGE_FAILURE_CODES.length
+    );
+  });
+
+  test("an empty, malformed, oversized or reserved vocabulary is refused", () => {
+    expect(exchangeFailureCodesProblem(["FB_X_REFUSED"])).toBeNull();
+    expect(exchangeFailureCodesProblem(undefined)).not.toBeNull();
+    expect(exchangeFailureCodesProblem([])).not.toBeNull();
+
+    for (const bad of ["lower", "A", "1ABC", "HAS SPACE", "A".repeat(65), ""]) {
+      expect(exchangeFailureCodesProblem([bad]), bad).not.toBeNull();
+    }
+
+    expect(
+      exchangeFailureCodesProblem(
+        Array.from(
+          { length: MAX_DECLARED_EXCHANGE_FAILURE_CODES + 1 },
+          (_, i) => `CODE_${i}`
+        )
+      )
+    ).not.toBeNull();
+
+    for (const reserved of RESERVED_EXCHANGE_FAILURE_CODES) {
+      expect(exchangeFailureCodesProblem([reserved]), reserved).toContain(
+        reserved
+      );
+    }
+  });
+
+  test("only a declared code is audited; anything else, a token-shaped one included, becomes EXCHANGE_CODE_UNDECLARED", () => {
+    const declared = ["FB_CODE_EXCHANGE_REFUSED"];
+
+    expect(
+      auditedExchangeFailureCode(declared, "FB_CODE_EXCHANGE_REFUSED")
+    ).toBe("FB_CODE_EXCHANGE_REFUSED");
+
+    for (const other of [
+      "EAAGTOKENFRAGMENT0123", // shaped like a code: the old check let it through
+      "fb_code_exchange_refused",
+      "NO_SUBJECTS", // the job's own code, passed off by a connector
+      "",
+      42,
+      null
+    ]) {
+      expect(auditedExchangeFailureCode(declared, other), String(other)).toBe(
+        "EXCHANGE_CODE_UNDECLARED"
+      );
+    }
+
+    expect(auditedExchangeFailureCode([], "FB_CODE_EXCHANGE_REFUSED")).toBe(
+      "EXCHANGE_CODE_UNDECLARED"
+    );
+  });
+
+  test("a connector that declares nothing, or a job code, is refused at composition, never composed", () => {
+    const http = fakeFacebookGraph({ pages: [] }).http;
+    const on = {
+      SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED: "true",
+      SOCIAL_META_APP_ID: "123456",
+      SOCIAL_META_APP_SECRET: APP_SECRET,
+      APP_ENV: "development"
+    };
+    const declaring = (failureCodes: readonly string[]) =>
+      ((options) => ({
+        ...createFacebookTokenExchanger(options),
+        failureCodes
+      })) as typeof createFacebookTokenExchanger;
+
+    for (const bad of [[], ["NO_SUBJECTS"], ["lower"]]) {
+      const composed = composeTokenExchangers(http, on, declaring(bad));
+
+      expect(composed.exchangers, JSON.stringify(bad)).toEqual([]);
+      expect(composed.refused, JSON.stringify(bad)).toHaveLength(1);
+    }
+
+    expect(
+      composeTokenExchangers(http, on, declaring(["FB_X_REFUSED"])).exchangers
+    ).toHaveLength(1);
   });
 });

@@ -56,7 +56,10 @@ import type {
   ChannelTokenExchanger,
   TokenExchangeResult
 } from "../../src/modules/channel-accounts/domain/channel-token-exchange";
-import { createFacebookTokenExchanger } from "../../src/modules/social-publishing/infrastructure/facebook-token-exchange";
+import {
+  FACEBOOK_EXCHANGE_FAILURE_CODES,
+  createFacebookTokenExchanger
+} from "../../src/modules/social-publishing/infrastructure/facebook-token-exchange";
 import {
   checkWorkerSetupRoleGrants,
   probeSocialDispatchSecretVisibility
@@ -80,6 +83,8 @@ const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
 // and the audit insert policy of sql/482; the restore must put back the
 // CURRENT text, which is sql/830's.
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
+// sql/831 (Issue #1825) re-creates the audit insert policy once more.
+const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
 const REDIRECT =
   "https://budget.example/api/v1/channel-accounts/oauth/callback";
 const CORRELATION = "a1473c02-0000-4000-8000-0000000000cc";
@@ -248,6 +253,9 @@ function scripted(
 
   return {
     provider,
+    // Issue #1825 (audit L-d): the connector's declared vocabulary, which the
+    // job holds every failure code it audits to.
+    failureCodes: FACEBOOK_EXCHANGE_FAILURE_CODES,
     calls,
     async exchange(input) {
       calls.push(input.connectionId);
@@ -378,7 +386,7 @@ async function readinessAround(
 /** The `CREATE ... ;` statement starting at `head` in sql/670 or sql/482 (a policy or a function). */
 async function s2Statement(head: string, end: string): Promise<string> {
   // sql/670 re-creates two of these; its text wins where it has the statement.
-  for (const file of [S3_FILE, S2_FILE]) {
+  for (const file of [S4_FILE, S3_FILE, S2_FILE]) {
     const text = await Bun.file(file).text();
     const from = text.indexOf(head);
     const to = text.indexOf(end, from);
@@ -386,7 +394,7 @@ async function s2Statement(head: string, end: string): Promise<string> {
     if (from >= 0 && to >= 0) return text.slice(from, to + end.length);
   }
 
-  throw new Error(`no ${head} in ${S3_FILE} or ${S2_FILE}`);
+  throw new Error(`no ${head} in ${S4_FILE}, ${S3_FILE} or ${S2_FILE}`);
 }
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -550,6 +558,42 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     expect(audit.every((row) => row.severity === "warning")).toBe(true);
   });
 
+  test("L-d (issue #1825): a failure code is audited only when the connector declared it; a token-shaped or job code becomes EXCHANGE_CODE_UNDECLARED", async () => {
+    const fragment = "EAAGTOKENFRAGMENT0123456789";
+    const codes = [fragment, "NO_SUBJECTS", "FB_CODE_EXCHANGE_REFUSED"];
+    const handoffs = [] as string[];
+
+    for (let i = 0; i < codes.length; i += 1) {
+      handoffs.push(
+        (
+          await seedHandoff(TENANT_A, ACTOR_A, {
+            createdAgo: `${10 - i} minutes`
+          })
+        ).connectionId
+      );
+    }
+
+    const exchanger = scripted("facebook", (id) => ({
+      outcome: "failed",
+      code: codes[handoffs.indexOf(id)]!,
+      unknown: false
+    }));
+
+    await runJob([exchanger]);
+
+    const audit = await auditOf(TENANT_A);
+
+    expect(audit.map((row) => row.attributes.code)).toEqual([
+      "EXCHANGE_CODE_UNDECLARED",
+      "EXCHANGE_CODE_UNDECLARED",
+      "FB_CODE_EXCHANGE_REFUSED"
+    ]);
+    expect(JSON.stringify(audit)).not.toContain(fragment);
+    expect(
+      (await connectionsOf(TENANT_A)).map((row) => row.grant_state)
+    ).toEqual(["failed", "failed", "failed"]);
+  });
+
   test("the code and verifier ciphertext are gone BEFORE the provider is called (a crash cannot re-send them)", async () => {
     const handoff = await seedHandoff(TENANT_A, ACTOR_A);
     const seen: {
@@ -560,6 +604,7 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     }[] = [];
     const exchanger: ChannelTokenExchanger = {
       provider: "facebook",
+      failureCodes: FACEBOOK_EXCHANGE_FAILURE_CODES,
       async exchange(input) {
         seen.push({
           code: await secretExists(handoff.codeId),
@@ -1176,8 +1221,9 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
     test("audit rows carry only the closed values; account ids stay unreadable", async () => {
       // sql/830 (Issue #1778, audit L2): a row names a connection of its own
       // tenant and provider, so these well-formed rows name a real one and
-      // only their CONTENT decides.
-      const page = await seedPage(TENANT_A, "audit-1778", "1 hour");
+      // only their CONTENT decides. sql/831 (Issue #1825): `exchange_failed`
+      // names a connection that is `failed`, so that is the state it is in.
+      const page = await seedPage(TENANT_A, "audit-1778", "1 hour", "failed");
       const insert = (
         action: string,
         severity: string,

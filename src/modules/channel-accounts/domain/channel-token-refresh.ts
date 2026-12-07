@@ -43,6 +43,17 @@ export type TokenRefreshInput = {
   refreshToken: string | null;
   /** The scopes the grant holds (already inside the allow-list). */
   grantedScopes: readonly string[];
+  /**
+   * Aborted by the job when this call's deadline passes (issue #1825, audit
+   * L-c of PR #1824). A refresher MUST hand it to whatever it awaits (the
+   * `signal` of a `fetch`, a timer) and stop: the job discards a late answer
+   * and, for a refresher that ROTATES the refresh token, makes a second call
+   * with the SAME token, which must not run beside a first call still in
+   * flight (the provider reads two uses of one rotating token as a reuse and
+   * may revoke the whole grant). Abort is best effort: a request already on
+   * the wire may still be answered, and the job never reads that answer.
+   */
+  signal: AbortSignal;
 };
 
 export type TokenRefreshResult =
@@ -177,12 +188,26 @@ export const REFRESH_TOKEN_SHAPE = /^[\x21-\x7e]{16,2048}$/;
  *     first, and one retry of a rotating refresher);
  *   - the job takes the lease for {@link refreshLeaseSeconds}: the calls
  *     together plus {@link REFRESH_LEASE_MARGIN_SECONDS} for the lease, the
- *     decryption and the swap transactions, so the lease always outlives the
- *     attempt with margin.
+ *     decryption and the swap transactions, so the lease outlives the attempt
+ *     with margin.
+ *
+ * ## The margin is a margin, not a guarantee (issue #1825, audit L-b)
+ *
+ * The first margin (60 s, a 100 s lease) had NO room left in the worst case it
+ * was sized for: the lease and decrypt transaction (up to the 30 s
+ * `transaction_timeout`), two calls of 20 s and the swap transaction (30 s
+ * again) add up to exactly 100 s, and time spent waiting for a pooled
+ * connection is bounded by nothing here. The margin is now 90 s (a 130 s
+ * lease): the same worst case with 30 s to spare for the pool. It is still not
+ * a hard bound. A pool that stays saturated longer than that, or a database
+ * that stalls past its own timeouts, can still let the lease lapse before the
+ * swap; the consequence is `lease_lost` (the swap stores nothing, the next run
+ * leases again), never a corrupted grant, because `completeRefresh` and
+ * `failRefresh` answer only to the version the lease was taken at.
  */
 export const REFRESH_CALL_DEADLINE_MS = 20_000;
 export const MAX_REFRESH_CALLS_PER_LEASE = 2;
-export const REFRESH_LEASE_MARGIN_SECONDS = 60;
+export const REFRESH_LEASE_MARGIN_SECONDS = 90;
 
 /** The lease, in seconds, an attempt with this per-call deadline holds. */
 export function refreshLeaseSeconds(

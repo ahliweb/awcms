@@ -6,13 +6,22 @@
  * needs-verification items of ADR-0174 are confirmed (owner decision Q10: a
  * HARD gate; `config:validate` refuses the same switch).
  *
+ * Every exchanger declares `failureCodes`, the closed vocabulary of failure
+ * codes it may ever return (Issue #1825, audit L-d of PR #1824): a connector
+ * that declares none, a malformed one, or one of the job's own reserved codes
+ * is refused here, and the job audits no code outside the declared set
+ * (`EXCHANGE_CODE_UNDECLARED`).
+ *
  * The app secret (`SOCIAL_META_APP_SECRET`) is read HERE ONLY, in the token
  * job's import closure (owner decision Q5 (a)): `scripts/jobs-env-allowlist.ts`
  * scopes it to that job, `config:validate` refuses it in the web
  * application's environment, and the publish dispatcher refuses to start with
  * it in its environment.
  */
-import type { ChannelTokenExchanger } from "../../channel-accounts/domain/channel-token-exchange";
+import {
+  exchangeFailureCodesProblem,
+  type ChannelTokenExchanger
+} from "../../channel-accounts/domain/channel-token-exchange";
 import type { SocialPublishHttp } from "../domain/social-publish-adapter";
 import { createFacebookTokenExchanger } from "./facebook-token-exchange";
 
@@ -43,7 +52,9 @@ export type ComposedExchangers = {
 
 export function composeTokenExchangers(
   http: SocialPublishHttp,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  /** Tests only: another Facebook connector, to prove a bad vocabulary is refused. */
+  createFacebook: typeof createFacebookTokenExchanger = createFacebookTokenExchanger
 ): ComposedExchangers {
   const composed: ComposedExchangers = { exchangers: [], refused: [] };
 
@@ -60,9 +71,14 @@ export function composeTokenExchangers(
         "facebook: SOCIAL_META_APP_ID (numeric) and SOCIAL_META_APP_SECRET are required"
       );
     } else {
-      composed.exchangers.push(
-        createFacebookTokenExchanger({ appId, appSecret, http })
-      );
+      const exchanger = createFacebook({ appId, appSecret, http });
+      // Issue #1825, audit L-d: the failure vocabulary is declared, not
+      // inferred, and checked here where the connector is composed (the same
+      // rule as `composeTokenRefreshers`).
+      const problem = exchangeFailureCodesProblem(exchanger.failureCodes);
+
+      if (problem) composed.refused.push(`facebook: ${problem}`);
+      else composed.exchangers.push(exchanger);
     }
   }
 

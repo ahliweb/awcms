@@ -70,6 +70,8 @@ const S2_FILE = "sql/482_awcms_social_token_exchange_writes.sql";
 // (the leased-swap clause, the expiry clause) and the audit insert policy;
 // sql/830's text is the current one, the one to restore.
 const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
+// sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
+const S4_FILE = "sql/831_awcms_social_token_audit_state_binding.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>
@@ -214,13 +216,16 @@ async function seedLive(
 
 /** The `CREATE POLICY <name> ... );` statement of `name`: from sql/670 or sql/482 when one re-creates it, else from `file`. */
 async function policyStatement(file: string, name: string): Promise<string> {
+  const s4 = await Bun.file(S4_FILE).text();
   const s3 = await Bun.file(S3_FILE).text();
   const s2 = await Bun.file(S2_FILE).text();
-  const text = s3.includes(`CREATE POLICY ${name}\n`)
-    ? s3
-    : s2.includes(`CREATE POLICY ${name}\n`)
-      ? s2
-      : await Bun.file(file).text();
+  const text = s4.includes(`CREATE POLICY ${name}\n`)
+    ? s4
+    : s3.includes(`CREATE POLICY ${name}\n`)
+      ? s3
+      : s2.includes(`CREATE POLICY ${name}\n`)
+        ? s2
+        : await Bun.file(file).text();
   const from = text.indexOf(`CREATE POLICY ${name}\n`);
   const to = text.indexOf("\n  );", from);
 

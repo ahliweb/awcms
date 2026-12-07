@@ -353,17 +353,32 @@ export async function sweepUnclaimedConnections(
       // tx-swallow-ok: the failed row ran inside its own savepoint, which is
       // rolled back; the outer transaction is healthy.
       errors += 1;
-      await recordAuditEvent(tx, {
-        tenantId,
-        moduleKey: "channel_accounts",
-        action: "channel_accounts.connection.unclaimed_revoke_failed",
-        resourceType: "channel_provider_connection",
-        resourceId: row.id,
-        severity: "warning",
-        message: UNCLAIMED_REVOKE_FAILED_MESSAGE,
-        attributes: {},
-        correlationId: options.correlationId
-      });
+
+      // Issue #1825 (audit M-1): the token role may write this row only for a
+      // connection that is `active` or `expired` (sql/831), which is what the
+      // savepoint's rollback left, so the scheduled sweep always qualifies. A
+      // row the policy refuses (the app path's `includeFailed` run as that
+      // role, or a state a concurrent writer moved) must not abort the batch:
+      // it gets its own savepoint, and the failure is already counted above.
+      try {
+        await (tx as Bun.TransactionSQL).savepoint((sp) =>
+          recordAuditEvent(sp, {
+            tenantId,
+            moduleKey: "channel_accounts",
+            action: "channel_accounts.connection.unclaimed_revoke_failed",
+            resourceType: "channel_provider_connection",
+            resourceId: row.id,
+            severity: "warning",
+            message: UNCLAIMED_REVOKE_FAILED_MESSAGE,
+            attributes: {},
+            correlationId: options.correlationId
+          })
+        );
+      } catch {
+        // tx-swallow-ok: the refused audit row ran inside its own savepoint,
+        // which is rolled back; the outer transaction is healthy and the
+        // failure of this row is counted in `errors`.
+      }
     }
   }
 

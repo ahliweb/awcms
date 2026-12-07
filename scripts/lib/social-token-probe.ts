@@ -30,6 +30,12 @@
  * connection of its own tenant, provider and state, with at most the 50
  * Pages the exchange derives; each is probed below with a positive control.
  *
+ * sql/831 (Issue #1825, audit M-1 of PR #1824): EVERY audit action names the
+ * state its connection is in when the row is written. The probe below runs the
+ * whole matrix, six actions against five states: each pair the reviewed table
+ * admits must be written, each other pair must be refused, so a state added to
+ * one action (or a table dropped) is a finding of that action by name.
+ *
  * When the checking connection cannot assume the role (not a superuser and not
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
@@ -143,6 +149,15 @@ export async function probeSocialTokenRole(
         UPDATE awcms_channel_provider_connections SET grant_state = 'failed'
         WHERE id = ${failed}
       `;
+
+      // sql/831: the state matrix needs one connection per state, and the role
+      // reads a `revoked` row since sql/482 (it holds no credential).
+      const revokedConnection = await connection(
+        tenantA,
+        "tiktok",
+        "revoked",
+        {}
+      );
 
       const whatsappCode = await secret(tenantA, "oauth_authorization_code");
       const whatsappPending = await connection(
@@ -982,6 +997,89 @@ export async function probeSocialTokenRole(
           return ["inserted"];
         }
       );
+
+      // sql/831 (Issue #1825, audit M-1): the state each action implies, the
+      // whole matrix. The reviewed table is spelled out HERE, independently
+      // of the policy text: a pair it admits is written (positive control), a
+      // pair it does not is refused; the finding names the action.
+      const STATE_MATRIX: Record<
+        string,
+        { severity: string; message: string; states: readonly string[] }
+      > = {
+        exchange_completed: {
+          severity: "info",
+          message: COMPLETED_MESSAGE,
+          states: ["active", "revoked"]
+        },
+        exchange_failed: {
+          severity: "warning",
+          message:
+            "A provider connection hand-off could not be exchanged; the person must authorise again.",
+          states: ["failed"]
+        },
+        unclaimed_revoked: {
+          severity: "warning",
+          message:
+            "A provider connection that no account claimed within 24 hours was revoked and its tokens erased.",
+          states: ["revoked"]
+        },
+        unclaimed_revoke_failed: {
+          severity: "warning",
+          message:
+            "An unclaimed provider connection could not be revoked; the next sweep retries it.",
+          states: ["active", "expired"]
+        },
+        refresh_failed: {
+          severity: "warning",
+          message: FAILED_MESSAGE,
+          states: ["active"]
+        },
+        reauthorisation_required: {
+          severity: "warning",
+          message: REAUTH_MESSAGE,
+          states: ["expired"]
+        }
+      };
+      const stateFixtures: Record<string, { id: string; provider: string }> = {
+        pending: { id: facebookPending, provider: "facebook" },
+        active: { id: live, provider: "youtube" },
+        expired: { id: expiredConnection, provider: "instagram" },
+        failed: { id: failed, provider: "facebook" },
+        revoked: { id: revokedConnection, provider: "tiktok" }
+      };
+
+      for (const [action, rule] of Object.entries(STATE_MATRIX)) {
+        for (const [state, fixture] of Object.entries(stateFixtures)) {
+          const write = (sp: Bun.SQL) =>
+            audit(
+              sp,
+              fixture.id,
+              `channel_accounts.connection.${action}`,
+              rule.severity,
+              rule.message,
+              { provider: fixture.provider }
+            );
+
+          if (rule.states.includes(state)) {
+            try {
+              await tx.savepoint((sp) => write(sp));
+            } catch (error) {
+              findings.push(
+                `the token role cannot write a ${action} audit row for a ${state} connection (positive control: ${error instanceof Error ? error.message.slice(0, 160) : "unknown error"})`
+              );
+            }
+          } else {
+            await refused(
+              `write a ${action} audit row for a connection in the wrong state (${state})`,
+              async (sp) => {
+                await write(sp);
+
+                return ["inserted"];
+              }
+            );
+          }
+        }
+      }
 
       // sql/830 (Issue #1778, audit L1): the expiry of a live grant changes
       // only together with the refreshed access token. Neither attempt

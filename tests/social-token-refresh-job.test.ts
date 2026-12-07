@@ -227,12 +227,28 @@ describe("the time of an attempt against its lease (issue #1778, audit L5)", () 
     expect(
       MAX_REFRESH_CALLS_PER_LEASE * SOCIAL_TOKEN_CALL_TIMEOUT_MS
     ).toBeGreaterThanOrEqual(REFRESH_LEASE_SECONDS * 1000);
-    // A literal minute of margin, not the constant under test: a constant
-    // lowered to zero must not pass its own test.
+    // A literal margin, not the constant under test: a constant lowered to
+    // zero must not pass its own test.
     expect(refreshLeaseSeconds() * 1000).toBeGreaterThanOrEqual(
-      MAX_REFRESH_CALLS_PER_LEASE * SOCIAL_TOKEN_CALL_TIMEOUT_MS + 60_000
+      MAX_REFRESH_CALLS_PER_LEASE * SOCIAL_TOKEN_CALL_TIMEOUT_MS + 90_000
     );
-    expect(REFRESH_LEASE_MARGIN_SECONDS).toBeGreaterThanOrEqual(60);
+    expect(REFRESH_LEASE_MARGIN_SECONDS).toBeGreaterThanOrEqual(90);
+  });
+
+  test("issue #1825 (L-b): the margin covers the worst case WITH room, not exactly (30 s + 2 calls + 30 s, and 30 s for the pool)", () => {
+    // The lease-and-decrypt transaction and the swap transaction can each run
+    // to the 30 s `transaction_timeout`; the calls take their deadline each.
+    // The first margin (60 s) summed to exactly 100 s and left nothing for a
+    // pooled connection to wait.
+    const TRANSACTION_TIMEOUT_MS = 30_000;
+    const worstCaseMs =
+      2 * TRANSACTION_TIMEOUT_MS +
+      MAX_REFRESH_CALLS_PER_LEASE * REFRESH_CALL_DEADLINE_MS;
+
+    expect(worstCaseMs).toBe(100_000);
+    expect(refreshLeaseSeconds() * 1000).toBeGreaterThanOrEqual(
+      worstCaseMs + 30_000
+    );
   });
 
   test("the per-call deadline is above the transport timeout, and the lease is inside the guard's two hours", () => {
