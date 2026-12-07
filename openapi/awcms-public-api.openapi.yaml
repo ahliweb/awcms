@@ -3504,6 +3504,13 @@ paths:
           description: How many sessions were ended across every tenant. Zero means there were none.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  revokedCount: 1
+                meta:
+                  correlationId: example
+                  requestId: example
               schema:
                 type: object
                 required:
@@ -10820,8 +10827,19 @@ paths:
           description: The state now in force.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  accountId: 00000000-0000-4000-8000-000000000000
+                  publishAuthorized: true
+                  publishAuthorizedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -10829,6 +10847,10 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - accountId
+                      - publishAuthorized
+                      - publishAuthorizedAt
                     properties:
                       accountId:
                         type: string
@@ -10836,9 +10858,10 @@ paths:
                       publishAuthorized:
                         type: boolean
                       publishAuthorizedAt:
-                        type: string
+                        type:
+                          - string
+                          - "null"
                         format: date-time
-                        nullable: true
                   meta:
                     type: object
         "400":
@@ -11016,8 +11039,22 @@ paths:
           description: Released (a replay of the same `Idempotency-Key` returns the stored answer).
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  released: true
+                  releasedChildren: 1
+                  holderTenantId: 00000000-0000-4000-8000-000000000000
+                  accountId: 00000000-0000-4000-8000-000000000000
+                  accountKind: example
+                  credentialErased: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -11025,6 +11062,13 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - released
+                      - releasedChildren
+                      - holderTenantId
+                      - accountId
+                      - accountKind
+                      - credentialErased
                     properties:
                       released:
                         type: boolean
@@ -12633,6 +12677,14 @@ paths:
           description: One page of eligible staff.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - tenantUserId: 00000000-0000-4000-8000-000000000000
+                      displayName: example
+                  nextCursor: example
+                meta: {}
               schema:
                 $ref: "#/components/schemas/CrmFollowUpEligibleStaffList"
         "400":
@@ -12661,6 +12713,14 @@ paths:
           description: The active pipelines.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      code: example
+                      name: example
+                meta: {}
               schema:
                 $ref: "#/components/schemas/CrmFollowUpPipelineOptionList"
         "401":
@@ -13082,8 +13142,31 @@ paths:
           description: A page of contact link evidence.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      leadId: 00000000-0000-4000-8000-000000000000
+                      channelAccountId: 00000000-0000-4000-8000-000000000000
+                      contactRef: example
+                      method: first_party_form
+                      provenanceRef: example
+                      occurredAt: 2026-01-01T00:00:00Z
+                      recordedAt: 2026-01-01T00:00:00Z
+                      recordedBy: 00000000-0000-4000-8000-000000000000
+                      revokedAt: 2026-01-01T00:00:00Z
+                      revokedBy: 00000000-0000-4000-8000-000000000000
+                      revokeReason: wrong_person
+                      erasedAt: 2026-01-01T00:00:00Z
+                  nextCursor: example
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13091,14 +13174,18 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - items
+                      - nextCursor
                     properties:
                       items:
                         type: array
                         items:
                           $ref: "#/components/schemas/CrmContactLink"
                       nextCursor:
-                        type: string
-                        nullable: true
+                        type:
+                          - string
+                          - "null"
                   meta:
                     type: object
         "400":
@@ -13127,8 +13214,19 @@ paths:
           description: "The existing live link (`duplicate: true`)."
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  method: first_party_form
+                  duplicate: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13142,8 +13240,19 @@ paths:
           description: The new link.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  method: first_party_form
+                  duplicate: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13199,8 +13308,29 @@ paths:
           description: The evidence row.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  leadId: 00000000-0000-4000-8000-000000000000
+                  channelAccountId: 00000000-0000-4000-8000-000000000000
+                  contactRef: example
+                  method: first_party_form
+                  provenanceRef: example
+                  occurredAt: 2026-01-01T00:00:00Z
+                  recordedAt: 2026-01-01T00:00:00Z
+                  recordedBy: 00000000-0000-4000-8000-000000000000
+                  revokedAt: 2026-01-01T00:00:00Z
+                  revokedBy: 00000000-0000-4000-8000-000000000000
+                  revokeReason: wrong_person
+                  erasedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13245,8 +13375,18 @@ paths:
           description: The link was revoked.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  revoked: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13354,8 +13494,29 @@ paths:
           description: The declarations.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      key: example
+                      label: example
+                      type: number
+                      enumValues:
+                        - example
+                      pii: false
+                      status: active
+                      version: 1
+                      createdAt: 2026-01-01T00:00:00Z
+                      updatedAt: 2026-01-01T00:00:00Z
+                  limit: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13391,8 +13552,27 @@ paths:
           description: The field was declared.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  key: example
+                  label: example
+                  type: number
+                  enumValues:
+                    - example
+                  pii: false
+                  status: active
+                  version: 1
+                  createdAt: 2026-01-01T00:00:00Z
+                  updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -13483,8 +13663,27 @@ paths:
           description: The declaration.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  key: example
+                  label: example
+                  type: number
+                  enumValues:
+                    - example
+                  pii: false
+                  status: active
+                  version: 1
+                  createdAt: 2026-01-01T00:00:00Z
+                  updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14188,6 +14387,14 @@ paths:
           description: One page of eligible owners.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - tenantUserId: 00000000-0000-4000-8000-000000000000
+                      displayName: example
+                  nextCursor: example
+                meta: {}
               schema:
                 $ref: "#/components/schemas/CrmLeadEligibleOwnerList"
         "400":
@@ -14224,8 +14431,24 @@ paths:
           description: The lead's extension values.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - fieldId: 00000000-0000-4000-8000-000000000000
+                      key: example
+                      label: example
+                      type: number
+                      archived: true
+                      value: example
+                      updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14269,8 +14492,20 @@ paths:
           description: The values were set.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000000
+                  keys:
+                    - example
+                  cleared: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14323,8 +14558,9 @@ paths:
                   description: Field key to value; `null` clears.
                   additionalProperties:
                     oneOf:
-                      - type: string
-                        nullable: true
+                      - type:
+                          - string
+                          - "null"
                       - type: number
                       - type: boolean
   /api/v1/crm-leads/leads/{id}/manual-conversions:
@@ -14426,8 +14662,26 @@ paths:
           description: The lead's milestones.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      milestoneTypeId: 00000000-0000-4000-8000-000000000000
+                      typeCode: example
+                      typeLabel: example
+                      occurredAt: 2026-01-01T00:00:00Z
+                      evidenceRef: example
+                      recordedAt: 2026-01-01T00:00:00Z
+                      recordedBy: 00000000-0000-4000-8000-000000000000
+                  limit: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14471,8 +14725,19 @@ paths:
           description: The milestone was recorded.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000000
+                  milestoneId: 00000000-0000-4000-8000-000000000000
+                  recordedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14613,8 +14878,22 @@ paths:
           description: The live notes of the lead.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      body: example
+                      createdAt: 2026-01-01T00:00:00Z
+                      createdBy: 00000000-0000-4000-8000-000000000000
+                  limit: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14658,8 +14937,19 @@ paths:
           description: The note was added.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000000
+                  noteId: 00000000-0000-4000-8000-000000000000
+                  createdAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14731,8 +15021,19 @@ paths:
           description: The note was erased.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000000
+                  noteId: 00000000-0000-4000-8000-000000000000
+                  erased: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -14740,6 +15041,10 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - leadId
+                      - noteId
+                      - erased
                     properties:
                       leadId:
                         type: string
@@ -15059,8 +15364,34 @@ paths:
           description: The counts.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  total: 1
+                  byCategory:
+                    - category: new
+                      count: 1
+                    - category: new
+                      count: 1
+                    - category: new
+                      count: 1
+                    - category: new
+                      count: 1
+                    - category: new
+                      count: 1
+                    - category: new
+                      count: 1
+                  byStage:
+                    - stageKey: example
+                      stageCategory: new
+                      count: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -15160,8 +15491,26 @@ paths:
           description: The milestone types.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      code: example
+                      label: example
+                      requiresEvidence: true
+                      status: active
+                      version: 1
+                      createdAt: 2026-01-01T00:00:00Z
+                      updatedAt: 2026-01-01T00:00:00Z
+                  limit: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -15197,8 +15546,24 @@ paths:
           description: The milestone type was added.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  code: example
+                  label: example
+                  requiresEvidence: true
+                  status: active
+                  version: 1
+                  createdAt: 2026-01-01T00:00:00Z
+                  updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -15268,8 +15633,24 @@ paths:
           description: The milestone type.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000000
+                  code: example
+                  label: example
+                  requiresEvidence: true
+                  status: active
+                  version: 1
+                  createdAt: 2026-01-01T00:00:00Z
+                  updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -16787,8 +17168,35 @@ paths:
           description: The progress snapshot.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  v: 1
+                  topic: email.delivery.progress
+                  resourceId: email
+                  cursor: example
+                  at: 2026-01-01T00:00:00Z
+                  counts:
+                    queued: 1
+                    retry_wait: 1
+                    sending: 1
+                    sent: 1
+                    failed: 1
+                    cancelled: 1
+                    suppressed: 1
+                  countWindowDays: 7
+                  countCap: 10000
+                  recent:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      status: queued
+                      updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -16828,6 +17236,13 @@ paths:
           description: The event stream.
           content:
             text/event-stream:
+              example: |+
+                : hb
+
+                id: 42
+                event: progress
+                data: {"v":1,"topic":"email.delivery.progress","resourceId":"email","cursor":"42","at":"2026-01-01T00:00:00Z","counts":{},"changes":[]}
+
               schema:
                 type: string
         "400":
@@ -17167,8 +17582,21 @@ paths:
           description: "The test message was recorded. `status` is what the queue row actually is: `queued` (the dispatcher will send it) or `suppressed` (the recipient is on the suppression list under some form of the address, so nothing will be sent)."
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  messageId: 00000000-0000-4000-8000-000000000000
+                  status: queued
+                  senderAccountId: 00000000-0000-4000-8000-000000000000
+                  recipientMasked: example
+                  recipientSource: own_login
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -17176,6 +17604,12 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - messageId
+                      - status
+                      - senderAccountId
+                      - recipientMasked
+                      - recipientSource
                     properties:
                       messageId:
                         type: string
@@ -17649,8 +18083,22 @@ paths:
           description: The list.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  entries:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      recipientMasked: example
+                      createdAt: 2026-01-01T00:00:00Z
+                      createdBy: 00000000-0000-4000-8000-000000000000
+                  limit: 1
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -17658,6 +18106,9 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - entries
+                      - limit
                     properties:
                       entries:
                         type: array
@@ -17698,8 +18149,17 @@ paths:
           description: The address was already listed; nothing changed.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  alreadyListed: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -17707,6 +18167,8 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - alreadyListed
                     properties:
                       alreadyListed:
                         type: boolean
@@ -17718,8 +18180,22 @@ paths:
           description: The address was added.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  alreadyListed: false
+                  entry:
+                    id: 00000000-0000-4000-8000-000000000000
+                    recipientMasked: example
+                    createdAt: 2026-01-01T00:00:00Z
+                    createdBy: 00000000-0000-4000-8000-000000000000
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -17727,6 +18203,9 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - alreadyListed
+                      - entry
                     properties:
                       alreadyListed:
                         type: boolean
@@ -17780,8 +18259,18 @@ paths:
           description: The address was removed.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  removed: true
+                  id: 00000000-0000-4000-8000-000000000000
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -17789,6 +18278,9 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - removed
+                      - id
                     properties:
                       removed:
                         type: boolean
@@ -27425,6 +27917,14 @@ paths:
           description: One page of eligible assignees.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - tenantUserId: 00000000-0000-4000-8000-000000000000
+                      displayName: example
+                  nextCursor: example
+                meta: {}
               schema:
                 $ref: "#/components/schemas/OmnichannelInboxEligibleAssigneeList"
         "400":
@@ -27455,6 +27955,15 @@ paths:
           description: The notes.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      code: needs_follow_up
+                      authorTenantUserId: 00000000-0000-4000-8000-000000000000
+                      createdAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 $ref: "#/components/schemas/OmnichannelInboxNoteList"
         "400":
@@ -27496,6 +28005,15 @@ paths:
           description: Added.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  note:
+                    id: 00000000-0000-4000-8000-000000000000
+                    code: needs_follow_up
+                    authorTenantUserId: 00000000-0000-4000-8000-000000000000
+                    createdAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 $ref: "#/components/schemas/OmnichannelInboxNoteEnvelope"
         "400":
@@ -30018,8 +30536,34 @@ paths:
           description: The progress snapshot.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  v: 1
+                  topic: push.delivery.progress
+                  resourceId: push
+                  cursor: example
+                  at: 2026-01-01T00:00:00Z
+                  counts:
+                    queued: 1
+                    retry_wait: 1
+                    sending: 1
+                    sent: 1
+                    failed: 1
+                    cancelled: 1
+                  countWindowDays: 7
+                  countCap: 1
+                  recent:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      status: queued
+                      updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -30059,6 +30603,13 @@ paths:
           description: The event stream.
           content:
             text/event-stream:
+              example: |+
+                : hb
+
+                id: 42
+                event: progress
+                data: {"v":1,"topic":"push.delivery.progress","resourceId":"push","cursor":"42","at":"2026-01-01T00:00:00Z","counts":{},"changes":[]}
+
               schema:
                 type: string
         "400":
@@ -35349,8 +35900,35 @@ paths:
           description: The progress snapshot.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  v: 1
+                  topic: telegram.delivery.progress
+                  resourceId: telegram
+                  cursor: example
+                  at: 2026-01-01T00:00:00Z
+                  counts:
+                    queued: 1
+                    retry_wait: 1
+                    sending: 1
+                    sent: 1
+                    failed: 1
+                    cancelled: 1
+                    expired: 1
+                  countWindowDays: 7
+                  countCap: 10000
+                  recent:
+                    - id: 00000000-0000-4000-8000-000000000000
+                      status: queued
+                      updatedAt: 2026-01-01T00:00:00Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -35390,6 +35968,13 @@ paths:
           description: The event stream.
           content:
             text/event-stream:
+              example: |+
+                : hb
+
+                id: 42
+                event: progress
+                data: {"v":1,"topic":"telegram.delivery.progress","resourceId":"telegram","cursor":"42","at":"2026-01-01T00:00:00Z","counts":{},"changes":[]}
+
               schema:
                 type: string
         "400":
@@ -44151,6 +44736,20 @@ components:
               - platform_id
     CrmContactLink:
       type: object
+      required:
+        - id
+        - leadId
+        - channelAccountId
+        - contactRef
+        - method
+        - provenanceRef
+        - occurredAt
+        - recordedAt
+        - recordedBy
+        - revokedAt
+        - revokedBy
+        - revokeReason
+        - erasedAt
       properties:
         id:
           type: string
@@ -44162,8 +44761,9 @@ components:
           type: string
           format: uuid
         contactRef:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           description: "The adapter's OPAQUE platform contact reference, always MASKED here: the first four characters, an ellipsis and the last four for a reference of more than eight characters, a fixed `****` for a shorter one. The whole value never leaves the API. Null once erased with the person."
         method:
           $ref: "#/components/schemas/CrmContactLinkMethod"
@@ -44179,16 +44779,19 @@ components:
           type: string
           format: uuid
         revokedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         revokedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
         revokeReason:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
           enum:
             - wrong_person
             - customer_request
@@ -44196,9 +44799,10 @@ components:
             - lead_anonymized
             - null
         erasedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
     CrmContactLinkMethod:
       type: string
       enum:
@@ -44207,6 +44811,9 @@ components:
       description: The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
     CrmContactLinkRevoked:
       type: object
+      required:
+        - id
+        - revoked
       properties:
         id:
           type: string
@@ -44223,6 +44830,10 @@ components:
       description: A closed code, never free text. `lead_anonymized` is written only by the erasure itself.
     CrmContactLinkWrite:
       type: object
+      required:
+        - id
+        - method
+        - duplicate
       properties:
         id:
           type: string
@@ -44380,6 +44991,17 @@ components:
           minimum: 1
     CrmExtensionField:
       type: object
+      required:
+        - id
+        - key
+        - label
+        - type
+        - enumValues
+        - pii
+        - status
+        - version
+        - createdAt
+        - updatedAt
       properties:
         id:
           type: string
@@ -44391,8 +45013,9 @@ components:
         type:
           $ref: "#/components/schemas/CrmExtensionFieldType"
         enumValues:
-          type: array
-          nullable: true
+          type:
+            - array
+            - "null"
           items:
             type: string
         pii:
@@ -44415,6 +45038,9 @@ components:
           format: date-time
     CrmExtensionFieldList:
       type: object
+      required:
+        - items
+        - limit
       properties:
         items:
           type: array
@@ -44561,6 +45187,10 @@ components:
               description: Local dates on which no work happens.
     CrmFollowUpEligibleStaffList:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean
@@ -44568,6 +45198,9 @@ components:
             - true
         data:
           type: object
+          required:
+            - items
+            - nextCursor
           properties:
             items:
               type: array
@@ -44583,12 +45216,17 @@ components:
                   - tenantUserId
                   - displayName
             nextCursor:
-              type: string
-              nullable: true
+              type:
+                - string
+                - "null"
         meta:
           type: object
     CrmFollowUpPipelineOptionList:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean
@@ -44596,6 +45234,8 @@ components:
             - true
         data:
           type: object
+          required:
+            - items
           properties:
             items:
               type: array
@@ -45163,6 +45803,10 @@ components:
                     type: object
     CrmLeadEligibleOwnerList:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean
@@ -45185,8 +45829,9 @@ components:
                   - tenantUserId
                   - displayName
             nextCursor:
-              type: string
-              nullable: true
+              type:
+                - string
+                - "null"
           required:
             - items
             - nextCursor
@@ -45194,6 +45839,14 @@ components:
           type: object
     CrmLeadExtension:
       type: object
+      required:
+        - fieldId
+        - key
+        - label
+        - type
+        - archived
+        - value
+        - updatedAt
       properties:
         fieldId:
           type: string
@@ -45216,6 +45869,8 @@ components:
           format: date-time
     CrmLeadExtensionList:
       type: object
+      required:
+        - items
       properties:
         items:
           type: array
@@ -45224,6 +45879,10 @@ components:
             $ref: "#/components/schemas/CrmLeadExtension"
     CrmLeadExtensionsResult:
       type: object
+      required:
+        - leadId
+        - keys
+        - cleared
       properties:
         leadId:
           type: string
@@ -45236,6 +45895,15 @@ components:
           type: integer
     CrmLeadMilestone:
       type: object
+      required:
+        - id
+        - milestoneTypeId
+        - typeCode
+        - typeLabel
+        - occurredAt
+        - evidenceRef
+        - recordedAt
+        - recordedBy
       properties:
         id:
           type: string
@@ -45251,17 +45919,22 @@ components:
           type: string
           format: date-time
         evidenceRef:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
         recordedAt:
           type: string
           format: date-time
         recordedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
     CrmLeadMilestoneList:
       type: object
+      required:
+        - items
+        - limit
       properties:
         items:
           type: array
@@ -45272,6 +45945,10 @@ components:
           type: integer
     CrmLeadMilestoneResult:
       type: object
+      required:
+        - leadId
+        - milestoneId
+        - recordedAt
       properties:
         leadId:
           type: string
@@ -45284,6 +45961,10 @@ components:
           format: date-time
     CrmLeadNote:
       type: object
+      required:
+        - id
+        - createdAt
+        - createdBy
       properties:
         id:
           type: string
@@ -45295,12 +45976,16 @@ components:
           type: string
           format: date-time
         createdBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
           description: The author's tenant-user id, or null once that staff identity was severed.
     CrmLeadNoteList:
       type: object
+      required:
+        - items
+        - limit
       properties:
         items:
           type: array
@@ -45312,6 +45997,10 @@ components:
           description: The most live notes a lead can hold; the list is complete, there is no cursor.
     CrmLeadNoteResult:
       type: object
+      required:
+        - leadId
+        - noteId
+        - createdAt
       properties:
         leadId:
           type: string
@@ -45456,6 +46145,15 @@ components:
           maxLength: 1000
     CrmMilestoneType:
       type: object
+      required:
+        - id
+        - code
+        - label
+        - requiresEvidence
+        - status
+        - version
+        - createdAt
+        - updatedAt
       properties:
         id:
           type: string
@@ -45481,6 +46179,9 @@ components:
           format: date-time
     CrmMilestoneTypeList:
       type: object
+      required:
+        - items
+        - limit
       properties:
         items:
           type: array
@@ -45764,6 +46465,10 @@ components:
       description: The CLOSED platform category of a stage. Reports use it, never stage names.
     CrmStageCounts:
       type: object
+      required:
+        - total
+        - byCategory
+        - byStage
       properties:
         total:
           type: integer
@@ -45775,18 +46480,26 @@ components:
           description: Every closed category, in the platform order, with `0` where none.
           items:
             type: object
+            required:
+              - category
+              - count
             properties:
               category:
                 $ref: "#/components/schemas/CrmStageCategory"
               count:
                 type: integer
         byStage:
-          type: array
-          nullable: true
+          type:
+            - array
+            - "null"
           maxItems: 200
           description: Per stage key of the named pipeline; `null` when no pipeline is named.
           items:
             type: object
+            required:
+              - stageKey
+              - stageCategory
+              - count
             properties:
               stageKey:
                 type: string
@@ -46679,6 +47392,11 @@ components:
     EmailTestRecipient:
       type: object
       description: One address on the test-recipient list, masked (first letter and domain). The address itself is never stored or returned.
+      required:
+        - id
+        - recipientMasked
+        - createdAt
+        - createdBy
       properties:
         id:
           type: string
@@ -46689,9 +47407,10 @@ components:
           type: string
           format: date-time
         createdBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
     EmailWebhookCallback:
       type: object
       description: "Issue #1161 - a Mailketing callback credential (a channel-accounts webhook subscription). Never the token or its hash."
@@ -50303,6 +51022,10 @@ components:
           type: object
     OmnichannelInboxEligibleAssigneeList:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean
@@ -50310,6 +51033,9 @@ components:
             - true
         data:
           type: object
+          required:
+            - items
+            - nextCursor
           properties:
             items:
               type: array
@@ -50325,8 +51051,9 @@ components:
                   - tenantUserId
                   - displayName
             nextCursor:
-              type: string
-              nullable: true
+              type:
+                - string
+                - "null"
         meta:
           type: object
     OmnichannelInboxNote:
@@ -50338,9 +51065,10 @@ components:
         code:
           $ref: "#/components/schemas/OmnichannelInboxNoteCode"
         authorTenantUserId:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -50365,6 +51093,10 @@ components:
         - resolved_outside_inbox
     OmnichannelInboxNoteEnvelope:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean
@@ -50381,6 +51113,10 @@ components:
           type: object
     OmnichannelInboxNoteList:
       type: object
+      required:
+        - success
+        - data
+        - meta
       properties:
         success:
           type: boolean

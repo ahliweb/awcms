@@ -776,8 +776,42 @@ paths:
           description: The progress snapshot.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "v": 1,
+                      "topic": "telegram.delivery.progress",
+                      "resourceId": "telegram",
+                      "cursor": "example",
+                      "at": "2026-01-01T00:00:00Z",
+                      "counts":
+                        {
+                          "queued": 1,
+                          "retry_wait": 1,
+                          "sending": 1,
+                          "sent": 1,
+                          "failed": 1,
+                          "cancelled": 1,
+                          "expired": 1
+                        },
+                      "countWindowDays": 7,
+                      "countCap": 10000,
+                      "recent":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "status": "queued",
+                            "updatedAt": "2026-01-01T00:00:00Z"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success: { type: boolean, enum: [true] }
                   data:
@@ -838,6 +872,7 @@ paths:
           description: The event stream.
           content:
             text/event-stream:
+              example: ": hb\n\nid: 42\nevent: progress\ndata: {\"v\":1,\"topic\":\"telegram.delivery.progress\",\"resourceId\":\"telegram\",\"cursor\":\"42\",\"at\":\"2026-01-01T00:00:00Z\",\"counts\":{},\"changes\":[]}\n\n"
               schema:
                 type: string
         "400":

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:21e368d90e1b812ebbbb11c3eb90bc37457f842c7a1ed883b59384fe58c961c2 -->
+<!-- i18n-source-hash: sha256:17e7a8095a2175b66eba6578af4f5f6932afe7945ebced92364aa65c3d113c34 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 

@@ -20463,9 +20463,9 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -20489,9 +20489,9 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -20723,9 +20723,9 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -22679,9 +22679,9 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -22707,7 +22707,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 | -------------------- | -------------------------------------------------------------- | -------- | -------- | ----------- |
 | `id`                 | string (uuid)                                                  | yes      | no       |             |
 | `code`               | [`OmnichannelInboxNoteCode`](#schema-omnichannelinboxnotecode) | yes      | no       |             |
-| `authorTenantUserId` | string (uuid)                                                  | yes      | yes      |             |
+| `authorTenantUserId` | unknown                                                        | yes      | no       |             |
 | `createdAt`          | string (date-time)                                             | yes      | no       |             |
 
 **Example**
@@ -22737,9 +22737,9 @@ Enum values: `needs_follow_up`, `waiting_on_customer`, `waiting_on_internal_team
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -22762,9 +22762,9 @@ Enum values: `needs_follow_up`, `waiting_on_customer`, `waiting_on_internal_team
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 

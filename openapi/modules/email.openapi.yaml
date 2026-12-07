@@ -207,8 +207,22 @@ paths:
             address, so nothing will be sent).
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "messageId": "00000000-0000-4000-8000-000000000000",
+                      "status": "queued",
+                      "senderAccountId": "00000000-0000-4000-8000-000000000000",
+                      "recipientMasked": "example",
+                      "recipientSource": "own_login"
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -216,6 +230,14 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      [
+                        messageId,
+                        status,
+                        senderAccountId,
+                        recipientMasked,
+                        recipientSource
+                      ]
                     properties:
                       messageId:
                         type: string
@@ -287,8 +309,27 @@ paths:
           description: The list.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "entries":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "recipientMasked": "example",
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "createdBy": "00000000-0000-4000-8000-000000000000"
+                          }
+                        ],
+                      "limit": 1
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -296,6 +337,7 @@ paths:
                       - true
                   data:
                     type: object
+                    required: [entries, limit]
                     properties:
                       entries:
                         type: array
@@ -345,8 +387,15 @@ paths:
           description: The address was already listed; nothing changed.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data": { "alreadyListed": true },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -354,6 +403,7 @@ paths:
                       - true
                   data:
                     type: object
+                    required: [alreadyListed]
                     properties:
                       alreadyListed:
                         type: boolean
@@ -365,8 +415,25 @@ paths:
           description: The address was added.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "alreadyListed": false,
+                      "entry":
+                        {
+                          "id": "00000000-0000-4000-8000-000000000000",
+                          "recipientMasked": "example",
+                          "createdAt": "2026-01-01T00:00:00Z",
+                          "createdBy": "00000000-0000-4000-8000-000000000000"
+                        }
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -374,6 +441,7 @@ paths:
                       - true
                   data:
                     type: object
+                    required: [alreadyListed, entry]
                     properties:
                       alreadyListed:
                         type: boolean
@@ -438,8 +506,19 @@ paths:
           description: The address was removed.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "removed": true,
+                      "id": "00000000-0000-4000-8000-000000000000"
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -447,6 +526,7 @@ paths:
                       - true
                   data:
                     type: object
+                    required: [removed, id]
                     properties:
                       removed:
                         type: boolean
@@ -1688,8 +1768,42 @@ paths:
           description: The progress snapshot.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "v": 1,
+                      "topic": "email.delivery.progress",
+                      "resourceId": "email",
+                      "cursor": "example",
+                      "at": "2026-01-01T00:00:00Z",
+                      "counts":
+                        {
+                          "queued": 1,
+                          "retry_wait": 1,
+                          "sending": 1,
+                          "sent": 1,
+                          "failed": 1,
+                          "cancelled": 1,
+                          "suppressed": 1
+                        },
+                      "countWindowDays": 7,
+                      "countCap": 10000,
+                      "recent":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "status": "queued",
+                            "updatedAt": "2026-01-01T00:00:00Z"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success: { type: boolean, enum: [true] }
                   data:
@@ -1750,6 +1864,7 @@ paths:
           description: The event stream.
           content:
             text/event-stream:
+              example: ": hb\n\nid: 42\nevent: progress\ndata: {\"v\":1,\"topic\":\"email.delivery.progress\",\"resourceId\":\"email\",\"cursor\":\"42\",\"at\":\"2026-01-01T00:00:00Z\",\"counts\":{},\"changes\":[]}\n\n"
               schema:
                 type: string
         "400":
@@ -1862,6 +1977,7 @@ components:
       description: >-
         One address on the test-recipient list, masked (first letter and domain).
         The address itself is never stored or returned.
+      required: [id, recipientMasked, createdAt, createdBy]
       properties:
         id:
           type: string
@@ -1872,9 +1988,8 @@ components:
           type: string
           format: date-time
         createdBy:
-          type: string
+          type: [string, "null"]
           format: uuid
-          nullable: true
     EmailMailketingWebhookEvent:
       type: object
       description: >-
