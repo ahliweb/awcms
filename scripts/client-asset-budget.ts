@@ -1754,8 +1754,16 @@ export const PER_FILE_BUDGET_BYTES = 27_000;
  * chunk. Measured after the retirement: `_astro/AdminLayout.*.css` is
  * 51,594 B. 56,800 is measured + ~10%, the same margin this constant's
  * previous raises used.
+ *
+ * **Raised to 64,000 on 7 December 2026 (Issue #1726)** for shared vocabulary,
+ * not duplication: the admin form card (`.form-card` and its header/body/footer
+ * parts, #1726) joins the field-hint, checkbox choice list, and button-class
+ * rules added to `admin.css` by #1793, #1751, and #1742, each replacing
+ * per-screen markup. Measured after the addition: `_astro/AdminLayout.*.css`
+ * is 58,177 B. 64,000 is measured + ~10%, the same margin this constant's
+ * previous raises used.
  */
-export const PER_FILE_CSS_BUDGET_BYTES = 56_800;
+export const PER_FILE_CSS_BUDGET_BYTES = 64_000;
 
 /**
  * ADR-0120 — the typeface, budgeted separately from everything else.
