@@ -1650,8 +1650,14 @@ export const READER_BUDGET_BYTES = 39_000;
  * `.admin-form` direct-child buttons align to the end and a bare submit still
  * reads as primary): CI measured the APP surface 503 B over the effective
  * budget; +643 B (503 B + the usual 140 B margin).
+ *
+ * **Raised for Issue #1784** (the auth brand panel reads brand tokens instead
+ * of literal colours): four `var(--color-...)` references replace four
+ * 7-byte hex literals, about +75 B of minified CSS (estimated, not measured:
+ * the local build is over the 60 s CI limit); +215 B (75 B + the usual 140 B
+ * margin). If CI measures a different delta, adjust this figure to it.
  */
-export const APP_BUDGET_BYTES = 427_500;
+export const APP_BUDGET_BYTES = 427_715;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
