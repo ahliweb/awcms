@@ -94,6 +94,12 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "creates a pipeline (`pipelines.configure`), which holds no lead yet. It refuses a scope the hierarchy port cannot resolve.",
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
+  "milestone-types/index.ts#GET":
+    "the tenant's milestone-type catalogue (codes and labels): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1680, like the pipeline catalogue, ADR-0181 section 8).",
+  "milestone-types/index.ts#POST":
+    "adds a milestone type (`milestones.configure`), which holds no lead and carries no scope; tenant configuration like `pipelines.configure`. A confined holder of the key is not narrowed here (README open decision).",
+  "milestone-types/[id].ts#PATCH":
+    "relabels or archives a milestone type (`milestones.configure`): tenant configuration, no lead, no scope. A recorded milestone belongs to a lead and is decided through the lead's scope on `leads/[id]/milestones.ts`.",
   "src/modules/crm-leads/application/screen-loaders.ts#loadCrmSettings":
     "the settings screen shows pipeline configuration and the tenant switch, no lead."
 };

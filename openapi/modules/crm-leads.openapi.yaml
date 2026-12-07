@@ -1206,6 +1206,337 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/milestone-types:
+    get:
+      operationId: listCrmMilestoneTypes
+      tags:
+        - CRM Leads
+      summary: The tenant's milestone types
+      description:
+        "Issue #1680. The catalogue of business milestone codes, active and archived, by code
+        (at most `limit` = 200, so no cursor). Configuration like the pipeline catalogue: it
+        holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business
+        scope (ADR-0181 section 8)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The milestone types.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmMilestoneTypeList"
+                  meta:
+                    type: object
+    post:
+      operationId: createCrmMilestoneType
+      tags:
+        - CRM Leads
+      summary: Add a milestone type
+      description:
+        "Issue #1680. A tenant-chosen code (unique per tenant, never changes) and label, and
+        whether recording it needs an evidence reference. Nothing is seeded: the codes are the
+        tenant's data. High-risk (`crm_leads.milestones.configure`): `Idempotency-Key`, audited
+        at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine
+        credential). Like the pipeline catalogue it may be prepared while the tenant switch is
+        off. `409 MILESTONE_TYPE_CODE_TAKEN`, `409 MILESTONE_TYPE_LIMIT_REACHED` at 200 types."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "201":
+          description: The milestone type was added.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmMilestoneType"
+                  meta:
+                    type: object
+        "409":
+          description: "Conflict: `MILESTONE_TYPE_CODE_TAKEN`, `MILESTONE_TYPE_LIMIT_REACHED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - code
+                - label
+              properties:
+                code:
+                  type: string
+                  pattern: "^[a-z][a-z0-9_-]{1,39}$"
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                requiresEvidence:
+                  type: boolean
+                  default: false
+  /api/v1/crm-leads/milestone-types/{id}:
+    patch:
+      operationId: updateCrmMilestoneType
+      tags:
+        - CRM Leads
+      summary: Relabel, change the evidence flag of, archive or reactivate a milestone type
+      description:
+        "Issue #1680. The code never changes and a type is never deleted: archiving stops new
+        records and keeps every old one meaningful. `expectedVersion` (`409 VERSION_CONFLICT`)
+        and an `Idempotency-Key` are required. High-risk (`crm_leads.milestones.configure`),
+        audited at warning with the names of the fields that changed; a request that changes
+        nothing writes nothing and audits nothing. A signed-in person only (`403
+        INTERACTIVE_SESSION_REQUIRED` for a machine credential)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The milestone type.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmMilestoneType"
+                  meta:
+                    type: object
+        "409":
+          description: "Conflict: `VERSION_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - expectedVersion
+              properties:
+                expectedVersion:
+                  type: integer
+                  minimum: 1
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                requiresEvidence:
+                  type: boolean
+                status:
+                  type: string
+                  enum:
+                    - active
+                    - archived
+  /api/v1/crm-leads/leads/{id}/milestones:
+    get:
+      operationId: listCrmLeadMilestones
+      tags:
+        - CRM Leads
+      summary: The milestones recorded on a lead
+      description:
+        "Issue #1680. Latest occurrence first, at most `limit` (100), each with its type's code
+        and label and its opaque evidence reference; there is no cursor. Requires
+        `crm_leads.leads.read`. A milestone has no scope of its own: a lead outside the caller's
+        business scope is the same uniform `404` as a lead that does not exist (ADR-0181)."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The lead's milestones.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadMilestoneList"
+                  meta:
+                    type: object
+    post:
+      operationId: recordCrmLeadMilestone
+      tags:
+        - CRM Leads
+      summary: Record a milestone on a lead
+      description:
+        "Issue #1680. An ACTIVE type of the tenant, when it happened (never in the future) and
+        an opaque evidence reference (`422 EVIDENCE_REF_REQUIRED` when the type demands one;
+        never an e-mail, a phone or a name). Append-only: a mistaken record is answered by a
+        later one. Needs an open lead (`409 LEAD_NOT_OPEN`), the tenant switch on (`409
+        CRM_LEADS_TENANT_DISABLED`), `409 MILESTONE_TYPE_ARCHIVED`, `422
+        MILESTONE_TYPE_NOT_FOUND`, `409 LEAD_MILESTONES_LIMIT_REACHED` at 100. Requires
+        `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED`
+        for a machine credential); a replay of the same `Idempotency-Key` answers the stored
+        response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer carries ids
+        and the time only. Business scope, the same uniform `404` as a lead that does not
+        exist (ADR-0181), also on a replayed `Idempotency-Key`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "201":
+          description: The milestone was recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadMilestoneResult"
+                  meta:
+                    type: object
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `MILESTONE_TYPE_ARCHIVED`, `LEAD_MILESTONES_LIMIT_REACHED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`MILESTONE_TYPE_NOT_FOUND` or `EVIDENCE_REF_REQUIRED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - milestoneTypeId
+              properties:
+                milestoneTypeId:
+                  type: string
+                  format: uuid
+                occurredAt:
+                  type: string
+                  format: date-time
+                  description: When it happened, with a zone; never in the future. Defaults to now.
+                evidenceRef:
+                  type: string
+                  pattern: "^[A-Za-z0-9._:-]{1,128}$"
+                  description: An OPAQUE reference, never personal data.
   /api/v1/crm-leads/leads/{id}/touches:
     post:
       operationId: addCrmLeadTouch
@@ -2826,6 +3157,89 @@ components:
         limit:
           type: integer
           description: The most live notes a lead can hold; the list is complete, there is no cursor.
+    CrmMilestoneType:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        label:
+          type: string
+        requiresEvidence:
+          type: boolean
+        status:
+          type: string
+          enum:
+            - active
+            - archived
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CrmMilestoneTypeList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CrmMilestoneType"
+        limit:
+          type: integer
+    CrmLeadMilestone:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        milestoneTypeId:
+          type: string
+          format: uuid
+        typeCode:
+          type: string
+        typeLabel:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        evidenceRef:
+          type: string
+          nullable: true
+        recordedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+          nullable: true
+    CrmLeadMilestoneList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/CrmLeadMilestone"
+        limit:
+          type: integer
+    CrmLeadMilestoneResult:
+      type: object
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        milestoneId:
+          type: string
+          format: uuid
+        recordedAt:
+          type: string
+          format: date-time
     CrmTouchResult:
       type: object
       properties:

@@ -11,6 +11,7 @@ import {
   LEADS_ACTIVITY_CODE,
   MANUAL_CONVERSIONS_ACTIVITY_CODE,
   MERGES_ACTIVITY_CODE,
+  MILESTONES_ACTIVITY_CODE,
   NOTES_ACTIVITY_CODE,
   PIPELINES_ACTIVITY_CODE,
   STAGES_ACTIVITY_CODE
@@ -206,6 +207,12 @@ export const crmLeadsModule = defineModule({
         "Revoke a contact link; the evidence row is kept (high-risk, audited at warning)"
     },
     {
+      activityCode: MILESTONES_ACTIVITY_CODE,
+      action: "configure",
+      description:
+        "Create, relabel and archive the tenant's business milestone types: the codes a lead can be marked with (high-risk, audited at warning)"
+    },
+    {
       activityCode: NOTES_ACTIVITY_CODE,
       action: "read",
       description:
@@ -315,6 +322,18 @@ export const crmLeadsModule = defineModule({
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
     {
+      table: "awcms_crm_milestone_types",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/800 (Issue #1680). A milestone type is archived, never deleted: DELETE is removed. UPDATE stays (relabel, evidence flag, archive); a trigger fixes the code, tenant and creation stamp for every role."
+    },
+    {
+      table: "awcms_crm_lead_milestones",
+      appMay: ["SELECT", "INSERT"],
+      reason:
+        "sql/800 (Issue #1680). A recorded milestone is an append-only fact: DELETE and UPDATE are removed, and the shared immutable-row trigger of sql/344 binds the owner as well."
+    },
+    {
       table: "awcms_crm_lead_notes",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason:
@@ -344,6 +363,16 @@ export const crmLeadsModule = defineModule({
         table: "awcms_crm_pipeline_stages",
         reason:
           "ADR-0153 / Issue #1166. At most 50 rows per revision (validator and CHECK), written only in the transaction that publishes the revision; bounded by revisions times 50. Immutable by trigger."
+      },
+      {
+        table: "awcms_crm_milestone_types",
+        reason:
+          "Issue #1680. AUTHORED by a holder of `milestones.configure` and capped at 200 per tenant (counted under an advisory lock); never deleted, archived. The catalogue is the definition of a process, not traffic."
+      },
+      {
+        table: "awcms_crm_lead_milestones",
+        reason:
+          "Issue #1680. At most 100 per lead (counted under the lead's row lock), each a deliberate act of a holder of `leads.update`; append-only by trigger and a non-personal funnel fact (an opaque evidence reference and staff stamps). Retention is the lead's: not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
       },
       {
         table: "awcms_crm_lead_notes",
@@ -448,6 +477,20 @@ export const crmLeadsModule = defineModule({
       columns: ["merged_by", "reverted_by"],
       rationale: `A merge record for undo, with a non-personal snapshot (ids, stage, version). The tenant-user columns are the reviewer stamps; the free-text note is erased on the prospect's erasure. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["note"]
+    }),
+    stamps({
+      key: "milestone_types",
+      tableName: "awcms_crm_milestone_types",
+      columns: ["created_by", "updated_by"],
+      rationale:
+        "A tenant's catalogue of business milestone codes. It describes a process, not a person; its only person-shaped columns are administrator stamps."
+    }),
+    stamps({
+      key: "lead_milestones",
+      tableName: "awcms_crm_lead_milestones",
+      columns: ["recorded_by"],
+      rationale:
+        "A milestone recorded on a lead: a tenant-defined code, a time and an opaque evidence reference (never an identifier of the prospect; a contract on the caller). The only tenant-user column is the recorder's stamp. Kept on erasure: it is a non-personal funnel fact."
     }),
     stamps({
       key: "lead_notes",

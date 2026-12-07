@@ -64,7 +64,7 @@ const DEFINITION = {
 describe("crm_leads contract (Issue #1166)", () => {
   test("T-L1: no product vocabulary in schema, seeds, code or fixtures", () => {
     const sources = [
-      ...["342", "343", "344"]
+      ...["342", "343", "344", "790", "800"]
         .map((n) =>
           readdirSync(join(ROOT, "sql"))
             .filter((f) => f.startsWith(`${n}_`))
@@ -107,7 +107,7 @@ describe("crm_leads contract (Issue #1166)", () => {
     }
   });
 
-  test("every declared permission is seeded by sql/343, sql/465 or sql/791, and nothing else is", () => {
+  test("every declared permission is seeded by sql/343, sql/465, sql/791 or sql/801, and nothing else is", () => {
     const seed =
       readFileSync(
         join(ROOT, "sql/343_awcms_crm_leads_permissions.sql"),
@@ -119,6 +119,10 @@ describe("crm_leads contract (Issue #1166)", () => {
       ) +
       readFileSync(
         join(ROOT, "sql/791_awcms_crm_lead_notes_permissions.sql"),
+        "utf8"
+      ) +
+      readFileSync(
+        join(ROOT, "sql/801_awcms_crm_milestones_permissions.sql"),
         "utf8"
       );
     const seeded = [

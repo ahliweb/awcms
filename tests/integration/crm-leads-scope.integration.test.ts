@@ -95,6 +95,11 @@ import {
   POST as addNote
 } from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/index";
 import { DELETE as eraseNote } from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/[noteId]";
+import {
+  GET as listMilestones,
+  POST as recordMilestone
+} from "../../src/pages/api/v1/crm-leads/leads/[id]/milestones";
+import { POST as createMilestoneType } from "../../src/pages/api/v1/crm-leads/milestone-types/index";
 import { POST as assignLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/assign";
 import { GET as eligibleOwners } from "../../src/pages/api/v1/crm-leads/leads/[id]/eligible-owners";
 import { GET as getCandidates } from "../../src/pages/api/v1/crm-leads/leads/[id]/candidates";
@@ -562,6 +567,22 @@ async function buildWorld(): Promise<World> {
   };
 }
 
+/** One milestone type for the milestone routes to record against (made once, by the owner). */
+let scopeMilestoneTypePromise: Promise<string> | undefined;
+const scopeMilestoneType = () =>
+  (scopeMilestoneTypePromise ??= (async () => {
+    const res = await call(createMilestoneType, {
+      method: "POST",
+      path: `${BASE}/milestone-types`,
+      body: { code: "scope-milestone", label: "Scope milestone" },
+      token: world.owner.token
+    });
+
+    expect(res.status).toBe(201);
+
+    return res.body.data.id as string;
+  })());
+
 /** The id-addressed routes of a lead, each as one call for `(token, leadId)`. */
 type IdRoute = {
   name: string;
@@ -685,6 +706,27 @@ const idRoutes = (): IdRoute[] => [
           externalCustomerRef: "cust-1",
           evidenceRef: "evidence-1"
         },
+        token
+      })
+  },
+  {
+    // Issue #1680: the milestones are two more id-addressed routes of a lead.
+    name: "milestones GET",
+    run: (token, id) =>
+      call(listMilestones, {
+        path: `${BASE}/leads/${id}/milestones`,
+        params: { id },
+        token
+      })
+  },
+  {
+    name: "milestones POST",
+    run: async (token, id) =>
+      call(recordMilestone, {
+        method: "POST",
+        path: `${BASE}/leads/${id}/milestones`,
+        params: { id },
+        body: { milestoneTypeId: await scopeMilestoneType() },
         token
       })
   },

@@ -19,6 +19,7 @@ export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
 export const NOTES_ACTIVITY_CODE = "notes";
+export const MILESTONES_ACTIVITY_CODE = "milestones";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -104,6 +105,11 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
+  },
+  configureMilestones: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: MILESTONES_ACTIVITY_CODE,
+    action: "configure" as const
   },
   readNotes: {
     moduleKey: CRM_LEADS_MODULE_KEY,
@@ -224,6 +230,12 @@ export const MAX_TRANSITIONS_PER_REVISION = 400;
 export const MAX_CONTACT_POINTS_PER_REQUEST = 10;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_NOTE_LENGTH = 1000;
+/** The tenant's catalogue of milestone types (Issue #1680): authored by a holder of `milestones.configure`, so a ceiling per tenant. */
+export const MAX_MILESTONE_TYPES_PER_TENANT = 200;
+/** Milestones recorded on one lead (Issue #1680): each a deliberate act, counted under the lead's row lock. */
+export const MAX_MILESTONES_PER_LEAD = 100;
+export const MILESTONE_TYPE_STATUSES = ["active", "archived"] as const;
+export type MilestoneTypeStatus = (typeof MILESTONE_TYPE_STATUSES)[number];
 /** A staff note on a lead (Issue #1677): free text, so bounded; `sql/790` repeats the limit as a CHECK. */
 export const MAX_LEAD_NOTE_LENGTH = 2000;
 /** Live notes per lead (Issue #1677): the bound of the list, enforced under the lead's row lock. */

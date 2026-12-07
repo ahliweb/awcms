@@ -307,6 +307,10 @@ export function createCrmFixture(label: string) {
    * the module switched on for the tenant, and callers: `wide` (tenant-wide,
    * unconfined), `confA` (confined to A, holding every key tenant-wide) and
    * `confB` (confined to B).
+   *
+   * Call it ONCE per database: the platform's `setup/initialize` runs once, so a
+   * second call answers `403`. A test that needs another switch state flips the
+   * tenant switch of this tenant and restores it.
    */
   async function buildBase(tenantCode: string) {
     const ownerIdentifier = `${tenantCode}-owner@example.com`;
