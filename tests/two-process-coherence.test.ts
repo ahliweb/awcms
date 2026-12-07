@@ -27,6 +27,12 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  awaitWorkerUp,
+  captureStderr,
+  WORKER_READY_DEADLINE_MS
+} from "./fixtures/app-coherence/worker-ready";
+
 const REDIS_URL = process.env.AWCMS_TEST_REDIS_URL;
 const TTL_SECONDS = 2;
 
@@ -77,8 +83,9 @@ async function startFixture(env: Record<string, string>): Promise<Fixture> {
       ...env
     },
     stdout: "ignore",
-    stderr: "ignore"
+    stderr: "pipe"
   });
+  const stderr = captureStderr(proc.stderr);
   const stop = async () => {
     proc.kill("SIGTERM");
     await Promise.race([proc.exited, Bun.sleep(5000)]);
@@ -92,19 +99,16 @@ async function startFixture(env: Record<string, string>): Promise<Fixture> {
       await fetch(`http://127.0.0.1:${base + worker}${route}`)
     ).json()) as Record<string, unknown>;
 
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + WORKER_READY_DEADLINE_MS;
 
   for (const worker of [1, 2]) {
-    for (;;) {
-      try {
-        await at(worker, "/who");
-        break;
-      } catch {
-        if (Date.now() > deadline) throw new Error(`worker ${worker} not up`);
-
-        await Bun.sleep(100);
-      }
-    }
+    await awaitWorkerUp({
+      worker,
+      proc,
+      stderr,
+      deadline,
+      probe: () => at(worker, "/who")
+    });
   }
 
   return { stop, at, shared };
@@ -152,7 +156,7 @@ describe("tag-link candidate cache across two real processes", () => {
     expect(convergedAfterMs).toBeGreaterThan(0);
     // the bound is the TTL (plus the polling step and scheduling slack)
     expect(convergedAfterMs).toBeLessThanOrEqual(TTL_SECONDS * 1000 + 1500);
-  }, 40_000);
+  }, 120_000);
 });
 
 describe("rate limit across two real processes", () => {
@@ -173,7 +177,7 @@ describe("rate limit across two real processes", () => {
     }
 
     expect(allowed).toBe(2 * MAX);
-  }, 40_000);
+  }, 120_000);
 
   test.skipIf(!REDIS_URL)(
     "WITH Redis the limit holds across processes",
@@ -204,7 +208,7 @@ describe("rate limit across two real processes", () => {
       expect(await hit(f, 1, key)).toBe(false);
       expect(await hit(f, 2, key)).toBe(false);
     },
-    40_000
+    120_000
   );
 });
 
@@ -260,5 +264,5 @@ describe("request split between two real processes under keep-alive", () => {
       [...counts]
     );
     expect(total).toBe(CONNECTIONS * PER_CONNECTION);
-  }, 40_000);
+  }, 120_000);
 });

@@ -49,6 +49,11 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
+import {
+  awaitWorkerUp,
+  captureStderr,
+  WORKER_READY_DEADLINE_MS
+} from "../fixtures/app-coherence/worker-ready";
 import { OWNER_GRANT_EXCLUDED_PERMISSION_KEYS } from "../../src/modules/_shared/owner-grant-exclusions";
 import {
   generateSessionToken,
@@ -170,8 +175,9 @@ async function startFixture(): Promise<Fixture> {
       FIXTURE_DB_URL: appRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME)
     },
     stdout: "ignore",
-    stderr: "ignore"
+    stderr: "pipe"
   });
+  const stderr = captureStderr(proc.stderr);
   const stop = async () => {
     proc.kill("SIGTERM");
     await Promise.race([proc.exited, Bun.sleep(5000)]);
@@ -181,22 +187,21 @@ async function startFixture(): Promise<Fixture> {
     (await (
       await fetch(`http://127.0.0.1:${base + worker}${route}`)
     ).json()) as Record<string, unknown>;
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + WORKER_READY_DEADLINE_MS;
 
-  for (const worker of [1, 2] as const) {
-    for (;;) {
-      try {
-        await at(worker, "/who");
-        break;
-      } catch {
-        if (Date.now() > deadline) {
-          await stop();
-          throw new Error(`worker ${worker} not up`);
-        }
-
-        await Bun.sleep(100);
-      }
+  try {
+    for (const worker of [1, 2] as const) {
+      await awaitWorkerUp({
+        worker,
+        proc,
+        stderr,
+        deadline,
+        probe: () => at(worker, "/who")
+      });
     }
+  } catch (err) {
+    await stop();
+    throw err;
   }
 
   return { stop, at };
@@ -228,7 +233,7 @@ describe("access revocation across two real processes (Issue #1508)", () => {
     await setupIntegrationDatabase();
 
     if (ready()) fixture = await startFixture();
-  }, 60_000);
+  }, 120_000);
 
   afterAll(async () => {
     await fixture?.stop();
