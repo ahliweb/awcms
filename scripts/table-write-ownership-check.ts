@@ -195,6 +195,26 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "a second writer of this table."
   })),
   ...[
+    "awcms_sessions",
+    "awcms_mfa_challenges",
+    "awcms_session_handoff_codes",
+    "awcms_oidc_auth_requests"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeTemporaryCredentialRetentionFloors` " +
+      "(Issue #1833) seeds back-dated rows of the four temporary-credential " +
+      "tables in a throwaway tenant, plus one row of another tenant, inside ONE " +
+      "transaction that it ALWAYS rolls back (it throws a sentinel), with the " +
+      "foreign keys suspended (`session_replication_role = replica`, " +
+      "superuser-only and reset before the role switch), assumes " +
+      "`awcms_worker`, and proves the sql/860 RESTRICTIVE DELETE floors let an " +
+      "unconditional DELETE remove exactly the rows expired for more than 30 " +
+      "days. Nothing it writes is ever committed, so it is a behavioural probe " +
+      "of the floors, not a second writer of these tables."
+  })),
+  ...[
     "awcms_tenants",
     "awcms_channel_accounts",
     "awcms_channel_webhook_subscriptions",
