@@ -80,7 +80,11 @@ export const tenantAdminModule = defineModule({
       tableName: "awcms_tenant_status_transitions",
       ownerModuleKey: "tenant_admin",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",

@@ -77,6 +77,16 @@ export type SubjectPlanEntry = {
    */
   erasureMatches: readonly SubjectPlanMatch[];
   /**
+   * The complement of `erasureMatches`: columns that are `actor` OR UNCLASSIFIED
+   * (fail-closed). A row reached only through these is somebody else's, and the
+   * export returns it as metadata (Issue #1845, contract 4.23.0). `erasureMatches`
+   * is, equally, the set of columns through which the export returns a WHOLE row.
+   * Empty for a `via` entry.
+   */
+  actorMatches: readonly SubjectPlanMatch[];
+  /** Extra columns the export may return for an actor-only row (`SubjectDataDescriptor.actorRowColumns`). */
+  actorRowColumns: readonly string[];
+  /**
    * ADR-0142 - the row reaches the person through a parent row, not a column of
    * its own: `<column> IN (SELECT id FROM <parentTable> WHERE <parent matches>)`.
    * Mutually exclusive with `matches`.
@@ -236,6 +246,12 @@ export function buildSubjectPlan(
           : bindColumns(descriptor.subjectColumns).filter(
               (match) => match.kind === "subject"
             ),
+        actorMatches: join
+          ? []
+          : bindColumns(descriptor.subjectColumns).filter(
+              (match) => match.kind !== "subject"
+            ),
+        actorRowColumns: descriptor.actorRowColumns ?? [],
         ...(join && parent
           ? {
               via: {

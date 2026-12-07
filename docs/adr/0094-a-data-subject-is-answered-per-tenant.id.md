@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:f2b56ae467e6aded11d8560c495a94d9b24779ff17db22a494f29f08c3f5c90e -->
+<!-- i18n-source-hash: sha256:ed7febe2d015a3abe73753950768606eeb037b3af8eba41864ceda4f0bd9ff3a -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -100,6 +100,30 @@ mengekspor **tabel yang kebetulan diingat penulisnya**, dan diam untuk sisanya �
 laporan lengkap yang tidak lengkap adalah kegagalan yang lebih buruk daripada
 tidak punya laporan, karena ia ditandatangani. Gerbangnya mendarat lebih dulu
 supaya kelengkapan menjadi sifat yang dipaksa, bukan sifat yang diklaim.
+
+## Amandemen — ekspor mengembalikan baris utuh hanya bila baris itu MILIK orang tersebut (Issue #1845, 2026-12-08)
+
+Keputusan 1 berkata ekspor membaca "setiap tabel yang menyebut orang itu". Ia
+melakukannya lewat SEMUA kolom subjek, termasuk stempel aktor (`created_by`,
+`invited_by_tenant_user_id`, `reviewed_by_tenant_user_id`), sehingga ekspor
+seorang staf memuat nama dan alamat rekan yang ia undang, pendaftar yang ia
+tinjau, dan profil pemasok yang ia buat: data pihak ketiga yang diungkap kepada
+orang yang tidak berhak.
+
+Sejak kontrak modul 4.23.0 `kind` kolom (4.22.0, diperkenalkan untuk
+penghapusan) juga mengatur ekspor. Baris yang cocok lewat kolom `subject`
+diekspor utuh, persis seperti sebelumnya. Baris yang cocok HANYA lewat kolom
+`actor` dikembalikan sebagai metadata di `actorStampedRows`: id, stempel yang
+cocok, timestamp, dan `actorRowColumns` allow-list deskriptor. Allow-list,
+bukan `redactedColumns` yang lebih panjang, karena `redactedColumns` berlaku
+untuk seluruh tabel dan akan menyembunyikan alamat si undangan dari si undangan
+sendiri, dan karena kebocorannya berupa block-list yang hanya menyebut satu
+kolom. Kolom yang belum diklasifikasikan dibaca sebagai `actor` (fail-closed),
+dan `subject-data:registry:check` menolak deskriptor yang dapat diekspor dengan
+kolom tak terklasifikasi. Dicatat sebagai keputusan, bukan bawaan: tabel yang
+mencatat perbuatan orang itu SENDIRI (audit, keputusan, jendela baca) memberi
+kolom aktornya `subject`, karena catatan atas apa yang ia lakukan berhak ia
+lihat; tabel tempat ia hanya mengurus baris orang lain memberinya `actor`.
 
 ## Ditolak
 

@@ -615,9 +615,13 @@ export const blogContentModule = defineModule({
       tableName: "awcms_blog_posts",
       ownerModuleKey: "blog_content",
       subjectColumns: [
-        { column: "author_tenant_user_id", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        {
+          column: "author_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -629,9 +633,13 @@ export const blogContentModule = defineModule({
       tableName: "awcms_blog_pages",
       ownerModuleKey: "blog_content",
       subjectColumns: [
-        { column: "author_tenant_user_id", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        {
+          column: "author_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -643,7 +651,11 @@ export const blogContentModule = defineModule({
       tableName: "awcms_blog_revisions",
       ownerModuleKey: "blog_content",
       subjectColumns: [
-        { column: "created_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "created_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",

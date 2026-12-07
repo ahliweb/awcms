@@ -855,7 +855,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.abac_decision_logs",
       tableName: "awcms_abac_decision_logs",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "tenant_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "tenant_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -869,10 +871,26 @@ export const identityAccessModule = defineModule({
       // `tenant_user_id` would answer nothing for a compliance officer who
       // never held an assignment and only ever approved other people's.
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "granted_by_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "granted_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -884,7 +902,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_business_scope_assignment_events",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -896,9 +918,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_delegated_access_grants",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "granted_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "granted_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -910,7 +944,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_sod_conflict_evaluations",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -922,9 +960,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_sod_conflict_exceptions",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" },
-        { column: "requested_by_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "requested_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -936,8 +986,16 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_user_group_members",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "added_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "added_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1016,6 +1074,7 @@ export const identityAccessModule = defineModule({
       // identity does NOT reach them, which is exactly why this is the answer
       // and `severed_with_subject_row` would be a lie.
       erasure: "anonymize",
+      actorRowColumns: ["status"],
       rationale:
         "How this person came to be in the tenant, and the invitations they sent or revoked. Note the honest limit of a per-tenant answer: an invitation that was never accepted names an email address belonging to somebody who never became a tenant user, and ADR-0094 gives them no subject request to make here.",
       redactedColumns: ["token_hash"],
@@ -1046,6 +1105,7 @@ export const identityAccessModule = defineModule({
       // Same reason as invitations: `login_identifier`/`display_name` are a
       // copy taken before the identity existed.
       erasure: "anonymize",
+      actorRowColumns: ["status"],
       rationale:
         "The self-registration request this person's account was created from, and the requests they reviewed. Carries the name and address they supplied themselves, which no other table holds in that original form.",
       // "Carries the name and address they supplied themselves" — and until
@@ -1216,8 +1276,12 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_assignments",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "assigned_by", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "assigned_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1234,9 +1298,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_policies",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "granted_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "granted_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1248,7 +1324,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_policy_events",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1272,7 +1352,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identity_mfa_factors",
       tableName: "awcms_identity_mfa_factors",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // NOT `hard_delete`, and the correction is worth the comment: ADR-0087 /
       // `sql/114` RETIRED this table to read-only history and revoked
@@ -1294,7 +1376,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identity_mfa_recovery_codes",
       tableName: "awcms_identity_mfa_recovery_codes",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       // How many codes are left is useful; the codes are bearer credentials,
       // and an export that carried them would be a privacy right handing out a
       // way past the second factor it belongs to.

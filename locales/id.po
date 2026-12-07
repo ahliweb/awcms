@@ -2362,6 +2362,9 @@ msgstr "{rows} baris di {tables} tabel. {unanswered} tabel tidak tercakup, {with
 msgid "Withheld columns:"
 msgstr "Kolom yang ditahan:"
 
+msgid "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:"
+msgstr "Catatan yang hanya menyebut orang ini sebagai pembuat, pengirim, peninjau, atau pengubahnya. Catatan itu milik orang lain, sehingga hanya id, stempel yang cocok, dan tanggalnya yang ditampilkan:"
+
 msgid "Not covered by this answer"
 msgstr "Tidak tercakup oleh jawaban ini"
 

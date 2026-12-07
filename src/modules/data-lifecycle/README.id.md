@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a65ad2bcf638fc9a83201bffa0bb8889a5c43b4fb19d1aa0c3780039e481a91e -->
+<!-- i18n-source-hash: sha256:4113bbae9fe2095341928e6897ae9877cfa4d5377895832458fa2a2beb767ce6 -->
 
 # Data Lifecycle
 
@@ -313,6 +313,7 @@ Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dia
 - **`--dry-run`** mendaftar berapa akun yang akan diusulkan run sungguhan, per tenant, dan tidak membuka apa pun.
 - **Keputusan pemilik 2026-12-07** (ADR-0184): checker tidak dihapus, dan persetujuan usulan adalah SATU manusia (tanpa maker, sehingga maker-bukan-checker tidak terlibat; sebuah CHECK menjaga permintaan sapuan tetap pending sampai sebuah keputusan menamai checker selain orang yang dituju); profil dan pengenal tanpa akun adalah sub-isu terpisah; akun nonaktif sebelum rilis mulai dari waktu migrasi; legal hold per deskriptor dan fail-closed.
 - **Checker diperlihatkan apa yang ditulis persetujuan** (tabelnya dan apakah masing-masing dianonimkan, dihapus, atau dicabut) di `/admin/subject-requests`, dan baris audit persetujuan mencatat `origin`, `scope`, dan tabel yang ditulis beserta jumlah barisnya.
+- **Ekspor hanya mengembalikan baris UTUH bila baris itu MILIK orang tersebut.** Baris yang menyebut orang itu HANYA lewat kolom `actor` (undangan yang ia kirim, permintaan registrasi yang ia tinjau, profil pemasok yang ia buat) adalah milik orang lain: ia kembali sebagai METADATA di `actorStampedRows` (id baris, stempel yang cocok, timestamp, dan `actorRowColumns` allow-list deskriptor), tidak pernah di `rows`, sehingga ekspor seorang staf tidak lagi memuat nama atau alamat rekan, pendaftar, atau pemasok (Issue #1845, kontrak 4.23.0). Baris yang cocok lewat kolom `subject` diekspor utuh seperti sebelumnya dan muncul sekali. Kolom yang belum diklasifikasikan dibaca sebagai `actor` (fail-closed) dan `subject-data:registry:check` mewajibkan setiap kolom deskriptor yang dapat diekspor diklasifikasikan. Kedua daftar berbagi satu batas baris, dan replay tabel payroll membaca ulang kedua kelas lewat id.
 - **Penghapusan hanya menulis baris yang MILIK orang itu.** Setiap kolom deskriptor yang menulis diklasifikasikan `kind: "subject"` atau `"actor"` (kontrak 4.22.0, ADR-0184 Keputusan 6); eksekutor menulis lewat kolom subjek saja, baik untuk sapuan maupun permintaan `full` milik seseorang, dan `subject-data:registry:check` gagal pada kolom tak terklasifikasi. Sebelumnya, menghapus orang yang terakhir menyunting seorang pemasok menimpa nama pemasok itu.
 
 ## Konfigurasi

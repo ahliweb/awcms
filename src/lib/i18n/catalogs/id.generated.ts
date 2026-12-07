@@ -2445,6 +2445,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Recorded runs": ["Eksekusi tercatat"],
   "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail.": ["Mencatat kemampuan tidak membuatnya dapat dipakai dengan sendirinya: setiap pemakaian diperiksa ulang terhadap apa yang ditawarkan penyedia, bukti, status akun, dan otorisasinya. Kemampuan yang tidak ditawarkan penyedia tetap tercantum tetapi tidak dapat dipilih. Ini dicatat di jejak audit."],
   "Records registration intent only. The server becomes reachable only after its OMES pull worker completes enrollment.": ["Hanya mencatat niat pendaftaran. Server baru dapat dijangkau setelah pull worker OMES-nya menyelesaikan pendaftaran."],
+  "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:": ["Catatan yang hanya menyebut orang ini sebagai pembuat, pengirim, peninjau, atau pengubahnya. Catatan itu milik orang lain, sehingga hanya id, stempel yang cocok, dan tanggalnya yang ditampilkan:"],
   "Recover a deleted rule": ["Pulihkan aturan yang dihapus"],
   "Recovery class": ["Kelas pemulihan"],
   "Reddit": ["Reddit"],

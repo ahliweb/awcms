@@ -71,7 +71,10 @@ const exportText = {
       truncated: "{truncated}"
     }
   ),
-  columnsWithheld: t("Withheld columns:")
+  columnsWithheld: t("Withheld columns:"),
+  actorRows: t(
+    "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:"
+  )
 };
 
 /**
@@ -251,6 +254,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
             id="subject-export-result"
             data-summary={exportText.summary}
             data-columns-withheld={exportText.columnsWithheld}
+            data-actor-rows={exportText.actorRows}
             hidden
           >
             <h3>{t("Export result")}</h3>
@@ -476,6 +480,8 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     ownerModuleKey: string;
     redactedColumns: string[];
     rows: Record<string, unknown>[];
+    /** Rows that only STAMP the person (Issue #1845): metadata of somebody else's records. */
+    actorStampedRows?: Record<string, unknown>[];
   };
   type Unanswered = { tableName: string; reason: string; rationale: string };
   type Withheld = { key: string; reason: string };
@@ -500,7 +506,8 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     if (!result || !summary || !tables || !unanswered) return;
 
     const rowCount = payload.tables.reduce(
-      (total, table) => total + table.rows.length,
+      (total, table) =>
+        total + table.rows.length + (table.actorStampedRows ?? []).length,
       0
     );
     const withheld = payload.withheld ?? [];
@@ -525,7 +532,8 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
       ...payload.tables.map((table) => {
         const section = document.createElement("section");
         const heading = document.createElement("h5");
-        heading.textContent = `${table.tableName} (${table.rows.length} row(s))`;
+        const actorRows = table.actorStampedRows ?? [];
+        heading.textContent = `${table.tableName} (${table.rows.length + actorRows.length} row(s))`;
         const detail = document.createElement("pre");
         detail.textContent = JSON.stringify(table.rows, null, 2);
         section.append(heading);
@@ -538,6 +546,19 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         }
 
         section.append(detail);
+
+        // Somebody else's records the person only stamped: shown apart, and
+        // labelled, so they are never read as the person's own data.
+        if (actorRows.length > 0) {
+          const actorNote = document.createElement("p");
+          actorNote.className = "page-description";
+          actorNote.textContent = result.dataset.actorRows ?? "";
+          const actorDetail = document.createElement("pre");
+          actorDetail.dataset.actorStampedRows = "true";
+          actorDetail.textContent = JSON.stringify(actorRows, null, 2);
+          section.append(actorNote, actorDetail);
+        }
+
         return section;
       })
     );

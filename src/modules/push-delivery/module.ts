@@ -257,11 +257,13 @@ export const pushDeliveryModule = defineModule({
       // and, for the recipient, only through the subscription that owns it.
       // Stated rather than papered over: a descriptor claiming a recipient
       // column here would name one that does not exist.
-      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user", kind: "actor" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Notifications this person SENT, including title and body. Reached as their action; a notification they RECEIVED is reached through the subscription row above, which erasure removes along with the message's only link to them."
+        "Notifications this person SENT. `created_by` is an `actor` column, so since contract 4.23.0 they are exported as metadata only (id and instants), NOT title and body, which are addressed to the recipient. Reached as their action; a notification they RECEIVED is reached through the subscription row above, which erasure removes along with the message's only link to them."
     },
     {
       key: "push_delivery.push_delivery_attempts",

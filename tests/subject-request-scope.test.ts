@@ -276,15 +276,11 @@ describe("an erasure writes through SUBJECT columns only (the actor stamps are l
     )!;
 
     expect(profiles.erasureMatches.map((m) => m.column)).toEqual(["id"]);
-    // The export still reports what the person did to other profiles. NOTE:
-    // for the EXPORT this means `awcms_profiles.matches` includes the actor
-    // stamps, so a subject-access export of a staff member discloses the
-    // supplier and customer profiles they created or edited (third parties'
-    // data). That is a known DEBT tracked by a separate issue (the export of
-    // third-party data), NOT a decision; this assertion records today's
-    // behaviour and should change with that issue.
-    expect(profiles.matches.map((m) => m.column).sort()).toEqual(
-      ["created_by", "deleted_by", "id", "restored_by", "updated_by"].sort()
+    // The export reaches the stamped profiles too, but only as METADATA (Issue
+    // #1845, contract 4.23.0): `actorMatches` are read separately and never
+    // return a name. See `tests/subject-export-actor-rows.test.ts`.
+    expect(profiles.actorMatches.map((m) => m.column).sort()).toEqual(
+      ["created_by", "deleted_by", "restored_by", "updated_by"].sort()
     );
   });
 
