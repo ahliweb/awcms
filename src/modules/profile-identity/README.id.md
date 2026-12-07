@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5de1c2ce17ae753aff5ef94863b44035035433ff348e8119d90fada9ca5f8bce -->
+<!-- i18n-source-hash: sha256:7ff3b4d178777c1046491aa26aede94dae9f8b7af744315f6f2e024cc3ecd722 -->
 
 # Profile Identity
 
@@ -70,6 +70,12 @@ login). `tenant_admin/application/platform-bootstrap.ts` **tidak** lewat sini
 (pengecualian ber-alasan di gate: wizard sekali-jalan yang membuat tenant →
 office → profil → identity → role dalam SATU transaksi, sebelum modul mana pun
 bisa dipanggil lewat permukaan normalnya).
+
+## Retensi (Issue #1688, epik #1397)
+
+Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Identitas & akun": ketiga tabel profil ditahan selama akun aktif dan dianonimkan 90 hari setelah soft delete (ADR-0094). Tidak ada yang dihapus berdasarkan umur. `awcms_profiles` dan `awcms_profile_identifiers` membawa pengecualian beralasan di `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` tidak punya di sana karena tidak ada kode yang menulisnya, sehingga jawabannya ada di daftar pusat `scripts/data-lifecycle-table-coverage-check.ts`. Ketiganya sudah keluar dari ledger retensi warisan.
+
+**Yang belum otomatis:** langkah 90 hari. Saat ini satu-satunya jalur anonimisasi adalah penghapusan atas permintaan subjek data (ADR-0094); tidak ada job yang menyapu profil yang sudah di-soft-delete, dan itu perlu sub-isu sendiri. Saat dibangun, ia harus menimpa setiap kolom `awcms_profile_identifiers` yang dapat memuat nilainya, yaitu lima kolom setelah ADR-0182 release N (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`), daftar yang sudah dianonimkan deskriptor subject-data.
 
 ## Belum tersedia
 

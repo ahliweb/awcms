@@ -349,6 +349,11 @@ export const BOUNDED_BY_DESIGN: readonly {
     table: "awcms_email_test_recipients",
     reason:
       "Issue #1627 / sql/490. Every row is AUTHORED by a holder of `email.test_recipients.manage` adding an address a test email may be sent to, never accumulated by traffic, and the route refuses a 26th row per tenant (a constant, counted under a per-tenant advisory lock so parallel adds cannot pass it): the ceiling is 25 times the number of tenants. A row is removed by the same person with a hard DELETE (audited, masked address only); the request role holds no UPDATE. It stores a hash and a masked form, never an address, and nothing in a request path or a job inserts one on its own. An age-based purge would be wrong: it would silently stop a deliberately allowed address from receiving a test."
+  },
+  {
+    table: "awcms_profile_entity_links",
+    reason:
+      "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). NOTHING in src/ or scripts/ inserts, updates or deletes a row today (the module only reads it, identifier-directory.ts), so the table cannot grow at runtime and a module-level refusal is impossible because no module code writes it. It is a reserved association map, one row per (tenant, module, entity type, entity) by unique index, so if a writer is added the ceiling is the number of linked business entities, never traffic. Policy: kept while the profile exists and removed with it; a subject erasure hard-deletes the rows of the profile (ADR-0094). The row holds an association, no name and no identifier. When a writer is added it must declare its own removal path."
   }
 ];
 
@@ -406,9 +411,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_news_portal_homepage_sections",
   "awcms_offices",
   "awcms_oidc_auth_requests",
-  "awcms_profile_entity_links",
-  "awcms_profile_identifiers",
-  "awcms_profiles",
   "awcms_reporting_export_runs",
   "awcms_reporting_projection_cursors",
   "awcms_reporting_projection_metrics",
