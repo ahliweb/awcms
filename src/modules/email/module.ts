@@ -543,6 +543,17 @@ export const emailModule = defineModule({
       redactedColumns: ["provider_response_snippet"]
     }
   ],
+  // Issue #1689 (epic #1397, owner decision of 6 Dec 2026, class "Bukti tata
+  // kelola"): the suppression list is NOT purged by age, and says why.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_email_suppression_list",
+        reason:
+          "ADR-0179 answer 2 / Issue #1689. NOT bounded in time, deliberately: an entry is a compliance record (an address that unsubscribed, complained or hard-bounced must never be mailed again), so deleting it by age would quietly resume mail to someone who asked to stop; the owner decided it has no cut-off. Its growth is bounded by the tenant's own recipient population rather than by traffic: the unique index (tenant_id, recipient_hash) allows ONE row per distinct address, every writer inserts ON CONFLICT DO NOTHING so a repeated bounce or complaint writes nothing, and the only way a row leaves is an administrator holding `email.suppression.delete` removing it or the subject-data erasure anonymising it in place (it is never deleted, `subjectData` severs the actor and clears the hash and masked form). The row holds no address, only a keyed hash and a masked display form. An age-based `generic` descriptor would be actively wrong: it deletes by age with no status predicate, so it would delete live opt-outs."
+      }
+    ]
+  },
   dataLifecycle: [
     {
       key: EMAIL_ATTEMPTS_LIFECYCLE_KEY,

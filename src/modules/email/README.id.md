@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:366392052b2fdbbea461557c270ee58e8e9e63159be6cd0c9f6f4c8d51914003 -->
+<!-- i18n-source-hash: sha256:21982e8526d5866dc60b4f069aca73d463da684c7b4c188bb1827c4f0a1d8233 -->
 
 # Email
 
@@ -191,6 +191,18 @@ sebagai `WORKER_COLUMN_GRANTS`).
   (`email.suppression.{read,create,delete}`). Dispatcher memeriksa ulang supresi
   tepat sebelum mengirim, jadi penerima yang disupresi setelah enqueue tetap
   dikecualikan (langsung dipindah ke `suppressed`, tanpa percobaan pengiriman).
+- **Retensi supresi: tidak ada, atas keputusan (Issue #1689, ADR-0179 jawaban 2).**
+  `awcms_email_suppression_list` tidak punya batas waktu dan tidak punya purge
+  berbasis umur: satu entri adalah catatan kepatuhan, dan menghapusnya karena
+  umur akan melanjutkan pengiriman surel ke orang yang berhenti berlangganan,
+  mengadu, atau hard-bounce. Ini penolakan beralasan yang dinyatakan modul ini
+  (`exemptions.boundedByDesign`), bukan deskriptor `dataLifecycle`. Pertumbuhannya
+  dibatasi populasi penerima tenant (satu baris per alamat lewat indeks unik,
+  setiap penulis `ON CONFLICT DO NOTHING`), satu baris hanya keluar bila
+  administrator menghapusnya (`email.suppression.delete`), dan penghapusan
+  aktor menganonimkannya di tempat (`subjectData`).
+  `tests/email-suppression-retention.test.ts` memerah bila muncul DELETE
+  berbasis umur atau grant `DELETE` untuk worker.
 - **Gangguan provider** — circuit breaker terbuka setelah 5 kegagalan
   beruntun; dispatcher berhenti mengklaim (`email.dispatch.breaker_open`) dan
   menguras otomatis begitu ia tertutup. Karena panggilan provider secara ketat

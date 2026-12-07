@@ -176,6 +176,17 @@ rewrite a queued row's recipient, subject, variables, template or category
   (`email.suppression.{read,create,delete}`). The dispatcher re-checks
   suppression right before sending, so a recipient suppressed after enqueue
   is still excluded (moved straight to `suppressed`, no delivery attempt).
+- **Suppression retention: none, by decision (Issue #1689, ADR-0179 answer 2).**
+  `awcms_email_suppression_list` has no time limit and no age-based purge: an
+  entry is a compliance record, and deleting it by age would resume mail to
+  someone who unsubscribed, complained or hard-bounced. It is a reasoned
+  refusal declared by this module (`exemptions.boundedByDesign`), not a
+  `dataLifecycle` descriptor. Its growth is bounded by the tenant's recipient
+  population (one row per address by the unique index, every writer
+  `ON CONFLICT DO NOTHING`), a row leaves only when an administrator removes it
+  (`email.suppression.delete`), and erasure of the actor anonymises it in place
+  (`subjectData`). `tests/email-suppression-retention.test.ts` fails if an
+  age-based delete or a worker `DELETE` grant appears.
 - **Provider outage** — the circuit breaker opens after 5 consecutive
   failures; the dispatcher stops claiming (`email.dispatch.breaker_open`) and
   drains automatically once it closes. Because the provider call is strictly
