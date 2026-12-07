@@ -16,6 +16,17 @@ Login identity, sessions, tenant user membership, and basic RBAC/ABAC.
 
 Schema: `sql/004_awcms_identity_login_schema.sql`, `sql/005_awcms_abac_access_control_schema.sql`.
 
+## Retention of identity and governance tables (Issue #1687, epic #1397)
+
+Owner decision of 6 December 2026 (comment on #1397). The seven tables below are **not purged by age**; each carries a reasoned refusal in `module.ts` (`exemptions.boundedByDesign`) that states its class and basis, and left the legacy retention ledger.
+
+| Class                | Tables                                                                                                                             | Policy                                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and account | `awcms_identities`, `awcms_tenant_users`, `awcms_external_identities`                                                              | Kept while the account is active; anonymised 90 days after deactivation (ADR-0094).                                                   |
+| Governance evidence  | `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` | Audit-retention evidence, a reasoned exception, no age-based purge. Growth of the SoD evaluation log has no time ceiling by decision. |
+
+**What is not automated yet:** the 90-day anonymisation after deactivation. Today the only anonymisation path is a data subject erasure (ADR-0094); no job sweeps deactivated accounts, and it needs its own sub-issue. Also not covered here, and still on the legacy ledger: `awcms_sessions`, `awcms_mfa_challenges`, `awcms_session_handoff_codes` and `awcms_oidc_auth_requests` (temporary credentials, delete 30 days after expiry: no purge path exists yet) and `awcms_tenant_auth_policies` (no class in the owner's table).
+
 ## Access-management reads (admin, read-only — Issue #166)
 
 `application/access-directory.ts` exposes three tenant-scoped lists, all gated by

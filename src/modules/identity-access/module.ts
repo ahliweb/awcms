@@ -1412,6 +1412,61 @@ export const identityAccessModule = defineModule({
       redactedColumns: ["secret_hash"]
     }
   ],
+  /**
+   * Issue #1687, epic #1397: the retention answer for the tables that are NOT
+   * purged by age. Owner decision of 6 December 2026 (comment on #1397, classes
+   * "Identitas & akun" and "Bukti tata kelola"). A reasoned refusal is the
+   * mechanism `data-lifecycle.md` (section "Legacy tables without a descriptor")
+   * names for a table whose lifecycle is the lifecycle of a person or of an
+   * authored decision, not an age. Each reason states the class, the basis,
+   * and what is and is NOT automated, so nothing here reads as a promise the
+   * code does not keep.
+   *
+   * Deliberately NOT here: `awcms_sessions`, `awcms_mfa_challenges`,
+   * `awcms_session_handoff_codes` and `awcms_oidc_auth_requests` (class
+   * "Kredensial sementara", delete 30 days after expiry: no purge path exists
+   * yet, so they stay on the legacy ledger) and `awcms_tenant_auth_policies`
+   * (no class in the owner's table).
+   */
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_identities",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per login identifier per tenant (unique index) and created only by an invitation, a self-registration, an SSO first sign-in or a bootstrap, never by a sign-in itself: the ceiling is the number of accounts, not traffic. Basis: operational and contractual, the account exists as long as the person uses it. Policy: kept while the account is active; after the account is deactivated (status inactive, there is no deleted_at) the row is to be anonymised 90 days later (ADR-0094), and today the ONLY anonymisation path is a data subject erasure (login_identifier and password_hash overwritten, the id kept because audit events and decision logs point at it). The age-triggered sweep after deactivation is NOT built yet and needs its own sub-issue; this entry records the basis, it does not claim the sweep exists."
+      },
+      {
+        table: "awcms_tenant_users",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). At most one row per (tenant, identity) by unique index, so bounded by awcms_identities and never by traffic. Basis: operational, this id is the membership every audit event, decision log, assignment and workflow record joins on, so it is the row that must outlive the person's activity. Policy: kept while the account is active, anonymised 90 days after deactivation (ADR-0094); today only a subject erasure does that, and only to public_byline_name, the id is never rewritten. The age-triggered sweep after deactivation is NOT built yet (same follow-up as awcms_identities)."
+      },
+      {
+        table: "awcms_external_identities",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per (tenant, provider, identity) and one per (tenant, provider, issuer, subject) by unique indexes, so bounded by identities times configured providers, written only by an SSO first sign-in or an explicit link. Basis: operational, the row is what lets a returning person sign in through the same provider. Policy: kept while the linked account is active and removed with it; an explicit unlink DELETEs the row today (unlinkProviderAccount in tenant-sso.ts), the removal after the account is deactivated and anonymised is part of the same not-yet-built sweep as awcms_identities."
+      },
+      {
+        table: "awcms_sod_conflict_exceptions",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. A row is one authored request and decision (justification, requester, approver, validity window), written only through the permissioned and audited exception service; the status moves pending, approved, rejected, expired or revoked and the row is never deleted (the worker role has no DELETE on it, sql/029). Basis: it records why a separation-of-duties conflict was allowed, evidence that must survive the person. Growth is human-authored and has no time ceiling, deliberately; the exception is the owner's, revisit if a tenant authors exceptions at volume."
+      },
+      {
+        table: "awcms_sod_conflict_evaluations",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. Append-only decision log, never UPDATE or DELETE (sql/029 header), written by the request-path chokepoint at two triggers: an assignment being created and a high-risk decision. The base ships zero SoD rules so it is empty until a tenant authors one; once it does, growth follows assignment changes and high-risk decisions and has NO time ceiling, which this entry states instead of hiding. Basis: the proof that a conflict check ran and what it decided, including a denial. The owner chose retention as audit evidence over an age cut; if volume proves it wrong the fix is a retention descriptor with a reviewed window, not silent deletion."
+      },
+      {
+        table: "awcms_business_scope_assignments",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. One row per grant of a role within one business scope to one person, written only by an authorised administrator (grantor, optional approver, effective dates, reason); the status moves active, expired or revoked and the row is kept, because who held access over which scope and who granted or revoked it is the evidence. The expiry job only transitions status and never deletes. Growth follows administrator actions, not traffic, and has no time ceiling by decision; the grantor, approver and revoker stamps resolve to nobody once the person's awcms_tenant_users row is anonymised (severed_with_subject_row); the free-text reasons are not rewritten."
+      },
+      {
+        table: "awcms_machine_credentials",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): a revoked or expired credential is kept as audit evidence with NO age-based purge. One row per credential an administrator issues to a service account (hash only, the plaintext is shown once), so growth follows administrator actions and every credential has a hard expires_at in the row. Basis: who could authenticate as which service account, with which permission keys and from which networks, and when it was revoked, is what an incident investigation needs after the credential is dead. A revoked row holds no usable secret; token_hash is a one-way hash of a token that is rejected once revoked or expired. A subject erasure only flips revoked_at; no code deletes a row, and the owner decision means none will by age."
+      }
+    ]
+  },
   dataLifecycle: [
     /**
      * `awcms_public_form_challenge_burns` (sql/470) — Issue #1524, the shared
