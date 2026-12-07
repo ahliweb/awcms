@@ -14,7 +14,7 @@
 | RLS-free tables (global, by design) | 21    |
 | Test files                          | 1104  |
 | Route files                         | 739   |
-| ADR                                 | 370   |
+| ADR                                 | 372   |
 
 ### Modules
 
