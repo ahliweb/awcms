@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:c3f2a280b3713e9db91d033addee11f078c7b6e02650b956be79586581ffeca9 -->
+<!-- i18n-source-hash: sha256:ae6e35658abb9db5db5c1219ea74665caf79599eb3174bc7ba9d990c984ad622 -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
 - **Status:** Diterima (2026-12-08)
 - **Tanggal:** 2026-12-08
 - **Pengambil keputusan:** pemilik. Jendela retensi (pertanyaan terbuka O4 ADR-0153) diputuskan 2026-12-06 (dialog pilihan, "terima semua rekomendasi kebijakan crm_leads") dan dipertegas 2026-12-08 05:25 WIB: lead tak terkonversi tanpa perubahan tahap selama **12 bulan** dan lead `lost` atau `disqualified` **6 bulan** setelah ditutup dianonimkan oleh sapuan (catatan, referensi bukti, dan nilai ekstensi ikut terhapus); lead terkonversi menyimpan fakta corong tetapi **kehilangan teks bebasnya 90 hari setelah konversi**; tenant boleh memperpendek jendela dan TIDAK boleh memperpanjang batas platform. Tercatat di Isu #1682 dan #1830.
-- **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 7 dan O4), ADR-0188 (PR #1867, pola yang dipakai ulang; belum di-merge saat ini ditulis) (pola yang dipakai ulang: fungsi definer milik role NOLOGIN, kebijakan RESTRICTIVE pada umur dan pada nilai yang boleh ditulis, registry perujuk, legal hold yang menjeda kelas, baris crontab yang menunggu tinjauan run pertama), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) dan penghapusan oleh subjek data sendiri (`anonymizeLead`), yang efeknya direproduksi persis oleh sapuan ini.
+- **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 7 dan O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md) (pola yang dipakai ulang: fungsi definer milik role NOLOGIN, kebijakan RESTRICTIVE pada umur dan pada nilai yang boleh ditulis, registry perujuk, legal hold yang menjeda kelas, baris crontab yang menunggu tinjauan run pertama), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) dan penghapusan oleh subjek data sendiri (`anonymizeLead`), yang efeknya direproduksi persis oleh sapuan ini.
 - **Terkait:** Isu [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Konteks
