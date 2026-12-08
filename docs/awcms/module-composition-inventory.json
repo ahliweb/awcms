@@ -123,7 +123,7 @@
         "domain_event_runtime",
         "crm_leads"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["crm_follow_up_stop"],
       "capabilitiesConsumed": [
         {
           "capability": "crm_lead",

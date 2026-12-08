@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 366   |
+| Migrations                          | 367   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1138  |
+| Test files                          | 1140  |
 | Route files                         | 740   |
 | ADR                                 | 378   |
 
@@ -431,6 +431,7 @@
 | 364 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
 | 365 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
 | 366 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 367 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
 
 ### Tables & Row-Level Security
 
@@ -734,9 +735,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 815        |
+| `(root)`      | 816        |
 | `e2e`         | 35         |
-| `integration` | 286        |
+| `integration` | 287        |
 | `unit`        | 2          |
 
 ### Routes
