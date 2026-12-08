@@ -11,6 +11,7 @@ import {
   userIdempotencyActor
 } from "../../../../modules/_shared/idempotency";
 import { decodeKeysetCursor } from "../../../../modules/_shared/keyset-pagination";
+import { parseSearchTerm } from "../../../../modules/_shared/keyset-search";
 import { jsonResponse } from "../../../../modules/_shared/api-response";
 import { authorizeInTransaction } from "../../../../modules/identity-access/application/access-guard";
 import {
@@ -74,6 +75,8 @@ type CreatePrepared = {
 
 type ListPrepared = {
   status: string | null;
+  q: string | null;
+  limit: number | undefined;
   cursor: KeysetCursor | undefined;
 };
 
@@ -92,9 +95,35 @@ export const GET = defineTenantRoute<ListPrepared>({
       return fail(400, "VALIDATION_ERROR", "status is not a known value.");
     }
 
+    // Issue #1727 — `q` matches the invitee's display name and role codes
+    // (never the address; see `listInvitationsPage`).
+    const search = parseSearchTerm(url.searchParams.get("q"));
+    if (!search.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        search.reason === "too_long"
+          ? "q must be at most 100 characters."
+          : "q contains characters that are not allowed."
+      );
+    }
+
+    const rawLimit = url.searchParams.get("limit");
+    const limit = rawLimit === null ? undefined : Number(rawLimit);
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "limit must be an integer from 1 to 100."
+      );
+    }
+
     const rawCursor = url.searchParams.get("cursor");
     if (rawCursor === null) {
-      return { status, cursor: undefined };
+      return { status, q: search.term, limit, cursor: undefined };
     }
 
     // A cursor that does not decode is a 400, never a silent "start from the
@@ -104,7 +133,7 @@ export const GET = defineTenantRoute<ListPrepared>({
       return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
     }
 
-    return { status, cursor };
+    return { status, q: search.term, limit, cursor };
   },
   authorize: {
     moduleKey: "identity_access",
@@ -116,8 +145,12 @@ export const GET = defineTenantRoute<ListPrepared>({
       await listInvitations(
         tx,
         tenantId,
-        prepared.status === null ? {} : { status: prepared.status },
-        prepared.cursor
+        {
+          ...(prepared.status === null ? {} : { status: prepared.status }),
+          q: prepared.q
+        },
+        prepared.cursor,
+        prepared.limit
       )
     )
 });

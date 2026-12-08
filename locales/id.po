@@ -13357,3 +13357,13 @@ msgstr "Belum ada peristiwa audit"
 
 msgid "High-risk actions are recorded here as they happen."
 msgstr "Aksi berisiko tinggi dicatat di sini saat terjadi."
+
+msgid "{count} invitation on this page matches your search and filters"
+msgid_plural "{count} invitations on this page match your search and filters"
+msgstr[0] "{count} undangan di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Search invitations"
+msgstr "Cari undangan"
+
+msgid "Name or role"
+msgstr "Nama atau peran"

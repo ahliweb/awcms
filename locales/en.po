@@ -13425,3 +13425,14 @@ msgstr ""
 
 msgid "High-risk actions are recorded here as they happen."
 msgstr ""
+
+msgid "{count} invitation on this page matches your search and filters"
+msgid_plural "{count} invitations on this page match your search and filters"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Search invitations"
+msgstr ""
+
+msgid "Name or role"
+msgstr ""
