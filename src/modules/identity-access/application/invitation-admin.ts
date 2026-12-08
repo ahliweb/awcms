@@ -38,6 +38,11 @@ import {
   encodeKeysetCursor,
   keysetCursorCreatedAtSql
 } from "../../_shared/keyset-pagination";
+import {
+  containsPattern,
+  withDirection,
+  type DirectionalCursor
+} from "../../_shared/keyset-search";
 import { INVITATION_MAX_RESEND_COUNT } from "../domain/invitation-policy";
 import type { KeysetCursor } from "../../_shared/keyset-pagination";
 import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
@@ -368,25 +373,53 @@ export async function createInvitation(
  * whose rows are addresses of people who are not users here — often people who
  * never will be — so the unmasked value has no reason to leave the database.
  * `listTenantUsers` takes the same posture for the same reason.
+ *
+ * ## Search matches what the page SHOWS (Issue #1727)
+ *
+ * `q` is a case-insensitive substring of the invitee's display name or of a
+ * role code the invitation carries. It deliberately does NOT match the login
+ * identifier: the list shows that address masked, and a search over the raw
+ * value would let the masking be undone one character at a time ("does an
+ * invitation to `a…` exist?") — an existence oracle on exactly the data the
+ * masking protects.
  */
-export async function listInvitations(
+export type ListInvitationsPageOptions = {
+  status?: string | null;
+  q?: string | null;
+  limit?: number;
+  cursor?: DirectionalCursor | null;
+};
+
+export type InvitationsPage = {
+  invitations: InvitationView[];
+  /** Cursor for the next (older) page, or `null` when this is the last. */
+  nextCursor: string | null;
+  /** Cursor for the previous (newer) page, or `null` on the first page. */
+  prevCursor: string | null;
+};
+
+export async function listInvitationsPage(
   tx: Bun.SQL,
   tenantId: string,
-  filter: { status?: string } = {},
-  cursor?: KeysetCursor
-): Promise<{ invitations: InvitationView[]; nextCursor: string | null }> {
-  const status = filter.status ?? null;
+  options: ListInvitationsPageOptions = {}
+): Promise<InvitationsPage> {
+  const limit = Math.min(Math.max(options.limit ?? LIST_LIMIT, 1), LIST_LIMIT);
+  const status = options.status ?? null;
+  const pattern = containsPattern(options.q ?? null);
+  const going = options.cursor?.direction === "before";
   // Bound as separate parameters rather than reached for inside the tuple
   // comparison, so the `IS NULL` guard is a plain parameter test — the shape
   // `redirect-directory.ts` uses.
-  const cursorCreatedAt = cursor ? cursor.createdAt : null;
-  const cursorId = cursor ? cursor.id : null;
+  const cursorCreatedAt = options.cursor
+    ? options.cursor.cursor.createdAt
+    : null;
+  const cursorId = options.cursor ? options.cursor.cursor.id : null;
 
-  const rows = (await tx`
+  const fetched = (await tx`
     SELECT
       i.id, i.login_identifier, i.display_name, i.status,
       i.skip_email_confirmation, i.resend_count, i.expires_at, i.created_at,
-      ${tx.unsafe(keysetCursorCreatedAtSql())} AS created_at_cursor,
+      ${tx.unsafe(keysetCursorCreatedAtSql("i"))} AS created_at_cursor,
       (
         SELECT array_agg(r.role_code ORDER BY r.role_code)
         FROM awcms_invitation_policies ip
@@ -398,22 +431,40 @@ export async function listInvitations(
     WHERE i.tenant_id = ${tenantId}
       AND (${status}::text IS NULL OR i.status = ${status})
       AND (
-        ${cursorCreatedAt}::timestamptz IS NULL
-        OR (i.created_at, i.id) < (${cursorCreatedAt}::timestamptz, ${cursorId}::uuid)
+        ${pattern}::text IS NULL
+        OR i.display_name ILIKE ${pattern} ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1
+          FROM awcms_invitation_policies ip
+          JOIN awcms_roles r
+            ON r.tenant_id = ip.tenant_id AND r.id = ip.role_id
+          WHERE ip.tenant_id = i.tenant_id
+            AND ip.invitation_id = i.id
+            AND r.role_code ILIKE ${pattern} ESCAPE '\\'
+        )
       )
-    ORDER BY i.created_at DESC, i.id DESC
-    LIMIT ${LIST_LIMIT}
+      AND (
+        ${cursorCreatedAt}::timestamptz IS NULL
+        OR (i.created_at, i.id) ${tx.unsafe(going ? ">" : "<")} (${cursorCreatedAt}::timestamptz, ${cursorId}::uuid)
+      )
+    ORDER BY i.created_at ${tx.unsafe(going ? "ASC" : "DESC")}, i.id ${tx.unsafe(going ? "ASC" : "DESC")}
+    LIMIT ${limit + 1}
   `) as InvitationRow[];
 
-  const page = rows;
+  // The extra row is the proof that another page exists in the direction of
+  // travel; the other direction exists iff we arrived by a cursor.
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
   const last = rows[rows.length - 1];
-  const nextCursor =
-    rows.length === LIST_LIMIT && last
-      ? encodeKeysetCursor(last.created_at_cursor, last.id)
-      : null;
+  const arrivedByCursor =
+    options.cursor !== null && options.cursor !== undefined;
+  const olderExists = going ? arrivedByCursor : hasMore;
+  const newerExists = going ? hasMore : arrivedByCursor;
 
   return {
-    invitations: page.map((row) => ({
+    invitations: rows.map((row) => ({
       id: row.id,
       loginIdentifierMasked: maskAddress(row.login_identifier),
       displayName: row.display_name,
@@ -424,8 +475,36 @@ export async function listInvitations(
       createdAt: row.created_at.toISOString(),
       roleCodes: row.role_codes ?? []
     })),
-    nextCursor
+    nextCursor:
+      olderExists && last
+        ? encodeKeysetCursor(last.created_at_cursor, last.id)
+        : null,
+    prevCursor:
+      newerExists && first
+        ? withDirection(
+            "before",
+            encodeKeysetCursor(first.created_at_cursor, first.id)
+          )
+        : null
   };
+}
+
+/** The forward-only shape `GET /api/v1/invitations` has always returned. */
+export async function listInvitations(
+  tx: Bun.SQL,
+  tenantId: string,
+  filter: { status?: string; q?: string | null } = {},
+  cursor?: KeysetCursor,
+  limit?: number
+): Promise<{ invitations: InvitationView[]; nextCursor: string | null }> {
+  const page = await listInvitationsPage(tx, tenantId, {
+    status: filter.status ?? null,
+    q: filter.q ?? null,
+    ...(limit === undefined ? {} : { limit }),
+    cursor: cursor ? { direction: "after", cursor } : null
+  });
+
+  return { invitations: page.invitations, nextCursor: page.nextCursor };
 }
 
 /**

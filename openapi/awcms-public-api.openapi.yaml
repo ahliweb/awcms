@@ -23802,6 +23802,21 @@ paths:
               - accepted
               - revoked
               - expired
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over the invitee's display name and the role codes the invitation carries. It never matches the address (the list shows that masked, and searching it would undo the masking). At most 100 characters; `%`, `_` and `\` match themselves. Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page; defaults to 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
         - name: cursor
           in: query
           required: false

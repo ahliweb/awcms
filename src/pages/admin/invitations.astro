@@ -35,9 +35,23 @@
  *
  * `createInvitation` refuses them (`system_role`). Offering `owner` would fail
  * in the operator's face after they had composed the whole invitation.
+ *
+ * ## Search, status filter and paging (Issue #1727, ADR-0149)
+ *
+ * The list used to show the newest 100 and a footnote pointing at the JSON API
+ * for anything older. It now searches, filters by status and pages in SQL
+ * (`listInvitationsPage`; Next = older, Previous = newer, both keyset), as plain
+ * GET links and a GET form — no script, so the page's existing script (which
+ * only posts the create/resend/revoke actions and reloads the CURRENT url,
+ * query string included) is untouched. Search matches the invitee's display
+ * name and role codes, NEVER the address: the list shows it masked, and a
+ * search over the raw value would undo the masking. There is no total.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminFormCard from "../../components/AdminFormCard.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
 import RowActions from "../../components/RowActions.astro";
 import CheckboxChoiceList from "../../components/CheckboxChoiceList.astro";
 import "../../styles/admin-screens.css";
@@ -46,12 +60,25 @@ import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
-  listInvitations,
+  DATA_PAGE_SIZES,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  hasActiveFilters,
+  parseDataPageQuery,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import {
+  decodeDirectionalCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
+import {
+  listInvitationsPage,
   type InvitationView
 } from "../../modules/identity-access/application/invitation-admin";
 
 const ssr = Astro.locals.ssrContext!;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
 
 /** `awcms_invitations.status` (sql/106) — one screen only. */
 const INVITATION_STATUS_LABEL: Record<string, string> = {
@@ -75,6 +102,23 @@ function invitationStatusTone(value: string): string {
   return INVITATION_STATUS_TONE[value] ?? "neutral";
 }
 
+// ---- Data-page state (ADR-0149) ------------------------------------------
+const PATH = "/admin/invitations";
+const STATUSES = ["pending", "accepted", "revoked", "expired"] as const;
+const SPEC: DataPageSpec = {
+  filterKeys: ["status"],
+  sortKeys: ["created"],
+  defaultSort: "created",
+  defaultDir: "desc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
+const statusFilter = STATUSES.find((value) => value === query.filters.status);
+const searchTerm = sanitizeSearchTerm(query.q);
+// Unreadable cursor = newest page, never an error (ADR-0149).
+const pageCursor =
+  query.cursor === null ? null : decodeDirectionalCursor(query.cursor);
+
 const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
@@ -86,7 +130,12 @@ const screen = await loadAdminScreen({
   load: async ({ tx, can }) => {
     // One transaction, one awaited query at a time — concurrent queries on a
     // single transaction connection leak it.
-    const page = await listInvitations(tx, ssr.tenantId);
+    const page = await listInvitationsPage(tx, ssr.tenantId, {
+      status: statusFilter ?? null,
+      q: searchTerm,
+      limit: query.limit,
+      cursor: pageCursor
+    });
 
     const canCreate = await can({
       moduleKey: "identity_access",
@@ -120,7 +169,8 @@ const screen = await loadAdminScreen({
 
     return {
       invitations: page.invitations,
-      hasMore: page.nextCursor !== null,
+      nextCursor: page.nextCursor,
+      prevCursor: page.prevCursor,
       roles,
       canCreate,
       canRevoke,
@@ -141,13 +191,38 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const invitations: InvitationView[] =
   screen.state === "allowed" ? screen.data.invitations : [];
-const hasMore = screen.state === "allowed" && screen.data.hasMore;
+const nextCursor = screen.state === "allowed" ? screen.data.nextCursor : null;
+const prevCursor = screen.state === "allowed" ? screen.data.prevCursor : null;
 const roles: { id: string; roleCode: string }[] =
   screen.state === "allowed" ? screen.data.roles : [];
 const canCreate = screen.state === "allowed" && screen.data.canCreate;
 const canRevoke = screen.state === "allowed" && screen.data.canRevoke;
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
 const canAssign = screen.state === "allowed" && screen.data.canAssign;
+
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
+  key === "q"
+    ? t("Search: {value}", { value })
+    : t("Status: {value}", { value: invitationStatusLabel(value) })
+);
+const summary = filtered
+  ? tn(
+      "{count} invitation on this page matches your search and filters",
+      "{count} invitations on this page match your search and filters",
+      invitations.length,
+      { count: invitations.length }
+    )
+  : undefined;
+// The toolbar earns its place once there is something to search or a narrowing
+// is in force (an empty tenant has nothing to filter).
+const showList =
+  invitations.length > 0 ||
+  filtered ||
+  prevCursor !== null ||
+  nextCursor !== null;
 
 /** Only a pending invitation can be resent or revoked. */
 function isPending(invitation: InvitationView): boolean {
@@ -282,13 +357,46 @@ function isPending(invitation: InvitationView): boolean {
       <section class="fade-in-up" aria-labelledby="invitations-list-heading">
         <h2 id="invitations-list-heading">{t("Sent invitations")}</h2>
 
-        {invitations.length === 0 ? (
+        {!showList && (
           <div class="empty-state">
             <p id="invitations-empty">
               {t("Nobody has been invited to this tenant yet.")}
             </p>
           </div>
-        ) : (
+        )}
+
+        {showList && (
+          <DataListToolbar
+            action={PATH}
+            idPrefix="invitations"
+            landmarkLabel={t("Search invitations")}
+            searchLabel={t("Search")}
+            searchPlaceholder={t("Name or role")}
+            q={query.q}
+            filters={[
+              {
+                name: "status",
+                label: t("Status"),
+                value: statusFilter ?? "",
+                allLabel: t("All statuses"),
+                options: STATUSES.map((value) => ({
+                  value,
+                  label: invitationStatusLabel(value)
+                }))
+              }
+            ]}
+            preserve={query.limit === 25 ? {} : { limit: String(query.limit) }}
+            chips={chips}
+            clearHref={clearHref}
+            summary={summary}
+            submitLabel={t("Apply")}
+            clearLabel={t("Clear filters")}
+            chipsLabel={t("Active filters")}
+            removeLabel={(label) => t("Remove filter: {label}", { label })}
+          />
+        )}
+
+        {showList && (
           <div
             class="data-table-scroll"
             role="region"
@@ -310,6 +418,15 @@ function isPending(invitation: InvitationView): boolean {
                 </tr>
               </thead>
               <tbody>
+                {invitations.length === 0 && (
+                  <DataEmptyState
+                    colspan={canCreate || canRevoke ? 7 : 6}
+                    filtered={filtered}
+                    query={query.q}
+                    clearHref={clearHref}
+                    title={t("Nobody has been invited to this tenant yet.")}
+                  />
+                )}
                 {invitations.map((invitation) => (
                   <tr>
                     <th scope="row" data-label={t("Address")}>
@@ -389,14 +506,17 @@ function isPending(invitation: InvitationView): boolean {
           </div>
         )}
 
-        {hasMore && (
-          <p class="admin-card-hint" id="invitations-more">
-            {t(
-              "Showing the newest page. Older invitations are reachable through"
-            )}
-            <code>{t("GET /api/v1/invitations")}</code>
-            {t("with its cursor.")}
-          </p>
+        {showList && (
+          <KeysetPager
+            prevHref={prevCursor === null ? null : href({ cursor: prevCursor })}
+            nextHref={nextCursor === null ? null : href({ cursor: nextCursor })}
+            shown={invitations.length}
+            limit={query.limit}
+            sizes={DATA_PAGE_SIZES.map((value) => ({
+              value,
+              href: href({ limit: value })
+            }))}
+          />
         )}
       </section>
     </>
