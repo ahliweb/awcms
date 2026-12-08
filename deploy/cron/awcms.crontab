@@ -59,15 +59,23 @@
 #    dependencies pruned has NOT been verified, so the full install is what is
 #    written here.)
 #
-# 2. Two env files, `KEY=value` per line, no quotes — that is all
-#    `docker run --env-file` parses. Both mode 0600, owned by the cron user;
-#    they hold database passwords.
+# 2. Three env files, `KEY=value` per line, no quotes — that is all
+#    `docker run --env-file` parses. All mode 0600, owned by the cron user;
+#    they hold database passwords and key material.
 #      /etc/awcms/worker.env  — `DATABASE_URL`, plus `WORKER_DATABASE_URL` if
 #                               the least-privilege worker role is enabled
 #                               (it should be)
 #      /etc/awcms/backup.env  — `DATABASE_URL` for the privileged owner role,
 #                               and `BACKUP_DIR=/backup`
-#    Host must be `127.0.0.1` in both, because of the shared network namespace.
+#      /etc/awcms/email-ring.env — ONLY `EMAIL_RECIPIENT_HASH_KEYS=k1:<base64>`
+#                               (ADR-0179). Read by `$AWCMS_RUN_EMAIL_RING`
+#                               below and by nothing else: keep it OUT of
+#                               worker.env, so the ring reaches the one
+#                               dispatcher that enqueues e-mail
+#                               (`domain-events:dispatch-email`) and not every
+#                               job (Issue #1869). Needed only when
+#                               EMAIL_ENABLED=true.
+#    Host must be `127.0.0.1` in the database ones, because of the shared network namespace.
 #
 # 3. The DB container's real name — `docker ps --format '{{.Names}}'`. The
 #    values below are the ones docs/awcms/environments.md records for the
@@ -79,7 +87,7 @@
 #    from util-linux on PATH.
 #
 # ---------------------------------------------------------------------------
-# EDIT THESE FOUR LINES, then the job lines need no further changes
+# EDIT THESE LINES, then the job lines need no further changes
 # ---------------------------------------------------------------------------
 #
 # cron performs NO expansion inside a variable assignment, so $AWCMS_RUN below
@@ -93,6 +101,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 CRON_TZ=UTC
 
 AWCMS_RUN=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /opt/awcms:/app -w /app --env-file /etc/awcms/worker.env oven/bun:1.4.5-alpine bun run
+AWCMS_RUN_EMAIL_RING=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /opt/awcms:/app -w /app --env-file /etc/awcms/worker.env --env-file /etc/awcms/email-ring.env oven/bun:1.4.5-alpine bun run
 AWCMS_PGRUN=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /var/backups/awcms:/backup -v /opt/awcms/deploy/backup:/scripts:ro --env-file /etc/awcms/backup.env postgres:18.7 bash
 AWCMS_LOG=/var/log/awcms
 
@@ -122,6 +131,15 @@ AWCMS_LOG=/var/log/awcms
 # finest granularity cron has; the 30s end of that range needs a systemd timer
 # (OnUnitActiveSec=30s) or a supervised loop instead.
 * * * * * $AWCMS_RUN domain-events:dispatch >> $AWCMS_LOG/domain-events-dispatch.log 2>&1
+
+# domain_event_runtime — the consumers that ENQUEUE e-mail (descriptor
+# `requiresEmailRing: true`) run here, not in domain-events:dispatch above: this
+# is the only dispatcher that holds EMAIL_RECIPIENT_HASH_KEYS (Issue #1869,
+# ADR-0179 section 2). Same cadence. Both lines are needed: a deployment that
+# schedules only the first never runs the marked consumers (their deliveries stay
+# pending, they are not lost), and one that schedules only this line never runs
+# the rest.
+* * * * * $AWCMS_RUN_EMAIL_RING domain-events:dispatch-email >> $AWCMS_LOG/domain-events-dispatch-email.log 2>&1
 
 # email — descriptor: "Every 1-2 minutes". No-op unless EMAIL_ENABLED=true.
 * * * * * $AWCMS_RUN email:dispatch >> $AWCMS_LOG/email-dispatch.log 2>&1

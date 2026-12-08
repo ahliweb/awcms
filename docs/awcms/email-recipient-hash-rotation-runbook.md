@@ -8,12 +8,12 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` and `awcms_email_provider_events.recipient_hash` hold `keyId:hex` under the ring. The dispatcher (`email:dispatch`) holds **no** ring and decides "may this queued message go out" by **equality** between the hash the message carries and the hash a suppression carries. Equality proves "same address" only while an address has one form. Two things keep that true during a rotation:
 
-- every process that **writes** (the web app and the three jobs that enqueue mail: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch`) must **read** every key of the ring, so its lookups, its cancel-on-suppress guard and its enqueue checks see every form;
+- every process that **writes** (the web app and the three jobs that enqueue mail: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`) must **read** every key of the ring, so its lookups, its cancel-on-suppress guard and its enqueue checks see every form;
 - a process must never be the **only** one holding a key that others write under.
 
 A key that some process does not yet hold makes that process blind to rows written under it. The cancel guard of the process that adds a suppression then misses queued mail under the unknown form, and the dispatcher's equality would send it.
 
-Not part of the ring, and unaffected: `email:dispatch` (never given it), the `idempotency` request hash (an HMAC under `IDEMPOTENCY_HMAC_SECRET`).
+Not part of the ring, and unaffected: `email:dispatch` (never given it), `domain-events:dispatch` (the dispatcher for every consumer that does not enqueue mail; since Issue #1869 the consumers that do run in `domain-events:dispatch-email`, which is the only dispatcher holding the ring), the `idempotency` request hash (an HMAC under `IDEMPOTENCY_HMAC_SECRET`).
 
 ## 2. Rotating to a new key (`k1` active, add `k2`)
 

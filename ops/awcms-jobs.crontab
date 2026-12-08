@@ -120,6 +120,15 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # and dead-letter transitions. A no-op tick when there is no due backlog.
 * * * * * /usr/bin/flock -n $AWCMS_LOCK/domain-events-dispatch.lock $AWCMS_RUN_JOB domain-events:dispatch >> $AWCMS_JOB_LOG/domain-events-dispatch.log 2>&1
 
+# domain_event_runtime — Same claim/execute/finalize loop as
+# domain-events:dispatch, for the registered consumers that ENQUEUE e-mail
+# (descriptor `requiresEmailRing: true`, today hr_workforce's
+# attendance-correction settler). The only dispatcher whose environment holds
+# EMAIL_RECIPIENT_HASH_KEYS; with EMAIL_ENABLED=true and no usable ring it
+# refuses to start so no pending work is consumed. A no-op tick when there is
+# no due backlog.
+* * * * * /usr/bin/flock -n $AWCMS_LOCK/domain-events-dispatch-email.lock $AWCMS_RUN_JOB domain-events:dispatch-email >> $AWCMS_JOB_LOG/domain-events-dispatch-email.log 2>&1
+
 # email — Drain the due email delivery queue (claim-lease, retry/backoff,
 # circuit breaker) for every active tenant.
 */2 * * * * /usr/bin/flock -n $AWCMS_LOCK/email-dispatch.lock $AWCMS_RUN_JOB email:dispatch >> $AWCMS_JOB_LOG/email-dispatch.log 2>&1

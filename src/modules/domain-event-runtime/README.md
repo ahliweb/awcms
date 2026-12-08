@@ -187,7 +187,25 @@ pseudonymous `actor_key` (`user:<tenant_user_id>`) plus a cached
 ## Dispatcher operations
 
 `bun run domain-events:dispatch` — claim/execute/finalize due deliveries for
-every active tenant and registered consumer. Recommended schedule: every
-30–60 seconds via cron/systemd timer. Pure PostgreSQL/in-process operation
-(no external network egress); safe in offline/LAN deployments. Supports
-`--dry-run` (read-only backlog preview) and `--json-output=<path>`.
+every active tenant and every registered consumer **except** those declared
+`requiresEmailRing: true`. Recommended schedule: every 30–60 seconds via
+cron/systemd timer. Pure PostgreSQL/in-process operation (no external network
+egress); safe in offline/LAN deployments. Supports `--dry-run` (read-only
+backlog preview) and `--json-output=<path>`. It holds no e-mail recipient-hash
+ring.
+
+`bun run domain-events:dispatch-email` (Issue #1869, ADR-0179 section 2) — the
+same loop over the consumers declared `requiresEmailRing: true` and nothing
+else; today `hr_workforce.attendance_correction_settler`, whose handler enqueues
+the requester's outcome e-mail. It is the only dispatcher whose environment holds
+`EMAIL_RECIPIENT_HASH_KEYS` (job-scoped), installs the ring source, and refuses
+to start when `EMAIL_ENABLED=true` with no usable ring (the work stays pending).
+Schedule it with the same cadence as `domain-events:dispatch`: a deployment that
+schedules only the first never runs the marked consumers (their deliveries stay
+pending, none is lost). The two jobs drain disjoint consumer sets, so they never
+contend for a row, a pause flag or an ordering key (all per tenant and consumer
+name), and each has its own advisory lock. The marker is held to the code by
+`bun run domain-events:consumers:check`: a consumer whose handler statically
+reaches the keyed recipient hash must carry it, and a marked consumer that
+cannot reach it is refused. A consumer paused from the console is paused for
+whichever job runs it.

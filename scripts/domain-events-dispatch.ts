@@ -19,6 +19,20 @@
  * tenant with a large backlog gets multiple passes in one run (bounded by
  * `DEFAULT_MAX_PASSES`) until its backlog is drained or the safety bound is
  * hit.
+ *
+ * ## Two jobs, one implementation (Issue #1869, ADR-0179 section 2)
+ *
+ * The consumers split by the descriptor marker `requiresEmailRing`
+ * (`domain-event-runtime/domain/consumer-partition.ts`): this job drains the
+ * consumers that need no e-mail recipient-hash ring and holds NO ring;
+ * `scripts/domain-events-dispatch-email.ts` (`domain-events:dispatch-email`)
+ * drains the marked ones with the ring in its environment. This file therefore
+ * imports nothing from `email-recipient-ring-env` and never installs a ring
+ * source: `tests/domain-event-dispatch-job-split.test.ts` fails when it does.
+ * The run logic below is shared and takes the partition, so the two jobs cannot
+ * drift on lease, ordering, retry or dead-letter behaviour (all of which are per
+ * (tenant, consumer) in `dispatch-domain-events.ts`; the partitions are disjoint,
+ * so the two jobs never contend for a row).
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import {
@@ -36,13 +50,11 @@ import {
   writeJobTelemetry,
   type JobContext
 } from "../src/lib/jobs/job-runner";
-import {
-  emailRecipientRingPreflightRefusal,
-  installEmailRecipientRingFromEnv
-} from "../src/modules/email/domain/email-recipient-ring-env";
+import type { DomainEventConsumerPartition } from "../src/modules/domain-event-runtime/domain/consumer-partition";
 import {
   collectDomainEventBacklogRows,
   dispatchDomainEventsForTenant,
+  filterBacklogRowsByPartition,
   flushDomainEventBacklogGauges,
   foldDomainEventBacklogRows,
   type DomainEventBacklogAggregate,
@@ -56,6 +68,8 @@ export type DomainEventsDispatchOptions = {
   now?: Date;
   /** Forwarded to `iterateTenantsInBatches`'s own `maxPasses` (defaults to 50). */
   maxPasses?: number;
+  /** Which consumers this run drains; defaults to `"ring_free"` (this file's own job). */
+  partition?: DomainEventConsumerPartition;
 };
 
 export type DomainEventsDispatchRunResult = DispatchDomainEventsResult & {
@@ -78,6 +92,7 @@ export async function runDomainEventsDispatch(
   options: DomainEventsDispatchOptions = {}
 ): Promise<DomainEventsDispatchRunResult> {
   const now = options.now ?? new Date();
+  const partition = options.partition ?? "ring_free";
 
   if (ctx.dryRun) {
     const tenants = await fetchActiveTenants(sql);
@@ -106,12 +121,16 @@ export async function runDomainEventsDispatch(
       const result = await dispatchDomainEventsForTenant(sql, tenantId, {
         limit: options.limit,
         now,
-        correlationId: ctx.correlationId
+        correlationId: ctx.correlationId,
+        partition
       });
 
       backlogByTenant.set(
         tenantId,
-        await collectDomainEventBacklogRows(sql, tenantId)
+        filterBacklogRowsByPartition(
+          await collectDomainEventBacklogRows(sql, tenantId),
+          partition
+        )
       );
 
       return result;
@@ -160,81 +179,89 @@ export async function runDomainEventsDispatch(
   };
 }
 
-// Composition root (ADR-0179 section 2, amended by slice 2b): a domain-event
-// consumer may enqueue e-mail (hr_workforce's attendance-correction settler
-// does), which hashes the recipient under EMAIL_RECIPIENT_HASH_KEYS, so this
-// process installs the ring source itself.
-installEmailRecipientRingFromEnv();
+export type DomainEventsDispatchJobSpec = {
+  /** The `bun run` target, also the advisory-lock key and the telemetry label. */
+  jobName: string;
+  description: string;
+  partition: DomainEventConsumerPartition;
+};
 
-async function main() {
-  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
-  // answers "queued: 0", which this job's callers read as "handled" and consume
-  // their pending work. Refuse BEFORE any statement; the work stays pending.
-  const refusal = emailRecipientRingPreflightRefusal("domain-events:dispatch");
-
-  if (refusal !== null) {
-    console.error(refusal);
-    process.exitCode = 1;
-
-    return;
-  }
-
-  const sql = getWorkerDatabaseClient();
-
+/**
+ * The body both jobs run once their composition root is in place (the ring
+ * source, where the job holds one). The caller opens and closes the worker pool
+ * so each script keeps its own `getWorkerDatabaseClient(` call, which is what
+ * `db:work-class:check` reads to classify the script.
+ */
+export async function runDomainEventsDispatchJob(
+  sql: Bun.SQL,
+  spec: DomainEventsDispatchJobSpec
+): Promise<void> {
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
+  const result = await runJob(
+    {
+      name: spec.jobName,
+      description: spec.description,
+      handler: async (ctx) => {
+        const dispatchResult = await runDomainEventsDispatch(sql, ctx, {
+          partition: spec.partition
+        });
+        const hitPassLimit = dispatchResult.tenantsHitPassLimit.length > 0;
+        const hasFailedTenants = dispatchResult.failedTenants.length > 0;
+
+        console.log(
+          `${spec.jobName} complete — correlationId=${ctx.correlationId} ` +
+            `tenants=${dispatchResult.tenantsChecked} claimed=${dispatchResult.claimed} ` +
+            `delivered=${dispatchResult.delivered} retried=${dispatchResult.retried} ` +
+            `deadLettered=${dispatchResult.deadLettered} skipped=${dispatchResult.skipped}` +
+            (ctx.dryRun ? " (dry-run: nothing was dispatched)" : "") +
+            (hitPassLimit
+              ? ` (WARNING: ${dispatchResult.tenantsHitPassLimit.length} tenant(s) still had backlog remaining after the pass-count safety bound)`
+              : "")
+        );
+
+        return {
+          status: hasFailedTenants || hitPassLimit ? "partial" : "success",
+          itemCounts: {
+            tenantsChecked: dispatchResult.tenantsChecked,
+            claimed: dispatchResult.claimed,
+            delivered: dispatchResult.delivered,
+            retried: dispatchResult.retried,
+            deadLettered: dispatchResult.deadLettered,
+            skipped: dispatchResult.skipped,
+            failedTenants: dispatchResult.failedTenants.length
+          },
+          detail: hasFailedTenants
+            ? `Tenant pass FAILED (error class logged, no message) for: ${dispatchResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+            : hitPassLimit
+              ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
+              : undefined
+        };
+      }
+    },
+    { sql, dryRun: cliOptions.dryRun }
+  );
+
+  printJobTelemetry(result);
+  await writeJobTelemetry(result, cliOptions.jsonOutputPath);
+
+  if (!isJobResultOk(result)) {
+    console.error(formatJobOutcomeLine(result));
+  }
+
+  applyJobExitCode(result);
+}
+
+async function main() {
+  const sql = getWorkerDatabaseClient();
+
   try {
-    const result = await runJob(
-      {
-        name: "domain-events:dispatch",
-        description:
-          "Claims/executes/finalizes due awcms_domain_event_deliveries rows for every active tenant and registered consumer.",
-        handler: async (ctx) => {
-          const dispatchResult = await runDomainEventsDispatch(sql, ctx);
-          const hitPassLimit = dispatchResult.tenantsHitPassLimit.length > 0;
-          const hasFailedTenants = dispatchResult.failedTenants.length > 0;
-
-          console.log(
-            `domain-events:dispatch complete — correlationId=${ctx.correlationId} ` +
-              `tenants=${dispatchResult.tenantsChecked} claimed=${dispatchResult.claimed} ` +
-              `delivered=${dispatchResult.delivered} retried=${dispatchResult.retried} ` +
-              `deadLettered=${dispatchResult.deadLettered} skipped=${dispatchResult.skipped}` +
-              (ctx.dryRun ? " (dry-run: nothing was dispatched)" : "") +
-              (hitPassLimit
-                ? ` (WARNING: ${dispatchResult.tenantsHitPassLimit.length} tenant(s) still had backlog remaining after the pass-count safety bound)`
-                : "")
-          );
-
-          return {
-            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
-            itemCounts: {
-              tenantsChecked: dispatchResult.tenantsChecked,
-              claimed: dispatchResult.claimed,
-              delivered: dispatchResult.delivered,
-              retried: dispatchResult.retried,
-              deadLettered: dispatchResult.deadLettered,
-              skipped: dispatchResult.skipped,
-              failedTenants: dispatchResult.failedTenants.length
-            },
-            detail: hasFailedTenants
-              ? `Tenant pass FAILED (error class logged, no message) for: ${dispatchResult.failedTenants.map((f) => f.tenantId).join(", ")}`
-              : hitPassLimit
-                ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
-                : undefined
-          };
-        }
-      },
-      { sql, dryRun: cliOptions.dryRun }
-    );
-
-    printJobTelemetry(result);
-    await writeJobTelemetry(result, cliOptions.jsonOutputPath);
-
-    if (!isJobResultOk(result)) {
-      console.error(formatJobOutcomeLine(result));
-    }
-
-    applyJobExitCode(result);
+    await runDomainEventsDispatchJob(sql, {
+      jobName: "domain-events:dispatch",
+      description:
+        "Claims/executes/finalizes due awcms_domain_event_deliveries rows for every active tenant and every registered consumer that needs no e-mail recipient-hash ring (the others run in domain-events:dispatch-email).",
+      partition: "ring_free"
+    });
   } finally {
     await sql.close({ timeout: 1 });
   }

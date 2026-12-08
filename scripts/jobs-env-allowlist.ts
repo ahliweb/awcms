@@ -1361,6 +1361,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
     kind: "tooling",
     reason:
       "CI gate (#1471) that walks the module registry to compare declared expected privileges with the central matrices; it runs in the repository checkout, reads no secret and calls no provider"
+  },
+  {
+    target: "domain-events:consumers:check",
+    kind: "tooling",
+    reason:
+      "CI gate (#1869) that traces each consumer handler's import closure to hold the requiresEmailRing marker to the code; it loads the tracer and the whole checkout, runs in the repository checkout, reads no secret and calls no provider"
   }
 ];
 
@@ -1924,15 +1930,52 @@ export async function validateDescriptorEnvironment(
   });
 }
 
+/**
+ * Grants that are refused BY DECISION, whatever the import graph says (Issue
+ * #1869). The reach test (`tests/jobs-env-scoped-reach.test.ts`) only forces a
+ * grant for a job that reaches a reader, so a job that starts reading the
+ * secret again and is handed it in the same change would pass it. Each entry
+ * names a job that must stay out of a secret's hands and why; adding the grant
+ * needs a new decision (an ADR amendment), not an edit that happens to turn the
+ * gate green.
+ */
+export const DENIED_JOB_GRANTS: readonly {
+  name: string;
+  target: string;
+  reason: string;
+}[] = [
+  {
+    name: "EMAIL_RECIPIENT_HASH_KEYS",
+    target: "domain-events:dispatch",
+    reason:
+      "ADR-0179 section 2 as amended 2026-12-09 (Issue #1869): the consumers that enqueue e-mail run in domain-events:dispatch-email, the only dispatcher that holds the recipient-hash ring. domain-events:dispatch runs every other consumer and must stay ring-free; a consumer that needs the ring is marked requiresEmailRing and moves, it does not bring the ring here"
+  }
+];
+
 /** Mistakes in the maps themselves, independent of the code. */
 export function validateJobScoped(
-  reads: ReadonlyMap<string, string[]>
+  reads: ReadonlyMap<string, string[]>,
+  scoped: readonly JobScopedSecret[] = JOB_SCOPED
 ): string[] {
   const problems: string[] = [];
   const webOnly = new Set(WEB_ONLY.map((entry) => entry.name));
   const seenNames = new Set<string>();
 
-  for (const secret of JOB_SCOPED) {
+  for (const denied of DENIED_JOB_GRANTS) {
+    const granted = scoped.some(
+      (secret) =>
+        secret.name === denied.name &&
+        secret.jobs.some((job) => job.target === denied.target)
+    );
+
+    if (granted) {
+      problems.push(
+        `${denied.name}: granted to ${denied.target}, which is denied by decision. ${denied.reason}.`
+      );
+    }
+  }
+
+  for (const secret of scoped) {
     if (seenNames.has(secret.name)) {
       problems.push(`${secret.name}: listed twice in JOB_SCOPED.`);
     }

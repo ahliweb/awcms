@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:d12a803ba489cc148a5fdc38c42bc6ad374f68a69c55eb69aa7b062d7f530d1f -->
+<!-- i18n-source-hash: sha256:ee654e8beba6d8e8966c42bf432db3361ba6a3fb2bc2c26d82735001c1284f97 -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -10,12 +10,12 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` dan `awcms_email_provider_events.recipient_hash` berisi `keyId:hex` di bawah cincin. Dispatcher (`email:dispatch`) **tidak** memegang cincin dan memutuskan "apakah pesan antrean ini boleh keluar" lewat **kesetaraan** antara hash yang dibawa pesan dan hash yang dibawa suppression. Kesetaraan hanya membuktikan "alamat sama" selama sebuah alamat punya satu bentuk. Dua hal menjaganya selama rotasi:
 
-- setiap proses yang **menulis** (aplikasi web dan tiga job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
+- setiap proses yang **menulis** (aplikasi web dan tiga job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
 - sebuah proses tidak boleh menjadi satu-satunya yang memegang kunci yang ditulis proses lain.
 
 Kunci yang belum dipegang suatu proses membuatnya buta pada baris yang ditulis di bawahnya. Penjaga cancel milik proses yang menambah suppression lalu melewatkan surel antrean di bentuk yang tak dikenal, dan kesetaraan dispatcher akan mengirimnya.
 
-Bukan bagian cincin dan tidak terpengaruh: `email:dispatch` (tidak pernah diberi), hash request idempotency (HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`).
+Bukan bagian cincin dan tidak terpengaruh: `email:dispatch` (tidak pernah diberi), `domain-events:dispatch` (dispatcher untuk setiap konsumer yang tidak mengantrekan surel; sejak Issue #1869 konsumer yang mengantrekan berjalan di `domain-events:dispatch-email`, satu-satunya dispatcher yang memegang cincin), hash request idempotency (HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`).
 
 ## 2. Merotasi ke kunci baru (`k1` aktif, tambah `k2`)
 

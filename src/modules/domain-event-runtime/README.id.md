@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:320310bc8b5d66ad14f7d8e083db5707861734dcea69a2875719103e65834607 -->
+<!-- i18n-source-hash: sha256:c98336e87864f112381d718610d3d8e13da7f90b48f3146a615d4216e03749de -->
 
 # Domain Event Runtime
 
@@ -200,8 +200,26 @@ dipurge:
 ## Operasi dispatcher
 
 `bun run domain-events:dispatch` — klaim/eksekusi/tuntaskan pengiriman yang
-jatuh tempo untuk setiap tenant aktif dan konsumen terdaftar. Jadwal yang
-disarankan: setiap 30–60 detik lewat cron/systemd timer. Operasi murni
-PostgreSQL/dalam-proses (tanpa egress jaringan eksternal); aman pada deployment
-offline/LAN. Mendukung `--dry-run` (pratinjau backlog hanya-baca) dan
-`--json-output=<path>`.
+jatuh tempo untuk setiap tenant aktif dan setiap konsumen terdaftar **kecuali**
+yang dideklarasikan `requiresEmailRing: true`. Jadwal yang disarankan: setiap
+30–60 detik lewat cron/systemd timer. Operasi murni PostgreSQL/dalam-proses
+(tanpa egress jaringan eksternal); aman pada deployment offline/LAN. Mendukung
+`--dry-run` (pratinjau backlog hanya-baca) dan `--json-output=<path>`. Ia tidak
+memegang cincin hash penerima surel.
+
+`bun run domain-events:dispatch-email` (Issue #1869, ADR-0179 bagian 2) —
+loop yang sama atas konsumen yang dideklarasikan `requiresEmailRing: true` dan
+tidak lebih; saat ini `hr_workforce.attendance_correction_settler`, yang
+handler-nya mengantrekan surel hasil untuk pemohon. Ia satu-satunya dispatcher
+yang lingkungannya memegang `EMAIL_RECIPIENT_HASH_KEYS` (job-scoped), memasang
+sumber cincin, dan menolak start bila `EMAIL_ENABLED=true` tanpa cincin yang
+dapat dipakai (pekerjaan tetap pending). Jadwalkan dengan irama yang sama dengan
+`domain-events:dispatch`: deployment yang hanya menjadwalkan yang pertama tidak
+pernah menjalankan konsumen bertanda (pengirimannya tetap pending, tidak ada yang
+hilang). Kedua job menguras himpunan konsumen yang saling lepas, sehingga tak
+pernah berebut baris, flag jeda, atau kunci urutan (semuanya per tenant dan nama
+konsumen), dan masing-masing punya advisory lock sendiri. Penanda ditahan pada
+kode oleh `bun run domain-events:consumers:check`: konsumen yang handler-nya
+secara statis menjangkau hash penerima berkunci wajib membawanya, dan konsumen
+bertanda yang tak dapat menjangkaunya ditolak. Konsumen yang dijeda dari konsol
+terjeda untuk job mana pun yang menjalankannya.

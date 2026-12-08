@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:23defb7d5764a0631d3ac795ab2a774b68c0f8ae6e3da67a4c249d712dde35d7 -->
+<!-- i18n-source-hash: sha256:fb5f8f6f546755e18fbc090644a481b0645535c95febcea2025360ea19e38d40 -->
 
 # `hr_workforce`
 
@@ -204,8 +204,10 @@ digantikan".
   instance yang selesai, di setiap jalur: keputusan, force-decision, pembatalan
   administrator, timeout eskalasi), sehingga tak ada yang perlu mengingat dan tak
   perlu `corrections.approve` agar hal itu terjadi. Ia berjalan di dispatcher
-  (`bun run domain-events:dispatch`) sebagai `awcms_worker` dengan grant sempit
-  `sql/280`, jadi **tenant harus menjalankan dispatcher** agar penyelesaian
+  (`bun run domain-events:dispatch-email`: consumer dideklarasikan
+  `requiresEmailRing` karena handler-nya mengantrekan surel hasil, Issue #1869)
+  sebagai `awcms_worker` dengan grant sempit
+  `sql/280`, jadi **deployment harus menjadwalkan `domain-events:dispatch-email`** agar penyelesaian
   mengikuti keputusan (tanpanya koreksi menunggu, persis seperti sebelumnya).
   Consumer **tidak punya pengguna yang bertindak**: baris audit tanpa aktor dan
   membawa `trigger = workflow_event`; `decided_by` adalah manusia yang menyetujui
