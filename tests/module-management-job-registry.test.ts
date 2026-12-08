@@ -103,6 +103,7 @@ describe("fetchModuleJobs", () => {
         // Issue #1165 (ADR-0159): escalations and staff notices of crm_follow_up.
         "bun run crm-follow-up:dispatch",
         "bun run crm-follow-up:retention:purge",
+        "bun run crm-leads:retention:sweep",
         "bun run data-lifecycle:archive-purge",
         "bun run data-lifecycle:retained-profile-anonymization:run",
         "bun run data-lifecycle:retention-anonymization:propose",

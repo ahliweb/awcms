@@ -334,6 +334,25 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # --dry-run and reading the counts. The reason is on every entry.
 # ===========================================================================
 
+# crm_leads — Anonymises an unconverted lead with no stage change for 12
+# months and a lost/disqualified lead 6 months after it closed (exactly what
+# the data subject's erasure does: name, contact points, contact-link
+# references, reasons, notes, extension values, milestone evidence), and
+# erases the free text of a converted lead 90 days after it converted; a
+# converted lead itself is never anonymised or deleted (ADR-0153 O4, Issue
+# #1682, ADR-0189). AUTONOMOUS by the owner's decision of 6 and 8 December
+# 2026: there is no checker. A tenant may shorten a window and never lengthen
+# it; a legal hold on the tenant or on a crm_leads descriptor pauses the whole
+# run.
+#   FIRST RUN: The clock is the lead's own stage_entered_at, a fact set long
+#   ago, so every lead already older than its window (12 months unconverted, 6
+#   months lost/disqualified, 90 days since conversion for the free text of a
+#   converted lead) is due on the first pass and is anonymised at once and
+#   irreversibly. Owner decision of 2026-12-08 (the same as #1843): the operator
+#   reviews `--dry-run` per production tenant first, then enables the crontab
+#   line.
+# 20 4 * * * /usr/bin/flock -n $AWCMS_LOCK/crm-leads-retention-sweep.lock $AWCMS_RUN_JOB crm-leads:retention:sweep >> $AWCMS_JOB_LOG/crm-leads-retention-sweep.log 2>&1
+
 # data_lifecycle — Anonymises, 90 days after a soft delete, the names of a
 # profile and the five value columns of an identifier that no account owns
 # (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the

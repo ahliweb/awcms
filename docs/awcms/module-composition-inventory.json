@@ -161,7 +161,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 20,
       "navigationCount": 4,
-      "jobCount": 0,
+      "jobCount": 1,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null

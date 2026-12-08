@@ -84,6 +84,7 @@
     "crm-leads:scope-impact:report": "bun scripts/crm-leads-scope-impact-report.ts",
     "crm-follow-up:dispatch": "bun scripts/crm-follow-up-dispatch.ts",
     "crm-follow-up:retention:purge": "bun scripts/crm-follow-up-retention-purge.ts",
+    "crm-leads:retention:sweep": "bun scripts/crm-leads-retention-sweep.ts",
     "omnichannel-inbox:sla": "bun scripts/omnichannel-inbox-sla.ts",
     "identity-access:business-scope:expiry": "bun scripts/identity-access-business-scope-expiry.ts",
     "identity-access:delegated-access:expiry": "bun scripts/identity-access-delegated-access-expiry.ts",

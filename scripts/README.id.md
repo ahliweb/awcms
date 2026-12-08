@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a930ad59e47bb2b0d68c05fdd075877c30c7c5b4dc30d7204e1a9e6cafdc15eb -->
+<!-- i18n-source-hash: sha256:2af7cc508417c6dbfa89633162aedceb56ec727cf0550e984750c73b3c24ccc2 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-187 target menjalankan berkas di `scripts/`; 78 di antaranya
+188 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -90,6 +90,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `crm-follow-up:dispatch`                            | `crm-follow-up-dispatch.ts`                         | —    |
 | `crm-follow-up:retention:purge`                     | `crm-follow-up-retention-purge.ts`                  | —    |
 | `crm-follow-up:scope:check`                         | `crm-follow-up-scope-check.ts`                      | ✅   |
+| `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
 | `data-lifecycle:archive-purge`                      | `data-lifecycle-archive-purge.ts`                   | —    |

@@ -181,7 +181,20 @@ describe("findSharedTableWrites", () => {
       // Issue #1843: the rolled-back retained-profile anonymisation probe.
       "awcms_data_lifecycle_legal_holds",
       "awcms_profile_identifiers",
-      "awcms_profile_entity_links"
+      "awcms_profile_entity_links",
+      // Issue #1682: the rolled-back lead retention sweep probe.
+      "awcms_contact_link_evidence",
+      "awcms_crm_lead_contact_points",
+      "awcms_crm_lead_conversions",
+      "awcms_crm_lead_extensions",
+      "awcms_crm_lead_merges",
+      "awcms_crm_lead_milestones",
+      "awcms_crm_lead_notes",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

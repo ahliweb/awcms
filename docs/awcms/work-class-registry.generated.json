@@ -2794,6 +2794,12 @@
       "rationale": "Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/crm-leads-retention-sweep.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled autonomous retention sweep of leads (crm-leads:retention:sweep, Issue #1682, ADR-0189) — tolerant of delay by construction: a late pass costs a later erasure and never exposes anything, and the leads it reaches are already past their window. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/data-lifecycle-archive-purge.ts",
       "workClass": "maintenance",
       "source": "registry",
