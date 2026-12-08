@@ -2,6 +2,7 @@ import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { createCrmLeadScopePort } from "../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { disabledResponse } from "../../../../../modules/crm-follow-up/application/route-support";
+import { isUuid } from "../../../../../modules/crm-follow-up/domain/crm-follow-up-validation";
 import {
   CRM_FOLLOW_UP_GUARDS,
   TASKS_ACTIVITY_CODE,
@@ -30,14 +31,42 @@ const WORKER_PERMISSION_KEY = `${CRM_FOLLOW_UP_MODULE_KEY}.${TASKS_ACTIVITY_CODE
  * Keyset-paginated, display name + id only. The rule write re-checks that a
  * named user is an active user of the tenant (`422 USER_NOT_FOUND`).
  */
-export const GET = defineTenantRoute<EligibleStaffQuery>({
+export const GET = defineTenantRoute<{
+  query: EligibleStaffQuery;
+  pipelineId: string | null;
+}>({
   workClass: "interactive",
   prepare: ({ url }) => {
-    const query = validateEligibleStaffQuery(url.searchParams);
+    // `pipelineId` (ADR-0183) is this route's own parameter: it is taken out
+    // before the shared validator, which refuses every parameter it does not
+    // know, and validated here as a UUID (a blank value is "none").
+    const params = new URLSearchParams(url.searchParams);
+    const named = params.get("pipelineId");
 
-    return query.valid
-      ? query.value
-      : fail(400, "VALIDATION_ERROR", "Query is invalid.", {}, query.errors);
+    params.delete("pipelineId");
+
+    const query = validateEligibleStaffQuery(params);
+
+    if (!query.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Query is invalid.",
+        {},
+        query.errors
+      );
+    }
+
+    if (named !== null && named !== "" && !isUuid(named)) {
+      return fail(400, "VALIDATION_ERROR", "Query is invalid.", {}, [
+        { field: "pipelineId", message: "pipelineId must be a UUID." }
+      ]);
+    }
+
+    return {
+      query: query.value,
+      pipelineId: named === null || named === "" ? null : named.toLowerCase()
+    };
   },
   authorize: CRM_FOLLOW_UP_GUARDS.configureRules,
   handler: async (context) => {
@@ -50,22 +79,22 @@ export const GET = defineTenantRoute<EligibleStaffQuery>({
     // confined caller naming a pipeline it does not cover gets an empty list,
     // the same answer as a pipeline nobody is eligible for. Without a pipeline
     // the picker is the tenant-wide one, as before.
-    const named = context.url.searchParams.get("pipelineId");
+    const named = context.prepared.pipelineId;
     let scope: { type: string; id: string } | null = null;
 
-    if (named !== null && named !== "") {
+    if (named !== null) {
       const port = createCrmLeadScopePort(context);
 
       if (
         !(await port.pipelineVisible(
           CRM_FOLLOW_UP_GUARDS.configureRules,
-          named.toLowerCase()
+          named
         ))
       ) {
         return ok({ items: [], nextCursor: null });
       }
 
-      scope = await port.eligibilityScope(named.toLowerCase());
+      scope = await port.eligibilityScope(named);
     }
 
     return ok(
@@ -73,7 +102,7 @@ export const GET = defineTenantRoute<EligibleStaffQuery>({
         context.tx,
         context.tenantId,
         { permissionKey: WORKER_PERMISSION_KEY, scope },
-        context.prepared,
+        context.prepared.query,
         context.now,
         officeScopeHierarchyPortAdapter
       )

@@ -21,7 +21,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: The tenant switch and the hourly notice cap
-      description: "A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead)."
+      description: "A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -57,7 +57,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Switch follow-up on or off for this tenant
-      description: "High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`. The switch and the cap are the TENANT's: a caller CONFINED to a business scope (ADR-0183) is refused `403 ACCESS_DENIED` even with the key, decided before the idempotent runner; a tenant-wide caller is unchanged. Reading the settings stays open to every `rules.read` holder (one boolean and a cap the screens already show)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -198,7 +198,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Dry-run a draft revision against a sample trigger
-      description: "READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`."
+      description: "READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -229,6 +229,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: "`PIPELINE_NOT_FOUND` (ADR-0183: a CONFINED caller named a pipeline it does not cover, none at all, or one that does not exist, all answered alike)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:

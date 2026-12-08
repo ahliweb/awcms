@@ -44,7 +44,12 @@ export const GET = defineTenantRoute({
       context.tx,
       context.tenantId,
       id,
-      await port.coveredPipelineIds(CRM_FOLLOW_UP_GUARDS.readRules)
+      // A confined caller: each revision's own filter is decided (the capped
+      // covered set of a list would hide a covered pipeline beyond the cap).
+      (await port.confined(CRM_FOLLOW_UP_GUARDS.readRules))
+        ? (pipelineId) =>
+            port.pipelineVisible(CRM_FOLLOW_UP_GUARDS.readRules, pipelineId)
+        : null
     );
 
     return found ? ok(found) : notFound("Rule");

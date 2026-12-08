@@ -1,4 +1,6 @@
 import { ok } from "../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import { refuseUnlessTenantWideCaller } from "../../../../modules/crm-follow-up/application/follow-up-scope";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   auditCrmFollowUp,
@@ -49,6 +51,15 @@ export const PATCH = defineTenantRoute<{
     const refused = mutationRefusal(context.auth);
 
     if (refused) return refused;
+
+    // ADR-0183 (audit MEDIUM-1 of #1876): the switch and the cap are the
+    // tenant's, not a brand's; a confined caller is refused BEFORE the runner.
+    const refusedScope = await refuseUnlessTenantWideCaller(
+      createCrmLeadScopePort(context),
+      CRM_FOLLOW_UP_GUARDS.configureRules
+    );
+
+    if (refusedScope) return refusedScope;
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;

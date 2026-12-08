@@ -226,31 +226,51 @@ export async function fetchRule(
 }
 
 /**
- * A rule with its revision history. `coveredPipelineIds` is the ADR-0183
+ * A rule with its revision history. `pipelineVisible` is the ADR-0183
  * confinement of the HISTORY: `null` for a tenant-wide caller (every revision),
- * else only the revisions whose pipeline filter is covered, and no count of the
- * hidden ones. The caller has already decided that the rule itself is visible.
+ * else the decision for ONE revision's pipeline filter (the port's
+ * `pipelineVisible`), asked once per DISTINCT pipeline of the (at most 200)
+ * revisions. A revision without a filter (a tenant-wide revision) is never a
+ * confined caller's. It is NOT judged against the capped `coveredPipelineIds`
+ * of a list, so a revision on a covered pipeline beyond that cap is still
+ * shown (audit LOW-5 of #1876). The caller has already decided that the rule
+ * itself is visible.
  */
 export async function fetchRuleWithRevisions(
   tx: Sql,
   tenantId: string,
   ruleId: string,
-  coveredPipelineIds: readonly string[] | null
+  pipelineVisible: ((pipelineId: string) => Promise<boolean>) | null
 ): Promise<{ rule: RuleView; revisions: RevisionView[] } | null> {
   const rule = await fetchRule(tx, tenantId, ruleId);
 
   if (!rule) return null;
 
-  const covered =
-    coveredPipelineIds === null ? null : new Set(coveredPipelineIds);
+  const revisions = await fetchRevisions(tx, tenantId, ruleId);
+
+  if (pipelineVisible === null) {
+    return { rule, revisions: revisions.map(revisionView) };
+  }
+
+  const decided = new Map<string, boolean>();
+
+  for (const revision of revisions) {
+    // Sequential: `tx` is one connection.
+    if (revision.pipeline_id !== null && !decided.has(revision.pipeline_id)) {
+      decided.set(
+        revision.pipeline_id,
+        await pipelineVisible(revision.pipeline_id)
+      );
+    }
+  }
 
   return {
     rule,
-    revisions: (await fetchRevisions(tx, tenantId, ruleId))
+    revisions: revisions
       .filter(
         (revision) =>
-          covered === null ||
-          (revision.pipeline_id !== null && covered.has(revision.pipeline_id))
+          revision.pipeline_id !== null &&
+          decided.get(revision.pipeline_id) === true
       )
       .map(revisionView)
   };

@@ -15,6 +15,7 @@ import {
   leadVisible,
   pipelineEligibilityScope,
   pipelineVisible,
+  refuseUnlessTenantWide,
   stampedTargetVisible,
   type LeadScopeGuard,
   type RouteActorContext
@@ -38,6 +39,8 @@ export function createCrmLeadScopePort(
   const actor = leadScopeActorFor(context);
 
   return {
+    tenantWideOnly: async (guard) =>
+      (await refuseUnlessTenantWide(actor, asGuard(guard))) === null,
     confined: async (guard) =>
       (await audienceFor(actor, asGuard(guard))) === "confined",
     coveredPipelineIds: (guard, requested = null) =>

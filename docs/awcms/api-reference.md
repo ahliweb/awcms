@@ -18954,7 +18954,7 @@ Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment wi
 - **operationId**: `simulateCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`.
+READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead).
 
 **Parameters**
 
@@ -18966,20 +18966,22 @@ READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | What would happen.                                                              | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | What would happen.                                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` (ADR-0183: a CONFINED caller named a pipeline it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/settings` — The tenant switch and the hourly notice cap
 
 - **operationId**: `getCrmFollowUpSettings`
 - **Security**: bearerAuth + tenantHeader
 
-A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead).
+A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`.
 
 **Parameters**
 
@@ -19002,7 +19004,7 @@ A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHo
 - **operationId**: `updateCrmFollowUpSettings`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`. The switch and the cap are the TENANT's: a caller CONFINED to a business scope (ADR-0183) is refused `403 ACCESS_DENIED` even with the key, decided before the idempotent runner; a tenant-wide caller is unchanged. Reading the settings stays open to every `rules.read` holder (one boolean and a cap the screens already show).
 
 **Parameters**
 

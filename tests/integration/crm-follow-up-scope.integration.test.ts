@@ -90,6 +90,11 @@ import {
 import { GET as getRuleRoute } from "../../src/pages/api/v1/crm-follow-up/rules/[id]/index";
 import { POST as archiveRuleRoute } from "../../src/pages/api/v1/crm-follow-up/rules/[id]/archive";
 import { POST as publishRuleRoute } from "../../src/pages/api/v1/crm-follow-up/rules/[id]/revisions";
+import { GET as eligibleStaffRoute } from "../../src/pages/api/v1/crm-follow-up/rules/eligible-staff";
+import {
+  GET as getSettingsRoute,
+  PATCH as patchSettingsRoute
+} from "../../src/pages/api/v1/crm-follow-up/settings";
 import { GET as pipelineOptionsRoute } from "../../src/pages/api/v1/crm-follow-up/rules/pipeline-options";
 import { POST as simulateRoute } from "../../src/pages/api/v1/crm-follow-up/rules/simulate";
 
@@ -1409,6 +1414,24 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
 
       expect(back.status).toBe(201);
 
+      // ... then onto ANOTHER brand's pipeline (revision 4) and back to A (5).
+      for (const [version, pipeline] of [
+        [3, world.pipe.b],
+        [4, world.pipe.a]
+      ] as const) {
+        expect(
+          (
+            await call(publishRuleRoute, {
+              method: "POST",
+              path: `${FU}/rules/${world.rule.a}/revisions`,
+              params: { id: world.rule.a },
+              body: { expectedVersion: version, definition: wire(pipeline) },
+              token: world.wide.token
+            })
+          ).status
+        ).toBe(201);
+      }
+
       const visible = await call(getRuleRoute, {
         path: `${FU}/rules/${world.rule.a}`,
         params: { id: world.rule.a },
@@ -1418,7 +1441,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
       expect(visible.status).toBe(200);
       expect(
         visible.body.data.revisions.map((r: any) => r.revisionNumber).sort()
-      ).toEqual([1, 3]);
+      ).toEqual([1, 3, 5]);
       expect(
         (
           await call(getRuleRoute, {
@@ -1427,7 +1450,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
             token: world.wide.token
           })
         ).body.data.revisions
-      ).toHaveLength(3);
+      ).toHaveLength(5);
     });
 
     test("authoring: a confined caller writes only a pipeline rule over a covered pipeline; the refusal is the same 422 for an uncovered, an unknown and an absent pipeline", async () => {
@@ -1597,6 +1620,247 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
       expect(
         (await run(world.confA, null)).rules.map((r: any) => r.id)
       ).not.toContain(world.rule.b);
+    });
+  });
+
+  describe("audit follow-ups of #1876", () => {
+    test("MEDIUM-1: the tenant-wide settings are written only by a tenant-wide caller (a confined holder of rules.configure is 403 and the row does not change)", async () => {
+      const read = async () =>
+        (
+          (await admin()`SELECT enabled, max_notices_per_recipient_hour AS cap FROM awcms_crm_follow_up_settings WHERE tenant_id = ${world.tenantId}`) as {
+            enabled: boolean;
+            cap: number;
+          }[]
+        )[0]!;
+      const before = await read();
+      const key = nextKey();
+      const denied = await call(patchSettingsRoute, {
+        method: "PATCH",
+        path: `${FU}/settings`,
+        body: { enabled: false },
+        token: world.confA.token,
+        idempotencyKey: key
+      });
+
+      expect(denied.status).toBe(403);
+      expect(denied.body.error?.code).toBe("ACCESS_DENIED");
+      expect(await read()).toEqual(before);
+
+      // Every confined shape is refused, not only an assignment holder.
+      for (const caller of [world.confFuture, world.grantOnlyA]) {
+        const res = await call(patchSettingsRoute, {
+          method: "PATCH",
+          path: `${FU}/settings`,
+          body: { enabled: false },
+          token: caller.token
+        });
+
+        expect(res.status).toBe(403);
+      }
+
+      expect(await read()).toEqual(before);
+
+      // A tenant-wide caller is unchanged, and a confined caller still READS the
+      // switch (it is one boolean and a cap the screens already show).
+      expect(
+        (
+          await call(patchSettingsRoute, {
+            method: "PATCH",
+            path: `${FU}/settings`,
+            body: { maxNoticesPerRecipientHour: 21 },
+            token: world.wide.token
+          })
+        ).status
+      ).toBe(200);
+      expect((await read()).cap).toBe(21);
+      expect(
+        (
+          await call(getSettingsRoute, {
+            path: `${FU}/settings`,
+            token: world.confA.token
+          })
+        ).status
+      ).toBe(200);
+      await admin()`UPDATE awcms_crm_follow_up_settings SET max_notices_per_recipient_hour = ${before.cap} WHERE tenant_id = ${world.tenantId}`;
+    });
+
+    test("MEDIUM-2: eligible-staff accepts pipelineId; a confined caller naming an uncovered pipeline gets 200 [], a covered one only the people eligible for that brand", async () => {
+      const staff = async (caller: Caller, query: string) =>
+        await call(eligibleStaffRoute, {
+          path: `${FU}/rules/eligible-staff`,
+          token: caller.token,
+          query
+        });
+      const ids = (res: { body: Envelope }) =>
+        (res.body.data.items as { tenantUserId: string }[]).map(
+          (i) => i.tenantUserId
+        );
+      const own = await staff(world.confA, `pipelineId=${world.pipe.a}`);
+
+      expect(own.status).toBe(200);
+      expect(ids(own)).toContain(world.confA.tenantUserId);
+      expect(ids(own)).toContain(world.wide.tenantUserId);
+      expect(ids(own)).not.toContain(world.confB.tenantUserId);
+
+      const other = await staff(world.confA, `pipelineId=${world.pipe.b}`);
+
+      expect(other.status).toBe(200);
+      expect(ids(other)).toEqual([]);
+      expect(
+        ids(await staff(world.confA, `pipelineId=${crypto.randomUUID()}`))
+      ).toEqual([]);
+      expect((await staff(world.confA, "pipelineId=not-a-uuid")).status).toBe(
+        400
+      );
+      // Unknown parameters are still refused.
+      expect((await staff(world.confA, "whatever=1")).status).toBe(400);
+      // Without a pipeline the picker is the tenant-wide one, as before.
+      expect(ids(await staff(world.wide, "limit=50"))).toContain(
+        world.wide.tenantUserId
+      );
+    });
+
+    test("MEDIUM-2: a confined author naming a person who could not own the pipeline's work gets the 422 of an unknown person, on create and on publish", async () => {
+      const withAssignee = (pipelineId: string, user: string) =>
+        buildDefinition({
+          ...emptyValues(),
+          taskTitle: "Call",
+          pipelineId,
+          assigneeMode: "fixed_user",
+          assigneeUser: user
+        });
+      const create = (code: string, pipelineId: string, user: string) =>
+        call(createRuleRoute, {
+          method: "POST",
+          path: `${FU}/rules`,
+          body: {
+            code,
+            name: code,
+            definition: withAssignee(pipelineId, user)
+          },
+          token: world.confA.token
+        });
+      const unknown = await create(
+        "elig-unknown",
+        world.pipe.a,
+        crypto.randomUUID()
+      );
+
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.error?.code).toBe("USER_NOT_FOUND");
+
+      // confB holds no coverage of A: ineligible, answered like an unknown id.
+      const ineligible = await create(
+        "elig-no",
+        world.pipe.a,
+        world.confB.tenantUserId
+      );
+
+      expect(shape(ineligible)).toEqual(shape(unknown));
+      expect(
+        (
+          (await admin()`SELECT 1 FROM awcms_crm_follow_up_rules WHERE tenant_id = ${world.tenantId} AND code = 'elig-no'`) as unknown[]
+        ).length
+      ).toBe(0);
+
+      // An eligible colleague (also confined to A) is accepted.
+      const fine = await create(
+        "elig-yes",
+        world.pipe.a,
+        world.confA.tenantUserId
+      );
+
+      expect(fine.status).toBe(201);
+
+      const publish = await call(publishRuleRoute, {
+        method: "POST",
+        path: `${FU}/rules/${fine.body.data.id}/revisions`,
+        params: { id: fine.body.data.id },
+        body: {
+          expectedVersion: fine.body.data.version,
+          definition: withAssignee(world.pipe.a, world.confB.tenantUserId)
+        },
+        token: world.confA.token
+      });
+
+      expect(shape(publish)).toEqual(shape(unknown));
+    });
+
+    test("LOW-5: the revision history is judged revision by revision, not by the capped covered set (a revision on a pipeline beyond the cap is still shown)", async () => {
+      // MAX_COVERED_PIPELINES + a margin of pipelines all under the region.
+      const created: string[] = [];
+
+      for (let n = 0; n < 27; n += 1) {
+        const res = await call(createPipeline, {
+          method: "POST",
+          path: "/api/v1/crm-leads/pipelines",
+          body: {
+            code: `cap-${n}`,
+            name: `Cap ${n}`,
+            timeZone: "Asia/Jakarta",
+            scope: { type: "office", id: world.office.a },
+            definition: PIPELINE_DEFINITION
+          },
+          token: world.owner.token
+        });
+
+        expect(res.status).toBe(201);
+        created.push(res.body.data.id);
+      }
+
+      // The caller covers office A, so it covers all of them, but a list sees
+      // only the first 25 by id: the highest id is beyond the cap.
+      const beyond = [...created, world.pipe.a].sort().at(-1)!;
+      const rule = await newRule(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "history-beyond-cap",
+        definition(beyond)
+      );
+      const publish = await call(publishRuleRoute, {
+        method: "POST",
+        path: `${FU}/rules/${rule}/revisions`,
+        params: { id: rule },
+        body: { expectedVersion: 1, definition: wire(created[0]!) },
+        token: world.wide.token
+      });
+
+      expect(publish.status).toBe(201);
+
+      const seen = await call(getRuleRoute, {
+        path: `${FU}/rules/${rule}`,
+        params: { id: rule },
+        token: world.confA.token
+      });
+
+      expect(seen.status).toBe(200);
+      expect(
+        seen.body.data.revisions.map((r: any) => r.revisionNumber).sort()
+      ).toEqual([1, 2]);
+    });
+
+    test("I-1: the stamp trigger resolves the lead only under the writer's own tenant context; another tenant's or no context leaves it NULL", async () => {
+      const stamp = async (context: string | null) => {
+        const res = await admin().begin(async (tx) => {
+          if (context !== null) {
+            await tx`SELECT set_config('app.current_tenant_id', ${context}, true)`;
+          }
+
+          return (await tx`
+            INSERT INTO awcms_crm_follow_up_stop_signals
+              (tenant_id, lead_id, kind, source, source_event_id, occurred_at)
+            VALUES (${world.tenantId}, ${world.lead.a}, 'converted', 'lead_event',
+                    ${crypto.randomUUID()}, now())
+            RETURNING pipeline_id
+          `) as { pipeline_id: string | null }[];
+        });
+
+        return res[0]!.pipeline_id;
+      };
+
+      expect(await stamp(world.tenantId)).toBe(world.pipe.a);
+      expect(await stamp(crypto.randomUUID())).toBeNull();
+      expect(await stamp(null)).toBeNull();
     });
   });
 

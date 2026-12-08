@@ -54,6 +54,12 @@
 -- closed-task update guard for ONE statement each and restore both at once, the
 -- `sql/466` precedent for a conservative one-off backfill.
 --
+-- ## A write under another tenant's context, or none
+--
+-- The stamp is resolved only when the session's `app.current_tenant_id` equals
+-- the row's tenant. Otherwise (a superuser fixture, a repair script) the lead is
+-- not read and the stamp stays NULL, fail-closed, without catching any error.
+--
 -- ## Notification suppression reason
 --
 -- `scope_lost` joins the closed `settle_reason` set (ADR-0183 section 2): a
@@ -77,22 +83,21 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_pipeline uuid;
+  v_context text := nullif(current_setting('app.current_tenant_id', true), '');
 BEGIN
-  -- The function owner is subject to FORCE RLS like every role, so the read
-  -- needs the session's tenant context. A write without one (a superuser
-  -- fixture or repair script) cannot resolve the lead and leaves the stamp
-  -- NULL: "pipeline unknown", fail-closed. Only the two errors of an absent or
-  -- cleared context are caught; any other error propagates.
-  BEGIN
+  -- The lead is resolved ONLY under the writer's own tenant context: the
+  -- function owner is subject to FORCE RLS like every role, and a row of one
+  -- tenant must never be stamped from a read made under another's (or none).
+  -- A write without a matching context (a superuser fixture or repair script)
+  -- cannot resolve the lead and leaves the stamp NULL, "pipeline unknown",
+  -- fail-closed, WITHOUT issuing the read, so no error has to be swallowed.
+  IF v_context IS NOT NULL AND v_context::uuid = NEW.tenant_id THEN
     SELECT l.pipeline_id
       INTO v_pipeline
       FROM awcms_crm_leads l
      WHERE l.tenant_id = NEW.tenant_id
        AND l.id = NEW.lead_id;
-  EXCEPTION
-    WHEN undefined_object OR invalid_text_representation THEN
-      v_pipeline := NULL;
-  END;
+  END IF;
 
   IF TG_OP = 'INSERT' THEN
     IF NEW.pipeline_id IS NOT NULL
@@ -169,6 +174,13 @@ ALTER TABLE awcms_crm_follow_up_tasks NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE awcms_crm_follow_up_stop_signals NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE awcms_crm_follow_up_tasks
   DISABLE TRIGGER awcms_crm_follow_up_tasks_update_guard;
+-- The stamp triggers resolve the lead only under a matching tenant context, and
+-- a migration has none: the backfill reads the leads itself, from the same
+-- column, so the stamp triggers are off for it and back on right after.
+ALTER TABLE awcms_crm_follow_up_tasks
+  DISABLE TRIGGER awcms_crm_follow_up_tasks_pipeline_stamp;
+ALTER TABLE awcms_crm_follow_up_stop_signals
+  DISABLE TRIGGER awcms_crm_follow_up_stop_signals_pipeline_stamp;
 
 DO $backfill$
 DECLARE
@@ -205,6 +217,10 @@ $backfill$;
 
 ALTER TABLE awcms_crm_follow_up_tasks
   ENABLE TRIGGER awcms_crm_follow_up_tasks_update_guard;
+ALTER TABLE awcms_crm_follow_up_tasks
+  ENABLE TRIGGER awcms_crm_follow_up_tasks_pipeline_stamp;
+ALTER TABLE awcms_crm_follow_up_stop_signals
+  ENABLE TRIGGER awcms_crm_follow_up_stop_signals_pipeline_stamp;
 ALTER TABLE awcms_crm_follow_up_stop_signals FORCE ROW LEVEL SECURITY;
 ALTER TABLE awcms_crm_follow_up_tasks FORCE ROW LEVEL SECURITY;
 ALTER TABLE awcms_crm_leads FORCE ROW LEVEL SECURITY;

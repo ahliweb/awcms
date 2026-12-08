@@ -88,6 +88,25 @@ export async function refuseUnlessLeadStopVisible(
 }
 
 /**
+ * The refusal of a TENANT-WIDE-ONLY route (the tenant's follow-up switch and
+ * notice cap): `null` to go on for a tenant-wide caller, else `403
+ * ACCESS_DENIED` for a caller confined to a business scope. The settings hold no
+ * task, signal or rule and carry no scope, so a confined holder of
+ * `rules.configure` must not be able to switch follow-up off for every brand.
+ * `403` rather than `404`: there is no row whose existence the answer could
+ * hide, and it is decided before the idempotent runner (the `crm_leads`
+ * precedent, audit M3 of #1814).
+ */
+export async function refuseUnlessTenantWideCaller(
+  port: CrmLeadScopePort,
+  guard: CrmLeadScopeGuard
+): Promise<Response | null> {
+  return (await port.tenantWideOnly(guard))
+    ? null
+    : fail(403, "ACCESS_DENIED", "Access denied.");
+}
+
+/**
  * `422 PIPELINE_NOT_FOUND`: a CONFINED author submitted a rule whose pipeline
  * filter is not one they cover (or no filter at all, which would act on every
  * brand's leads). An uncovered, a nonexistent and an absent pipeline answer

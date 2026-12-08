@@ -15,13 +15,18 @@
  *     finding, while a comment that names them is not.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   LOADER_FILES,
   LOADER_SCOPE_HELPERS,
+  ROUTES_ROOT,
   ROUTE_SCOPE_HELPERS,
   SCOPE_EXEMPTIONS,
   collectHandlers,
+  collectScan,
   collectModuleSources,
   findBoundaryProblems,
   findImportBoundaryProblems
@@ -204,5 +209,80 @@ describe("the module boundary", () => {
         }
       ])
     ).toEqual([]);
+  });
+});
+
+describe("the per-path helper rule (audit LOW-1 of #1876)", () => {
+  test("the real tree meets it", async () => {
+    expect((await collectScan()).requiredProblems).toEqual([]);
+  });
+
+  /** The real route tree with one handler's helper call renamed to another scope helper. */
+  async function mutated(file: string, from: string, to: string) {
+    const root = await mkdtemp(path.join(tmpdir(), "fu-scope-"));
+
+    try {
+      const source = await readFile(path.join(ROUTES_ROOT, file), "utf8");
+
+      expect(source).toContain(`${from}(`);
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(
+        path.join(root, file),
+        source.replaceAll(`${from}(`, `${to}(`)
+      );
+
+      return await collectScan(root, []);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  test("a rule publish that drops refuseUnlessRuleVisible fails, although another scope helper keeps the generic rule satisfied", async () => {
+    const scan = await mutated(
+      "rules/[id]/revisions.ts",
+      "refuseUnlessRuleVisible",
+      "refuseUncoveredRulePipeline"
+    );
+
+    expect(findScopeProblems(scan.handlers, {})).toEqual([]);
+    expect(scan.requiredProblems.map((p) => p.handler)).toEqual([
+      "rules/[id]/revisions.ts#POST"
+    ]);
+  });
+
+  test("a rule read that drops refuseUnlessRuleVisible (a list filter kept) fails", async () => {
+    const scan = await mutated(
+      "rules/[id]/index.ts",
+      "refuseUnlessRuleVisible",
+      "coveredPipelineIds"
+    );
+
+    expect(scan.requiredProblems.map((p) => p.handler)).toEqual([
+      "rules/[id]/index.ts#GET"
+    ]);
+  });
+
+  test("a task close and a lead's stop signals are held to their own helper too", async () => {
+    expect(
+      (
+        await mutated(
+          "tasks/[id]/cancel.ts",
+          "refuseUnlessTaskVisible",
+          "refuseUnlessRuleVisible"
+        )
+      ).requiredProblems.map((p) => p.handler)
+    ).toEqual(["tasks/[id]/cancel.ts#POST"]);
+    expect(
+      (
+        await mutated(
+          "leads/[leadId]/stop-signals.ts",
+          "refuseUnlessLeadStopVisible",
+          "refuseUnlessTaskVisible"
+        )
+      ).requiredProblems.map((p) => p.handler)
+    ).toEqual([
+      "leads/[leadId]/stop-signals.ts#GET",
+      "leads/[leadId]/stop-signals.ts#POST"
+    ]);
   });
 });

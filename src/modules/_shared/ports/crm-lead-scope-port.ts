@@ -53,6 +53,15 @@ export interface CrmLeadScopePort {
   confined(guard: CrmLeadScopeGuard): Promise<boolean>;
 
   /**
+   * Whether the caller may change TENANT-WIDE configuration (a route that holds
+   * no lead and carries no scope, such as a module's on/off switch): `true` for
+   * a tenant-wide caller, `false` for a confined one, whom the key alone cannot
+   * keep out (ADR-0080 keeps a scoped grant's keys tenant-level). A refusal is
+   * routed through the chokepoint, so the decision log carries a row for it.
+   */
+  tenantWideOnly(guard: CrmLeadScopeGuard): Promise<boolean>;
+
+  /**
    * The pipelines a CONFINED caller's list may filter on, or `null` for "no
    * restriction" (a tenant-wide caller). `[]` means nothing is covered: the
    * consumer must not run its query and answers an empty page. A named pipeline

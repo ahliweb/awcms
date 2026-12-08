@@ -397,7 +397,11 @@ export async function loadRules(input: {
           context.tx,
           context.tenantId,
           input.selectedRuleId,
-          covered
+          // Each revision's own filter is decided, not the capped covered set.
+          covered === null
+            ? null
+            : (pipelineId) =>
+                context.scope.pipelineVisible(input.readGuard, pipelineId)
         );
 
   return {
