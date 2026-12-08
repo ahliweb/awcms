@@ -19,9 +19,12 @@
  * - It is irreversible, so it needs two deliberate acts: tick the box that says
  *   so, then confirm in the dialog. The request carries an `Idempotency-Key`
  *   stable per lead, so a retry replays instead of failing.
- * - Whether it should also demand a fresh second-factor proof (`requireStepUp`,
- *   ADR-0058) is an endpoint decision and the endpoint is out of scope here;
- *   see the module README "Open decisions".
+ * - A person who HAS an MFA factor is asked for a fresh second-factor code:
+ *   the endpoint answers `STEP_UP_REQUIRED` (conditional step-up, ADR-0058 /
+ *   ADR-0141 section 4, Issue #1761) and the screen then shows an inline code
+ *   field (no browser dialog, ADR-0125), posts the code to
+ *   `/api/v1/auth/mfa/step-up` and retries with the SAME `Idempotency-Key`. A
+ *   person with no factor is never asked.
  *
  * Gated by `crm_leads.leads.delete` (the permission the endpoint enforces; the
  * module's mapping of ADR-0153 `leads.delete`: soft delete AND anonymise). The
@@ -102,7 +105,22 @@ const messages = {
   doneMerged: t(
     "Other leads were merged into this one. If they are the same person, erase them too:"
   ),
-  doneLead: t("Lead {number}")
+  doneLead: t("Lead {number}"),
+  stepUpPrompt: t(
+    "Enter the current six-digit code from your authenticator app to confirm."
+  ),
+  stepUpEmpty: t(
+    "Enter the code from your authenticator app (or a recovery code), then press the button again."
+  ),
+  STEP_UP_REQUIRED: t(
+    "Enter the current six-digit code from your authenticator app to confirm."
+  ),
+  MFA_INVALID_CODE: t(
+    "That code is not right. Check it and try again; nothing was erased."
+  ),
+  MFA_LOCKED: t(
+    "Too many wrong codes. The factor is locked for a while; nothing was erased."
+  )
 };
 ---
 
@@ -199,6 +217,19 @@ const messages = {
               />
               {t("I understand that this cannot be undone.")}
             </label>
+            <div class="admin-field" id="crm-lead-anonymize-stepup" hidden>
+              <label for="crm-lead-anonymize-stepup-code">
+                {t("Authenticator code")}
+              </label>
+              <input
+                id="crm-lead-anonymize-stepup-code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="12"
+                spellcheck="false"
+              />
+            </div>
             <button
               type="button"
               class="btn btn-danger btn-danger--solid js-lead-anonymize"
@@ -225,6 +256,7 @@ const messages = {
     lockElement,
     messageBox,
     onAction,
+    sendJson,
     sendJsonForData
   } from "../../../../lib/ui/admin-form-client";
   import { createIdempotencyKeySource } from "../../../../lib/ui/admin-idempotency-key";
@@ -241,6 +273,10 @@ const messages = {
   const base = `/api/v1/crm-leads/leads/${leadId}/anonymize`;
   const keyFor = createIdempotencyKeySource();
   const ack = document.getElementById("crm-lead-anonymize-ack");
+  const stepUpBox = document.getElementById("crm-lead-anonymize-stepup");
+  const stepUpInput = document.getElementById(
+    "crm-lead-anonymize-stepup-code"
+  ) as HTMLInputElement | null;
   const eraseButton =
     document.querySelector<HTMLButtonElement>(".js-lead-anonymize");
   const UUID =
@@ -309,10 +345,42 @@ const messages = {
   }
 
   onAction(".js-lead-anonymize", async (button) => {
-    if (!(await confirmAction(messages.confirmErase ?? ""))) return;
+    // The code field appears only after the endpoint asked for a step-up; the
+    // person has already confirmed then, so the dialog is not asked twice.
+    const asking = stepUpBox !== null && !stepUpBox.hidden;
+    const code = asking && stepUpInput ? stepUpInput.value.trim() : "";
+
+    if (asking && code === "") {
+      error.show(messages.stepUpEmpty ?? "");
+      stepUpInput?.focus();
+      return;
+    }
+
+    if (!asking && !(await confirmAction(messages.confirmErase ?? ""))) return;
 
     error.clear();
     const unlock = lockElement(button, messages.busy ?? "");
+
+    if (code !== "") {
+      // Six to eight digits is an authenticator code; anything else is offered
+      // to the endpoint as a recovery code (it accepts either).
+      const proof = await sendJson(
+        "POST",
+        "/api/v1/auth/mfa/step-up",
+        /^\d{6,8}$/.test(code) ? { code } : { recoveryCode: code }
+      );
+
+      if (stepUpInput) stepUpInput.value = "";
+
+      if (!proof.ok) {
+        // Wrong or locked code: nothing was erased; keep the field for a retry.
+        error.show(failureText(messages, proof.errorCode));
+        stepUpInput?.focus();
+        unlock();
+        return;
+      }
+    }
+
     const result = await sendJsonForData<{
       erasedContactPoints?: number;
       survivorOfLeadIds?: string[];
@@ -323,6 +391,14 @@ const messages = {
     if (result.ok) {
       // Stays locked: the action is done and the form is hidden.
       showResult(result.data ?? {});
+      return;
+    }
+
+    if (result.errorCode === "STEP_UP_REQUIRED" && stepUpBox) {
+      stepUpBox.hidden = false;
+      error.show(messages.stepUpPrompt ?? "");
+      stepUpInput?.focus();
+      unlock();
       return;
     }
 

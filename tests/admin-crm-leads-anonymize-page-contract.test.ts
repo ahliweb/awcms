@@ -73,6 +73,23 @@ describe("the erasure screen", () => {
     expect(script).not.toContain("innerHTML");
   });
 
+  test("a step-up is asked for IN the page, only when the endpoint asks, and the retry keeps the idempotency key (Issue #1761)", () => {
+    expect(page).toContain('id="crm-lead-anonymize-stepup"');
+    expect(page).toContain('id="crm-lead-anonymize-stepup-code"');
+    expect(script).toContain('"/api/v1/auth/mfa/step-up"');
+    expect(script).toContain('"STEP_UP_REQUIRED"');
+    // An empty field asks for the code; it is not reported as a cancellation.
+    expect(script).toContain("messages.stepUpEmpty");
+    expect(script).not.toContain("stepUpCancelled");
+    // A recovery code is accepted by the step-up endpoint and offered to it.
+    expect(script).toContain("recoveryCode: code");
+    expect(script).not.toContain("window.prompt");
+    expect(script).not.toContain("prompt(");
+    // The one key source serves both attempts.
+    expect(script.match(/createIdempotencyKeySource\(\)/g)).toHaveLength(1);
+    expect(script.match(/keyFor\(/g)).toHaveLength(1);
+  });
+
   test("no contact value, masked form, hash or customer reference reaches the page", () => {
     for (const forbidden of [
       "masked",
