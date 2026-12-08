@@ -73,6 +73,7 @@ import {
   SECURITY_MAIL_GRANT,
   SecurityMailNotPermittedError
 } from "../../src/modules/email/application/security-mail-grant";
+import { EVENT_QUEUE_SCAN_LIMIT } from "../../src/modules/email/application/provider-event-directory";
 import { dispatchEmailQueue } from "../../src/modules/email/application/email-dispatch";
 import { purgeEmailQueue } from "../../src/modules/email/application/email-queue-purge";
 import {
@@ -2163,6 +2164,56 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     }
   });
 
+  test("#1829 L-2: a click reported twice in one UTC day across a ring rotation is ONE row, and the second does not spend quota", async () => {
+    if (!handlerReady) return;
+
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(world, "mk-rot-click");
+
+    const start = sameUtcDayStart(5);
+    const click = (offset: number) => ({
+      type: "emailclick",
+      email: RECIPIENT,
+      link_clicked: "https://shop.example/p/1",
+      date: vendorNow(start + offset)
+    });
+
+    expect((await post(token, click(0))).status).toBe(200);
+    expect(
+      (await events(world.tenantId)).filter((r) => r.event_type === "click")
+    ).toHaveLength(1);
+
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      // Same person, same day, now under the active key k2: the dedupe key
+      // differs (it carries the active hash), the event is still the same.
+      expect((await post(token, click(1))).status).toBe(200);
+      expect(
+        (await events(world.tenantId)).filter((r) => r.event_type === "click")
+      ).toHaveLength(1);
+
+      // A different day is a different event, under the active key.
+      await post(token, {
+        type: "emailclick",
+        email: RECIPIENT,
+        link_clicked: "https://shop.example/p/1",
+        date: vendorNow(60, 2)
+      });
+      expect(
+        (await events(world.tenantId)).filter((r) => r.event_type === "click")
+      ).toHaveLength(2);
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
   test("#1663: restrictive-only suppresses under the active key, UPGRADES an existing unkeyed entry instead of duplicating it, and cancels the address's queued mail", async () => {
     if (!handlerReady) return;
 
@@ -2408,6 +2459,92 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
       `) as { status: string }[];
 
       expect(cancelled[0]!.status).toBe("suppressed");
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
+  test("#1829 M-1 residual: an event under the ACTIVE key (message purged) also cancels mail still queued under an OLDER form; a queue past the scan limit is refused", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const review = (id: string) =>
+      authed(reviewEvent, world, {
+        method: "POST",
+        path: `/api/v1/email/provider-events/${id}/review`,
+        params: { id },
+        body: { decision: "confirm" }
+      });
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+    const address = "residual.reader@recipient.example";
+    const stranger = "residual.stranger@recipient.example";
+    const queueRow = async (to: string, hash: string) =>
+      (
+        (await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        VALUES (${world.tenantId}, 'system.announcement', 'system.announcement',
+                ${to}, ${hash}, 'r***', 'Hi', 'transactional')
+        RETURNING id
+      `) as { id: string }[]
+      )[0]!.id;
+    const statusOf = async (id: string) =>
+      (
+        (await admin()`SELECT status FROM awcms_email_messages WHERE id = ${id}`) as {
+          status: string;
+        }[]
+      )[0]!.status;
+    // Queued BEFORE the rotation: under k1, and under the legacy unkeyed value.
+    const underK1 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+    const k1Queued = await queueRow(address, underK1);
+    const legacyQueued = await queueRow(address, hashIdentifierValue(address));
+    const strangerQueued = await queueRow(
+      stranger,
+      emailRecipientHashesFor(world.tenantId, stranger)!.primary
+    );
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      const underK2 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+      const message = await sentMessageWithHash(
+        world,
+        "mk-res-1",
+        address,
+        underK2
+      );
+      const event = await pendingEventWithHash(world, message, underK2);
+
+      await admin()`DELETE FROM awcms_email_messages WHERE id = ${message}`;
+
+      // Past the scan limit the answer is a refusal, not a guess.
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        SELECT ${world.tenantId}, 'system.announcement', 'system.announcement',
+               'bulk' || g || '@recipient.example', 'k2:' || md5(g::text) || md5(g::text),
+               'b***', 'Hi', 'transactional'
+        FROM generate_series(1, ${EVENT_QUEUE_SCAN_LIMIT}) AS g
+      `;
+
+      const refused = await review(event);
+
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+      expect(await statusOf(k1Queued)).toBe("queued");
+
+      await admin()`
+        DELETE FROM awcms_email_messages
+        WHERE tenant_id = ${world.tenantId} AND to_address LIKE 'bulk%'
+      `;
+
+      expect((await review(event)).status).toBe(200);
+      expect(await statusOf(k1Queued)).toBe("suppressed");
+      expect(await statusOf(legacyQueued)).toBe("suppressed");
+      expect(await statusOf(strangerQueued)).toBe("queued");
     } finally {
       process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
     }

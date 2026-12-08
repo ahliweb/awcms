@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:38beb527e18a1e1b3a09d328baf84d270594b2621015dfe582d4bedf5a697e4c -->
+<!-- i18n-source-hash: sha256:246fbc78ec0e50741c63968cd589a7bccf4257b3bb2173e742358a843f4fad3b -->
 
 # Email
 
@@ -896,7 +896,8 @@ bentuk tak berkunci.
   kesetaraan dispatcher tetap sebagai lapis cadangan. Satu celah tersisa dan dicatat:
   suppression yang ditulis rilis LAMA saat rolling deploy membawa bentuk tak berkunci
   dan tidak terlihat oleh kesetaraan dispatcher baru; kosongkan antrean (atau deploy
-  sekali jalan) saat merotasi.
+  sekali jalan) saat merotasi. Urutannya ada di
+  [`email-recipient-hash-rotation-runbook.md`](../../../docs/awcms/email-recipient-hash-rotation-runbook.md).
 - **Gagal tertutup, dan wujudnya.** Tanpa cincin yang dapat dipakai: penulisan
   suppression `503 KEY_RING_UNAVAILABLE`; `POST /email/announcements` dan
   pratinjaunya 503 yang sama; callback provider 503 (provider mencoba lagi); review
@@ -974,11 +975,34 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   diterima.
 - **Batas waktu bertanggal untuk tabel sementara** (ADR-0179 keputusan 3) bukan bagian
   irisan ini: provider events sudah hilang lewat retensi modul, dan daftar izin
-  penerima uji belum punya.
-- **Dedupe provider event.** Kunci event click atau unsubscribe per (akun, tipe, hash
-  penerima, hari UTC), sehingga rotasi dalam satu hari membiarkan satu baris duplikat
-  masuk (indeks unik unsubscribe-pending juga per hash penerima). Dibatasi kuota
-  pending; kunci yang stabil lintas rotasi tidak sepadan, karena harus memuat alamat.
+  penerima uji belum punya. Ia butuh descriptor `dataLifecycle`, grant worker dengan
+  lantai retensi yang tak dapat dilebarkan worker, pin readiness, dan sebuah durasi;
+  ditahan untuk pemilik (Issue #1829).
+- **Dedupe provider event lintas rotasi (audit L-2 #1828, diperbaiki di #1829).** KUNCI
+  dedupe event click atau unsubscribe memuat hash aktif, sehingga rotasi dalam satu
+  hari UTC dulu membiarkan satu duplikat masuk. Intake kini mencari (akun, tipe, hari)
+  yang sama di SETIAP bentuk hash penerima sebelum menyisipkan dan menghitung temuan
+  sebagai `duplicate`, jadi tak ada baris kedua dan tak ada kuota pending ekstra.
+- **Surel antrean di bentuk lama (residu M-1, #1829).** Mengonfirmasi event berkunci
+  AKTIF yang pesannya sudah dipurge kini memindai surel antrean tenant (paling banyak
+  `EVENT_QUEUE_SCAN_LIMIT` = 5000 baris; lebih dari itu `409 ADDRESS_UNAVAILABLE`) dan
+  menambah setiap bentuk yang dibawa alamat antrean yang bentuk aktifnya sama dengan
+  event, sehingga penjaga cancel menjangkau baris `k1` dan legacy.
+- **Audit penjaga (#1829).** `suppression_created`,
+  `email_provider_event.confirmed` dan `.auto_confirmed` membawa `cancelledMessages`;
+  penambahan yang mendapati alamat sudah terdaftar tetapi tetap membatalkan surel
+  antrean mencatat `suppression_queue_cancelled`. Angkanya tak pernah muncul di body
+  respons.
+- **Satu penulis, lintas repo (L-4, #1829).** `tests/email-recipient-table-writers.test.ts`
+  mendaftar satu-satunya berkas di `src/` dan `scripts/` yang boleh `INSERT` outbox,
+  ledger event provider, atau `INSERT/UPDATE` daftar suppression; berkas terdaftar yang
+  berhenti menulis juga gagal.
+- **Daftar rahasia asing cincin lain (F-3, #1829).** Cincin `crm_leads`,
+  `website_engagement`, dan identifier-protection kini menurunkan "tidak boleh berbagi
+  material kunci dengan" dari setiap aturan `secret: true`, seperti cincin surel.
+- **Residu yang diterima (L-1).** Hash request idempotency memuat alamat ternormalisasi
+  di bawah `IDEMPOTENCY_HMAC_SECRET` yang dibawa setiap job; lihat runbook bagian 5.
+  Terbuka untuk pemilik.
 
 ## Perilaku saat nonaktif / offline-LAN
 

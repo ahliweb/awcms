@@ -123,8 +123,13 @@ export async function listSuppressions(
 }
 
 export type CreateSuppressionResult =
-  | { outcome: "created"; entry: SuppressionEntry }
-  | { outcome: "already_suppressed" }
+  | {
+      outcome: "created";
+      entry: SuppressionEntry;
+      /** Queued messages the cancel-on-suppress guard marked `suppressed` (audit attribute only). */
+      cancelledMessages: number;
+    }
+  | { outcome: "already_suppressed"; cancelledMessages: number }
   | { outcome: "ring_unavailable" };
 
 /**
@@ -361,10 +366,16 @@ export async function createSuppression(
     providerEventId: null
   });
 
-  if (!result.created) return { outcome: "already_suppressed" };
+  if (!result.created) {
+    return {
+      outcome: "already_suppressed",
+      cancelledMessages: result.cancelledMessages
+    };
+  }
 
   return {
     outcome: "created",
+    cancelledMessages: result.cancelledMessages,
     entry: {
       id: result.id,
       recipientMasked: result.masked,

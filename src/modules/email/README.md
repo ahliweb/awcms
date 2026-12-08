@@ -288,7 +288,8 @@ pin the unkeyed shape.
   it). Every enqueue checks every form too, and the dispatcher's equality stays as
   the backstop. One window remains and is recorded: a suppression written by an OLD
   release during a rolling deploy carries the unkeyed form and is not seen by the
-  new dispatcher's equality; drain the queue (or deploy in one step) when rotating.
+  new dispatcher's equality; drain the queue (or deploy in one step) when rotating. The
+  order is in [`email-recipient-hash-rotation-runbook.md`](../../../docs/awcms/email-recipient-hash-rotation-runbook.md).
 - **Fail closed, and what it looks like.** No usable ring: the suppression write is
   `503 KEY_RING_UNAVAILABLE`; `POST /email/announcements` and its preview are the
   same 503; the provider callback is a 503 (the provider retries); the review of an
@@ -363,12 +364,34 @@ pin the unkeyed shape.
   is not queued on a deployment whose ring is missing, is accepted.
 - **Dated cut-off for the transient tables** (ADR-0179 decision 3) is not part of
   this slice: provider events already leave under the module retention, and the
-  test-recipient allow-list has none yet.
-- **Provider-event dedupe.** The key of a click or unsubscribe event is per
-  (account, type, recipient hash, UTC day), so a rotation inside one day lets one
-  duplicate row in (the pending-unsubscribe unique index is per recipient hash too).
-  Bounded by the pending quota; not worth a stable-across-rotation key, which would
-  have to embed the address.
+  test-recipient allow-list has none yet. It needs a `dataLifecycle` descriptor, a
+  worker grant with a retention floor the worker cannot widen, a readiness pin and
+  a duration; held for the owner (Issue #1829).
+- **Provider-event dedupe across a rotation (audit L-2 of #1828, fixed in #1829).**
+  The dedupe KEY of a click or unsubscribe carries the active hash, so a rotation
+  inside one UTC day used to let one duplicate in. The intake now looks for the same
+  (account, type, day) under EVERY form of the recipient hash before inserting and
+  counts a hit as `duplicate`, so no second row and no extra pending quota.
+- **Queued mail under an older form (M-1 residual, #1829).** Confirming an event keyed
+  under the ACTIVE key whose message is purged now scans the tenant's queued mail
+  (at most `EVENT_QUEUE_SCAN_LIMIT` = 5000 rows; more is `409 ADDRESS_UNAVAILABLE`)
+  and adds every form carried by a queued address whose active form is the event's,
+  so the cancel guard reaches `k1` and legacy rows.
+- **Audit of the guard (#1829).** `suppression_created`,
+  `email_provider_event.confirmed` and `.auto_confirmed` carry
+  `cancelledMessages`; an add that finds the address already listed but still
+  cancelled queued mail records `suppression_queue_cancelled`. The count never
+  appears in a response body.
+- **One writer, repo-wide (L-4, #1829).** `tests/email-recipient-table-writers.test.ts`
+  lists the only files in `src/` and `scripts/` that may `INSERT` the outbox, the
+  provider-event ledger, or `INSERT/UPDATE` the suppression list; a listed file that
+  stops writing fails too.
+- **Foreign-secret lists of the other rings (F-3, #1829).** `crm_leads`,
+  `website_engagement` and the identifier-protection rings now derive "must not share
+  key material with" from every `secret: true` rule, like the email ring.
+- **Accepted residual (L-1).** The idempotency request hash holds the normalised
+  address under `IDEMPOTENCY_HMAC_SECRET`, which every job carries; see the runbook
+  section 5. Open for the owner.
 
 ## Disabled / offline-LAN behavior
 

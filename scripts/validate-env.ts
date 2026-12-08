@@ -159,50 +159,50 @@ export function keyMaterialOf(env: EnvBag, name: string): Buffer[] {
   return keys;
 }
 
-/** Every OTHER secret key a crm_leads ring must not share material with. */
-export const CRM_LEADS_FOREIGN_KEY_VARIABLES = [
-  "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
-  "WEBSITE_ENGAGEMENT_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
-  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_HASH_KEYS",
-  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
-  "WHATSAPP_RECIPIENT_HASH_KEYS",
-  "EMAIL_RECIPIENT_HASH_KEYS",
-  // ADR-0182 (Issue #1704): the identifier-protection rings of two datasets.
-  "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
-  "PROFILE_IDENTIFIER_HASH_KEYS",
-  "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
-  "PROCUREMENT_IDENTIFIER_HASH_KEYS",
-  // Single-key secrets (one base64 value, not a ring).
-  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
-  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
-  "AUTH_URL_PARAM_ENCRYPTION_KEY",
-  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
-] as const;
+/**
+ * The secret variables a ring must not share key material with: every rule that
+ * declares itself `secret: true` (the central `RULES` and every module
+ * descriptor's `environment.rules`) except the ring's OWN variables. DERIVED,
+ * never hand-kept (audit F-3 of #1775, extended to these rings by Issue #1829):
+ * a hand-kept list silently misses every secret declared after it was written,
+ * and a rule that is `secret: true` is covered the day it is declared. A
+ * variable that holds no decodable key (a connection URL) never matches.
+ */
 
-/** Every OTHER secret key a website_engagement ring must not share material with. */
-export const WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES = [
-  "CRM_LEADS_ENCRYPTION_KEYS",
-  "CRM_LEADS_HASH_KEYS",
-  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_HASH_KEYS",
-  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
-  "WHATSAPP_RECIPIENT_HASH_KEYS",
-  "EMAIL_RECIPIENT_HASH_KEYS",
-  // ADR-0182 (Issue #1704): the identifier-protection rings of two datasets.
-  "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
-  "PROFILE_IDENTIFIER_HASH_KEYS",
-  "PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS",
-  "PROCUREMENT_IDENTIFIER_HASH_KEYS",
-  // Single-key secrets (one base64 value, not a ring).
-  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
-  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
-  "AUTH_URL_PARAM_ENCRYPTION_KEY",
-  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
-] as const;
+export function secretForeignKeyVariables(own: readonly string[]): string[] {
+  const rules: readonly Rule[] = [
+    ...RULES,
+    ...descriptorEnvironmentRules(listModules())
+  ];
+
+  return [
+    ...new Set(
+      rules
+        .filter((rule) => rule.secret === true && !own.includes(rule.name))
+        .map((rule) => rule.name)
+    )
+  ];
+}
+
+/** Every OTHER secret a crm_leads ring must not share material with (derived). */
+export function crmLeadsForeignKeyVariables(): string[] {
+  return secretForeignKeyVariables([
+    "CRM_LEADS_ENCRYPTION_KEYS",
+    "CRM_LEADS_HASH_KEYS",
+    // The retired single website_engagement ring is refused by NAME elsewhere.
+    "WEBSITE_ENGAGEMENT_KEYS"
+  ]);
+}
+
+/** Every OTHER secret a website_engagement ring must not share material with (derived). */
+export function websiteEngagementForeignKeyVariables(): string[] {
+  return secretForeignKeyVariables([
+    "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
+    "WEBSITE_ENGAGEMENT_HASH_KEYS",
+    "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
+    "WEBSITE_ENGAGEMENT_KEYS"
+  ]);
+}
 
 /**
  * The website_engagement key problems (ADR-0155, ADR-0137 section 3, Issue
@@ -286,7 +286,7 @@ export function websiteEngagementKeyProblems(env: EnvBag): string[] {
     ["WEBSITE_ENGAGEMENT_HASH_KEYS", hash.keys],
     ["WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS", legacy.keys]
   ] as const) {
-    for (const other of WEBSITE_ENGAGEMENT_FOREIGN_KEY_VARIABLES) {
+    for (const other of websiteEngagementForeignKeyVariables()) {
       const shares = keyMaterialOf(env, other).some((material) =>
         keys.some((key) => key.key.equals(material))
       );
@@ -346,7 +346,7 @@ export function crmLeadsKeyProblems(env: EnvBag): string[] {
     ["CRM_LEADS_ENCRYPTION_KEYS", encryption],
     ["CRM_LEADS_HASH_KEYS", hash]
   ] as const) {
-    for (const other of CRM_LEADS_FOREIGN_KEY_VARIABLES) {
+    for (const other of crmLeadsForeignKeyVariables()) {
       const shares = keyMaterialOf(env, other).some((material) =>
         ring.keys.some((key) => key.key.equals(material))
       );
@@ -375,18 +375,7 @@ export function crmLeadsKeyProblems(env: EnvBag): string[] {
 export function emailRecipientForeignKeyVariables(
   ownName = "EMAIL_RECIPIENT_HASH_KEYS"
 ): string[] {
-  const rules: readonly Rule[] = [
-    ...RULES,
-    ...descriptorEnvironmentRules(listModules())
-  ];
-
-  return [
-    ...new Set(
-      rules
-        .filter((rule) => rule.secret === true && rule.name !== ownName)
-        .map((rule) => rule.name)
-    )
-  ];
+  return secretForeignKeyVariables([ownName]);
 }
 
 /**
@@ -458,26 +447,6 @@ export const IDENTIFIER_PROTECTION_PAIRS = [
   }
 ] as const;
 
-/** Every OTHER secret key an identifier-protection ring must not share material with (the other dataset's pair is added per pair). */
-export const IDENTIFIER_PROTECTION_FOREIGN_KEY_VARIABLES = [
-  "CRM_LEADS_ENCRYPTION_KEYS",
-  "CRM_LEADS_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_ENCRYPTION_KEYS",
-  "WEBSITE_ENGAGEMENT_HASH_KEYS",
-  "WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS",
-  "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_ENCRYPTION_KEYS",
-  "TELEGRAM_CHAT_HASH_KEYS",
-  "TELEGRAM_ENGAGEMENT_KEYS",
-  "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
-  "WHATSAPP_RECIPIENT_HASH_KEYS",
-  // Single-key secrets (one base64 value, not a ring).
-  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
-  "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
-  "AUTH_URL_PARAM_ENCRYPTION_KEY",
-  "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY"
-] as const;
-
 /**
  * The identifier-protection key problems (ADR-0182, ADR-0137 section 3). The
  * rings are optional as a whole (an install that never stores a NIK needs none),
@@ -534,10 +503,14 @@ export function identifierProtectionKeyProblems(env: EnvBag): string[] {
 
   for (const ring of resolved) {
     const others = [
-      ...IDENTIFIER_PROTECTION_FOREIGN_KEY_VARIABLES,
-      ...IDENTIFIER_PROTECTION_PAIRS.flatMap((pair) => [
-        pair.encryptionName,
-        pair.hashName
+      ...new Set([
+        // Derived from `secret: true` (Issue #1829); the dataset pairs are named
+        // too, in case a pair's rule were ever left unmarked.
+        ...secretForeignKeyVariables([]),
+        ...IDENTIFIER_PROTECTION_PAIRS.flatMap((pair) => [
+          pair.encryptionName,
+          pair.hashName
+        ])
       ])
     ].filter((name) => name !== ring.name);
 

@@ -192,6 +192,39 @@ async function bindByProviderMessageId(
   return rows[0]?.id ?? null;
 }
 
+/**
+ * Whether this recipient-only event (click, unsubscribe) is already recorded for
+ * the same (account, type, recipient, UTC day) under ANY form of the recipient's
+ * hash. The dedupe key carries only the ACTIVE key's hash, so across a rotation
+ * the same event reported twice in one day would otherwise get two different
+ * keys and be stored twice (and the second would spend pending quota; audit L-2
+ * of #1828, Issue #1829). The key still collapses the same-form repeat; this
+ * closes the cross-form one.
+ */
+async function recipientOnlyEventSeen(
+  tx: Bun.SQL,
+  callback: VerifiedMailketingCallback,
+  type: "click" | "unsubscribe",
+  recipientHashes: EmailRecipientHashes,
+  day: string
+): Promise<boolean> {
+  const start = new Date(`${day}T00:00:00.000Z`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  const rows = (await tx`
+    SELECT 1 AS present
+    FROM awcms_email_provider_events
+    WHERE tenant_id = ${callback.tenantId}
+      AND esp_account_id = ${callback.espAccountId}
+      AND event_type = ${type}
+      AND recipient_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
+      AND provider_reported_at >= ${start}
+      AND provider_reported_at < ${end}
+    LIMIT 1
+  `) as { present: number }[];
+
+  return rows.length > 0;
+}
+
 async function bindByRecipient(
   tx: Bun.SQL,
   callback: VerifiedMailketingCallback,
@@ -318,6 +351,21 @@ export async function recordMailketingEvents(
         continue;
       }
 
+      // Same event under another form of the hash (a rotation in the same day).
+      if (
+        (event.type === "click" || event.type === "unsubscribe") &&
+        (await recipientOnlyEventSeen(
+          tx,
+          callback,
+          event.type,
+          recipientHashes,
+          reportedDay(reported.value!)
+        ))
+      ) {
+        result.duplicate += 1;
+        continue;
+      }
+
       const linkHost = event.type === "click" ? event.linkHost : null;
       const linkHash = event.type === "click" ? event.linkHash : null;
       const bounceClass = event.type === "bounce" ? event.bounceClass : null;
@@ -439,7 +487,8 @@ export async function recordMailketingEvents(
                 espAccountId: callback.espAccountId,
                 emailMessageId: messageId,
                 suppressionId: applied.suppression.id,
-                suppressionCreated: applied.suppression.created
+                suppressionCreated: applied.suppression.created,
+                cancelledMessages: applied.suppression.cancelledMessages
               }
             });
             autoThisHour += 1;
