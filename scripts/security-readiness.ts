@@ -8779,31 +8779,6 @@ export async function checkWorkerSetupRoleGrants(
       if (retentionSweepProbe.finding)
         findings.push(retentionSweepProbe.finding);
 
-      // sql/940 (Issue #1843): the AUTONOMOUS anonymisation of profiles and
-      // identifiers no account owns. Both functions and the four RESTRICTIVE
-      // floors are pinned exactly, the owner role is held to its reviewed
-      // column privileges, and the whole behaviour (89 versus 91 days, an
-      // account's profile, a legal hold, the floors AS the owner role) is
-      // PROBED in a rolled-back transaction, with a positive control.
-      for (const pin of RETAINED_PROFILE_FUNCTIONS) {
-        const finding = await pinDefinerFunction(sql, pin);
-
-        if (finding) findings.push(finding);
-      }
-
-      for (const pin of RETAINED_PROFILE_FLOOR_POLICIES) {
-        const finding = await pinPolicyExpression(sql, pin);
-
-        if (finding) findings.push(finding);
-      }
-
-      findings.push(...(await checkProfileAnonymizerPrivileges(sql)));
-
-      const retainedProfileProbe = await probeRetainedProfileAnonymization(sql);
-
-      if (retainedProfileProbe.finding)
-        findings.push(retainedProfileProbe.finding);
-
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the
       // `received_at` stamp the floor rests on, and the role-independent
@@ -13105,6 +13080,69 @@ export async function checkTelegramEngagementDispatchRole(options?: {
 }
 
 /**
+ * sql/940 (Issue #1843): the AUTONOMOUS 90-day anonymisation of profiles and
+ * identifiers no account owns. Both functions and the four RESTRICTIVE floors
+ * are pinned exactly, the owner role is held to its reviewed column privileges
+ * (and no other policy may name it), the referrer registry is checked against
+ * the catalogue, and the whole behaviour (89 versus 91 days, an account's
+ * profile, a live referrer, a legal hold, the floors AS the owner role) is
+ * PROBED in a rolled-back transaction, with a positive control.
+ *
+ * A check of its own (not folded into `checkWorkerSetupRoleGrants`): the probe
+ * seeds and rolls back a throwaway tenant, which is far slower than the grant
+ * matrices that function pins, and that function is called many times by its
+ * own tests.
+ */
+export async function checkRetainedProfileAnonymization(): Promise<SecurityCheckResult> {
+  const name =
+    "Autonomous profile anonymisation is the reviewed definer pair, floored in the database, and behaves as probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of RETAINED_PROFILE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of RETAINED_PROFILE_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkProfileAnonymizerPrivileges(sql)));
+
+    const probe = await probeRetainedProfileAnonymization(sql);
+
+    if (probe.finding) findings.push(probe.finding);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_anonymize_retained_profiles and awcms_retained_profile_eligible match their reviewed bodies, the four RESTRICTIVE floors match their exact expressions, ${PROFILE_ANONYMIZER_ROLE} holds exactly its pinned column grants and no other policy, and ${probe.ran ? "the rolled-back behaviour probe passed" : "the behaviour probe was skipped (the checking connection is not a superuser)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the retained-profile anonymisation: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * Issue #1644 / sql/485 — the "end all my sessions in every tenant" function
  * writes into every tenant the caller belongs to. Its body (by hash), who may
  * execute it, and exactly what its owner role may touch are pinned in
@@ -13911,6 +13949,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkTelegramEngagementDispatchRole(),
     await checkEmailSendersVerifyRole(),
     await checkSessionContainmentFunction(),
+    await checkRetainedProfileAnonymization(),
     await checkEmailTestRecipientsGrants(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
