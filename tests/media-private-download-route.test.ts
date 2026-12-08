@@ -225,7 +225,7 @@ describe("ADR-0186 section 6 — sign AFTER the commit, store nothing", () => {
   });
 });
 
-describe("ADR-0186 section 3 — the private credentials have exactly two readers", () => {
+describe("ADR-0186 section 3 — the private credentials have exactly three readers", () => {
   const NAMES = [
     "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
     "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
@@ -240,7 +240,7 @@ describe("ADR-0186 section 3 — the private credentials have exactly two reader
     }
   }
 
-  test("only media-r2-config.ts (the reader) and private-media-readiness.ts (the equality check) name them", async () => {
+  test("only media-r2-config.ts (the web reader), private-media-readiness.ts (the equality check) and private-media-job-storage.ts (the one job's reader, slice S3) name them", async () => {
     const files: string[] = [];
 
     await walk("src", files);
@@ -255,8 +255,28 @@ describe("ADR-0186 section 3 — the private credentials have exactly two reader
 
     expect(mentioning.sort()).toEqual([
       "src/modules/media-library/domain/media-r2-config.ts",
+      "src/modules/media-library/domain/private-media-job-storage.ts",
       "src/modules/media-library/domain/private-media-readiness.ts"
     ]);
+  });
+
+  test("private-media-job-storage.ts is imported by exactly one script, news-media:reconcile, and by nothing under src", async () => {
+    const importers: string[] = [];
+    const files: string[] = [];
+
+    await walk("src", files);
+    await walk("scripts", files);
+
+    for (const file of files) {
+      const text = await readFile(file, "utf8");
+
+      // An import of the module, not a mention in a comment or a test name.
+      if (/from\s+["'][^"']*private-media-job-storage["']/.test(text)) {
+        importers.push(file);
+      }
+    }
+
+    expect(importers.sort()).toEqual(["scripts/news-media-r2-reconcile.ts"]);
   });
 
   test("the file the public-media jobs import is not handed a private-credential READ outside the one resolver", async () => {

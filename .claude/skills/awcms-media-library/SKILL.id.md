@@ -5,7 +5,7 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:40bb1887e23fa29098339eadcf7b1b335e6d3c2a37bc39dd08a30ef542816fef -->
+<!-- i18n-source-hash: sha256:6bbbd493d32d578df2b52f79c71a8a6ecd849eaa09649f2eb829178671491b45 -->
 
 # AWCMS — Media Library (registry media per-tenant, ADR-0036 ownership inversion)
 
@@ -104,12 +104,21 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
   `Idempotency-Key`.
 - Media privat butuh bucket dan pasangan kunci SENDIRI (`NEWS_MEDIA_R2_PRIVATE_*`),
   berbeda dari yang publik dan `sync-storage`, dan gagal TERTUTUP (503) tanpanya.
-  Pasangan kunci hanya dibaca di `resolveNewsMediaR2PrivateConfig` dan khusus-web
-  di allow-list env job; jangan impor `private-media-readiness.ts` dari apa pun
-  yang dijangkau job.
-- Belum dibangun: sesi unggah ber-`visibility`, reconcile/purge dua bucket (S3);
-  lencana/unduh `/admin/media` (S4). Belum ada jalur kode yang membuat baris
-  privat.
+  Pasangan kunci dibaca di `resolveNewsMediaR2PrivateConfig` (web) dan di
+  `private-media-job-storage.ts` (SATU job, `news-media:reconcile`, yang diberi
+  di `JOB_SCOPED`); jangan impor `private-media-readiness.ts` dari apa pun yang
+  dijangkau job (ia menyebut secret sync-storage), dan impor berkas job-storage
+  hanya dari skrip itu.
+- S3 (dibangun): sesi unggah menerima `visibility` (tanpa = publik; selain dua
+  string persis itu adalah 400). Privat = nama bucket privat + tanpa `public_url`
+  - PUT ditandatangani pasangan privat; tanpa bucket privat siap = 503, ditahan
+    sampai sesudah otorisasi, tidak pernah kembali ke bucket publik. Finalize
+    memverifikasi baris privat hanya lewat klien privat. `news-media:reconcile`
+    menjalankan satu putaran per bucket dengan klien sendiri; tanpa penyimpanan
+    privat ia MELEWATI baris privat dan menghitungnya (`privateRowsSkipped`); kunci
+    yang dinamai baris bucket lain tidak pernah yatim. Tombstone purge tak
+    bergantung bucket dan melindungi byte privat 30 hari.
+- Belum dibangun: lencana/unduh `/admin/media` (S4).
 
 ## Aturan saat mengubah
 

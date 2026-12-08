@@ -30,6 +30,18 @@
  *    deployment profile, including offline/LAN ones where R2-only news media is
  *    never enabled at all.
  *
+ * ## Two buckets (ADR-0186 section 8, slice S3)
+ *
+ * A PRIVATE object lives in a separate bucket with its own key pair. Step 2 runs
+ * one pass per bucket, each with its OWN client: public rows against the public
+ * bucket with the public pair, private rows against the private bucket with the
+ * private pair (`resolvePrivateMediaJobStorage`). When the private bucket is not
+ * configured (or is the public one, or shares its key pair) the job SKIPS private
+ * rows and prints how many; it never lists or deletes through the public client
+ * on their behalf. This job is the ONLY one granted the private key pair
+ * (`JOB_SCOPED`), and the registry purge of step 1 needs neither bucket: it
+ * removes rows and tombstones the keys, bucket-agnostic.
+ *
  * ## No local filesystem fallback, no binary payload in Postgres
  *
  * This job only ever talks to Cloudflare R2 (via `NewsMediaR2Client`, Bun's
@@ -68,6 +80,7 @@ import {
 } from "../src/lib/jobs/job-runner";
 import { createNewsMediaR2Client } from "../src/modules/media-library/infrastructure/media-r2-client";
 import { resolveNewsMediaR2Config } from "../src/modules/media-library/domain/media-r2-config";
+import { resolvePrivateMediaJobStorage } from "../src/modules/media-library/domain/private-media-job-storage";
 import { reconcileNewsMediaForAllTenants } from "../src/modules/media-library/application/media-reconciliation";
 import { purgeMediaRegistryForAllTenants } from "../src/modules/media-library/application/media-registry-purge";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
@@ -91,6 +104,31 @@ async function main() {
         bucket: config.bucket
       })
     : null;
+
+  // ADR-0186: the private bucket's client, only when the block is fully and
+  // separately configured. A reason is printed otherwise, so "no private pass"
+  // is never silent.
+  const privateStorage = config.enabled
+    ? resolvePrivateMediaJobStorage()
+    : null;
+  const privateClient =
+    privateStorage && privateStorage.ready
+      ? {
+          bucket: privateStorage.config.bucket,
+          client: createNewsMediaR2Client({
+            accountId: privateStorage.config.accountId,
+            accessKeyId: privateStorage.config.accessKeyId,
+            secretAccessKey: privateStorage.config.secretAccessKey,
+            bucket: privateStorage.config.bucket
+          })
+        }
+      : null;
+
+  if (privateStorage && !privateStorage.ready) {
+    console.log(
+      `news-media:reconcile — private media is not reachable from this job (${privateStorage.reason}); private rows are skipped, never reconciled through the public bucket.`
+    );
+  }
 
   if (!config.enabled) {
     console.log(
@@ -166,7 +204,11 @@ async function main() {
             sql,
             config,
             r2Client,
-            { dryRun: ctx.dryRun, signal: ctx.signal }
+            {
+              dryRun: ctx.dryRun,
+              signal: ctx.signal,
+              privateStorage: privateClient
+            }
           );
 
           const { totals } = summary;
@@ -178,6 +220,7 @@ async function main() {
           console.log(
             `news-media:reconcile complete — correlationId=${ctx.correlationId} ` +
               `tenants=${totals.tenantsChecked} healthy=${totals.healthy} ` +
+              `privateRowsSkipped=${totals.privateRowsSkipped} ` +
               `orphanInDb=${totals.orphanInDb} ` +
               `expiredPending(total=${totals.expiredPendingTotal},deleted=${totals.expiredPendingDeleted},racedSkipped=${totals.expiredPendingRacedSkipped},deferred=${totals.expiredPendingDeferred}) ` +
               `orphanInR2(total=${totals.orphanInR2Total},eligible=${totals.orphanInR2Eligible},deleted=${totals.orphanInR2Deleted},raceAverted=${totals.orphanInR2RaceAverted},heldByPurgeGrace=${totals.orphanInR2HeldByPurgeGrace},deferred=${totals.orphanInR2Deferred})` +
@@ -203,6 +246,7 @@ async function main() {
               tenantsChecked: totals.tenantsChecked,
               healthy: totals.healthy,
               orphanInDb: totals.orphanInDb,
+              privateRowsSkipped: totals.privateRowsSkipped,
               expiredPendingDeleted: totals.expiredPendingDeleted,
               orphanInR2Deleted: totals.orphanInR2Deleted
             },

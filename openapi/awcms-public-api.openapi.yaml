@@ -24235,7 +24235,7 @@ paths:
       tags:
         - News Media
       summary: Create a direct-to-R2 presigned upload session for a news image
-      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
+      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
       operationId: newsMediaUploadSessionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -24267,6 +24267,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "502":
           description: News media R2 storage is not configured/enabled for this deployment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`visibility: private` was requested but this deployment has no private bucket, or it is half-configured, or it is not separate from the public bucket or key pair (`MEDIA_PRIVATE_UNAVAILABLE`). Nothing is written."
           content:
             application/json:
               schema:
@@ -24372,6 +24378,12 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "502":
           description: Unable to verify the uploaded object right now (R2 provider error/circuit breaker open) — retry shortly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: The session is `private` and this deployment's private bucket is not available (`MEDIA_PRIVATE_UNAVAILABLE`), or the row was recorded against a bucket other than the configured private one. The session stays `pending_upload`, so finalize can be retried once the operator has fixed it; a private object is never verified through the public bucket.
           content:
             application/json:
               schema:
@@ -44987,6 +44999,13 @@ components:
           type: string
           description: "Must be one of the deployment's configured NEWS_MEDIA_R2_ALLOWED_MIME_TYPES (default: image/jpeg, image/png, image/webp, image/gif — image/svg+xml is never allowed by default)."
           example: image/jpeg
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          default: public
+          description: ADR-0186. The class the new object is created in, once; it cannot change afterwards (a trigger refuses it). Absent or null is `public`. `private` objects live in the separate private bucket, have no `public_url`, are never a public reference and are served only by a presigned GET minted under media_library.media.download. Any other value (including a differently-cased `Private`) is a 400, never coerced.
         byteSize:
           type: integer
           minimum: 1
@@ -50949,6 +50968,7 @@ components:
       required:
         - objectId
         - objectKey
+        - visibility
         - presignedUrl
         - expiresAt
       additionalProperties: false
@@ -50956,6 +50976,12 @@ components:
         objectId:
           type: string
           format: uuid
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: The class the row was created in (ADR-0186). For `private` the presigned PUT is signed with the private key pair for the private bucket.
         objectKey:
           type: string
           description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input.

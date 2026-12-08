@@ -610,12 +610,12 @@ one that only fixed a typo in a credit line, would require
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
 
-## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1 and S2
+## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1, S2 and S3
 
 The registry has two classes of object, chosen when the row is created and
 **never changed** (the `sql/892` trigger refuses any change of `visibility`, for
 every role): `public` (served at `publicUrl`) and `private` (no URL of any kind
-in the row; bytes will live in a separate private bucket, slice S3).
+in the row; bytes live in a separate private bucket).
 
 What S1 ships, and what it does not:
 
@@ -630,11 +630,8 @@ What S1 ships, and what it does not:
   `publicUrl`; the frozen public resolver contract does not change (a private
   object never reaches it). `security:readiness` pins the column, the three
   CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
-- **Not yet:** upload sessions with `visibility`, reconcile and purge across two
-  buckets (S3), the `/admin/media` badge and download action (S4). No code path
-  creates a private row yet; `createPendingNewsMediaObject` still writes public
-  rows, so S2's endpoint has nothing to mint for until S3 lands (its tests seed
-  private rows directly).
+- **Then:** upload sessions with `visibility`, reconcile and purge across two
+  buckets (S3, below); the `/admin/media` badge and download action (S4).
 
 ### Slice S2 — the download link
 
@@ -688,8 +685,9 @@ it cannot be revoked.
   bucket or `sync-storage`'s `R2_BUCKET`, or when the private key pair equals the
   public pair or `sync-storage`'s. The credentials are read only by
   `resolveNewsMediaR2PrivateConfig` (`media-r2-config.ts`) and compared only by
-  `private-media-readiness.ts`; no job imports either path, and the job-env
-  allow-list holds the key pair web-only (`READER_FILE_EXCUSES`). The bucket NAME
+  `private-media-readiness.ts`; no job imports either path (the one job that holds
+  the pair since slice S3 reads it in its own file, below), and the allow-list
+  grants it to that job alone. The bucket NAME
   is a plain setting (`media-r2-public-config.ts`), so the bucket comparison can
   live in `media-r2-separation.ts` without handing a job a secret.
 - **What is signed.** `method: GET` against the private bucket, the stored MIME
@@ -717,8 +715,10 @@ here, not changed, for the S2 security audit.
 1. Create a separate R2 bucket with **no public domain, no r2.dev address and no
    Cloudflare cache rule** in front of it.
 2. Create an R2 API token scoped to that bucket alone (Object Read for this slice;
-   S3 will need write and delete) and put its key pair in the two
-   `NEWS_MEDIA_R2_PRIVATE_*` variables of the web process only.
+   S3 needs Object Read, Write **and Delete**, plus listing) and put its key pair
+   in the two `NEWS_MEDIA_R2_PRIVATE_*` variables of the web process **and** of
+   `news-media:reconcile` (the job env allow-list hands it to that one job; see
+   slice S3).
 3. Run `bun run security:readiness` and confirm `private media (ADR-0186)
 configuration is coherent` passes.
 
@@ -727,6 +727,85 @@ returned beside `url` and `expiresAt` (the ADR's outline lists two fields; its
 prose says the response states the granted TTL). A private row recorded against a
 bucket other than the configured private bucket is refused with the uniform 404
 rather than signed.
+
+### Slice S3 — upload sessions and the two-bucket lifecycle
+
+`POST /api/v1/media/news-images/upload-sessions` takes an optional
+`visibility: "public" | "private"` (absent or `null` is `public`, so every client
+written before ADR-0186 behaves as it did; any other value, `Private` included, is
+a 400 and is never coerced). The class is chosen here and never changes (`sql/892`).
+There is no new migration: `sql/890`-`893` carry everything S3 needs.
+
+- **Private creation.** The row is written against the **private bucket's name**
+  with **no `public_url`**, and the presigned PUT is signed with the **private key
+  pair** for the private bucket. The public base URL is never applied to a private
+  key and the public pair never signs one. A deployment without a ready private
+  bucket (`evaluatePrivateMediaReadiness`: missing variable, bucket equal to the
+  public or `sync-storage` bucket, key pair shared) answers **503
+  `MEDIA_PRIVATE_UNAVAILABLE`** and writes nothing; it never falls back to the
+  public bucket. The refusal is HELD until authorization has answered, so a caller
+  without `media.create` gets the ordinary 403 and learns nothing about the
+  deployment. The response and the creation audit row carry `visibility` (never a
+  URL). Creation has no `Idempotency-Key` today (a retry makes a second
+  `pending_upload` row that the reconciliation job expires); the ADR's "visibility
+  joins its request fingerprint" therefore has no fingerprint to join.
+- **Finalize follows the class the row was created in.**
+  `finalizeNewsMediaUploadSession` verifies a private row (HEAD, capped GET, MIME
+  sniff, checksum) through the **private client** and a public row through the
+  public one. A private row is refused with 503 BEFORE the claim when the private
+  bucket is unavailable or the row was recorded against a bucket other than the
+  configured private one, so the session stays `pending_upload` and retryable; if
+  the private config vanishes between the claim and the read, the claim is
+  reverted and the answer is the same 503. It never reads a private key through
+  the public client.
+- **Never a public reference.** A finalized private object is `verified`, has no
+  URL, cannot be `attached` (`sql/892`), and is reported `unresolved` by the
+  resolver (S1).
+- **Reconcile follows the bucket (`news-media:reconcile`).** The job now runs one
+  pass per bucket, each with its own client: public rows against the public
+  bucket, private rows against the private bucket with the private client
+  (`reconcileBucket` in `media-reconciliation.ts`). Expired pending uploads and
+  orphans are deleted through the client of the bucket they were listed in. Each
+  bucket is categorised against its OWN listing (a private row whose object only
+  exists in the public bucket is orphan-in-DB, not healthy). An object listed
+  under a key that a row of the other bucket names is never an orphan (the
+  conservative direction). One bucket's outage (`r2ListFailed`) does not stop the
+  other's pass. The private bucket is reached only when the job holds it:
+  `resolvePrivateMediaJobStorage` (`private-media-job-storage.ts`) requires the
+  block enabled, the four settings, a private bucket different from the public
+  one and a key pair different from the public pair. Otherwise private rows are
+  **skipped and counted** (`privateRowsSkipped`, printed, and in the job's
+  `itemCounts`), nothing is listed in the private bucket, and the public client
+  never deletes on their behalf. A private row recorded against a bucket other
+  than the configured private one is skipped the same way.
+- **Purge.** The registry purge (#1819) removes rows and tombstones the object key
+  (bucket-agnostic, a uuid key); it never calls R2. The bytes of a purged private
+  row are therefore an orphan in the PRIVATE bucket, held 30 days from the purge
+  by the tombstone, then removed by the private client. With no private storage
+  handed to the job they are simply left alone.
+- **Credentials and the job environment.** `news-media:reconcile` is the ONLY job
+  granted `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` / `..._SECRET_ACCESS_KEY` (they
+  moved from `WEB_ONLY` to `JOB_SCOPED` in this slice, as S2 announced). It reads
+  them in `private-media-job-storage.ts`, which no other job imports and which
+  names none of `sync-storage`'s variables: the job therefore does not receive
+  `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` and cannot repeat the three-way
+  comparison with `sync-storage`'s pair. That comparison stays with the web
+  process and `security:readiness`. `blog:publish:scheduled` and every other job
+  still receive no private credential (`tests/jobs-env-scoped-reach.test.ts`, both
+  directions; `tests/media-private-download-route.test.ts` pins the three readers
+  and the single importer).
+- **The worker cannot change the class.** `awcms_worker` keeps `UPDATE (status,
+updated_at)` only, so it cannot write `visibility`; the integration suite proves
+  it as a real login.
+
+**Open decisions (fail-closed choices made, not asked).** (1) The job's own check
+omits the comparison with `sync-storage`'s pair (it would require handing the job
+two more secrets); documented above. (2) A private row recorded against another
+bucket is skipped, not reconciled, so a renamed private bucket leaves old rows
+alone rather than listing or deleting in the wrong place; an operator who renames
+the bucket must re-point or re-create those rows. (3) The public pass is
+unchanged for public rows whose `bucket_name` differs from the configured public
+bucket (as before S3).
 
 **Byte-identity (verified).** `sql/890` and `sql/891` are byte-for-byte copies
 of the downstream files (only the file names differ): `cmp` clean, sha256
