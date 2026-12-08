@@ -31,8 +31,10 @@
 --
 -- After the insert the stamp can change only `NULL -> the lead's pipeline`. A
 -- trigger, unlike a REVOKE, binds the table owner as well. The trigger function
--- is SECURITY DEFINER (the worker may not read leads) with `search_path` pinned
--- to `public, pg_temp`, takes no argument and reads exactly one column of one
+-- is SECURITY DEFINER (the worker may not read leads), owned by the dedicated
+-- NOLOGIN role `awcms_crm_follow_up_stamper` (column SELECT of three columns of
+-- `awcms_crm_leads`, nothing else), with `search_path` pinned to
+-- `public, pg_temp`, takes no argument and reads exactly one column of one
 -- row through an explicit `tenant_id` predicate; a trigger function cannot be
 -- called as a function, so nothing grants EXECUTE.
 --
@@ -66,6 +68,28 @@
 -- notice to a recipient who no longer covers the task's scope is suppressed,
 -- not sent. The dispatcher change that writes it is a later slice; widening a
 -- CHECK is forward-only and cheap, and the column stays closed.
+
+-- The owner of the stamp function: a dedicated NOLOGIN, memberless role that
+-- holds a column SELECT of exactly the three columns the body reads and nothing
+-- else (no payroll or any other relation: `payroll:catalog-boundary:check`
+-- refuses a SECURITY DEFINER function owned by a role that can reach one). It is
+-- not the table owner, so the tenant-isolation policy of `awcms_crm_leads`
+-- applies to it, and the body reads only under a matching tenant context. The
+-- `sql/200` pattern.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = 'awcms_crm_follow_up_stamper'
+  ) THEN
+    CREATE ROLE awcms_crm_follow_up_stamper
+      NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO awcms_crm_follow_up_stamper;
+GRANT SELECT (tenant_id, id, pipeline_id)
+  ON awcms_crm_leads TO awcms_crm_follow_up_stamper;
 
 ALTER TABLE awcms_crm_follow_up_tasks
   ADD COLUMN IF NOT EXISTS pipeline_id uuid;
@@ -127,6 +151,11 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION awcms_crm_follow_up_pipeline_stamp() FROM PUBLIC;
+
+-- Reassign so SECURITY DEFINER really runs as that role (needs SUPERUSER at
+-- migration time, an invariant this repository already demands).
+ALTER FUNCTION awcms_crm_follow_up_pipeline_stamp()
+  OWNER TO awcms_crm_follow_up_stamper;
 
 CREATE TRIGGER awcms_crm_follow_up_tasks_pipeline_stamp
   BEFORE INSERT OR UPDATE OF pipeline_id ON awcms_crm_follow_up_tasks

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md)
 
-<!-- i18n-source-hash: sha256:fa5d23f85a1476058762da90c77236734acd5e7aecb4266e62fbb372ffa2b08a -->
+<!-- i18n-source-hash: sha256:896f8b89d1bfc0f326509d1235b40b9ccc624def262da5f0c6adc52f427f74b6 -->
 
 # ADR-0183 — Tugas, aturan, dan sinyal berhenti tindak lanjut CRM mewarisi business scope lead-nya
 
@@ -186,3 +186,4 @@ Bagian ini mencatat di mana kode yang mendarat berbeda dari, atau melampaui, tek
    - _Gerbang statis (LOW-1)._ `crm-follow-up:scope:check` juga mewajibkan helper yang cocok dengan alamat handler: `tasks/[id]/*` -> `refuseUnlessTaskVisible`, `rules/[id]/*` -> `refuseUnlessRuleVisible`, `leads/[leadId]/*` -> `refuseUnlessLeadStopVisible`, `loadTaskDetail` -> `targetVisible`, `loadRules` -> `targetVisible` dan `coveredPipelineIds`, `loadWorklist` -> `coveredPipelineIds`; filter daftar tidak lagi memuaskan handler beralamat id.
    - _Trigger (I-1)._ Trigger stempel hanya membaca lead bila `app.current_tenant_id` sama dengan tenant baris; selain itu ia menstempel `NULL` tanpa menjalankan pembacaan, sehingga tidak ada error yang ditelan dan pembacaan tidak pernah berjalan di bawah konteks tenant lain. Backfill karena itu mematikan trigger stempel untuk pernyataannya sendiri, seperti yang sudah dilakukannya untuk penjaga tugas tertutup.
    - _Masih terutang, satu isu tindak lanjut (#1877):_ pemeriksaan ulang `scope_lost` oleh dispatcher (LOW-2) dan oracle kode aturan pada `POST /rules` (`409 RULE_CODE_TAKEN` mengungkap kode yang dipakai aturan brand lain, LOW-3).
+   - _Pemilik definer (temuan CI `payroll:catalog-boundary:check`)._ Fungsi stempel dimiliki role NOLOGIN tanpa anggota yang khusus, `awcms_crm_follow_up_stamper`, yang hanya memegang SELECT kolom `(id, pipeline_id, tenant_id)` pada `awcms_crm_leads` (pola `sql/200`, sehingga ia tidak menjangkau relasi payroll dan kebijakan tenant leads berlaku untuknya). `DEFINER_OWNER_ROLES` mencantumkannya dan `security:readiness` mem-pin pemilik, search path, EXECUTE, grant kolom persis, dan trigger.

@@ -69,6 +69,7 @@ import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
+import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
 import {
@@ -9946,6 +9947,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // row holds a contested external-account claim; column SELECT on eight
   // columns of `awcms_channel_accounts`, nothing else, never a write.
   "awcms_channel_claim_locator",
+  // sql/750 (Issue #1813, ADR-0183): owns the trigger function that stamps a
+  // follow-up row with its lead's pipeline; column SELECT of three columns of
+  // `awcms_crm_leads`, nothing else.
+  "awcms_crm_follow_up_stamper",
   "awcms_delegated_expiry",
   "awcms_domain_bootstrap",
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
@@ -13407,6 +13412,41 @@ export async function checkChannelAccountsClaimGuards(): Promise<SecurityCheckRe
 }
 
 /**
+ * The follow-up pipeline stamp (sql/750, Issue #1813, ADR-0183): its definer
+ * owner, search path, EXECUTE, column grant on `awcms_crm_leads` and triggers
+ * equal their reviewed definitions.
+ */
+export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult> {
+  const name = "The follow-up pipeline stamp is a narrow definer read";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinCrmFollowUpStampGuards(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_crm_follow_up_pipeline_stamp() is SECURITY DEFINER with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_stamper, executable by nobody else, which holds a column SELECT of exactly (id, pipeline_id, tenant_id) of awcms_crm_leads and nothing else; its triggers are enabled."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the follow-up pipeline stamp: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The #1271 audit, L3: the behavioural probes of the dedicated roles
  * (`awcms_worker`'s secret view, `awcms_social_dispatch`'s secret view and
  * write boundary, `awcms_telegram_engagement_dispatch`) run only when the
@@ -13956,6 +13996,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkChannelAccountsAccessGuards(),
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
+    await checkCrmFollowUpStampGuards(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),
