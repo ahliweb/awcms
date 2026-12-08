@@ -84,6 +84,8 @@ import {
   CRM_LEAD_RETENTION_FUNCTIONS,
   CRM_LEADS_LIFECYCLE_COUNT_FUNCTION,
   checkCrmLeadRetainerPrivileges,
+  checkCrmLeadWorkerGrants,
+  WORKER_COLUMN_GRANTS,
   pinDefinerFunction,
   pinPolicyExpression,
   probeCrmLeadRetention
@@ -1362,34 +1364,60 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
   });
 
   describe("the worker is a caller, not a writer", () => {
-    test("awcms_worker holds no table privilege on any lead table, and only EXECUTE on the two functions", async () => {
+    test("awcms_worker has no table privilege and no write on any lead table, reads exactly its central column grants, and executes only the sweep functions", async () => {
       if (!workerReady()) return;
 
-      const worker = getWorkerRoleSql();
+      // Exactly the central grants (WORKER_COLUMN_GRANTS, ADR-0187 O2), derived
+      // from that source: nothing wider, nothing written.
+      expect(await checkCrmLeadWorkerGrants(getAdminSql())).toEqual([]);
 
-      for (const table of [
-        "awcms_crm_leads",
-        "awcms_crm_lead_contact_points",
-        "awcms_crm_lead_notes",
-        "awcms_crm_lead_transitions",
-        "awcms_crm_lead_conversions",
-        "awcms_crm_lead_milestones",
-        "awcms_crm_lead_extensions",
-        "awcms_crm_lead_merges",
-        "awcms_contact_link_evidence"
-      ]) {
-        await assertRejected(
-          withTenantOrThrow(worker, T1, (tx) =>
-            tx.unsafe(`SELECT 1 FROM ${table} LIMIT 1`)
-          ),
-          `a worker SELECT on ${table}`
-        );
-        await assertRejected(
-          withTenantOrThrow(worker, T1, (tx) =>
-            tx.unsafe(`UPDATE ${table} SET tenant_id = tenant_id`)
-          ),
-          `a worker UPDATE on ${table}`
-        );
+      // Behaviour AS the role, in one rolled-back transaction (SET LOCAL ROLE
+      // keeps the permission errors off the runtime connection's circuit breaker).
+      const sentinel = new Error("rollback");
+
+      try {
+        await getAdminSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+          await tx.unsafe("SET LOCAL ROLE awcms_worker");
+
+          const refused = (statement: string) =>
+            assertRejected(
+              tx.savepoint((sp) => sp.unsafe(statement)),
+              statement
+            );
+
+          for (const table of [
+            "awcms_crm_leads",
+            "awcms_crm_lead_contact_points",
+            "awcms_crm_lead_notes",
+            "awcms_crm_lead_transitions",
+            "awcms_crm_lead_conversions",
+            "awcms_crm_lead_milestones",
+            "awcms_crm_lead_extensions",
+            "awcms_crm_lead_merges",
+            "awcms_contact_link_evidence"
+          ]) {
+            const readable = WORKER_COLUMN_GRANTS[table]?.SELECT ?? [];
+
+            if (readable.length === 0) {
+              await refused(`SELECT 1 FROM ${table} LIMIT 1`);
+            } else {
+              await tx.savepoint((sp) =>
+                sp.unsafe(`SELECT ${readable[0]} FROM ${table} LIMIT 1`)
+              );
+              await refused(
+                `SELECT ${table === "awcms_crm_leads" ? "display_name" : "method"} FROM ${table} LIMIT 1`
+              );
+            }
+
+            await refused(`UPDATE ${table} SET tenant_id = tenant_id`);
+            await refused(`DELETE FROM ${table}`);
+          }
+
+          throw sentinel;
+        });
+      } catch (error) {
+        if (error !== sentinel) throw error;
       }
 
       const rows = (await getAdminSql()`
@@ -1418,6 +1446,30 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
         expect(row.worker).toBe(true);
         expect(row.app).toBe(false);
         expect(row.pub).toBe(false);
+      }
+    });
+
+    test("a worker grant beyond the central ones is a finding: an extra read column, a write, a table-level read", async () => {
+      for (const grant of [
+        "GRANT SELECT (display_name) ON awcms_crm_leads TO awcms_worker",
+        "GRANT UPDATE (status) ON awcms_crm_leads TO awcms_worker",
+        "GRANT INSERT ON awcms_crm_lead_notes TO awcms_worker",
+        "GRANT SELECT ON awcms_crm_lead_notes TO awcms_worker"
+      ]) {
+        const sentinel = new Error("rollback");
+        let findings: string[] = [];
+
+        try {
+          await getAdminSql().begin(async (tx) => {
+            await tx.unsafe(grant);
+            findings = await checkCrmLeadWorkerGrants(tx);
+            throw sentinel;
+          });
+        } catch (error) {
+          if (error !== sentinel) throw error;
+        }
+
+        expect(findings.length).toBeGreaterThan(0);
       }
     });
 

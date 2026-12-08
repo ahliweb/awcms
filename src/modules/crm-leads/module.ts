@@ -581,7 +581,7 @@ export const crmLeadsModule = defineModule({
       recommendedSchedule:
         "Daily via cron/systemd timer. Run with --dry-run first to see how many leads are due per tenant.",
       environmentNotes:
-        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_retention_sweep (sql/981), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_retainer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (only the rows of a lead past its window, only the erasure values, never a converted lead's own row, no UPDATE on stage_entered_at). Visits every active tenant whether the crm_leads switch is on or off. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_retention_sweep (sql/981), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_retainer: awcms_worker holds EXECUTE on it and no write privilege on the lead tables (its reads are the central column grants of ADR-0187 O2), and the owner role is floored by RESTRICTIVE policies (only the rows of a lead past its window, only the erasure values, never a converted lead's own row, no UPDATE on stage_entered_at). Visits every active tenant whether the crm_leads switch is on or off. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
       safeInOfflineLan: true
     }
   ],

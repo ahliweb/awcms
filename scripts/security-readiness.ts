@@ -6163,6 +6163,77 @@ export async function checkCrmLeadRetainerPrivileges(
 }
 
 /**
+ * The worker's privileges on the lead tables (Issue #1682, with the central
+ * O2 grants of Issue #1485): it holds NO write privilege of any kind on any of
+ * them, and its read privileges are EXACTLY the central `WORKER_COLUMN_GRANTS`
+ * SELECT columns (derived from that source, not copied): none at all on a table
+ * the central list does not name. Its only way to change a lead is EXECUTE on
+ * the sweep function.
+ */
+export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
+  const findings: string[] = [];
+  const tables = Object.keys(CRM_LEAD_RETAINER_COLUMN_GRANTS).filter(
+    (table) =>
+      table.startsWith("awcms_crm_lead") ||
+      table === "awcms_contact_link_evidence"
+  );
+  const columnPrivileges = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
+      AND table_name = ANY (${tables})
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tablePrivileges = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
+      AND table_name = ANY (${tables})
+  `) as { table_name: string; privilege_type: string }[];
+
+  for (const row of tablePrivileges) {
+    findings.push(
+      `${WORKER_ROLE} holds a table-level ${row.privilege_type} on ${row.table_name}; its reads of the lead tables are column-scoped (WORKER_COLUMN_GRANTS) and it never writes them`
+    );
+  }
+
+  const actual = new Set<string>();
+
+  for (const row of columnPrivileges) {
+    if (row.privilege_type !== "SELECT") {
+      findings.push(
+        `${WORKER_ROLE} holds ${row.privilege_type} on ${row.table_name}.${row.column_name}; it may only read the lead tables, through its central column grants`
+      );
+    } else {
+      actual.add(`${row.table_name}.${row.column_name}`);
+    }
+  }
+
+  const expected = new Set<string>();
+
+  for (const table of tables) {
+    for (const column of WORKER_COLUMN_GRANTS[table]?.SELECT ?? []) {
+      expected.add(`${table}.${column}`);
+    }
+  }
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${WORKER_ROLE} can read ${grant}, which is not in its central WORKER_COLUMN_GRANTS`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(`${WORKER_ROLE} lost the central read grant on ${grant}`);
+    }
+  }
+
+  return findings;
+}
+
+/**
  * The behavioural half of the sql/981 pins (Issue #1682). In ONE transaction that
  * is always rolled back, in a throwaway tenant (and a second one):
  *
@@ -6392,19 +6463,39 @@ export async function probeCrmLeadRetention(
       if (worker.length > 0) {
         await tx.unsafe("SET LOCAL ROLE awcms_worker");
 
-        let leaked = false;
+        // The worker's reads of the lead tables are the central column grants
+        // (WORKER_COLUMN_GRANTS, ADR-0187 O2: id, tenant, status, soft-delete
+        // stamp of a lead) and nothing wider, and it writes none of them.
+        for (const statement of [
+          () =>
+            tx.savepoint(
+              (sp) => sp`SELECT display_name FROM awcms_crm_leads LIMIT 1`
+            ),
+          () =>
+            tx.savepoint(
+              (sp) => sp`SELECT stage_entered_at FROM awcms_crm_leads LIMIT 1`
+            ),
+          () =>
+            tx.savepoint(
+              (sp) => sp`UPDATE awcms_crm_leads SET status = status`
+            ),
+          () =>
+            tx.savepoint((sp) => sp`SELECT 1 FROM awcms_crm_lead_notes LIMIT 1`)
+        ]) {
+          let allowed = false;
 
-        try {
-          await tx.savepoint(
-            (sp) => sp`SELECT id FROM awcms_crm_leads LIMIT 1`
-          );
-          leaked = true;
-        } catch {
-          // expected: the worker holds no privilege on the lead table
-        }
+          try {
+            await statement();
+            allowed = true;
+          } catch {
+            // expected
+          }
 
-        if (leaked) {
-          unexpected.push("awcms_worker can read awcms_crm_leads directly");
+          if (allowed) {
+            unexpected.push(
+              "awcms_worker can read a lead column beyond its central grants, write a lead table, or read the notes"
+            );
+          }
         }
 
         let crossTenant = false;
@@ -14353,6 +14444,7 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
     }
 
     findings.push(...(await checkCrmLeadRetainerPrivileges(sql)));
+    findings.push(...(await checkCrmLeadWorkerGrants(sql)));
 
     const probe = await probeCrmLeadRetention(sql);
 

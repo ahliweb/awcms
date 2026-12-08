@@ -10,8 +10,8 @@
  * THIS JOB WRITES, without a checker, and IRREVERSIBLY: it anonymises an
  * unconverted lead with no stage change for 12 months and a lost/disqualified
  * lead 6 months after it closed, and erases the free text of a converted lead 90
- * days after it converted. It runs as `awcms_worker`, which holds NO table
- * privilege on the lead tables: the one thing it can do is call two narrow
+ * days after it converted. It runs as `awcms_worker`, which writes NO lead
+ * table (it reads only the central ADR-0187 O2 column grants): the one thing it can do is call two narrow
  * SECURITY DEFINER functions (sql/981), whose owner role is floored by
  * RESTRICTIVE policies in the database. A legal hold pauses it.
  *
