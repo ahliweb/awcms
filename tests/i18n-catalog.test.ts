@@ -306,6 +306,12 @@ describe("formatting", () => {
     expect(formatCurrency("id", "1500000", "IDR")).toContain("1.500.000");
   });
 
+  test("currency rounds a PostgreSQL numeric string without losing precision first", () => {
+    expect(formatCurrency("en", "999999999999.994999", "USD")).toBe(
+      "US$999,999,999,999.99"
+    );
+  });
+
   test("a non-numeric amount renders a dash rather than NaN", () => {
     expect(formatCurrency("id", "not-a-number", "IDR")).toBe("—");
   });
