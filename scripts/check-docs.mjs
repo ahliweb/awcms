@@ -83,11 +83,14 @@ function anyComposeFileExists() {
  * Berkas markdown yang di-GENERATE, di mana pemeriksaan doc di berkas ini tidak
  * berlaku dan hanya menghasilkan false positive.
  *
- * Saat ini tidak ada berkas semacam itu yang ter-track; set dibiarkan sebagai
- * titik ekstensi.
+ * `graphify-out/GRAPH_REPORT.md` menyalin label node dari judul dokumen sumber
+ * apa adanya, termasuk tautan relatif di dalam judul itu (mis. judul README modul
+ * yang memuat `[ADR-0189](../../../docs/adr/...)`). Tautan itu relatif terhadap
+ * berkas SUMBER, bukan terhadap laporan, jadi pemeriksaan tautan di sini hanya
+ * menghasilkan false positive; isi laporan dijaga `graph:artifacts:check`.
  * @type {Set<string>}
  */
-const GENERATED_EXEMPT = new Set([]);
+const GENERATED_EXEMPT = new Set(["graphify-out/GRAPH_REPORT.md"]);
 
 /**
  * Berkas SUMBER yang ikut diperiksa rujukan `bun run`-nya (lihat
