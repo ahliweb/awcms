@@ -8867,15 +8867,18 @@ Generic, domain-agnostic server-side draft store for multi-step forms (form_draf
 - **operationId**: `listFormDrafts`
 - **Security**: bearerAuth + tenantHeader
 
-Bounded to the 100 most recently updated non-deleted drafts, newest first. No pagination cursor: this is scratch state a caller filters by its own moduleKey/wizardKey, not a browsable archive.
+Keyset-paginated, most recently updated first; at most 100 per page (the default). A caller that resumes its own wizard still filters by moduleKey/wizardKey; `q` and `cursor` exist for the admin screen that browses everything.
 
 **Parameters**
 
-| Name        | In    | Required | Type                                         | Description |
-| ----------- | ----- | -------- | -------------------------------------------- | ----------- |
-| `moduleKey` | query | no       | string                                       |             |
-| `wizardKey` | query | no       | string                                       |             |
-| `status`    | query | no       | [`FormDraftStatus`](#schema-formdraftstatus) |             |
+| Name        | In    | Required | Type                                         | Description                                                                                                                                                                                                                               |
+| ----------- | ----- | -------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `moduleKey` | query | no       | string                                       |                                                                                                                                                                                                                                           |
+| `wizardKey` | query | no       | string                                       |                                                                                                                                                                                                                                           |
+| `status`    | query | no       | [`FormDraftStatus`](#schema-formdraftstatus) |                                                                                                                                                                                                                                           |
+| `q`         | query | no       | string                                       | Case-insensitive substring search over `moduleKey`, `wizardKey`, `resourceType` and `resourceId` (never the `payload`). At most 100 characters; `%`, `_` and `\\` match themselves. Longer text, or text containing a NUL byte, is a 400. |
+| `limit`     | query | no       | integer                                      | Drafts per page; defaults to 100.                                                                                                                                                                                                         |
+| `cursor`    | query | no       | string                                       | An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.                                                                                                                 |
 
 **Responses**
 
