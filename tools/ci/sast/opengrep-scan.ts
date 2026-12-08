@@ -30,6 +30,10 @@ import { arch, homedir, platform, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  GENERATED_BUNDLES,
+  type GeneratedBundle
+} from "../../../scripts/lib/generated-bundles";
+import {
   bacaCatatanVerifikasi,
   pasangAlat,
   tulisCatatanVerifikasi,
@@ -373,6 +377,133 @@ export function countBySeverity(
   const c: Record<Severity, number> = { ERROR: 0, WARNING: 0, INFO: 0 };
   for (const f of findings) c[f.severity]++;
   return c;
+}
+
+// ---------------------------------------------------------------- bundle ter-build (Issue #1853)
+
+/** Kecocokan pola `--exclude` yang disederhanakan (nama/segmen, glob `*`, atau awalan path), cukup untuk menilai SUMBER. */
+export function dikecualikanPola(
+  path: string,
+  pola: readonly string[]
+): string | undefined {
+  const p = normalizePath(path);
+  const segmen = p.split("/");
+  for (const raw of pola) {
+    const q = normalizePath(raw).replace(/\/+$/, "");
+    if (!q) continue;
+    if (q.includes("/")) {
+      if (p === q || p.startsWith(`${q}/`)) return raw;
+      continue;
+    }
+    const isi = q
+      .replace(/[.+^$(){}|\\]/g, "\\$&")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\?/g, "[^/]");
+    const re = new RegExp("^" + isi + "$");
+    if (segmen.some((s) => re.test(s))) return raw;
+  }
+  return undefined;
+}
+
+const ADA_GLOB = /[*?[\]{}!]/;
+
+/**
+ * Daftar `--exclude` untuk bundle ter-build, DITURUNKAN dari registry (`scripts/lib/generated-bundles.ts`), plus daftar masalah.
+ * Setiap pengecualian eksplisit per berkas (tanpa glob/direktori) dan hanya sah bila: keluarannya berkas nyata berspanduk
+ * "GENERATED" yang menyebut SUMBER yang sama, dan sumbernya ada, bukan keluaran bundle lain, serta TIDAK ikut dikecualikan
+ * (oleh DEFAULT_EXCLUDES, `--exclude`, atau pengecualian bundle). Ada masalah = gerbang gagal; bukan pengecualian diam-diam.
+ * Entri yang kedua berkasnya tidak ada di `root` dilewati (root lain, mis. fixture uji).
+ */
+export function bundleExcludes(
+  root: string,
+  tambahan: readonly string[] = [],
+  registry: readonly GeneratedBundle[] = GENERATED_BUNDLES
+): { excludes: string[]; masalah: string[]; bundles: GeneratedBundle[] } {
+  const masalah: string[] = [];
+  const excludes: string[] = [];
+  const bundles: GeneratedBundle[] = [];
+  const outputs = new Set(registry.map((b) => normalizePath(b.output)));
+  const seen = new Set<string>();
+  for (const b of registry) {
+    const out = normalizePath(b.output);
+    const src = normalizePath(b.source);
+    const nama = `bundle ${out}`;
+    for (const [label, path] of [
+      ["keluaran", out],
+      ["sumber", src]
+    ] as const) {
+      if (
+        !path ||
+        isAbsolute(path) ||
+        path.split("/").includes("..") ||
+        ADA_GLOB.test(path) ||
+        path.endsWith("/")
+      )
+        masalah.push(
+          `${nama}: ${label} "${path}" harus path berkas eksplisit relatif (tanpa glob/direktori/..)`
+        );
+    }
+    if (masalah.some((m) => m.startsWith(nama))) continue;
+    const adaFile = (r: string) => {
+      try {
+        return statSync(join(root, r)).isFile();
+      } catch {
+        return false;
+      }
+    };
+    const adaOut = adaFile(out);
+    const adaSrc = adaFile(src);
+    if (!adaOut && !adaSrc) continue;
+    if (seen.has(out)) masalah.push(`${nama}: terdaftar ganda`);
+    seen.add(out);
+    if (!adaOut) {
+      masalah.push(`${nama}: berkas keluaran tidak ada`);
+      continue;
+    }
+    if (!adaSrc) {
+      masalah.push(
+        `${nama}: sumber ${src} tidak ada (sumber harus ikut dipindai)`
+      );
+      continue;
+    }
+    if (out === src || outputs.has(src))
+      masalah.push(`${nama}: sumber ${src} adalah keluaran terdaftar`);
+    const kepala = readFileSync(join(root, out), "utf8").slice(0, 1000);
+    if (!/GENERATED/.test(kepala) || !kepala.includes(`Source: ${src}`))
+      masalah.push(
+        `${nama}: bukan bundle ter-build terdaftar (spanduk "GENERATED" dengan "Source: ${src}" tidak ada)`
+      );
+    const oleh = dikecualikanPola(src, [
+      ...DEFAULT_EXCLUDES,
+      ...tambahan,
+      ...registry.map((x) => x.output)
+    ]);
+    if (oleh !== undefined)
+      masalah.push(
+        `${nama}: sumber ${src} tidak ikut dipindai (dikecualikan oleh "${oleh}")`
+      );
+    excludes.push(out);
+    bundles.push(b);
+  }
+  return { excludes, masalah, bundles };
+}
+
+/** Bukti dari keluaran mesin: tiap sumber bundle TERPINDAI dan tiap keluarannya TIDAK. Larik kosong = lolos. */
+export function masalahCakupanBundle(
+  scanned: readonly string[],
+  bundles: readonly GeneratedBundle[]
+): string[] {
+  const set = new Set(scanned.map(normalizePath));
+  const masalah: string[] = [];
+  for (const b of bundles) {
+    if (!set.has(normalizePath(b.source)))
+      masalah.push(`sumber ${b.source} tidak terpindai oleh mesin`);
+    if (set.has(normalizePath(b.output)))
+      masalah.push(
+        `keluaran ${b.output} masih terpindai (pengecualian tidak berlaku)`
+      );
+  }
+  return masalah;
 }
 
 // ---------------------------------------------------------------- argumen
@@ -935,6 +1066,11 @@ async function runEngine(
     );
   }
   const ruleFiles = countRuleFiles(opts.aturan);
+  const bundel = bundleExcludes(opts.root, opts.exclude);
+  if (bundel.masalah.length > 0)
+    throw new Error(
+      `Pengecualian bundle ter-build tidak sah (Issue #1853): ${bundel.masalah.join("; ")}`
+    );
   const exe = await ensureOpengrep(opts.cache);
   const jsonOut = join(tmp, "opengrep.json");
   const sarifOut = join(tmp, "opengrep.sarif");
@@ -955,7 +1091,9 @@ async function runEngine(
     `--json-output=${jsonOut}`,
     ...(sarifOk ? [`--sarif-output=${sarifOut}`] : []),
     "--quiet",
-    ...[...DEFAULT_EXCLUDES, ...opts.exclude].map((p) => `--exclude=${p}`),
+    ...[...DEFAULT_EXCLUDES, ...opts.exclude, ...bundel.excludes].map(
+      (p) => `--exclude=${p}`
+    ),
     "."
   ];
   const t0 = Date.now();
@@ -972,6 +1110,16 @@ async function runEngine(
   };
   if (!Array.isArray(doc.results))
     throw new Error("Keluaran JSON OpenGrep tanpa `results`");
+  if (bundel.bundles.length > 0) {
+    const bukti = masalahCakupanBundle(
+      doc.paths?.scanned ?? [],
+      bundel.bundles
+    );
+    if (bukti.length > 0)
+      throw new Error(
+        `Cakupan bundle ter-build tidak terbukti (Issue #1853): ${bukti.join("; ")}`
+      );
+  }
   // Berlaku untuk semua subperintah yang memindai (scan dan baseline): aturan yang gagal dimuat tidak boleh lolos diam-diam.
   const fatal = fatalEngineErrors(doc.errors ?? [], {
     root: opts.root,

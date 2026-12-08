@@ -135,6 +135,22 @@ adding it as a required check is a repo-admin operational decision of its
 own (see the `gh api` command in the "Applying this" section), not
 something this document settles or recommends in either direction.
 
+### Built client bundles are excluded from OpenGrep (Issue #1853)
+
+The leg `keamanan / sast-rahasia-dependensi` does not scan the committed, **built**
+client bundles that a `build:*` script generates from a source under `src/`
+(today `public/js/blog-preview-overlay.js`, built from
+`src/lib/ui/blog-preview-overlay.ts`). A minified bundle puts every bundled
+module on a few giant lines, so a change to **any** bundled module shifted the
+baseline fingerprint of every finding in the file and made old findings look
+new. Owner decision of 9 December 2026: exclude the bundle, scan the source.
+
+- **Single source of truth:** `scripts/lib/generated-bundles.ts` (`GENERATED_BUNDLES`). The build script reads its paths from it and `tools/ci/sast/opengrep-scan.ts` derives the `--exclude` list from it; there is no second list.
+- **Explicit per file**, never a glob or a directory: `public/js/` also holds hand-written scripts that stay scanned.
+- **The scan fails closed** (before OpenGrep runs) unless, for each entry: the output is a real file whose banner says `GENERATED` and `Source: <that exact source>`; the source exists, is not another entry's output, and is not excluded by `DEFAULT_EXCLUDES`, a `--exclude` flag or another bundle exclusion. After the run it also fails unless the engine's own `paths.scanned` list contains the source and not the output.
+- **Unchanged:** gitleaks, `bun audit` and the shrink-only baseline rules (agents never add baseline entries, EKS-21). The 8 stale baseline entries this issue named were removed with `baseline --rapikan` (deletions only).
+- Adding a bundle: add it to the registry; the gate then checks its banner and source.
+
 ### Retiring CodeQL (ADR-0173) — owner action
 
 [ADR-0173](../adr/0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.md) removes `codeql.yml`. From the
