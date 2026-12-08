@@ -8,7 +8,11 @@ import {
   resolveAuthInputs
 } from "../../../../../modules/identity-access/application/access-guard";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import { listDomainEventDeliveries } from "../../../../../modules/domain-event-runtime/application/domain-event-directory";
+import {
+  decodeDirectionalCursor,
+  parseSearchTerm
+} from "../../../../../modules/_shared/keyset-search";
+import { listDomainEventDeliveriesPage } from "../../../../../modules/domain-event-runtime/application/domain-event-directory";
 
 const READ_GUARD = {
   moduleKey: "domain_event_runtime",
@@ -23,7 +27,7 @@ const VALID_STATUSES = new Set([
   "skipped"
 ]);
 
-/** `GET /api/v1/domain-events/deliveries?status=&consumerName=&eventType=` — `status=dead_letter` is the DLQ inspection view. */
+/** `GET /api/v1/domain-events/deliveries?status=&consumerName=&eventType=&q=&cursor=&limit=` — keyset page, newest first (max 200); `status=dead_letter` is the DLQ inspection view. `q` never searches error text or payload. */
 export const GET: APIRoute = async ({ request, cookies, url }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
 
@@ -62,12 +66,52 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       return auth.denied;
     }
 
-    const deliveries = await listDomainEventDeliveries(tx, tenantId, {
+    // Issue #1727 — validated AFTER the authorization decision (see the
+    // events list).
+    const search = parseSearchTerm(url.searchParams.get("q"));
+    if (!search.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        search.reason === "too_long"
+          ? "q must be at most 100 characters."
+          : "q contains characters that are not allowed."
+      );
+    }
+
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam === null ? undefined : Number(limitParam);
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || limit < 1 || limit > 200)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "limit must be an integer from 1 to 200."
+      );
+    }
+
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor =
+      cursorParam === null ? null : decodeDirectionalCursor(cursorParam);
+    if (cursorParam !== null && cursor === null) {
+      return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
+    }
+
+    const page = await listDomainEventDeliveriesPage(tx, tenantId, {
       status: statusParam,
       consumerName: url.searchParams.get("consumerName") ?? undefined,
-      eventType: url.searchParams.get("eventType") ?? undefined
+      eventType: url.searchParams.get("eventType") ?? undefined,
+      q: search.term,
+      cursor,
+      limit
     });
 
-    return ok({ deliveries });
+    return ok({
+      deliveries: page.items,
+      nextCursor: page.nextCursor,
+      prevCursor: page.prevCursor
+    });
   });
 };

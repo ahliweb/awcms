@@ -1478,7 +1478,7 @@ msgstr ""
 msgid "Deliveries"
 msgstr ""
 
-msgid "Delivery attempts, newest first, capped at 100 rows."
+msgid "Delivery attempts, newest first"
 msgstr ""
 
 msgid "Delivery status"
@@ -2849,7 +2849,7 @@ msgstr ""
 msgid "Reconciliation ·"
 msgstr ""
 
-msgid "Recorded domain events, newest first, capped at 100 rows."
+msgid "Recorded domain events, newest first"
 msgstr ""
 
 msgid "Recorded runs"
@@ -13464,4 +13464,28 @@ msgid "No form drafts"
 msgstr ""
 
 msgid "Drafts appear here as soon as a module's wizard saves one."
+msgstr ""
+
+msgid "Delivery status: {value}"
+msgstr ""
+
+msgid "Consumer: {value}"
+msgstr ""
+
+msgid "Event type: {value}"
+msgstr ""
+
+msgid "Aggregate type: {value}"
+msgstr ""
+
+msgid "Search domain events"
+msgstr ""
+
+msgid "Event type, aggregate, module or consumer"
+msgstr ""
+
+msgid "Deliveries pagination"
+msgstr ""
+
+msgid "Events pagination"
 msgstr ""

@@ -1468,8 +1468,8 @@ msgstr "Penghapusan"
 msgid "Deliveries"
 msgstr "Pengiriman"
 
-msgid "Delivery attempts, newest first, capped at 100 rows."
-msgstr "Percobaan pengiriman, terbaru dulu, dibatasi 100 baris."
+msgid "Delivery attempts, newest first"
+msgstr "Percobaan pengiriman, terbaru dulu"
 
 msgid "Delivery status"
 msgstr "Status pengiriman"
@@ -2839,8 +2839,8 @@ msgstr "Rekonsiliasi meng-upsert dokumen publik terkini dan membuang yang basi. 
 msgid "Reconciliation ·"
 msgstr "Rekonsiliasi ·"
 
-msgid "Recorded domain events, newest first, capped at 100 rows."
-msgstr "Event domain yang tercatat, terbaru dulu, dibatasi 100 baris."
+msgid "Recorded domain events, newest first"
+msgstr "Event domain yang tercatat, terbaru dulu"
 
 msgid "Recorded runs"
 msgstr "Eksekusi tercatat"
@@ -13395,3 +13395,27 @@ msgstr "Belum ada draf formulir"
 
 msgid "Drafts appear here as soon as a module's wizard saves one."
 msgstr "Draf muncul di sini begitu wizard sebuah modul menyimpannya."
+
+msgid "Delivery status: {value}"
+msgstr "Status pengiriman: {value}"
+
+msgid "Consumer: {value}"
+msgstr "Konsumen: {value}"
+
+msgid "Event type: {value}"
+msgstr "Tipe event: {value}"
+
+msgid "Aggregate type: {value}"
+msgstr "Tipe agregat: {value}"
+
+msgid "Search domain events"
+msgstr "Cari event domain"
+
+msgid "Event type, aggregate, module or consumer"
+msgstr "Tipe event, agregat, modul, atau konsumen"
+
+msgid "Deliveries pagination"
+msgstr "Pemaginasian pengiriman"
+
+msgid "Events pagination"
+msgstr "Pemaginasian event"

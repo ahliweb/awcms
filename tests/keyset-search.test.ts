@@ -8,6 +8,8 @@ import { describe, expect, test } from "bun:test";
 import {
   containsPattern,
   decodeDirectionalCursor,
+  decodeSequenceCursor,
+  encodeSequenceCursor,
   escapeLikePattern,
   MAX_SEARCH_LENGTH,
   parseSearchTerm,
@@ -103,5 +105,47 @@ describe("directional cursors", () => {
     expect(
       decodeDirectionalCursor(Buffer.from("x|y").toString("base64url"))
     ).toBeNull();
+  });
+});
+
+describe("sequence cursors (domain-event outbox, Issue #1727)", () => {
+  test("round-trip, in both directions", () => {
+    const bare = encodeSequenceCursor(1234);
+    expect(decodeSequenceCursor(bare)).toEqual({
+      direction: "after",
+      sequence: "1234"
+    });
+    expect(decodeSequenceCursor(withDirection("before", bare))).toEqual({
+      direction: "before",
+      sequence: "1234"
+    });
+  });
+
+  test("a (created_at, id) cursor is not a sequence cursor, and the reverse", () => {
+    const time = encodeKeysetCursor(AT, ID);
+    expect(decodeSequenceCursor(time)).toBeNull();
+    expect(decodeSequenceCursor(withDirection("before", time))).toBeNull();
+    expect(decodeDirectionalCursor(encodeSequenceCursor(7))).toBeNull();
+  });
+
+  test("anything that is not a canonical positive integer inside bigint range is refused", () => {
+    for (const bad of [
+      "",
+      "!!!",
+      "s:0",
+      "s:-1",
+      "s:1.5",
+      "s:007",
+      "s:abc",
+      "s:1e3",
+      "s: 5",
+      `s:${"9".repeat(19)}`
+    ]) {
+      expect(
+        decodeSequenceCursor(Buffer.from(bad).toString("base64url"))
+      ).toBeNull();
+    }
+    // Raw base64url that decodes to a valid value but is not canonical.
+    expect(decodeSequenceCursor(`${encodeSequenceCursor(5)}=`)).toBeNull();
   });
 });
