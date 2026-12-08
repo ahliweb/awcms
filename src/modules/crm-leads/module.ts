@@ -401,7 +401,7 @@ export const crmLeadsModule = defineModule({
       {
         table: "awcms_crm_lead_extensions",
         reason:
-          "Issue #1679. One row per (lead, declared field) (unique key), so bounded by leads times at most 50 fields; a value is cleared in place and every value is erased with the lead's anonymisation. Retention basis (Issue #1830): the value is a fact about the prospect, so it lives and dies with the lead (ADR-0153 section 7, O4). Automated today: clearing a value, and the anonymising erasure of the lead. NOT automated: any age-based removal; the retention windows of O4 are the controller's to set and are not invented here, so no purge by age exists and none is claimed."
+          "Issue #1679. One row per (lead, declared field) (unique key), so bounded by leads times at most 50 fields; a value is cleared in place and every value is erased with the lead's anonymisation. Retention basis (Issue #1830): the value is a fact about the prospect, so it lives and dies with the lead (ADR-0153 section 7, O4). Automated today: clearing a value, and the anonymising erasure of the lead. Also automated (Issue #1682, ADR-0189): the lead retention sweep `crm-leads:retention:sweep` clears every value when it anonymises an unconverted, `lost`, `disqualified` or merged-away lead past its window; a converted lead keeps its typed values (they are facts, not free text)."
       },
       {
         table: "awcms_crm_milestone_types",
@@ -411,12 +411,12 @@ export const crmLeadsModule = defineModule({
       {
         table: "awcms_crm_lead_milestones",
         reason:
-          "Issue #1680. At most 100 per lead (counted under the lead's row lock), each a deliberate act of a holder of `leads.update`; append-only by trigger and a non-personal funnel fact (an opaque evidence reference and staff stamps). Retention basis (Issue #1830): the row is kept with the lead, as a funnel fact; the evidence reference, which is only a format-checked string and could carry a phone number or an identifier (audit M1), is cleared by the lead's anonymising erasure and by nothing else. NOT automated: any age-based removal or clearing of the reference; the O4 windows are the controller's to set (a recommended starting point is in the module README), so no purge by age exists and none is claimed."
+          "Issue #1680. At most 100 per lead (counted under the lead's row lock), each a deliberate act of a holder of `leads.update`; append-only by trigger and a non-personal funnel fact (an opaque evidence reference and staff stamps). Retention basis (Issue #1830): the row is kept with the lead, as a funnel fact; the evidence reference, which is only a format-checked string and could carry a phone number or an identifier (audit M1), is cleared by the lead's anonymising erasure and by the lead retention sweep (Issue #1682, ADR-0189) when it anonymises the lead past its window; a converted lead's milestone references stay."
       },
       {
         table: "awcms_crm_lead_notes",
         reason:
-          "Issue #1677. At most 200 LIVE notes per lead (counted under the lead's row lock) and each row a deliberate act of a holder of `notes.create`; an erased note is a tombstone without text (the only change the sql/790 trigger allows). Retention basis (Issue #1830; owner decision of 6 December 2026 that it is the lead's): free text about a prospect is kept only as long as the lead is. Automated today: a staff member's delete erases the text for good, and the lead's anonymising erasure erases every note's text. NOT automated: any age-based erasure; the O4 sweep will cover the lead tables and this one together (an age-based generic purge would delete converted leads and cannot respect the append-only children), and the windows are the controller's to set, so none is invented and none is claimed."
+          "Issue #1677. At most 200 LIVE notes per lead (counted under the lead's row lock) and each row a deliberate act of a holder of `notes.create`; an erased note is a tombstone without text (the only change the sql/790 trigger allows). Retention basis (Issue #1830; owner decision of 6 December 2026 that it is the lead's): free text about a prospect is kept only as long as the lead is. Automated today: a staff member's delete erases the text for good, and the lead's anonymising erasure erases every note's text. Also automated (Issue #1682, ADR-0189): the lead retention sweep `crm-leads:retention:sweep` erases every note's text when it anonymises a lead past its window, and a converted lead's notes 90 days after conversion; an age-based generic purge is not used (it would delete converted leads and cut the lead's tables apart)."
       },
       {
         table: "awcms_crm_pipeline_transitions",
@@ -566,7 +566,78 @@ export const crmLeadsModule = defineModule({
       redactedColumns: ["contact_ref"]
     })
   ],
+  jobs: [
+    {
+      command: "bun run crm-leads:retention:sweep",
+      schedule: {
+        mode: "cron",
+        expression: "20 4 * * *",
+        backlog: "review-before-first-run",
+        backlogNote:
+          "The clock is the lead's own stage_entered_at, a fact set long ago, so every lead already older than its window (12 months unconverted, 6 months lost/disqualified, 90 days since conversion for the free text of a converted lead) is due on the first pass and is anonymised at once and irreversibly. Owner decision of 2026-12-08 (the same as #1843): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
+      },
+      purpose:
+        "Anonymises an unconverted lead with no stage change for 12 months and a lost/disqualified lead 6 months after it closed (exactly what the data subject's erasure does: name, contact points, contact-link references, reasons, notes, extension values, milestone evidence), and erases the free text of a converted lead 90 days after it converted; a converted lead itself is never anonymised or deleted (ADR-0153 O4, Issue #1682, ADR-0189). AUTONOMOUS by the owner's decision of 6 and 8 December 2026: there is no checker. A tenant may shorten a window and never lengthen it; a legal hold on the tenant or on a crm_leads descriptor pauses the whole run.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer. Run with --dry-run first to see how many leads are due per tenant.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_retention_sweep (sql/981), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_retainer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (only the rows of a lead past its window, only the erasure values, never a converted lead's own row, no UPDATE on stage_entered_at). Visits every active tenant whether the crm_leads switch is on or off. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+      safeInOfflineLan: true
+    }
+  ],
   dataLifecycle: [
+    // The lead is the person. Its windows are the owner's decision (6 and 8
+    // December 2026): an age-based `generic` purge would delete converted leads
+    // and cannot respect the append-only children, so the lead's own sweep
+    // (ADR-0189) is the ONE mechanism and every child table follows its lead.
+    {
+      key: "crm_leads.leads",
+      tableName: "awcms_crm_leads",
+      ownerModuleKey: CRM_LEADS_MODULE_KEY,
+      scope: "tenant",
+      cursorColumn: "stage_entered_at",
+      retentionClass: "communication_log",
+      retentionMinDays: 30,
+      retentionMaxDays: 365,
+      defaultRetentionDays: 365,
+      partition: {
+        eligible: false,
+        rationale:
+          "A lead row is updated in place for its whole life (stage, owner, status) and is anonymised, never removed, so it is not an age-based range-partition candidate."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Archiving would copy a prospect's identity out of the tenant's reach for no purpose; the personal data is erased in place when the window ends."
+      },
+      deletion: {
+        mode: "anonymize",
+        rationale:
+          "The sweep anonymises an unconverted lead 12 months after its last stage change and a lost/disqualified lead 6 months after it closed (name, contact points, reasons, notes, extension values and the contact-link and milestone references are erased; the row, its stage and its funnel facts stay, so reported figures do not change). A converted lead is never anonymised or deleted: only its free text goes, 90 days after conversion. A tenant may shorten a window, never lengthen it."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "stage_entered_at", "id"],
+          purpose:
+            "awcms_crm_leads_retention_idx (sql/980) -- the sweep's oldest-first scan of a tenant's open leads."
+        }
+      ],
+      batchLimit: 100,
+      backupRestoreNotes:
+        "Included in ordinary backups. Restoring an old backup REVIVES personal data the sweep has since erased; after a restore re-run the sweep (it is idempotent and runs from the lead's own clock) before the restored database serves traffic, and re-apply any data subject erasure recorded in the audit log.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run crm-leads:retention:sweep",
+        purgeFunctionRef:
+          "sql/981 awcms_crm_lead_retention_sweep (owner role awcms_crm_lead_retainer)",
+        description:
+          "Anonymises due leads and erases the free text of converted ones, per tenant, oldest first, in bounded passes, skipping a tenant under an active legal hold. data_lifecycle may read this table for dry-run counts (read-only); the sweep owns all mutation."
+      }
+    } satisfies HighVolumeTableDescriptor,
     // Link evidence is proof of how an identity linkage was justified (ADR-0148
     // I7), not traffic: it is written only by a deliberate, audited act and
     // revoked in place, so the ceiling is the number of links people record. It

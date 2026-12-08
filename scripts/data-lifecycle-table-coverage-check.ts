@@ -131,39 +131,34 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0157 / Issue #1145. Authored by an administrator holding `rules.configure`, unique per (trigger, account) and capped at 200 per tenant by the route and the list bound; a rule is disabled, never deleted. Nothing in a request path or a job inserts one."
   },
   {
-    table: "awcms_crm_leads",
-    reason:
-      "ADR-0153 / Issue #1166. NOT bounded in time, and deliberately so FOR NOW: the retention windows for unconverted, lost and disqualified leads are open question O4 of ADR-0153 and need the controller's decision. A `generic` age-based descriptor would be wrong here: it deletes by age with no status predicate, so it would remove CONVERTED leads whose conversion record is evidence, and it cannot delete a lead before its append-only children. Growth is bounded by intake (one lead per distinct source key; replays write nothing), each lead can be anonymised on a subject's request today, and the retention sweep is the recorded follow-up in src/modules/crm-leads/README.md."
-  },
-  {
     table: "awcms_crm_lead_contact_points",
     reason:
-      "ADR-0153 / Issue #1166. At most 10 per intake or edit request and one live copy of a value per lead (unique index), so bounded by leads times edits; erased in place by anonymisation. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. At most 10 per intake or edit request and one live copy of a value per lead (unique index), so bounded by leads times edits; erased in place by anonymisation. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_lead_source_touches",
     reason:
-      "ADR-0153 / Issue #1166. One row per DISTINCT source event (unique intake key; a replay writes nothing) attributed to a lead: bounded by intake. Append-only by trigger and a non-personal funnel fact. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. One row per DISTINCT source event (unique intake key; a replay writes nothing) attributed to a lead: bounded by intake. Append-only by trigger and a non-personal funnel fact. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_lead_transitions",
     reason:
-      "ADR-0153 / Issue #1166. One row per stage change of a lead, each a deliberate act (a move, a revision migration, a conversion, a reversal, a merge or its rollback), unique on (lead, sequence). Append-only by trigger: funnel counts are reproduced from it (L10), so an age-based purge would change published figures. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. One row per stage change of a lead, each a deliberate act (a move, a revision migration, a conversion, a reversal, a merge or its rollback), unique on (lead, sequence). Append-only by trigger: funnel counts are reproduced from it (L10), so an age-based purge would change published figures. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_lead_assignments",
     reason:
-      "ADR-0153 / Issue #1166. One row per owner change, each a deliberate act by a holder of `leads.assign`; append-only by trigger and staff stamps only. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. One row per owner change, each a deliberate act by a holder of `leads.assign`; append-only by trigger and staff stamps only. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_lead_conversions",
     reason:
-      "ADR-0153 / Issue #1166. At most one LIVE conversion per lead (unique index), each a deliberate confirmation by the customer authority or a flagged manual act, unique on its evidence reference. It is evidence of a commercial fact and is never purged by age. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. At most one LIVE conversion per lead (unique index), each a deliberate confirmation by the customer authority or a flagged manual act, unique on its evidence reference. It is evidence of a commercial fact and is never purged by age. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_lead_merges",
     reason:
-      "ADR-0153 / Issue #1166. One row per human-reviewed merge (at most one live merge per absorbed lead, unique index), written only by a holder of `merges.manage`. It is the undo record and is never purged by age. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+      "ADR-0153 / Issue #1166. One row per human-reviewed merge (at most one live merge per absorbed lead, unique index), written only by a holder of `merges.manage`. It is the undo record and is never purged by age. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
     table: "awcms_crm_follow_up_settings",

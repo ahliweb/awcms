@@ -75,7 +75,10 @@ export const DELEGATED_COUNT_FUNCTIONS: Readonly<Record<string, string>> = {
   awcms_hr_commission_intents: "awcms_hr_commission_lifecycle_eligible_count",
   // Its worker grant is column-level, so the snapshot goes through the function too.
   awcms_hr_commission_intake_settings:
-    "awcms_hr_commission_lifecycle_eligible_count"
+    "awcms_hr_commission_lifecycle_eligible_count",
+  // Issue #1682 (sql/982): the lead descriptor; awcms_worker holds no privilege
+  // on the lead table, its retention sweep reaches it only through sql/981.
+  awcms_crm_leads: "awcms_crm_leads_lifecycle_eligible_count"
 };
 
 export const COUNT_FUNCTION_PATTERN =

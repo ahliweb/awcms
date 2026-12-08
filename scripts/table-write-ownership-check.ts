@@ -255,6 +255,36 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "tables."
   })),
   ...[
+    "awcms_contact_link_evidence",
+    "awcms_crm_lead_contact_points",
+    "awcms_crm_lead_conversions",
+    "awcms_crm_lead_extensions",
+    "awcms_crm_lead_merges",
+    "awcms_crm_lead_milestones",
+    "awcms_crm_lead_notes",
+    "awcms_crm_lead_transitions",
+    "awcms_crm_leads",
+    "awcms_crm_pipeline_revisions",
+    "awcms_crm_pipeline_stages",
+    "awcms_crm_pipelines"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeCrmLeadRetention` (Issue #1682) " +
+      "seeds a throwaway tenant (a pipeline, leads of several ages and classes " +
+      "with their contact points, reasons, notes and a conversion, one active " +
+      "legal hold, and a due lead of ANOTHER tenant) inside ONE transaction that " +
+      "it ALWAYS rolls back (it throws a sentinel), with the foreign keys and " +
+      "triggers suspended only while seeding (`session_replication_role`, " +
+      "superuser-only and restored before the role switch), and proves as the " +
+      "owner role and as `awcms_worker` that sql/981 anonymises exactly the due " +
+      "leads and erases only the free text of a converted one. The same table " +
+      "names also appear in the pinned BODY of the sweep function (a string the " +
+      "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
+      "behavioural probe, not a second writer of these tables."
+  })),
+  ...[
     "awcms_tenants",
     "awcms_channel_accounts",
     "awcms_channel_webhook_subscriptions",

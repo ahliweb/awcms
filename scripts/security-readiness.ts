@@ -2355,6 +2355,7 @@ import {
   probeEmailRecipientHashMaterial
 } from "./lib/email-recipient-hash-readiness";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
+import { LEAD_REFERRERS } from "../src/modules/crm-leads/domain/lead-retention-referrers";
 
 export { probeWorkerSecretVisibility };
 
@@ -5654,6 +5655,834 @@ export async function checkRetentionProposerPrivileges(
   return findings;
 }
 
+/** sql/981 (Issue #1682): the owner of the two functions that sweep the leads past their retention window. */
+export const CRM_LEAD_RETAINER_ROLE = "awcms_crm_lead_retainer";
+
+/**
+ * sql/981: "who is due" (read only, STABLE, a set) and the sweep (two counts,
+ * VOLATILE). The sweep is executable by the worker alone; the due list by the
+ * worker (the job and its dry run) and by the owner role itself (the sweep
+ * calls it). Owned by the NOLOGIN role.
+ */
+export const CRM_LEAD_RETENTION_FUNCTIONS: readonly PinnedDefinerFunction[] = [
+  {
+    signature: "awcms_crm_lead_retention_due(uuid,integer)",
+    owner: CRM_LEAD_RETAINER_ROLE,
+    executors: [WORKER_ROLE, CRM_LEAD_RETAINER_ROLE],
+    returns: "set",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_unconverted integer; v_closed integer; v_text integer; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RETURN; END IF; -- The tenant's windows, never longer than the platform's (the CHECKs say so -- too). No settings row, or a row never changed, is the platform limit. SELECT s.retention_unconverted_months, s.retention_closed_months, s.retention_converted_text_days INTO v_unconverted, v_closed, v_text FROM awcms_crm_leads_settings s WHERE s.tenant_id = p_tenant_id; v_unconverted := LEAST(COALESCE(v_unconverted, 12), 12); v_closed := LEAST(COALESCE(v_closed, 6), 6); v_text := LEAST(COALESCE(v_text, 90), 90); RETURN QUERY ( SELECT 'anonymize'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A converted lead is due only while some free text is left on it, so a -- lead already cleaned is never counted, never starves one that is not, -- and a note written after the first clean is caught by the next pass. SELECT 'erase_text'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND ( EXISTS ( SELECT 1 FROM awcms_crm_lead_transitions t WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id AND t.reason IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.note IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_notes n WHERE n.tenant_id = l.tenant_id AND n.lead_id = l.id AND n.erased_at IS NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND l.id IN (m.survivor_lead_id, m.absorbed_lead_id) AND m.note IS NOT NULL ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ); END;"
+  },
+  {
+    signature: "awcms_crm_lead_retention_sweep(uuid,integer)",
+    owner: CRM_LEAD_RETAINER_ROLE,
+    executors: [WORKER_ROLE],
+    volatility: "v",
+    returns: "set",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_candidates uuid[]; v_text_candidates uuid[]; v_anonymize uuid[]; v_text uuid[]; v_anonymized integer := 0; v_texts integer := 0; BEGIN -- Only the transaction's own tenant, checked HERE and not left to the due -- function (see the profile sweep of sql/940 for why). IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is applied only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- The guard triggers of the lead tables include two DEFERRED constraint -- triggers; run them inside this function (as the owner role) and not at -- commit (as the worker, which holds no table privilege). SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency IMMEDIATE; SELECT coalesce(array_agg(d.lead_id) FILTER (WHERE d.action = 'anonymize'), '{}'), coalesce(array_agg(d.lead_id) FILTER (WHERE d.action = 'erase_text'), '{}') INTO v_candidates, v_text_candidates FROM awcms_crm_lead_retention_due(p_tenant_id, p_limit) d; -- Lock the rows and re-check them: the SELECT ... FOR UPDATE goes through the -- UPDATE floor, so a lead that moved stage (or was anonymised by a person) -- since the list was read is no longer returned and nothing is erased for it. SELECT coalesce(array_agg(x.id), '{}') INTO v_anonymize FROM ( SELECT l.id FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_candidates) AND l.status = 'open' AND l.stage_category <> 'converted' ORDER BY l.id FOR UPDATE ) x; SELECT coalesce(array_agg(x.id), '{}') INTO v_text FROM ( SELECT l.id FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_text_candidates) AND l.status = 'open' AND l.stage_category = 'converted' ORDER BY l.id FOR UPDATE ) x; IF cardinality(v_anonymize) > 0 THEN UPDATE awcms_crm_lead_contact_points SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now() WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; -- The contact link is revoked (no person revokes it: `revoked_by` stays -- NULL, which sql/980 allows for this one code) and its reference erased. UPDATE awcms_contact_link_evidence SET contact_ref = NULL, erased_at = now(), revoked_at = COALESCE(revoked_at, now()), revoke_reason = COALESCE(revoke_reason, 'lead_anonymized') WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_extensions SET value_text = NULL, value_number = NULL, value_date = NULL, value_boolean = NULL, updated_at = now() WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND num_nonnulls(value_text, value_number, value_date, value_boolean) > 0; END IF; IF cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'retention_sweep' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_text) AND erased_at IS NULL; END IF; IF cardinality(v_anonymize) + cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_transitions SET reason = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND reason IS NOT NULL; UPDATE awcms_crm_lead_conversions SET note = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND note IS NOT NULL; UPDATE awcms_crm_lead_merges SET note = NULL WHERE tenant_id = p_tenant_id AND (survivor_lead_id = ANY (v_anonymize || v_text) OR absorbed_lead_id = ANY (v_anonymize || v_text)) AND note IS NOT NULL; END IF; IF cardinality(v_anonymize) > 0 THEN -- A merged lead keeps its pointer only while it is `merged`; an erased lead -- is never a rollback target (as in the person's own erasure). WITH done AS ( UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized', merged_into_lead_id = NULL, anonymized_at = now(), version = version + 1, updated_at = now() WHERE tenant_id = p_tenant_id AND id = ANY (v_anonymize) AND status = 'open' RETURNING 1 ) SELECT count(*)::integer INTO v_anonymized FROM done; -- AFTER the lead says `anonymized`: the milestone guard (sql/821) and the -- floor of the notes allow these changes only for an anonymised lead. UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'lead_anonymized' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND evidence_ref IS NOT NULL; END IF; v_texts := cardinality(v_text); SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency DEFERRED; RETURN QUERY SELECT v_anonymized, v_texts; END;"
+  }
+];
+
+/**
+ * sql/981: the eighteen RESTRICTIVE floors that bound the owner role in the
+ * database, each pinned to its EXACT canonical expression. The SELECT floor of
+ * `awcms_crm_leads` rests on `stage_entered_at`, which the role cannot write,
+ * and on the tenant's windows, which it cannot write either, each capped at the
+ * platform limit; every child floor is "my lead is visible to this role". The
+ * UPDATE floors add the legal hold and the VALUES the role may write (the
+ * erasure values, `now()` stamps, and which lead class each kind of erasure
+ * belongs to: a converted lead's own row is never writable).
+ */
+export const CRM_LEAD_RETAINER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_contact_link_evidence",
+    policy: "awcms_contact_link_evidence_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_contact_link_evidence.tenant_id) AND (l.id = awcms_contact_link_evidence.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_contact_link_evidence.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((contact_ref IS NULL) AND (erased_at = now()) AND (revoked_at IS NOT NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_contact_link_evidence.tenant_id) AND (l.id = awcms_contact_link_evidence.lead_id) AND (l.stage_category <> 'converted'::text)))))"
+  },
+  {
+    table: "awcms_contact_link_evidence",
+    policy: "awcms_contact_link_evidence_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_contact_link_evidence.tenant_id) AND (l.id = awcms_contact_link_evidence.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_contact_points",
+    policy: "awcms_crm_lead_contact_points_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((value_encrypted IS NULL) AND (value_hash IS NULL) AND (value_masked IS NULL) AND (erased_at = now()) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id) AND (l.stage_category <> 'converted'::text)))))"
+  },
+  {
+    table: "awcms_crm_lead_contact_points",
+    policy: "awcms_crm_lead_contact_points_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_conversions",
+    policy: "awcms_crm_lead_conversions_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_conversions.tenant_id) AND (l.id = awcms_crm_lead_conversions.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_conversions.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((note IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_conversions.tenant_id) AND (l.id = awcms_crm_lead_conversions.lead_id)))))"
+  },
+  {
+    table: "awcms_crm_lead_conversions",
+    policy: "awcms_crm_lead_conversions_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_conversions.tenant_id) AND (l.id = awcms_crm_lead_conversions.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_extensions",
+    policy: "awcms_crm_lead_extensions_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_extensions.tenant_id) AND (l.id = awcms_crm_lead_extensions.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_extensions.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((value_text IS NULL) AND (value_number IS NULL) AND (value_date IS NULL) AND (value_boolean IS NULL) AND (updated_at = now()) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_extensions.tenant_id) AND (l.id = awcms_crm_lead_extensions.lead_id) AND (l.stage_category <> 'converted'::text)))))"
+  },
+  {
+    table: "awcms_crm_lead_extensions",
+    policy: "awcms_crm_lead_extensions_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_extensions.tenant_id) AND (l.id = awcms_crm_lead_extensions.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_merges",
+    policy: "awcms_crm_lead_merges_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_merges.tenant_id) AND (l.id = ANY (ARRAY[awcms_crm_lead_merges.survivor_lead_id, awcms_crm_lead_merges.absorbed_lead_id]))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_merges.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((note IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_merges.tenant_id) AND (l.id = ANY (ARRAY[awcms_crm_lead_merges.survivor_lead_id, awcms_crm_lead_merges.absorbed_lead_id]))))))"
+  },
+  {
+    table: "awcms_crm_lead_merges",
+    policy: "awcms_crm_lead_merges_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_merges.tenant_id) AND (l.id = ANY (ARRAY[awcms_crm_lead_merges.survivor_lead_id, awcms_crm_lead_merges.absorbed_lead_id])))))"
+  },
+  {
+    table: "awcms_crm_lead_milestones",
+    policy: "awcms_crm_lead_milestones_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_milestones.tenant_id) AND (l.id = awcms_crm_lead_milestones.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_milestones.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((evidence_ref IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_milestones.tenant_id) AND (l.id = awcms_crm_lead_milestones.lead_id) AND (l.status = 'anonymized'::text)))))"
+  },
+  {
+    table: "awcms_crm_lead_milestones",
+    policy: "awcms_crm_lead_milestones_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_milestones.tenant_id) AND (l.id = awcms_crm_lead_milestones.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_notes",
+    policy: "awcms_crm_lead_notes_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_notes.tenant_id) AND (l.id = awcms_crm_lead_notes.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_notes.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((body IS NULL) AND (erased_at = now()) AND (erased_by IS NULL) AND (((erase_reason = 'lead_anonymized'::text) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_notes.tenant_id) AND (l.id = awcms_crm_lead_notes.lead_id) AND (l.status = 'anonymized'::text))))) OR ((erase_reason = 'retention_sweep'::text) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_notes.tenant_id) AND (l.id = awcms_crm_lead_notes.lead_id) AND (l.stage_category = 'converted'::text)))))))"
+  },
+  {
+    table: "awcms_crm_lead_notes",
+    policy: "awcms_crm_lead_notes_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_notes.tenant_id) AND (l.id = awcms_crm_lead_notes.lead_id))))"
+  },
+  {
+    table: "awcms_crm_lead_transitions",
+    policy: "awcms_crm_lead_transitions_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_transitions.tenant_id) AND (l.id = awcms_crm_lead_transitions.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_transitions.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((reason IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_transitions.tenant_id) AND (l.id = awcms_crm_lead_transitions.lead_id)))))"
+  },
+  {
+    table: "awcms_crm_lead_transitions",
+    policy: "awcms_crm_lead_transitions_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_transitions.tenant_id) AND (l.id = awcms_crm_lead_transitions.lead_id))))"
+  },
+  {
+    table: "awcms_crm_leads",
+    policy: "awcms_crm_leads_retainer_floor_update",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "w",
+    expression:
+      "((status = 'open'::text) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6))))) OR ((stage_category = 'converted'::text) AND (stage_entered_at <= (now() - make_interval(days => LEAST(COALESCE(( SELECT s.retention_converted_text_days FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 90), 90)))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_leads.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
+    withCheck:
+      "((status = 'anonymized'::text) AND (display_name IS NULL) AND (merged_into_lead_id IS NULL) AND (anonymized_at = now()) AND (updated_at = now()) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6)))))))"
+  },
+  {
+    table: "awcms_crm_leads",
+    policy: "awcms_crm_leads_retainer_floor_select",
+    role: CRM_LEAD_RETAINER_ROLE,
+    command: "r",
+    expression:
+      "((status = ANY (ARRAY['open'::text, 'anonymized'::text])) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6))))) OR ((stage_category = 'converted'::text) AND (stage_entered_at <= (now() - make_interval(days => LEAST(COALESCE(( SELECT s.retention_converted_text_days FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 90), 90)))))))"
+  }
+];
+
+/**
+ * sql/981: every privilege the owner role holds, EXACTLY. All column-scoped, no
+ * table-level grant, and UPDATE only on the columns an erasure overwrites: never
+ * `stage_entered_at`, `stage_category`, `deleted_at`, a settings column or a
+ * legal hold, never DELETE. A function body that is ever edited to reach further
+ * still cannot, because the role cannot.
+ */
+export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
+  Record<string, Readonly<Record<"SELECT" | "UPDATE", readonly string[]>>>
+> = {
+  awcms_contact_link_evidence: {
+    SELECT: [
+      "contact_ref",
+      "erased_at",
+      "id",
+      "lead_id",
+      "revoke_reason",
+      "revoked_at",
+      "revoked_by",
+      "tenant_id"
+    ],
+    UPDATE: ["contact_ref", "erased_at", "revoke_reason", "revoked_at"]
+  },
+  awcms_crm_lead_contact_points: {
+    SELECT: [
+      "erased_at",
+      "id",
+      "lead_id",
+      "tenant_id",
+      "value_encrypted",
+      "value_hash",
+      "value_masked"
+    ],
+    UPDATE: ["erased_at", "value_encrypted", "value_hash", "value_masked"]
+  },
+  awcms_crm_lead_conversions: {
+    SELECT: ["id", "lead_id", "note", "reversed_at", "tenant_id"],
+    UPDATE: ["note"]
+  },
+  awcms_crm_lead_extensions: {
+    SELECT: [
+      "id",
+      "lead_id",
+      "tenant_id",
+      "updated_at",
+      "value_boolean",
+      "value_date",
+      "value_number",
+      "value_text"
+    ],
+    UPDATE: [
+      "updated_at",
+      "value_boolean",
+      "value_date",
+      "value_number",
+      "value_text"
+    ]
+  },
+  awcms_crm_lead_merges: {
+    SELECT: ["absorbed_lead_id", "id", "note", "survivor_lead_id", "tenant_id"],
+    UPDATE: ["note"]
+  },
+  awcms_crm_lead_milestones: {
+    SELECT: ["evidence_ref", "id", "lead_id", "tenant_id"],
+    UPDATE: ["evidence_ref"]
+  },
+  awcms_crm_lead_notes: {
+    SELECT: [
+      "body",
+      "erase_reason",
+      "erased_at",
+      "erased_by",
+      "id",
+      "lead_id",
+      "tenant_id"
+    ],
+    UPDATE: ["body", "erase_reason", "erased_at"]
+  },
+  awcms_crm_lead_transitions: {
+    SELECT: ["id", "lead_id", "reason", "tenant_id"],
+    UPDATE: ["reason"]
+  },
+  awcms_crm_leads: {
+    SELECT: [
+      "anonymized_at",
+      "display_name",
+      "external_customer_ref",
+      "id",
+      "merged_into_lead_id",
+      "stage_category",
+      "stage_entered_at",
+      "status",
+      "tenant_id",
+      "updated_at",
+      "version"
+    ],
+    UPDATE: [
+      "anonymized_at",
+      "display_name",
+      "merged_into_lead_id",
+      "status",
+      "updated_at",
+      "version"
+    ]
+  },
+  awcms_crm_leads_settings: {
+    SELECT: [
+      "retention_closed_months",
+      "retention_converted_text_days",
+      "retention_unconverted_months",
+      "tenant_id"
+    ],
+    UPDATE: []
+  },
+  awcms_crm_pipeline_stages: {
+    SELECT: ["category", "revision_id", "stage_key", "tenant_id"],
+    UPDATE: []
+  },
+  awcms_data_lifecycle_legal_holds: {
+    SELECT: ["descriptor_key", "status", "tenant_id"],
+    UPDATE: []
+  }
+};
+
+/**
+ * sql/981: the owner role of the sweeping functions holds EXACTLY the reviewed
+ * column privileges (`CRM_LEAD_RETAINER_COLUMN_GRANTS`), no table-level
+ * privilege, no `UPDATE` on the clock, the stage or the settings, is reached only
+ * by the reviewed RESTRICTIVE floors, and owns exactly the two reviewed
+ * functions (so a function added to it later, which would run with those reads
+ * and writes, is a finding). Every foreign key to `awcms_crm_leads` must be in
+ * the lead referrer registry, so a table added later cannot be left behind by the
+ * sweep without a decision. Returns the findings.
+ */
+export async function checkCrmLeadRetainerPrivileges(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+  const held = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tableLevel = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+
+  if (tableLevel.length > 0) {
+    findings.push(
+      `${CRM_LEAD_RETAINER_ROLE} holds table-level privileges (${tableLevel.map((row) => `${row.privilege_type} on ${row.table_name}`).join(", ")}); every privilege must be column-scoped`
+    );
+  }
+
+  const expected = new Set<string>();
+
+  for (const [table, grants] of Object.entries(
+    CRM_LEAD_RETAINER_COLUMN_GRANTS
+  )) {
+    for (const [privilege, columns] of Object.entries(grants)) {
+      for (const column of columns) {
+        expected.add(`${privilege} ${table}.${column}`);
+      }
+    }
+  }
+
+  const actual = new Set(
+    held.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${CRM_LEAD_RETAINER_ROLE} holds ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(
+        `${CRM_LEAD_RETAINER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  // The floors only NARROW what a PERMISSIVE policy allows. A PERMISSIVE policy
+  // added for this role (or one that names it among others) is a way to widen,
+  // so every policy that reaches the role must be one of the pinned ones.
+  const reached = (await db`
+    SELECT c.relname AS table_name, p.polname AS policy, p.polpermissive AS permissive
+    FROM pg_policy p
+    JOIN pg_class c ON c.oid = p.polrelid
+    WHERE to_regrole(${CRM_LEAD_RETAINER_ROLE})::oid = ANY (p.polroles)
+  `) as { table_name: string; policy: string; permissive: boolean }[];
+  const pinnedPolicies = new Set(
+    CRM_LEAD_RETAINER_FLOOR_POLICIES.map((pin) => pin.policy)
+  );
+
+  for (const row of reached) {
+    if (row.permissive || !pinnedPolicies.has(row.policy)) {
+      findings.push(
+        `${row.table_name} policy ${row.policy} names ${CRM_LEAD_RETAINER_ROLE} and is ${row.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the eighteen RESTRICTIVE policies of sql/981)`
+      );
+    }
+  }
+
+  // The referrer registry against the catalogue: a foreign key to
+  // awcms_crm_leads that is not registered would be left behind by the sweep.
+  const fks = (await db`
+    SELECT DISTINCT conrelid::regclass::text AS table_name
+    FROM pg_constraint
+    WHERE contype = 'f' AND confrelid = to_regclass('awcms_crm_leads')
+  `) as { table_name: string }[];
+  const known = new Set(LEAD_REFERRERS.map((row) => row.table));
+
+  for (const row of fks) {
+    if (!known.has(row.table_name)) {
+      findings.push(
+        `${row.table_name} has a foreign key to awcms_crm_leads that is not in the lead referrer registry (src/modules/crm-leads/domain/lead-retention-referrers.ts): the retention sweep would leave its rows behind when it anonymises a lead`
+      );
+    }
+  }
+
+  const owned = (await db`
+    SELECT p.oid::regprocedure::text AS signature
+    FROM pg_proc p
+    WHERE p.proowner = to_regrole(${CRM_LEAD_RETAINER_ROLE})::oid
+    ORDER BY 1
+  `) as { signature: string }[];
+  const reviewed = new Set(
+    CRM_LEAD_RETENTION_FUNCTIONS.map((pin) => pin.signature)
+  );
+
+  for (const row of owned) {
+    if (!reviewed.has(row.signature)) {
+      findings.push(
+        `function ${row.signature} is owned by ${CRM_LEAD_RETAINER_ROLE} and is not a reviewed pin (it runs with that role's reads and UPDATEs)`
+      );
+    }
+  }
+
+  return findings;
+}
+
+/**
+ * The behavioural half of the sql/981 pins (Issue #1682). In ONE transaction that
+ * is always rolled back, in a throwaway tenant (and a second one):
+ *
+ *   - seed a `lost` lead closed 7 months ago (the POSITIVE CONTROL: with a
+ *     contact point, a note, a transition reason and a milestone reference),
+ *     one closed 5 months ago, an unconverted one 13 months old, one converted
+ *     100 days ago with a conversion note, and a due lead of ANOTHER tenant;
+ *   - AS THE OWNER ROLE (`SET LOCAL ROLE awcms_crm_lead_retainer`): it sees the
+ *     due leads and the converted one and nothing of the young one or the other
+ *     tenant, an UPDATE of a young lead's reason touches nothing, a rewritten
+ *     name and a move of the clock are refused;
+ *   - AS `awcms_worker`: it holds no privilege on the lead table, with an active
+ *     legal hold nothing is due and nothing is erased, a tenant other than the
+ *     transaction's is refused, and after the hold is released the sweep
+ *     reports (2, 1) and then (0, 0);
+ *   - afterwards exactly the two due leads are anonymised, the converted lead
+ *     is open with its text erased and its name kept, and the young and foreign
+ *     leads are untouched.
+ *
+ * Returns `{ ran: false }` when the checking connection is not a superuser.
+ */
+export async function probeCrmLeadRetention(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) return { ran: false };
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+      const staff: Record<string, string> = {};
+      const pipes: Record<string, { pipeline: string; revision: string }> = {};
+
+      await tx`SET LOCAL session_replication_role = replica`;
+
+      for (const id of [tenant, other]) {
+        await tx`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${`probe-${id.slice(0, 8)}`}, 'probe')
+        `;
+
+        const profile = (await tx`
+          INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+          VALUES (${id}, 'person', 'probe staff') RETURNING id
+        `) as { id: string }[];
+        const identity = (await tx`
+          INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+          VALUES (${id}, ${profile[0]!.id}, ${`probe-${crypto.randomUUID()}`}, 'x')
+          RETURNING id
+        `) as { id: string }[];
+        const user = (await tx`
+          INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+          VALUES (${id}, ${identity[0]!.id}) RETURNING id
+        `) as { id: string }[];
+
+        staff[id] = user[0]!.id;
+
+        const pipeline = (await tx`
+          INSERT INTO awcms_crm_pipelines (tenant_id, code, name, current_revision_number)
+          VALUES (${id}, 'probe', 'probe', 1) RETURNING id
+        `) as { id: string }[];
+        const revision = (await tx`
+          INSERT INTO awcms_crm_pipeline_revisions
+            (tenant_id, pipeline_id, revision_number, initial_stage_key,
+             definition_hash, published_by)
+          VALUES (${id}, ${pipeline[0]!.id}, 1, 'working', ${"0".repeat(64)}, ${staff[id]!})
+          RETURNING id
+        `) as { id: string }[];
+        let position = 0;
+
+        for (const category of ["working", "lost", "converted"]) {
+          position += 1;
+          await tx`
+            INSERT INTO awcms_crm_pipeline_stages
+              (tenant_id, revision_id, stage_key, name, position, category)
+            VALUES (${id}, ${revision[0]!.id}, ${category}, ${category}, ${position}, ${category})
+          `;
+        }
+
+        pipes[id] = { pipeline: pipeline[0]!.id, revision: revision[0]!.id };
+      }
+
+      const seed = async (
+        tenantId: string,
+        category: string,
+        age: string
+      ): Promise<{ lead: string; transition: string; conversion?: string }> => {
+        const { pipeline, revision } = pipes[tenantId]!;
+        const lead = (await tx`
+          INSERT INTO awcms_crm_leads
+            (tenant_id, pipeline_id, revision_id, stage_key, stage_category,
+             stage_entered_at, display_name, external_customer_ref)
+          VALUES (${tenantId}, ${pipeline}, ${revision}, ${category}, ${category},
+                  now() - ${age}::interval, 'probe prospect',
+                  ${category === "converted" ? "probe-customer" : null})
+          RETURNING id
+        `) as { id: string }[];
+        const id = lead[0]!.id;
+
+        await tx`
+          INSERT INTO awcms_crm_lead_contact_points
+            (tenant_id, lead_id, kind, value_encrypted, value_hash, value_masked)
+          VALUES (${tenantId}, ${id}, 'email', 'enc', ${`h1:${"a".repeat(64)}`}, 'p***')
+        `;
+
+        const transition = (await tx`
+          INSERT INTO awcms_crm_lead_transitions
+            (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id,
+             from_stage_key, from_category, to_stage_key, to_category, reason, occurred_at)
+          VALUES (${tenantId}, ${id}, 2, 'moved', ${pipeline}, ${revision},
+                  'working', 'working', ${category}, ${category}, 'probe reason', now())
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`
+          INSERT INTO awcms_crm_lead_notes (tenant_id, lead_id, body)
+          VALUES (${tenantId}, ${id}, 'probe note')
+        `;
+
+        let conversion: string | undefined;
+
+        if (category === "converted") {
+          const rows = (await tx`
+            INSERT INTO awcms_crm_lead_conversions
+              (tenant_id, lead_id, mode, external_customer_ref, evidence_ref, note,
+               occurred_at, recorded_by)
+            VALUES (${tenantId}, ${id}, 'authority_confirmed', 'probe-customer',
+                    ${`probe-${crypto.randomUUID()}`}, 'probe conversion note', now(),
+                    ${staff[tenantId]!})
+            RETURNING id
+          `) as { id: string }[];
+
+          conversion = rows[0]!.id;
+        }
+
+        return { lead: id, transition: transition[0]!.id, conversion };
+      };
+
+      const due = await seed(tenant, "lost", "7 months");
+      const young = await seed(tenant, "lost", "5 months");
+      const unconverted = await seed(tenant, "working", "13 months");
+      const converted = await seed(tenant, "converted", "100 days");
+      const foreign = await seed(other, "lost", "7 months");
+
+      await tx`SET LOCAL session_replication_role = origin`;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      // 1. The owner role's own view and its floors.
+      await tx.unsafe(`SET LOCAL ROLE ${CRM_LEAD_RETAINER_ROLE}`);
+
+      const seen = (
+        (await tx`SELECT id FROM awcms_crm_leads`) as { id: string }[]
+      ).map((row) => row.id);
+      const wantSeen = [due.lead, unconverted.lead, converted.lead].sort();
+
+      if (
+        seen.length !== wantSeen.length ||
+        [...seen].sort().some((id, index) => id !== wantSeen[index])
+      ) {
+        unexpected.push(
+          `the owner role sees ${seen.length} lead(s), not exactly the three past their window`
+        );
+      }
+
+      const touchedYoung = (await tx.savepoint(
+        (sp) =>
+          sp`UPDATE awcms_crm_lead_transitions SET reason = NULL
+             WHERE id = ${young.transition} RETURNING id`
+      )) as unknown[];
+
+      if (touchedYoung.length !== 0) {
+        unexpected.push(
+          "the owner role could erase the reason of a lead inside its window"
+        );
+      }
+
+      for (const statement of [
+        () =>
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_leads SET display_name = 'rewritten',
+                   status = 'anonymized', anonymized_at = now(), updated_at = now()
+                 WHERE id = ${due.lead}`
+          ),
+        () =>
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_leads SET stage_entered_at = now()
+                 WHERE id = ${due.lead}`
+          ),
+        () =>
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized',
+                   anonymized_at = now(), updated_at = now()
+                 WHERE id = ${converted.lead}`
+          )
+      ]) {
+        let refused = false;
+
+        try {
+          await statement();
+        } catch {
+          refused = true;
+        }
+
+        if (!refused) {
+          unexpected.push(
+            "the owner role performed a write its floors or grants must refuse (a rewritten name, a move of the clock, or a converted lead's own row)"
+          );
+        }
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      // 2. The worker: no table privilege, the hold, the tenant guard, the counts.
+      const worker = (await tx`
+        SELECT 1 AS ok FROM pg_roles WHERE rolname = 'awcms_worker'
+      `) as unknown[];
+
+      if (worker.length > 0) {
+        await tx.unsafe("SET LOCAL ROLE awcms_worker");
+
+        let leaked = false;
+
+        try {
+          await tx.savepoint(
+            (sp) => sp`SELECT id FROM awcms_crm_leads LIMIT 1`
+          );
+          leaked = true;
+        } catch {
+          // expected: the worker holds no privilege on the lead table
+        }
+
+        if (leaked) {
+          unexpected.push("awcms_worker can read awcms_crm_leads directly");
+        }
+
+        let crossTenant = false;
+
+        try {
+          await tx.savepoint(
+            (sp) =>
+              sp`SELECT * FROM awcms_crm_lead_retention_sweep(${other}, 10)`
+          );
+          crossTenant = true;
+        } catch {
+          // expected: a tenant other than the transaction's is an error
+        }
+
+        if (crossTenant) {
+          unexpected.push(
+            "the sweep accepted a tenant other than the transaction's"
+          );
+        }
+
+        await tx.unsafe("RESET ROLE");
+
+        // An active legal hold on a crm_leads descriptor pauses everything.
+        await tx`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (tenant_id, descriptor_key, scope_description, reason, authority_reference, requested_by)
+          VALUES (${tenant}, 'crm_leads.leads', 'probe', 'probe hold reason', 'probe-1', ${staff[tenant]!})
+        `;
+        await tx.unsafe("SET LOCAL ROLE awcms_worker");
+
+        const held = (await tx`
+          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
+        `) as { a: number; t: number }[];
+
+        if (Number(held[0]!.a) !== 0 || Number(held[0]!.t) !== 0) {
+          unexpected.push(
+            "the sweep erased something under an active legal hold"
+          );
+        }
+
+        await tx.unsafe("RESET ROLE");
+        await tx`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_at = now(), released_by = requested_by,
+              release_reason = 'probe over'
+          WHERE tenant_id = ${tenant}
+        `;
+        await tx.unsafe("SET LOCAL ROLE awcms_worker");
+
+        const first = (await tx`
+          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
+        `) as { a: number; t: number }[];
+        const second = (await tx`
+          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
+        `) as { a: number; t: number }[];
+
+        if (
+          Number(first[0]!.a) !== 2 ||
+          Number(first[0]!.t) !== 1 ||
+          Number(second[0]!.a) !== 0 ||
+          Number(second[0]!.t) !== 0
+        ) {
+          unexpected.push(
+            `the sweep reported (${first[0]!.a}, ${first[0]!.t}) then (${second[0]!.a}, ${second[0]!.t}); it must report (2, 1) and then (0, 0)`
+          );
+        }
+
+        await tx.unsafe("RESET ROLE");
+      }
+
+      // 3. Only the due rows changed.
+      const states = (await tx`
+        SELECT id, status, display_name FROM awcms_crm_leads
+        WHERE id IN (${due.lead}, ${young.lead}, ${unconverted.lead}, ${converted.lead}, ${foreign.lead})
+      `) as { id: string; status: string; display_name: string | null }[];
+      const byId = new Map(states.map((row) => [row.id, row]));
+      const anonymised = states
+        .filter((row) => row.status === "anonymized")
+        .map((row) => row.id)
+        .sort();
+      const want = [due.lead, unconverted.lead].sort();
+
+      if (
+        worker.length > 0 &&
+        (anonymised.length !== want.length ||
+          anonymised.some((id, index) => id !== want[index]))
+      ) {
+        unexpected.push(
+          `${anonymised.length} lead(s) were anonymised; exactly the two past their window must be`
+        );
+      }
+
+      const keptConverted = byId.get(converted.lead);
+
+      if (
+        keptConverted?.status !== "open" ||
+        keptConverted.display_name !== "probe prospect"
+      ) {
+        unexpected.push("a converted lead was anonymised or lost its name");
+      }
+
+      if (worker.length > 0) {
+        const conversionNote = (await tx`
+          SELECT note FROM awcms_crm_lead_conversions WHERE id = ${converted.conversion!}
+        `) as { note: string | null }[];
+
+        if (conversionNote[0]!.note !== null) {
+          unexpected.push("the free text of a converted lead was not erased");
+        }
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the lead retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `the autonomous lead retention sweep does not behave as sql/981 requires (${unexpected.join("; ")})`
+    };
+  }
+
+  return { ran: true };
+}
+
 /**
  * sql/940: the owner role of the anonymising functions holds EXACTLY the
  * reviewed column privileges (`PROFILE_ANONYMIZER_COLUMN_GRANTS`), no
@@ -8951,6 +9780,31 @@ export async function checkWorkerSetupRoleGrants(
       if (retentionSweepProbe.finding)
         findings.push(retentionSweepProbe.finding);
 
+      // sql/981 (Issue #1682): the AUTONOMOUS retention sweep of leads. Both
+      // functions and the eighteen RESTRICTIVE floors are pinned exactly, the
+      // owner role is held to its reviewed column privileges and to the lead
+      // referrer registry, and the whole behaviour (the windows, a converted
+      // lead, a legal hold, the floors AS the owner role) is PROBED in a
+      // rolled-back transaction, with a positive control.
+      for (const pin of CRM_LEAD_RETENTION_FUNCTIONS) {
+        const finding = await pinDefinerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_LEAD_RETAINER_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      findings.push(...(await checkCrmLeadRetainerPrivileges(sql)));
+
+      const crmLeadRetentionProbe = await probeCrmLeadRetention(sql);
+
+      if (crmLeadRetentionProbe.finding)
+        findings.push(crmLeadRetentionProbe.finding);
+
       // sql/379 (Issue #1161, audit M-3 of PR #1272): the worker's DELETE on
       // the Mailketing quarantine, its two triggers (the only writer of the
       // `received_at` stamp the floor rests on, and the role-independent
@@ -10130,6 +10984,14 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // follow-up row with its lead's pipeline; column SELECT of three columns of
   // `awcms_crm_leads`, nothing else.
   "awcms_crm_follow_up_stamper",
+  // sql/981 (Issue #1682): owns the autonomous retention sweep of leads; column
+  // SELECT on the lead tables and the windows, column UPDATE of the erasure
+  // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
+  "awcms_crm_lead_retainer",
+  // sql/982 (Issue #1682, pattern of sql/303): the count-only owner for the
+  // lead lifecycle descriptor's dry-run snapshot; column SELECT on
+  // (tenant_id, stage_entered_at) only.
+  "awcms_crm_leads_lifecycle_counter",
   "awcms_delegated_expiry",
   "awcms_domain_bootstrap",
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
