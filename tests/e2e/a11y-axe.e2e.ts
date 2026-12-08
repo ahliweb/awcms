@@ -298,7 +298,11 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
     // reliable, no-fixture-required way to open the shared confirm dialog.
     await page.goto("/admin/offices");
 
-    const deleteButton = page.locator(".office-delete-btn").first();
+    // Delete lives in the row's More menu (RowActions, #1728/#1796): open
+    // the menu of the row that carries it first.
+    const officeRow = page.locator("tr:has(.office-delete-btn)").first();
+    await officeRow.locator("[data-row-menu-trigger]").click();
+    const deleteButton = officeRow.locator(".office-delete-btn");
     await expect(deleteButton).toBeVisible();
     await deleteButton.click();
 
