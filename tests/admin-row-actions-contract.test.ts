@@ -25,8 +25,35 @@ const SCREENS = [
   "src/pages/admin/abac-policies.astro",
   "src/pages/admin/booking/resources.astro",
   "src/pages/admin/booking/offerings.astro",
-  "src/pages/admin/blog-ads.astro"
+  "src/pages/admin/blog-ads.astro",
+  "src/pages/admin/blog-taxonomy.astro",
+  "src/pages/admin/blog-homepage.astro",
+  "src/pages/admin/blog-presentation.astro",
+  "src/pages/admin/blog-institutions.astro",
+  "src/pages/admin/blog-pages.astro",
+  "src/pages/admin/blog.astro",
+  "src/pages/admin/website-engagement/sources.astro"
 ];
+
+// Issue #1796: System screens deliberately NOT converted, and why. The sweep is
+// complete when every System table is either in SCREENS or here.
+const EXCLUDED: Record<string, string> = {
+  "modules.astro": "per-row reason panel (data-reason-*)",
+  "tenant/domains.astro": "per-row reason panel (data-reason-*)",
+  "newsletter.astro": "per-row reason panel (data-reason-*)",
+  "inventory.astro": "per-row reason panel (data-reason-*)",
+  "procurement.astro": "per-row reason panel (data-reason-*)",
+  "comments.astro": "per-row reason panel (data-reason-*)",
+  "approvals.astro": "per-row hidden edit form / details",
+  "sync.astro": "per-row hidden edit form / details",
+  "reporting.astro": "per-row hidden edit form / details",
+  "form-drafts.astro": "per-row details panel",
+  "booking/schedules.astro": "cell carries a date input beside the button",
+  "booking/blocks.astro": "single action per row",
+  "push-notifications.astro": "single action per row (Cancel)",
+  "theming.astro": "single action per row (Roll back)",
+  "sidebar-menu.astro": "rows are ordering inputs, no per-row buttons"
+};
 
 describe("Issue #1728: row-actions keyboard model", () => {
   test("ArrowDown / ArrowUp move and wrap, Home / End jump", () => {
@@ -77,6 +104,15 @@ describe("Issue #1728: the RowActions component and its client", () => {
       /\.admin-row-menu-item--danger \{[^}]*color: var\(--color-danger\);/
     );
   });
+});
+
+describe("Issue #1796: the excluded screens are recorded and do not use it", () => {
+  for (const [file, reason] of Object.entries(EXCLUDED)) {
+    test(`${file} stays as is: ${reason}`, async () => {
+      const source = await readFile(`src/pages/admin/${file}`, "utf8");
+      expect(source).not.toContain("<RowActions");
+    });
+  }
 });
 
 describe("Issue #1728: the System screens use it", () => {

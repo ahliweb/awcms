@@ -128,6 +128,7 @@
  * a `posts.submit` or `posts.review` — neither of those is seeded anywhere.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -593,54 +594,73 @@ const selectedPost = selectedPostId
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <div class="row-actions">
+                      <RowActions
+                        menuId={`post-menu-${post.id}`}
+                        label={t("More actions for {name}", {
+                          name: post.title
+                        })}
+                        menu={
+                          canReadRevisions ||
+                          (!showsBin &&
+                            (canUpdate ||
+                              (canPublish && post.status !== "published") ||
+                              (canSchedule && post.status !== "published") ||
+                              (canArchive && post.status === "published") ||
+                              canDelete)) ||
+                          (canPurge && (showsBin || post.status === "archived"))
+                        }
+                      >
+                        <Fragment slot="primary">
+                          {/* A binned post cannot be updated — the endpoint
+                              matches `deleted_at IS NULL` — so the editor is
+                              offered on live rows only; Restore (the BIN's
+                              undo, not `status === "archived"`) takes its place. */}
+                          {canUpdate && !showsBin && (
+                            <a
+                              class="btn btn-secondary admin-row-primary"
+                              href={linkWith({ edit: post.id })}
+                            >
+                              {t("Edit")}
+                            </a>
+                          )}
+                          {canRestore && showsBin && (
+                            <button
+                              type="button"
+                              class="btn-secondary admin-row-primary post-restore-btn"
+                              data-post-id={post.id}
+                            >
+                              {t("Restore")}
+                            </button>
+                          )}
+                        </Fragment>
                         {canReadRevisions && (
                           <a
-                            class="quick-link"
+                            role="menuitem"
+                            class="admin-row-menu-item"
                             href={linkWith({ post: post.id })}
                           >
                             {t("Revisions")}
-                            <span class="quick-link-arrow" aria-hidden="true">
-                              →
-                            </span>
-                          </a>
-                        )}
-                        {/* A binned post cannot be updated — the endpoint
-                              matches `deleted_at IS NULL` — so the editor is
-                              offered on live rows only. */}
-                        {canUpdate && !showsBin && (
-                          <a
-                            class="quick-link"
-                            href={linkWith({ edit: post.id })}
-                          >
-                            {t("Edit")}
-                            <span class="quick-link-arrow" aria-hidden="true">
-                              →
-                            </span>
                           </a>
                         )}
                         {/* Issue #592 — the article through the SAME public
-                              template, so an editor stops guessing. Same guard
-                              as Edit: the person who may change it is the person
-                              who may see it unpublished. Opens in a new tab
-                              because it is a whole page, not a panel. */}
+                            template. Same guard as Edit. Opens in a new tab
+                            because it is a whole page, not a panel. */}
                         {canUpdate && !showsBin && (
                           <a
-                            class="quick-link"
+                            role="menuitem"
+                            class="admin-row-menu-item"
                             href={`/admin/blog/${post.id}/preview`}
                             target="_blank"
                             rel="noopener"
                           >
                             {t("Preview")}
-                            <span class="quick-link-arrow" aria-hidden="true">
-                              →
-                            </span>
                           </a>
                         )}
                         {canUpdate && !showsBin && post.status === "draft" && (
                           <button
                             type="button"
-                            class="btn-inline post-submit-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item post-submit-btn"
                             data-post-id={post.id}
                           >
                             {t("Submit for review")}
@@ -651,7 +671,8 @@ const selectedPost = selectedPostId
                           post.status !== "published" && (
                             <button
                               type="button"
-                              class="btn-inline post-publish-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item post-publish-btn"
                               data-post-id={post.id}
                             >
                               {t("Publish")}
@@ -662,7 +683,8 @@ const selectedPost = selectedPostId
                           post.status !== "published" && (
                             <button
                               type="button"
-                              class="btn-inline post-schedule-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item post-schedule-btn"
                               data-post-id={post.id}
                             >
                               {t("Schedule")}
@@ -673,28 +695,18 @@ const selectedPost = selectedPostId
                           post.status === "published" && (
                             <button
                               type="button"
-                              class="btn-inline post-archive-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item post-archive-btn"
                               data-post-id={post.id}
                             >
                               {t("Archive")}
                             </button>
                           )}
-                        {/* Restore undoes the BIN, so it belongs to rows in
-                              the bin — not to `status === "archived"`, which is
-                              a different axis and makes the endpoint 404. */}
-                        {canRestore && showsBin && (
-                          <button
-                            type="button"
-                            class="btn-inline post-restore-btn"
-                            data-post-id={post.id}
-                          >
-                            {t("Restore")}
-                          </button>
-                        )}
                         {canDelete && !showsBin && (
                           <button
                             type="button"
-                            class="btn-inline btn-inline--danger post-delete-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item admin-row-menu-item--danger post-delete-btn"
                             data-post-id={post.id}
                             data-post-title={post.title}
                           >
@@ -702,19 +714,20 @@ const selectedPost = selectedPostId
                           </button>
                         )}
                         {/* `canPurgePost` accepts archived OR soft-deleted,
-                              so both views can offer it. */}
+                            so both views can offer it. */}
                         {canPurge &&
                           (showsBin || post.status === "archived") && (
                             <button
                               type="button"
-                              class="btn-inline btn-inline--danger post-purge-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger post-purge-btn"
                               data-post-id={post.id}
                               data-post-title={post.title}
                             >
                               {t("Purge")}
                             </button>
                           )}
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -1347,6 +1360,7 @@ const selectedPost = selectedPostId
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     field,
     messageBox,
@@ -2096,4 +2110,6 @@ const selectedPost = selectedPostId
       }
     );
   });
+
+  initRowActions();
 </script>

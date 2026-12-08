@@ -55,6 +55,7 @@
  * the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -285,25 +286,30 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
                   </td>
                   {canConfigure && (
                     <td data-label={t("Actions")}>
-                      <div class="row-actions">
-                        <a
-                          class="quick-link"
-                          href={`/admin/blog-homepage?edit=${section.id}`}
-                        >
-                          {t("Edit")}
-                          <span class="quick-link-arrow" aria-hidden="true">
-                            →
-                          </span>
-                        </a>
+                      <RowActions
+                        menuId={`section-delete-btn-menu-${section.id}`}
+                        label={t("More actions for {name}", {
+                          name: String(section.sectionKey)
+                        })}
+                      >
+                        <Fragment slot="primary">
+                          <a
+                            class="btn btn-secondary admin-row-primary"
+                            href={`/admin/blog-homepage?edit=${section.id}`}
+                          >
+                            {t("Edit")}
+                          </a>
+                        </Fragment>
                         <button
                           type="button"
-                          class="btn-inline section-delete-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger section-delete-btn"
                           data-section-id={section.id}
                           data-section-key={section.sectionKey}
                         >
                           {t("Delete")}
                         </button>
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -683,6 +689,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     checkboxChecked,
     field,
@@ -847,4 +854,6 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
       sectionId ? "Saving…" : "Creating…"
     );
   });
+
+  initRowActions();
 </script>
