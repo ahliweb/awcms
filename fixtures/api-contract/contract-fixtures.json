@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "bc821de8a32357fac54bf5af103843257c006d957b917cd4f67cc673f259b2da",
-  "contentSha256": "cb09683ecd75b331e6c5b96b0fec8543ae1d3e6780c3b96b3a2eec65c42515f4",
+  "contractSha256": "9953a1d3ba7ce65aadf701b49f37dfe4e637881e9895842f4a617fd8c6539d58",
+  "contentSha256": "7efddcc1e18da6345dcde3e4229724b21cbc3c363718346330d6063c595b1380",
   "summary": {
-    "operations": 779,
-    "fixtures": 1901,
-    "declared": 57,
-    "generated": 1844,
+    "operations": 780,
+    "fixtures": 1906,
+    "declared": 58,
+    "generated": 1848,
     "skipped": 7
   },
   "sharedResponses": {
@@ -28212,6 +28212,91 @@
         "source": "generated",
         "value": {
           "reason": "example"
+        }
+      }
+    },
+    "POST /api/v1/media/objects/{id}/download-url": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "url": "https://example-account.r2.cloudflarestorage.com/private-bucket/news-media/00000000-0000-4000-8000-000000000000/2026/12/00000000-0000-4000-8000-000000000001.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=300&X-Amz-Signature=example",
+              "expiresAt": "2026-12-08T01:05:00.000Z",
+              "ttlSeconds": 300
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "502": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "mediaObjectDownloadUrl",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "ttlSeconds": 1
         }
       }
     },

@@ -79,7 +79,7 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
   `tests/admin-media-upload-compression-contract.test.ts` guard keeps the page's
   messages and the client's English fallbacks identical.
 
-## Private objects (the private-media ADR (PR #1852), Issue #1745) — slice S1 is in, S2-S4 are not
+## Private objects (ADR-0186, Issue #1745) — slices S1 and S2 are in, S3-S4 are not
 
 - `awcms_news_media_objects.visibility` (`public` default | `private`), set once
   (`sql/892` trigger, every role). `public_url` is NULL exactly for private
@@ -87,12 +87,20 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
 - `isNewsMediaObjectSafeForPublicReference({ status, visibility })` — never pass
   a bare status; a private object is never a public reference. `publicUrl` on the
   registry view is `string | null`; the port DTO's stays `string`.
-- `media_library.media.download` is seeded + declared + HIGH-RISK but has NO
-  enforcer until S2 (an `EXCEPTIONS` entry in `permission-enforcement-check.ts`
-  names the private-media ADR (PR #1852); remove it when the endpoint lands). Never gate a download with
-  `media.read`.
-- Not built: private bucket config, presigned GET, `POST .../download-url`
-  (S2); upload sessions with `visibility`, two-bucket reconcile/purge (S3);
+- `POST /api/v1/media/objects/{id}/download-url` (S2) is the only enforcer of
+  `media_library.media.download` (HIGH-RISK, no machine credential). Never gate a
+  download with `media.read`. Authorize → rate limits (30/min per principal+tenant,
+  10/min per object) → readiness → lookup → audit in the SAME transaction →
+  commit → ONLY THEN sign; the handler never signs. One 404 for missing / other
+  tenant / soft-deleted / unverified / wrong bucket; a public object is 409.
+- The URL, signature, key, bucket and filename never reach an audit row, a log or
+  the idempotency store; the endpoint takes no `Idempotency-Key`.
+- Private media needs its OWN bucket and key pair (`NEWS_MEDIA_R2_PRIVATE_*`),
+  distinct from the public and `sync-storage` ones, and fails CLOSED (503) without
+  them. The key pair is read only in `resolveNewsMediaR2PrivateConfig` and is
+  web-only in the job env allow-list; do not import `private-media-readiness.ts`
+  from anything a job reaches.
+- Not built: upload sessions with `visibility`, two-bucket reconcile/purge (S3);
   `/admin/media` badge/download (S4). No code path creates a private row yet.
 
 ## Rules when changing things

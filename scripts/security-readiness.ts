@@ -65,6 +65,11 @@ import {
   pinMediaVisibilityGuards,
   probeMediaVisibilityGuards
 } from "./lib/media-visibility-guards";
+import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
+import {
+  isPresignedDownloadCeilingAboveHardMax,
+  isPresignedDownloadTtlTooLong
+} from "../src/modules/media-library/domain/media-r2-config";
 import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
@@ -10820,6 +10825,99 @@ export function checkEdgeCacheConfigured(
 }
 
 // ---------------------------------------------------------------------------
+// Private media configuration (ADR-0186, Issue #1745)
+// ---------------------------------------------------------------------------
+
+/**
+ * Is the private-media block coherent, when anyone has started to configure it?
+ *
+ * Private media is opt-in and OFF by default, so an environment with none of the
+ * private variables set is a PASS: private media is simply unavailable, which is
+ * the fail-closed answer and a legitimate deployment. What this refuses is the
+ * half-way states, each of which is worse than either end:
+ *
+ * - **some variables set, some missing** (`critical`): the operator believes
+ *   private media is on; the endpoint answers 503 for everyone.
+ * - **the private bucket equals the public one, or sync-storage's** (`critical`):
+ *   the whole point of a SEPARATE bucket (ADR-0186 section 3) is that "public" is
+ *   a property of the bucket. A shared bucket means a private object sits where a
+ *   public domain may already serve it. The readiness helper turns the endpoint
+ *   OFF in that state; this reports it.
+ * - **the private key pair equals the public or sync-storage pair** (`critical`):
+ *   a credential scoped to both buckets cannot be scoped to "private only".
+ * - **a ceiling above the absolute 900 s, or a download TTL default above the effective ceiling** (`critical` / `warning`): the endpoint holds
+ *   the default under the ceiling regardless, so this is a misconfiguration to fix,
+ *   not an exposure.
+ *
+ * Reports variable NAMES only, never a value. It cannot see Cloudflare's token
+ * scope or whether the bucket has a public domain: the runbook states both as
+ * operator steps (README, "Operator steps").
+ */
+export function checkPrivateMediaConfigCoherent(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name = "private media (ADR-0186) configuration is coherent";
+  const privateNames = [
+    "NEWS_MEDIA_R2_PRIVATE_BUCKET",
+    "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+    "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
+  ] as const;
+  const anySet = privateNames.some((variable) => {
+    const value = env[variable];
+    return typeof value === "string" && value.trim().length > 0;
+  });
+
+  if (!anySet) {
+    return {
+      name,
+      severity: "critical",
+      status: "pass",
+      evidence:
+        "No NEWS_MEDIA_R2_PRIVATE_* variable is set — private media is unavailable on this deployment (the fail-closed default): the download-url endpoint answers 503 and no private object can be served."
+    };
+  }
+
+  const readiness = evaluatePrivateMediaReadiness(env);
+
+  if (!readiness.ready) {
+    return {
+      name,
+      severity: "critical",
+      status: "fail",
+      evidence: `Private media is partly configured and NOT ready (${readiness.reasons.join(", ")}): ${readiness.detail.join(" ")}`
+    };
+  }
+
+  if (isPresignedDownloadCeilingAboveHardMax(env)) {
+    return {
+      name,
+      severity: "critical",
+      status: "fail",
+      evidence:
+        "NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS is above the absolute ceiling in code (900 s, ADR-0186 owner decision 1). The endpoint ignores the excess (the effective ceiling is min(env, 900)), but the configuration claims bearer links that live longer than the system will ever mint; lower it to 900 or less."
+    };
+  }
+
+  if (isPresignedDownloadTtlTooLong(env)) {
+    return {
+      name,
+      severity: "warning",
+      status: "fail",
+      evidence:
+        "NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS exceeds NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS. The endpoint holds every link under the ceiling regardless, so nothing longer is ever minted; lower the default so the configuration says what the system does."
+    };
+  }
+
+  return {
+    name,
+    severity: "critical",
+    status: "pass",
+    evidence:
+      "Private media has its own bucket and key pair, distinct from the public media and sync-storage ones, and the download TTL default is within its ceiling. Cloudflare token scope and the absence of a public domain on the bucket are operator steps this check cannot see."
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Full-online deployment-profile gate is correctly configured (Issue #186) —
 // critical when misconfigured, informational when disabled intentionally
 // ---------------------------------------------------------------------------
@@ -14016,6 +14114,7 @@ export async function runSecurityReadinessChecks(): Promise<
     checkSsoCredentialEncryptionKeyConfigured(),
     checkCommentsSecretsConfigured(),
     checkEdgeCacheConfigured(),
+    checkPrivateMediaConfigCoherent(),
     checkOnlineAuthSecurityReady(),
     await checkSsoBreakGlassReady(),
     checkMfaEnrolmentAvailableForRequiredPermissions(),

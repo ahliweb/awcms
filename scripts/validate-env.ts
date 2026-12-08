@@ -26,6 +26,7 @@ import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/do
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
+import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
@@ -804,6 +805,23 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   return warnings;
 }
 
+/**
+ * ADR-0186: once ANY private-media variable is set the block must be complete
+ * and separate from the public and sync-storage ones. Names only, never a value.
+ * Nothing set is valid: private media is then simply unavailable (fail-closed).
+ */
+export function privateMediaConfigProblems(env: EnvBag): string[] {
+  const anySet = [
+    "NEWS_MEDIA_R2_PRIVATE_BUCKET",
+    "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+    "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
+  ].some((name) => (env[name] ?? "").trim() !== "");
+
+  if (!anySet) return [];
+
+  return evaluatePrivateMediaReadiness(env as NodeJS.ProcessEnv).detail;
+}
+
 export function validateEnv(
   env: EnvBag,
   /** Injected only by tests; production reads the node's own vCPU count. */
@@ -1162,6 +1180,7 @@ export function validateEnv(
   // job's own login, and the Facebook exchange switch.
   problems.push(...socialAppSecretPlacementProblems(env));
   problems.push(...socialTokenExchangeProblems(env));
+  problems.push(...privateMediaConfigProblems(env));
 
   if (
     env.SOCIAL_PUBLISHING_FACEBOOK_ENABLED === "true" &&

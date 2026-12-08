@@ -40,8 +40,10 @@
 import {
   NEWS_MEDIA_R2_DISALLOWED_MIME_TYPE_DEFAULT,
   NEWS_MEDIA_R2_KNOWN_MIME_TYPES,
+  NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS,
   NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS,
   NEWS_MEDIA_R2_MIN_ORPHAN_GRACE_DAYS,
+  parsePositiveInt,
   resolveNewsMediaR2PublicConfig,
   type NewsMediaR2PublicConfig
 } from "./media-r2-public-config";
@@ -49,6 +51,7 @@ import {
 // Kept importable from here: every existing caller (and test) reaches these
 // through this file, and none of them is a credential.
 export {
+  NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS,
   NEWS_MEDIA_R2_DEFAULTS,
   NEWS_MEDIA_R2_DEFAULT_ALLOWED_MIME_TYPES,
   NEWS_MEDIA_R2_DISALLOWED_MIME_TYPE_DEFAULT,
@@ -73,6 +76,40 @@ export const NEWS_MEDIA_R2_REQUIRED_WHEN_ENABLED = [
   "NEWS_MEDIA_R2_BUCKET",
   "NEWS_MEDIA_R2_PUBLIC_BASE_URL"
 ] as const;
+
+/**
+ * ADR-0186 section 3: what private media needs ONCE `NEWS_MEDIA_R2_ENABLED=true`.
+ * A SEPARATE bucket and its OWN key pair scoped to that bucket, so that the
+ * credential that can sign a read of private bytes cannot also write the public
+ * bucket and vice versa. The account id is shared with the public block (one
+ * Cloudflare account hosts both buckets).
+ *
+ * This list is NOT part of `NEWS_MEDIA_R2_REQUIRED_WHEN_ENABLED`: private media
+ * is opt-in, and a deployment without it is fully valid (it reports private
+ * media as UNAVAILABLE, which is the fail-closed answer).
+ */
+export const NEWS_MEDIA_R2_PRIVATE_REQUIRED_WHEN_USED = [
+  "NEWS_MEDIA_R2_ACCOUNT_ID",
+  "NEWS_MEDIA_R2_PRIVATE_BUCKET",
+  "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+  "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
+] as const;
+
+/**
+ * The private bucket's credentials (ADR-0186 section 3). Resolved ONLY here and
+ * only by `resolveNewsMediaR2PrivateConfig`: `ops/run-job.sh` hands a job every
+ * secret its import graph reaches, so `tests/jobs-env-scoped-reach.test.ts`
+ * holds these two names web-only (`READER_FILE_EXCUSES` names that one function
+ * as the sole reader in this file). A job that imports this file for the public
+ * block therefore is NOT granted them.
+ */
+export type NewsMediaR2PrivateConfig = {
+  enabled: boolean;
+  accountId: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
 
 export type NewsMediaR2Config = NewsMediaR2PublicConfig & {
   accessKeyId: string;
@@ -100,6 +137,106 @@ export function resolveNewsMediaR2Config(
     accessKeyId: env.NEWS_MEDIA_R2_ACCESS_KEY_ID ?? "",
     secretAccessKey: env.NEWS_MEDIA_R2_SECRET_ACCESS_KEY ?? ""
   };
+}
+
+/** The private bucket's config (ADR-0186). Never throws; an unset value is the empty string. */
+export function resolveNewsMediaR2PrivateConfig(
+  env: NodeJS.ProcessEnv = process.env
+): NewsMediaR2PrivateConfig {
+  const publicConfig = resolveNewsMediaR2PublicConfig(env);
+
+  return {
+    enabled: publicConfig.enabled,
+    accountId: publicConfig.accountId,
+    bucket: publicConfig.privateBucket,
+    accessKeyId: env.NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID ?? "",
+    secretAccessKey: env.NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY ?? ""
+  };
+}
+
+/**
+ * The private-media variables that are missing or blank. It does NOT consult
+ * `NEWS_MEDIA_R2_ENABLED` (the caller decides what "disabled" means); a caller
+ * asking "can I serve private media" uses `evaluatePrivateMediaReadiness`.
+ */
+export function findMissingNewsMediaR2PrivateVars(
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  return NEWS_MEDIA_R2_PRIVATE_REQUIRED_WHEN_USED.filter(
+    (name) => !isSet(env[name])
+  );
+}
+
+/**
+ * The presigned-GET lifetime actually granted (ADR-0186 section 6).
+ *
+ * - A request that is a positive INTEGER is honoured up to the ceiling and is
+ *   LOWERED to it above that (`clamped: true`); it is never an error, so a
+ *   client cannot use a refusal to probe the limit, and the response states the
+ *   TTL really granted.
+ * - Absent, zero, negative, fractional, non-finite or non-numeric takes the
+ *   deployment default (`clamped: false`: the caller asked for nothing usable).
+ * - The default is itself held under the ceiling, so a mis-set default can never
+ *   exceed it (`isPresignedDownloadTtlTooLong` is what tells the operator).
+ */
+export function boundPresignedDownloadTtlSeconds(
+  requested: unknown,
+  limits: {
+    presignedDownloadTtlSeconds: number;
+    maxPresignedDownloadTtlSeconds: number;
+  }
+): { ttlSeconds: number; clamped: boolean } {
+  const ceiling = limits.maxPresignedDownloadTtlSeconds;
+  const defaultTtl = Math.min(limits.presignedDownloadTtlSeconds, ceiling);
+
+  if (
+    typeof requested === "number" &&
+    Number.isSafeInteger(requested) &&
+    requested > 0
+  ) {
+    return requested > ceiling
+      ? { ttlSeconds: ceiling, clamped: true }
+      : { ttlSeconds: requested, clamped: false };
+  }
+
+  return { ttlSeconds: defaultTtl, clamped: false };
+}
+
+/**
+ * `true` when `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS` exceeds the ceiling
+ * (`NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS`, default 900). The
+ * endpoint holds the default under the ceiling regardless, so this is a
+ * `security:readiness` WARNING about a misconfiguration, not a hole.
+ */
+export function isPresignedDownloadTtlTooLong(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (env.NEWS_MEDIA_R2_ENABLED !== "true") return false;
+
+  const config = resolveNewsMediaR2PublicConfig(env);
+
+  return (
+    config.presignedDownloadTtlSeconds > config.maxPresignedDownloadTtlSeconds
+  );
+}
+
+/**
+ * `true` when `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` asks for a
+ * ceiling above the code's absolute one. The endpoint ignores the excess
+ * (`min(env, 900)`), so this is a configuration that says more than the system
+ * does; `security:readiness` reports it.
+ */
+export function isPresignedDownloadCeilingAboveHardMax(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  const requested = parsePositiveInt(
+    env.NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS
+  );
+
+  return (
+    requested !== undefined &&
+    requested > NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS
+  );
 }
 
 export function isNewsMediaR2Enabled(

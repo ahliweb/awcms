@@ -90,6 +90,13 @@ export type NewsMediaR2PresignUploadInput = {
   ttlSeconds: number;
 };
 
+export type NewsMediaR2PresignDownloadInput = {
+  objectKey: string;
+  /** The row's stored MIME type, signed as `response-content-type`. */
+  mimeType: string;
+  ttlSeconds: number;
+};
+
 export type NewsMediaR2HeadResult =
   | { ok: true; exists: true; sizeBytes: number }
   | { ok: true; exists: false }
@@ -134,6 +141,18 @@ export type NewsMediaR2Client = {
    * signed URL (`full-online-r2-architecture.md` §8).
    */
   presignUploadUrl(input: NewsMediaR2PresignUploadInput): string;
+  /**
+   * Presigned `GET` URL for exactly one key of the bucket THIS client was built
+   * for, expiring after `ttlSeconds` (ADR-0186 section 6). A bearer link: whoever
+   * holds it can read the object until it lapses, and it cannot be revoked.
+   *
+   * `response-content-type` is the stored MIME type and
+   * `response-content-disposition` is the constant `attachment`, both part of the
+   * SIGNATURE, so a holder cannot ask R2 to render stored bytes inline. A local
+   * HMAC computation (no network), kept out of any DB transaction all the same.
+   * The caller must never log, audit or persist the returned string.
+   */
+  presignDownloadUrl(input: NewsMediaR2PresignDownloadInput): string;
   /**
    * Cheap existence + size check (§9 step 1) — a fast-path only. An object
    * this reports as within-bounds is NOT trusted on its own; `getObject`
@@ -246,6 +265,15 @@ export function createNewsMediaR2Client(
         method: "PUT",
         expiresIn: ttlSeconds,
         type: mimeType
+      });
+    },
+
+    presignDownloadUrl({ objectKey, mimeType, ttlSeconds }) {
+      return client.file(objectKey).presign({
+        method: "GET",
+        expiresIn: ttlSeconds,
+        type: mimeType,
+        contentDisposition: "attachment"
       });
     },
 

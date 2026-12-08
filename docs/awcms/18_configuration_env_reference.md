@@ -384,6 +384,27 @@ finalize regardless. Details:
 [`src/modules/media-library/README.md`](../../src/modules/media-library/README.md)
 §Upload size cap.
 
+**Private media objects (ADR-0186, Issue #1745).** An optional second R2 block,
+OFF unless all three values are set. A private object has no public URL and is
+served only through `POST /api/v1/media/objects/{id}/download-url`, a bearer link
+that lives 300 s by default and never more than 900 s. It needs its OWN bucket
+(no public domain, no r2.dev address, no cache rule) and its OWN key pair scoped to
+that bucket; the bucket must differ from `NEWS_MEDIA_R2_BUCKET` and from
+`sync-storage`'s `R2_BUCKET`, and the pair from both of those pairs. Without them
+the endpoint answers 503 `MEDIA_PRIVATE_UNAVAILABLE` for every id (it never falls
+back to the public bucket). `bun run security:readiness` reports a half-configured
+or non-separate block as critical; Cloudflare's token scope and the bucket's lack
+of a public domain are operator steps it cannot see. The key pair is **web-only**:
+no job container receives it.
+
+| Var                                                | Required | Default | Sensitive | Purpose                                                                                                                                                 |
+| -------------------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEWS_MEDIA_R2_PRIVATE_BUCKET`                     | if used  | –       | –         | Name of the private bucket (a name, not a credential)                                                                                                   |
+| `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID`              | if used  | –       | Yes       | Access key of a token scoped to the private bucket only                                                                                                 |
+| `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY`          | if used  | –       | Yes       | Its secret                                                                                                                                              |
+| `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS`     | –        | `300`   | –         | Default lifetime of a minted link; held under the ceiling                                                                                               |
+| `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` | –        | `900`   | –         | Ceiling, absolute at 900 in code (the variable can only lower it): a request above it is lowered to it, never refused (a leaked link cannot be revoked) |
+
 ### Edge cache / Varnish (ADR-0042)
 
 An OPTIONAL cache tier in front of the application

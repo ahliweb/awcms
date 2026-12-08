@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6481cfe143502193a7c8f907b3cb69318f3be54baa85564e83c00e618aa2ddfd -->
+<!-- i18n-source-hash: sha256:4d2cad2eb7b4bd346579e852f51631a5d433b7efb4b4a80363be1adfac611561 -->
 
 # media_library
 
@@ -628,9 +628,7 @@ yang cuma membetulkan salah ketik pada kredit, akan ikut mensyaratkan
 di-disable untuk pemanggil yang tidak punya `adjudicate_rights`, jadi tidak
 ada yang diundang mengubah keputusan yang akan ditolak endpoint.
 
-## Objek privat (ADR-0186, Isu #1745) — hanya irisan S1
-
-Catatan keputusan: ADR-0186, PR #1852 (belum ada di branch ini).
+## Objek privat ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md), Isu #1745) — irisan S1 dan S2
 
 Registri punya dua kelas objek, dipilih saat baris dibuat dan **tidak pernah
 berubah** (trigger `sql/892` menolak setiap perubahan `visibility`, untuk semua
@@ -651,17 +649,105 @@ Yang dikirim S1, dan yang tidak:
   boleh null; kontrak resolver publik yang beku tidak berubah (objek privat
   tidak pernah sampai ke sana). `security:readiness` mem-pin kolom, tiga CHECK,
   dan trigger secara persis, dan memprobenya dalam transaksi yang di-rollback.
-- **Izin** `media_library.media.download` (kunci `media.*` kesepuluh) di-seed dan
-  dideklarasikan, HIGH-RISK di `access-control.ts`, tetapi **belum punya
-  penegak**: `POST /api/v1/media/objects/{id}/download-url`, konfigurasi bucket
-  privat (dan kesiapan gagal-tertutupnya), presigned GET, audit, rate limit, dan
-  batas TTL adalah irisan S2. Sampai itu, `access:permissions:enforcement:check`
-  memuat satu pengecualian tercatat yang menyebut ADR-0186, dan gerbang
-  melaporkannya basi begitu S2 menambah guard.
-- **Bukan di S1:** sesi unggah dengan `visibility`, reconcile dan purge lintas
-  dua bucket (S3), lencana dan aksi unduh `/admin/media` (S4). Belum ada jalur
-  kode yang membuat baris privat; `createPendingNewsMediaObject` masih menulis
-  baris publik.
+- **Belum:** sesi unggah dengan `visibility`, reconcile dan purge lintas dua
+  bucket (S3), lencana dan aksi unduh `/admin/media` (S4). Belum ada jalur kode
+  yang membuat baris privat; `createPendingNewsMediaObject` masih menulis baris
+  publik, sehingga endpoint S2 belum punya apa pun untuk dicetak sampai S3 mendarat
+  (tesnya menyemai baris privat langsung).
+
+### Irisan S2 — tautan unduh
+
+`POST /api/v1/media/objects/{id}/download-url` (`src/pages/api/v1/media/objects/
+[id]/download-url.ts`) mencetak presigned GET berumur pendek untuk objek
+**privat** di bawah `media_library.media.download` (kunci `media.*` kesepuluh;
+HIGH-RISK; tidak ada kredensial mesin yang dapat melakukannya, karena `download`
+tidak ada di kedua himpunan tempat mesin boleh bertindak). Body `{ "ttlSeconds"?:
+integer }`; respons `{ url, expiresAt, ttlSeconds }` dengan `Cache-Control:
+no-store`. Respons ini adalah **tautan pembawa**: siapa pun yang memegang `url`
+dapat membaca objek sampai tautannya habis, dan tidak dapat dicabut.
+
+- **Urutan.** Otorisasi (`defineTenantRoute`, tolak-bawaan) -> dua rate limit ->
+  kesiapan -> pencarian kelayakan -> baris audit dalam transaksi YANG SAMA ->
+  commit -> **baru kemudian** menandatangani (`presignDownloadUrl`, HMAC lokal).
+  Jadi tautan tanpa baris audit tidak mungkin ada; baris audit tanpa tautan yang
+  terkirim mungkin (audit-berlebih, disengaja). Handler tidak pernah
+  menandatangani: ia menyerahkan rencana ke pembungkus lewat `WeakMap` berkunci
+  respons placeholder miliknya sendiri.
+- **TTL.** `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS` (bawaan 300) di bawah
+  batas atas `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` (bawaan 900).
+  Permintaan di atas batas diturunkan ke batas dan ditandai `clamped` di baris
+  audit; kosong, nol, negatif, pecahan, atau bukan angka memakai bawaan. Keduanya
+  bukan error, jadi respons menyatakan TTL yang benar-benar diberikan.
+  900 dtk juga batas atas MUTLAK di kode
+  (`NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS`): variabel lingkungan
+  hanya dapat menurunkannya (batas efektif `min(env, 900)`); `config:validate`
+  menolak nilai di atas 900 dan `security:readiness` melaporkannya (critical).
+  `isPresignedDownloadTtlTooLong` adalah peringatan bila bawaan di atas batas
+  efektif (endpoint tetap menahannya di bawah batas).
+- **Rate limit** (keputusan pemilik 3): 30 per menit per principal dan tenant, 10
+  per menit per objek, lewat `checkSharedRateLimit`. Berjalan sesudah otorisasi
+  (principal baru diketahui saat itu, sehingga tak ada kunci yang berupa nilai
+  pilihan pemanggil) dan sebelum pencarian (429 sama untuk id nyata dan id tak ada).
+  Bila Redis terkonfigurasi tetapi tak terjangkau, limiter menghitung dalam-proses
+  (`onBackendError: "local"`) alih-alih gagal-terbuka (audit MEDIUM-2); per
+  instance, jadi hingga N kali batas dengan N replika sampai Redis pulih.
+  Pemanggil lain tetap memakai default gagal-terbuka. Bucket per-objek dipakai bersama semua principal tenant, jadi satu pemegang dapat menghabiskan 10 per menit sebuah objek bagi yang lain sampai menit itu berakhir; itu keputusan pemilik 3, dicatat di sini (audit LOW-2), tidak diubah.
+- **Satu jawaban untuk "tidak".** Tidak ada, milik tenant lain, soft-deleted,
+  objek privat yang belum `verified`, dan baris privat yang tercatat di bucket
+  selain yang dikonfigurasi, semuanya dijawab 404 yang sama dengan isi yang sama.
+  Objek PUBLIK yang `verified` atau `attached` dijawab 409 `MEDIA_NOT_PRIVATE` (objek publik berstatus lain dijawab 404 yang sama). Pemanggil tanpa `media.download`
+  mendapat 403 biasa sebelum objek apa pun dicari, sehingga penolakan sama untuk id
+  yang ada maupun yang tidak.
+- **Bucket privat (gagal-tertutup).** `NEWS_MEDIA_R2_PRIVATE_BUCKET`,
+  `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` dan `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY`
+  (ditambah `NEWS_MEDIA_R2_ACCOUNT_ID` bersama), dengan blok media R2 aktif.
+  `evaluatePrivateMediaReadiness` menolak (endpoint menjawab 503
+  `MEDIA_PRIVATE_UNAVAILABLE` untuk setiap id, tidak pernah tautan, tidak pernah
+  kembali ke bucket publik) bila ada yang hilang, bila bucket privat sama dengan
+  bucket publik atau `R2_BUCKET` milik `sync-storage`, atau bila pasangan kunci
+  privat sama dengan pasangan publik atau milik `sync-storage`. Kredensial hanya
+  dibaca oleh `resolveNewsMediaR2PrivateConfig` (`media-r2-config.ts`) dan hanya
+  dibandingkan oleh `private-media-readiness.ts`; tidak ada job yang mengimpor
+  keduanya, dan allow-list env job menahan pasangan kunci itu khusus-web
+  (`READER_FILE_EXCUSES`). NAMA bucket adalah pengaturan biasa
+  (`media-r2-public-config.ts`), jadi perbandingan bucket dapat tinggal di
+  `media-r2-separation.ts` tanpa menyerahkan rahasia ke job.
+- **Yang ditandatangani.** `method: GET` terhadap bucket privat, MIME tersimpan
+  sebagai `response-content-type`, dan `response-content-disposition: attachment`
+  yang ditetapkan server; keduanya bagian dari tanda tangan.
+- **Yang tidak pernah disimpan.** URL, tanda tangannya, kunci objek, bucket, dan
+  nama berkas tidak pernah masuk ke baris audit, baris log, atau penyimpanan
+  idempotensi. Endpoint tidak menerima `Idempotency-Key`: pengulangan mencetak
+  tautan baru dan menulis baris audit baru (`media.download_url.minted`: id objek,
+  TTL yang diberikan, `clamped`, `actorKind`).
+- **`security:readiness`.** `checkPrivateMediaConfigCoherent` lulus bila tak ada
+  variabel privat yang diset (media privat sekadar tidak tersedia) dan gagal pada
+  keadaan setengah jalan: sebagian terkonfigurasi, bucket dipakai bersama,
+  pasangan kunci dipakai bersama (`critical`), bawaan TTL unduh di atas batas
+  (`warning`).
+
+**Metadata objek privat (diterima, Konteks ADR-0186).**
+`GET /api/v1/media/objects/list` (gerbang `media.read`) juga mendaftar objek
+privat dan mengembalikan `objectKey`, `originalFilename`, `checksumSha256`,
+`altText` dan `caption`, tidak pernah URL atau byte. Pemegang `media.read` jadi
+tidak terkunci dari metadata objek privat. Ini batas yang diterima ADR-0186; dicatat
+di sini, tidak diubah, untuk audit keamanan S2.
+
+**Langkah operator (tidak terlihat oleh cek kesiapan).**
+
+1. Buat bucket R2 terpisah **tanpa domain publik, tanpa alamat r2.dev, dan tanpa
+   aturan cache Cloudflare** di depannya.
+2. Buat token API R2 yang dibatasi ke bucket itu saja (Object Read untuk irisan
+   ini; S3 akan butuh tulis dan hapus) dan taruh pasangan kuncinya di kedua
+   variabel `NEWS_MEDIA_R2_PRIVATE_*` pada proses web saja.
+3. Jalankan `bun run security:readiness` dan pastikan `private media (ADR-0186)
+configuration is coherent` lulus.
+
+**Keputusan terbuka (pilihan gagal-tertutup yang diambil, bukan ditanyakan).**
+`ttlSeconds` dikembalikan di samping `url` dan `expiresAt` (kerangka ADR memuat
+dua field; prosanya menyebut respons menyatakan TTL yang diberikan). Baris privat
+yang tercatat di bucket selain bucket privat terkonfigurasi ditolak dengan 404
+seragam, bukan ditandatangani.
 
 **Identik byte (terverifikasi).** `sql/890` dan `sql/891` adalah salinan
 byte-per-byte berkas hilir (hanya nama berkas yang berbeda): `cmp` bersih, sha256

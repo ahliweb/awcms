@@ -103,12 +103,13 @@ export const MEDIA_PERMISSIONS = {
    * Deliberately NOT `read`: `read` is the metadata bar, gates the
    * public-facing `GET /api/v1/media/objects` and is satisfiable by a machine
    * credential. A link that serves private bytes is a different and
-   * higher-value capability, so a machine credential holds it only when
+   * higher-value capability. A machine credential can NEVER mint one: `download`
+   * is in neither of the action sets a machine may act within (ADR-0049,
+   * ADR-0092), so it is refused before any permission is looked up, even when
    * someone grants it on purpose. HIGH-RISK in `access-control.ts`.
    *
-   * Declared and seeded in slice S1; the endpoint that enforces it
-   * (`POST /api/v1/media/objects/{id}/download-url`) is slice S2, and the
-   * enforcement gate records the gap as an exception until it lands.
+   * Declared and seeded in slice S1; enforced by slice S2's
+   * `POST /api/v1/media/objects/{id}/download-url`.
    */
   download: "media_library.media.download",
   /**

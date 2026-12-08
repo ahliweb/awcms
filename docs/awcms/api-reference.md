@@ -5847,6 +5847,46 @@ An already-deleted object and an unknown id both answer 404 — a distinct "alre
 | 404    | Resource not found.                                                               | [`ApiError`](#standard-error-envelope) |
 | 409    | The Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/media/objects/{id}/download-url` — Mint a short-lived download link for a PRIVATE media object.
+
+- **operationId**: `mediaObjectDownloadUrl`
+- **Security**: bearerAuth + tenantHeader
+
+Gated on `media_library.media.download` (ADR-0186), NOT on `media.read`: `read` is the metadata bar and can be held by a machine credential, whereas this mints a link that serves private bytes. The action is high-risk and no machine credential can perform it. The response is a **bearer link** — whoever holds `url` can read the object until `expiresAt`, and it cannot be revoked.
+
+Body (optional): `{ "ttlSeconds"?: integer }`. A positive integer is honoured up to the deployment ceiling (default 900 s, and never above 900 s whatever the configuration) and LOWERED to it above that; absent, zero, negative or fractional takes the deployment default (300 s). Neither is an error, so the response states the TTL actually granted in `ttlSeconds`.
+
+The link is signed against the **private bucket** with `response-content-disposition: attachment` and the stored `response-content-type`, both covered by the signature; a holder cannot ask for inline rendering. The response carries `Cache-Control: no-store`.
+
+**No `Idempotency-Key`.** The call changes no resource state, and a replay mints a NEW short-lived link and a NEW audit row by design; nothing is stored for replay, so a client must not expect replay semantics. The URL is never written to a log, an audit row or the idempotency store. Each mint writes one `media.download_url.minted` audit row (object id, granted TTL, whether the request was clamped, person or machine) BEFORE the link is signed.
+
+An id that does not exist, belongs to another tenant, is soft-deleted, or is a private object not yet `verified` all answer the same 404, with the same body. A **public** object that is `verified` or `attached` answers 409 `MEDIA_NOT_PRIVATE` (the caller already holds its `publicUrl`); a public object in any other status answers the same 404. A deployment without a configured and separate private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` whatever the id; it never falls back to the public bucket.
+
+Rate limited (429, `Retry-After`) at 30 requests a minute per principal and tenant and 10 a minute per object, counted after authorization and before the lookup, so a refusal does not tell an existing id from a missing one.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Request body** (optional): [`MediaDownloadUrlRequest`](#schema-mediadownloadurlrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                          | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A presigned GET for the object's bytes. The response carries `Cache-Control: no-store`.                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | The object is PUBLIC (`MEDIA_NOT_PRIVATE`); use its `publicUrl`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 502    | The link could not be signed after the audit row was committed (`PROVIDER_ERROR`). Retry; the failed attempt stays audited.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | Private media is not available on this deployment (`MEDIA_PRIVATE_UNAVAILABLE`) — no separate private bucket and key pair is configured, or the media R2 block is off. The same answer for every id. | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/media/objects/{id}/purge` — Hard-delete the registry row of an already soft-deleted media object.
 
 - **operationId**: `mediaObjectPurge`
@@ -22288,6 +22328,22 @@ Unparseable entries are refused at issuance. At request time an unreadable entry
 {
   "clientKey": "string",
   "redirectUri": "string"
+}
+```
+
+### Schema: MediaDownloadUrlRequest
+
+Every field is optional; an empty body is valid.
+
+| Field        | Type    | Required | Nullable | Description                                                                                                                                                                                     |
+| ------------ | ------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ttlSeconds` | integer | no       | no       | Requested lifetime in seconds. Lowered to the deployment ceiling (default 900) when above it; a missing, zero, negative or non-integer value takes the deployment default (300). Never refused. |
+
+**Example**
+
+```json
+{
+  "ttlSeconds": 1
 }
 ```
 

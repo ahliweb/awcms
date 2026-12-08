@@ -1400,6 +1400,16 @@ export const READER_FILE_EXCUSES: readonly {
   callers?: readonly string[];
   reason: string;
 }[] = [
+  ...[
+    "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+    "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
+  ].map((name) => ({
+    name,
+    file: "src/modules/media-library/domain/media-r2-config.ts",
+    readerCalls: ["resolveNewsMediaR2PrivateConfig"],
+    reason:
+      "media-r2-config.ts is imported by news-media:reconcile and blog:publish:scheduled for the PUBLIC block; only the download-url route (through private-media-readiness.ts, which no job imports) resolves the private key pair (ADR-0186 section 3)"
+  })),
   ...["SETUP_DATABASE_URL", "DATABASE_POOL_MAX_SETUP"].map((name) => ({
     name,
     file: "src/lib/database/client.ts",
@@ -1539,6 +1549,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
  * typed `NodeJS.ProcessEnv` with no default), so nothing flagged the stale entry.
  */
 export const WEB_ONLY: readonly { name: string; reason: string }[] = [
+  ...["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((suffix) => ({
+    name: `NEWS_MEDIA_R2_PRIVATE_${suffix}`,
+    reason:
+      "a secret: the key pair of the PRIVATE media bucket (ADR-0186 section 3, Issue #1745), scoped to that bucket and nothing else; it signs the presigned GET that serves private bytes. Read only by the download-url route and security:readiness through resolveNewsMediaR2PrivateConfig. No job reads it in slice S2; the S3 reconcile and purge steps will, and will move it to JOB_SCOPED for exactly those jobs in that PR"
+  })),
   {
     name: "REALTIME_LISTEN_DATABASE_URL",
     reason:
@@ -1815,6 +1830,12 @@ export const GLOBAL_SECRETS: readonly {
     kind: "not-a-secret",
     reason:
       "the provider's public API base URL; the token that authenticates against it is job-scoped"
+  },
+  {
+    name: "NEWS_MEDIA_R2_PRIVATE_BUCKET",
+    kind: "not-a-secret",
+    reason:
+      "the NAME of the private media bucket (ADR-0186); a bucket name is not a credential, and the public-media jobs compare it against the public and sync-storage bucket names. The key pair for it is web-only"
   },
   {
     name: "NEWS_MEDIA_R2_PUBLIC_BASE_URL",
