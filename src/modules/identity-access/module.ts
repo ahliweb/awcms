@@ -1555,12 +1555,13 @@ export const identityAccessModule = defineModule({
    * and what is and is NOT automated, so nothing here reads as a promise the
    * code does not keep.
    *
-   * Deliberately NOT here: `awcms_tenant_auth_policies` (no class in the
-   * owner's table). The four "Kredensial sementara" tables (`awcms_sessions`,
+   * `awcms_tenant_auth_policies` is declared here too (Issue #1687, owner
+   * decision of 7 December 2026: bounded by design, one row per tenant). The
+   * four "Kredensial sementara" tables (`awcms_sessions`,
    * `awcms_mfa_challenges`, `awcms_session_handoff_codes`,
-   * `awcms_oidc_auth_requests`: delete 30 days after expiry) are NOT here
-   * either, because they have a purge path now (Issue #1833, `sql/860`) and so
-   * carry `generic` descriptors in `dataLifecycle` below instead.
+   * `awcms_oidc_auth_requests`: delete 30 days after expiry) are NOT here,
+   * because they have a purge path now (Issue #1833, `sql/860`) and so carry
+   * `generic` descriptors in `dataLifecycle` below instead.
    */
   exemptions: {
     boundedByDesign: [
@@ -1578,6 +1579,11 @@ export const identityAccessModule = defineModule({
         table: "awcms_external_identities",
         reason:
           "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per (tenant, provider, identity) and one per (tenant, provider, issuer, subject) by unique indexes, so bounded by identities times configured providers, written only by an SSO first sign-in or an explicit link. Basis: operational, the row is what lets a returning person sign in through the same provider. Policy: kept while the linked account is active and removed with it; an explicit unlink DELETEs the row (unlinkProviderAccount in tenant-sso.ts), and the approved 90-day anonymisation of the account (Issue #1834, same proposal and checker approval as awcms_identities) hard-deletes the account's rows through the ADR-0094 erasure."
+      },
+      {
+        table: "awcms_tenant_auth_policies",
+        reason:
+          "Issue #1687 (owner decision 2026-12-07: bounded by design; the owner's class table of 2026-12-06 has no class for it). ONE row per tenant (tenant_id is the primary key, sql/025), written only by the permissioned and audited tenant SSO policy endpoint (saveTenantAuthPolicy) and never by a sign-in, so the ceiling is the number of tenants, never traffic, and the row lives as long as its tenant. Basis: operational, it is the tenant's login configuration (password login, SSO, JIT provisioning, allowed email domains, break-glass list). The one personal column is break_glass_identity_ids, a jsonb LIST of the identities exempt from SSO, a fact about a person that appears nowhere else; it is not aged out but removed with the person: the subject erasure (ADR-0094, the identity_access.tenant_auth_policies descriptor, kind subject, jsonb_array_contains) takes that identity out of the list and the save path refuses a list with no active member. No code deletes the row. The tenant's own age is a separate decision (awcms_tenants, held pending legal confirmation on #1397)."
       },
       {
         table: "awcms_sod_conflict_exceptions",

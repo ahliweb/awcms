@@ -426,7 +426,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_sync_inbox",
   "awcms_sync_nodes",
   "awcms_sync_push_batches",
-  "awcms_tenant_auth_policies",
   "awcms_tenant_domains",
   "awcms_tenant_mfa_policies",
   "awcms_tenant_modules",
