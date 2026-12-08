@@ -11,10 +11,18 @@
  * - `listAbacPolicies` — a tenant's ABAC policies.
  *
  * All are `LIMIT`-bounded low-cardinality config lists (same convention as
- * `listEmailTemplates`), so no keyset cursor. Every query is tenant-filtered
+ * `listEmailTemplates`). Roles additionally page by keyset with search
+ * (`listRolesPage`, Issue #1727) — a tenant can define hundreds of custom
+ * roles, and the 100-row cap used to hide the rest. Every query is tenant-filtered
  * AND runs inside `withTenant` (RLS FORCE is the real boundary). Callers must
  * be inside a `withTenant` transaction and must have passed the ABAC guard.
  */
+import {
+  containsPattern,
+  encodeNameCursor,
+  withDirection,
+  type NameCursor
+} from "../../_shared/keyset-search";
 import { maskIdentifierValue } from "../../profile-identity/domain/identifier";
 import { activeRoleGrants } from "./grant-source";
 
@@ -84,11 +92,45 @@ type RoleRow = {
   permission_count: number;
 };
 
-export async function listRoles(
+export type ListRolesPageOptions = {
+  /**
+   * Issue #1727 — search text, matched case-insensitively as a SUBSTRING of the
+   * role code and role name. Wildcards in the text are escaped; see
+   * `_shared/keyset-search.ts`.
+   */
+  q?: string | null;
+  limit?: number;
+  /** Issue #1727 — `(role_code, id)` position and direction of travel. */
+  cursor?: NameCursor | null;
+};
+
+export type RolesPage = {
+  items: RoleView[];
+  /** Opaque cursor for the next page (later codes), or `null` on the last. */
+  nextCursor: string | null;
+  /** Opaque cursor for the previous page (earlier codes), or `null` on the first. */
+  prevCursor: string | null;
+};
+
+/**
+ * One keyset page of the tenant's live roles, ordered `(role_code, id)`.
+ *
+ * `limit + 1` rows are fetched so "more" is proven rather than guessed (see
+ * `listAuditEventsPage`). The permission count is a per-role aggregate over the
+ * page's own rows, not a second query.
+ */
+export async function listRolesPage(
   tx: Bun.SQL,
-  tenantId: string
-): Promise<RoleView[]> {
-  const rows = (await tx`
+  tenantId: string,
+  options: ListRolesPageOptions = {}
+): Promise<RolesPage> {
+  const limit = Math.min(Math.max(options.limit ?? LIST_LIMIT, 1), LIST_LIMIT);
+  const pattern = containsPattern(options.q ?? null);
+  const going = options.cursor?.direction === "before";
+  const cursorKey = options.cursor ? options.cursor.key : null;
+  const cursorId = options.cursor ? options.cursor.id : null;
+
+  const fetched = (await tx`
     SELECT
       r.id,
       r.role_code,
@@ -98,18 +140,53 @@ export async function listRoles(
     FROM awcms_roles r
     LEFT JOIN awcms_role_permissions rp ON rp.role_id = r.id
     WHERE r.tenant_id = ${tenantId} AND r.deleted_at IS NULL
+      AND (
+        ${pattern}::text IS NULL
+        OR r.role_code ILIKE ${pattern} ESCAPE '\\'
+        OR r.role_name ILIKE ${pattern} ESCAPE '\\'
+      )
+      AND (
+        ${cursorKey}::text IS NULL
+        OR (r.role_code, r.id) ${tx.unsafe(going ? "<" : ">")} (${cursorKey}::text, ${cursorId}::uuid)
+      )
     GROUP BY r.id, r.role_code, r.role_name, r.is_system
-    ORDER BY r.role_code
-    LIMIT ${LIST_LIMIT}
+    ORDER BY r.role_code ${tx.unsafe(going ? "DESC" : "ASC")}, r.id ${tx.unsafe(going ? "DESC" : "ASC")}
+    LIMIT ${limit + 1}
   `) as RoleRow[];
 
-  return rows.map((row) => ({
-    id: row.id,
-    roleCode: row.role_code,
-    roleName: row.role_name,
-    isSystem: row.is_system,
-    permissionCount: row.permission_count
-  }));
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  // Ascending by code, whichever way we travelled.
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const arrivedByCursor =
+    options.cursor !== null && options.cursor !== undefined;
+  const laterExists = going ? arrivedByCursor : hasMore;
+  const earlierExists = going ? hasMore : arrivedByCursor;
+
+  return {
+    items: rows.map((row) => ({
+      id: row.id,
+      roleCode: row.role_code,
+      roleName: row.role_name,
+      isSystem: row.is_system,
+      permissionCount: row.permission_count
+    })),
+    nextCursor:
+      laterExists && last ? encodeNameCursor(last.role_code, last.id) : null,
+    prevCursor:
+      earlierExists && first
+        ? withDirection("before", encodeNameCursor(first.role_code, first.id))
+        : null
+  };
+}
+
+export async function listRoles(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<RoleView[]> {
+  return (await listRolesPage(tx, tenantId)).items;
 }
 
 export type AbacPolicyView = {

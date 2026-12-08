@@ -13489,3 +13489,20 @@ msgstr ""
 
 msgid "Events pagination"
 msgstr ""
+
+msgid "Create the first role using the form above."
+msgstr ""
+
+msgid "Roles defined for this tenant will appear here."
+msgstr ""
+
+msgid "Search roles"
+msgstr ""
+
+msgid "Role code or name"
+msgstr ""
+
+msgid "{count} role on this page matches your search"
+msgid_plural "{count} roles on this page match your search"
+msgstr[0] ""
+msgstr[1] ""

@@ -149,3 +149,65 @@ export function decodeSequenceCursor(raw: string): SequenceCursor | null {
 
   return { direction: before ? "before" : "after", sequence };
 }
+
+/**
+ * Name cursors — for lists ordered by a TEXT key then `id` (roles by
+ * `role_code`, users by display name), where neither a timestamp nor a
+ * sequence exists to carry the position.
+ *
+ * The key is data a user chose, so it is length-bounded, NUL-free, and carried
+ * as JSON (`["n", key, id]`) rather than a delimited string: a `|` or `.` in a
+ * role code can then never be mistaken for the separator. SQL compares it with
+ * `(key, id) > (${key}, ${id}::uuid)` under the column's own collation — the
+ * same collation the `ORDER BY` uses, so the comparison and the order agree.
+ */
+const NAME_TAG = "n";
+/** Longest key a name cursor will carry (role codes and display names are shorter). */
+export const MAX_NAME_CURSOR_KEY_LENGTH = 300;
+const NAME_CURSOR_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type NameCursor = {
+  direction: PageDirection;
+  key: string;
+  id: string;
+};
+
+/** The bare (undirected) cursor for one row's `(key, id)`. */
+export function encodeNameCursor(key: string, id: string): string {
+  return Buffer.from(JSON.stringify([NAME_TAG, key, id]), "utf-8").toString(
+    "base64url"
+  );
+}
+
+/** `null` for anything that is not a well-formed name cursor of ours. */
+export function decodeNameCursor(raw: string): NameCursor | null {
+  const before = raw.startsWith(BEFORE_PREFIX);
+  const body = before ? raw.slice(BEFORE_PREFIX.length) : raw;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf-8"));
+  } catch {
+    return null;
+  }
+
+  if (!Array.isArray(parsed) || parsed.length !== 3) return null;
+
+  const [tag, key, id] = parsed as unknown[];
+
+  if (
+    tag !== NAME_TAG ||
+    typeof key !== "string" ||
+    typeof id !== "string" ||
+    key.length > MAX_NAME_CURSOR_KEY_LENGTH ||
+    key.includes("\u0000") ||
+    !NAME_CURSOR_ID_PATTERN.test(id) ||
+    // Canonical form only: stray base64url characters or padding are refused.
+    encodeNameCursor(key, id) !== body
+  ) {
+    return null;
+  }
+
+  return { direction: before ? "before" : "after", key, id };
+}
