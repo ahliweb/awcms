@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md)
 
-<!-- i18n-source-hash: sha256:053f4859df4801862db6f964b2b999ed837a9cd43eb465197caa825a96e3a442 -->
+<!-- i18n-source-hash: sha256:618872b6d2440e5f885156b6d4c2989a16ca2269598610d9054c2aca0cff0ad6 -->
 
 # ADR-0183 — Tugas, aturan, dan sinyal berhenti tindak lanjut CRM mewarisi business scope lead-nya
 
@@ -169,3 +169,13 @@ Pemilik menerima ADR ini pada 2026-12-07 dengan rekomendasi pada setiap pertanya
 6. **Keputusan pemilik 6 (Q6).** Tugas yang assignee-nya kehilangan cakupan disembunyikan dari assignee tersebut dan notifikasinya disuppress dengan `scope_lost` (bagian 2 dan aturan dispatch di bagian 2).
 7. **Keputusan pemilik 7 (Q7).** `pipeline-options` hanya menampilkan pipeline tercakup kepada pemanggil terkurung. Apakah daftar katalog pipeline `crm_leads` sendiri ikut terkurung tidak diputuskan di sini dan termasuk tindak lanjut #1820.
 8. **Keputusan pemilik 8 (Q8).** Melihat tugas tidak mensyaratkan key `crm_leads`. Key tetap terpisah, tanpa backfill (keputusan pemilik 3 ADR-0181).
+
+## Catatan implementasi (Issue #1813, irisan pertama)
+
+Bagian ini mencatat di mana kode yang mendarat berbeda dari, atau melampaui, teks di atas. Keputusannya tidak berubah.
+
+1. **Stempel adalah milik database, bukan pemanggil (bagian 1).** `sql/750` menstempel `pipeline_id` dengan trigger BEFORE INSERT yang membaca lead, bukan consumer dan rute yang meneruskannya. Alasan: `awcms_worker` tidak memegang apa pun di tabel `crm_leads` dan event `lead.assigned`, `lead.converted`, `lead.lost`, dan `lead.merged` tidak membawa id pipeline, sehingga aturan "dari payload, selain itu `readLeadState`" tidak dapat menstempelnya; trigger menstempel setiap jalur insert, termasuk penulis berikutnya seperti sumber stop `inbound_event` ADR-0187, tanpa penulis itu perlu ingat. Nilai yang diberikan dan bukan milik lead ditolak, dan setelah insert stempel hanya dapat berpindah `NULL -> pipeline lead` (setiap role, termasuk pemilik). Lead yang tidak ada, atau penulisan tanpa konteks tenant, membiarkannya `NULL`. Fungsi trigger berupa `SECURITY DEFINER` dengan `search_path = public, pg_temp`, tanpa argumen, dan membaca satu kolom lewat predikat `tenant_id` eksplisit. Trigger append-only stop signal kini mengizinkan tepat satu `UPDATE` itu.
+2. **Penstempelan ulang tugas yang terlambat adalah perubahan tugas biasa** dan harus menaikkan versi tugas seperti perubahan lain; backfill mematikan penjaga itu untuk satu pernyataannya, seperti `sql/466`.
+3. **Port** adalah `CrmLeadScopePort` (`_shared/ports/crm-lead-scope-port.ts`), terikat pada aktor satu permintaan; `crm-leads/application/crm-lead-scope-port-adapter.ts` adalah lapisan tipis di atas `lead-scope.ts`, yang bertambah `stampedTargetVisible` dan `pipelineEligibilityScope`. `bun run crm-follow-up:scope:check` memakai ulang penemuan dan penilaian `crm-leads:scope:check` dan juga gagal bila `crm_follow_up` mengimpor `crm_leads` atau menyebut tabelnya.
+4. **Aturan.** Penolakan untuk penulis terkurung atas revisi seluruh-tenant, pipeline tak tercakup, dan pipeline yang tidak ada adalah satu `422 PIPELINE_NOT_FOUND`. Pemeriksaan kelayakan assignee pada penulisan hanya berlaku untuk penulis terkurung yang menulis aturan pipeline (penulisan penulis seluruh-tenant tidak berubah). `GET /rules/eligible-staff?pipelineId=` menyempitkan pemilih; tanpanya pemilih adalah yang seluruh-tenant, sehingga editor aturan belum meneruskannya.
+5. **Bukan di irisan ini**, masing-masing masih terutang: pemeriksaan ulang `scope_lost` oleh dispatcher (CHECK `settle_reason` sudah mengizinkan nilainya; worker tidak memegang apa pun di katalog pipeline atau assignment, sehingga ia butuh pembaca sempit sendiri), bagian 5 (`403 SCOPE_CONFINED` pada tiga rute baca domain-events, sengaja irisannya sendiri), laporan dampak read-only, indeks terukur plan pada bagian 6, dan tes anggaran N = 10/30/60 untuk daftar follow-up.

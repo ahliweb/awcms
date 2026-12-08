@@ -11,6 +11,8 @@ import {
   runIdempotent,
   tenantDisabledResponse
 } from "../../../../../../modules/crm-follow-up/application/route-support";
+import { createCrmLeadScopePort } from "../../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import { refuseUnlessLeadStopVisible } from "../../../../../../modules/crm-follow-up/application/follow-up-scope";
 import { createCrmLeadPortAdapter } from "../../../../../../modules/crm-leads/application/crm-lead-port-adapter";
 import { listStopSignals } from "../../../../../../modules/crm-follow-up/application/task-directory";
 import { recordStopSignal } from "../../../../../../modules/crm-follow-up/application/task-engine";
@@ -22,9 +24,15 @@ import {
 
 /**
  * `GET /api/v1/crm-follow-up/leads/{leadId}/stop-signals` (Issue #1165) — the
- * lead's stop signals, oldest first. An unknown lead id answers an empty list:
- * this module holds no lead copy, so it cannot tell "no such lead" from "no
- * stop" (and must not become an existence oracle for `crm_leads`).
+ * lead's stop signals, oldest first. A TENANT-WIDE caller keeps the original
+ * contract: an unknown lead id answers an empty list (this module holds no
+ * lead copy, so it cannot tell "no such lead" from "no stop", and the stop
+ * signals of a purged lead stay readable by those who may see everything).
+ * A CONFINED caller (ADR-0183 sections 3 and 4, Owner decision 5) must cover the
+ * lead's pipeline: a lead that is uncovered, of a tenant-wide pipeline or
+ * missing answers the SAME `404`, so a non-empty list can never prove that a
+ * lead of another brand exists or tell why it stopped; a covered lead without a
+ * signal answers `200` with an empty list.
  */
 export const GET = defineTenantRoute({
   workClass: "interactive",
@@ -37,6 +45,14 @@ export const GET = defineTenantRoute({
     const leadId = asUuid(context.params.leadId);
 
     if (!leadId) return badId("leadId");
+
+    const refusedScope = await refuseUnlessLeadStopVisible(
+      createCrmLeadScopePort(context),
+      CRM_FOLLOW_UP_GUARDS.readTasks,
+      leadId
+    );
+
+    if (refusedScope) return refusedScope;
 
     return ok({
       items: await listStopSignals(context.tx, context.tenantId, leadId)
@@ -52,7 +68,10 @@ export const GET = defineTenantRoute({
  * every open or escalated task of the lead and their pending notices, and no
  * task is created for the lead afterwards. The answer reports how many notices
  * had ALREADY been handed to the e-mail outbox (never claimed to be recalled).
- * The lead must exist in this tenant (`404`). A kind already recorded for the
+ * The lead must exist in this tenant (`404`), and a CONFINED caller must cover
+ * its pipeline (ADR-0183 section 4): an uncovered lead answers the same `404` as
+ * a missing one BEFORE anything is written, so a stranger can no longer cancel
+ * another brand's open tasks and pending notices. A kind already recorded for the
  * lead adds nothing (`replayed: true`). High-risk: `Idempotency-Key`, audited
  * at warning.
  */
@@ -76,6 +95,16 @@ export const POST = defineTenantRoute<{
     const tenantOff = await tenantDisabledResponse(tx, tenantId);
 
     if (tenantOff) return tenantOff;
+
+    // The scope decision comes first, for every caller, and before the
+    // idempotent runner below (ADR-0183 section 4).
+    const refusedScope = await refuseUnlessLeadStopVisible(
+      createCrmLeadScopePort(context),
+      CRM_FOLLOW_UP_GUARDS.createStopSignals,
+      leadId
+    );
+
+    if (refusedScope) return refusedScope;
 
     // The lead must exist in THIS tenant (audit of PR #1266, LOW-4); an id
     // from another tenant or no lead at all answers the same uniform 404.

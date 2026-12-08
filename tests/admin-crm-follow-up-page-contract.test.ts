@@ -375,11 +375,17 @@ describe("the actions", () => {
     expect(staff).toContain("CRM_FOLLOW_UP_GUARDS.configureRules");
     expect(staff).not.toContain("CRM_FOLLOW_UP_GUARDS.readRules");
     expect(staff).toContain("listEligibleStaff(");
-    expect(staff).toContain("scope: null");
+    // Tenant-wide work unless a pipeline is named (ADR-0183: then that
+    // pipeline's scope narrows the picker, decided through the port).
+    expect(staff).toMatch(/let scope[^=]*= null;/);
+    expect(staff).toContain("permissionKey: WORKER_PERMISSION_KEY, scope");
+    expect(staff).toContain("createCrmLeadScopePort(");
     // Pipelines: rules.read, not crm_leads access.
     expect(pipelines).toContain("CRM_FOLLOW_UP_GUARDS.readRules");
     expect(pipelines).not.toContain("CRM_LEADS_GUARDS");
     expect(pipelines).toContain("listPipelineOptions(");
+    // A confined caller is offered only the pipelines it covers (ADR-0183).
+    expect(pipelines).toContain("coveredPipelineIds(");
   });
 
   test("the editor never reads the clock, and its sentences ride on the element", () => {

@@ -1,4 +1,6 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import { refuseUnlessRuleVisible } from "../../../../../../modules/crm-follow-up/application/follow-up-scope";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { archiveRule } from "../../../../../../modules/crm-follow-up/application/rule-directory";
 import {
@@ -42,6 +44,17 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+
+    // ADR-0183 section 4: BEFORE the idempotent runner and before the version.
+    const refusedScope = await refuseUnlessRuleVisible(
+      createCrmLeadScopePort(context),
+      CRM_FOLLOW_UP_GUARDS.configureRules,
+      tx,
+      tenantId,
+      id
+    );
+
+    if (refusedScope) return refusedScope;
 
     return runIdempotent(
       tx,

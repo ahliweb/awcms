@@ -1,4 +1,6 @@
 import { ok } from "../../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import { refuseUnlessRuleVisible } from "../../../../../../modules/crm-follow-up/application/follow-up-scope";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { fetchRuleWithRevisions } from "../../../../../../modules/crm-follow-up/application/rule-directory";
 import {
@@ -25,10 +27,24 @@ export const GET = defineTenantRoute({
 
     if (!id) return badId();
 
-    const found = await fetchRuleWithRevisions(
+    // ADR-0183 section 4: decide BEFORE reading; a missing rule, a tenant-wide
+    // rule and another brand's rule answer a confined caller alike.
+    const port = createCrmLeadScopePort(context);
+    const refusedScope = await refuseUnlessRuleVisible(
+      port,
+      CRM_FOLLOW_UP_GUARDS.readRules,
       context.tx,
       context.tenantId,
       id
+    );
+
+    if (refusedScope) return refusedScope;
+
+    const found = await fetchRuleWithRevisions(
+      context.tx,
+      context.tenantId,
+      id,
+      await port.coveredPipelineIds(CRM_FOLLOW_UP_GUARDS.readRules)
     );
 
     return found ? ok(found) : notFound("Rule");

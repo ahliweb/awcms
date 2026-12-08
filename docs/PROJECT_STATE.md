@@ -137,8 +137,8 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 | Migrations                        | **364** (`sql/001`–`940`)                                                                                       | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0188** (`0000` = template; highest ADR status: **Accepted (2026-12-08)**)                            | `ls docs/adr/`                                                                          |
 | Admin screens                     | **108** `.astro` files in `src/pages/admin/`; **1 of 40** modules without `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| `.astro` files                    | **135** (80.134 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
-| Gates                             | **81** in the `bun run check` chain                                                                             | `scripts.check` in `package.json`, split on `&&`                                        |
+| `.astro` files                    | **135** (80.188 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
+| Gates                             | **82** in the `bun run check` chain                                                                             | `scripts.check` in `package.json`, split on `&&`                                        |
 | Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.23.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
 <!-- project-state-inventory:selesai -->

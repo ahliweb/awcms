@@ -18717,7 +18717,7 @@ Rule-versioned follow-up tasks for STAFF keyed by crm_leads events (crm_follow_u
 - **operationId**: `listCrmFollowUpStopSignals`
 - **Security**: bearerAuth + tenantHeader
 
-Oldest first. An unknown lead answers an empty list (this module holds no lead copy and is no existence oracle). Requires `crm_follow_up.tasks.read`.
+Oldest first. A TENANT-WIDE caller keeps the original contract: an unknown lead answers an empty list (this module holds no lead copy). A caller CONFINED to a business scope (ADR-0183) must cover the lead's pipeline: a lead that is uncovered, of a tenant-wide pipeline or missing answers the SAME `404`, never `403`, so a non-empty list can never prove that another brand's lead exists or why it stopped; a covered lead with no signal answers `200` with an empty list. Requires `crm_follow_up.tasks.read`.
 
 **Parameters**
 
@@ -18734,6 +18734,7 @@ Oldest first. An unknown lead answers an empty list (this module holds no lead c
 | 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-follow-up/leads/{leadId}/stop-signals` — Stop all follow-up for a lead
@@ -18741,7 +18742,7 @@ Oldest first. An unknown lead answers an empty list (this module holds no lead c
 - **operationId**: `createCrmFollowUpStopSignal`
 - **Security**: bearerAuth + tenantHeader
 
-Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18761,6 +18762,7 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 | 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
 | 409    | Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.              | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
@@ -18769,7 +18771,7 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 - **operationId**: `listCrmFollowUpRules`
 - **Security**: bearerAuth + tenantHeader
 
-At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`.
+At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) is listed only the rules whose CURRENT revision filters on a pipeline it covers (`exact` or `descendant`); a tenant-wide rule (no pipeline filter) is never a confined caller's.
 
 **Parameters**
 
@@ -18792,7 +18794,7 @@ At most 200, ordered by code, each with its current immutable revision. Requires
 - **operationId**: `createCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). A caller CONFINED to a business scope (ADR-0183) may write only a PIPELINE rule over a pipeline it covers, for people who could own that pipeline's work; a tenant-wide rule is for tenant-wide callers (`422 PIPELINE_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18805,22 +18807,22 @@ A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The rule.                                                                       | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `RULE_CODE_TAKEN`, `IDEMPOTENCY_CONFLICT`.                            | [`ApiError`](#standard-error-envelope) |
-| 422    | `USER_NOT_FOUND`.                                                               | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The rule.                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `RULE_CODE_TAKEN`, `IDEMPOTENCY_CONFLICT`.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/rules/{id}` — One rule with every revision
 
 - **operationId**: `getCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`.
+Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's rule, a tenant-wide rule and an id that does not exist (never `403`), and sees only the revisions whose pipeline filter it covers (no count of the hidden ones).
 
 **Parameters**
 
@@ -18845,7 +18847,7 @@ Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`.
 - **operationId**: `archiveCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a rule whose current filter it does not cover, decided before the idempotent runner. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18874,7 +18876,7 @@ The rule creates no new task from now on; tasks it created keep running. A rule 
 - **operationId**: `publishCrmFollowUpRevision`
 - **Security**: bearerAuth + tenantHeader
 
-Tasks already created keep the revision that created them. An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Tasks already created keep the revision that created them. A caller CONFINED to a business scope (ADR-0183) must cover the rule's CURRENT filter (else the uniform `404`, decided before the idempotent runner) and the NEW filter (`422 PIPELINE_NOT_FOUND`). An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18888,31 +18890,32 @@ Tasks already created keep the revision that created them. An identical definiti
 
 **Responses**
 
-| Status | Description                                                                                  | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The rule with its new current revision.                                                      | object                                 |
-| 400    | Validation error.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `VERSION_CONFLICT`, `RULE_ARCHIVED`, `REVISION_UNCHANGED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
-| 422    | `USER_NOT_FOUND`.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).              | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The rule with its new current revision.                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`, `RULE_ARCHIVED`, `REVISION_UNCHANGED`, `IDEMPOTENCY_CONFLICT`.                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/rules/eligible-staff` — List the staff the rule editor may offer as assignee or escalation recipient
 
 - **operationId**: `listCrmFollowUpEligibleStaff`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`).
+Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`). With `pipelineId` (ADR-0183) the list is narrowed to the people who could own that pipeline's work (a tenant-wide holder, or someone whose started assignment covers the pipeline's scope); a CONFINED caller naming a pipeline it does not cover gets an empty list.
 
 **Parameters**
 
-| Name               | In     | Required | Type    | Description |
-| ------------------ | ------ | -------- | ------- | ----------- |
-| `X-Correlation-ID` | header | no       | string  |             |
-| `limit`            | query  | no       | integer |             |
-| `cursor`           | query  | no       | string  |             |
+| Name               | In     | Required | Type          | Description                                                                |
+| ------------------ | ------ | -------- | ------------- | -------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                            |
+| `pipelineId`       | query  | no       | string (uuid) | Narrow the list to the people eligible for this pipeline's business scope. |
+| `limit`            | query  | no       | integer       |                                                                            |
+| `cursor`           | query  | no       | string        |                                                                            |
 
 **Responses**
 
@@ -18929,7 +18932,7 @@ Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled
 - **operationId**: `listCrmFollowUpPipelineOptions`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision.
+Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision. A caller CONFINED to a business scope (ADR-0183) is offered only the pipelines it covers, never a tenant-wide pipeline.
 
 **Parameters**
 
@@ -18976,7 +18979,7 @@ READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due
 - **operationId**: `getCrmFollowUpSettings`
 - **Security**: bearerAuth + tenantHeader
 
-A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`.
+A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHour: 20`). Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead).
 
 **Parameters**
 
@@ -19025,7 +19028,7 @@ High-risk (`configure`), audited at warning with the previous and new values. Re
 - **operationId**: `listCrmFollowUpTasks`
 - **Security**: bearerAuth + tenantHeader
 
-Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`.
+Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) lists only the tasks of the pipelines it covers (`exact` or `descendant`, never `ancestor`); a task of a tenant-wide pipeline or of an unknown pipeline is never a confined caller's. The page, its `nextCursor` and every count are over that same filtered set, and nothing says how many were hidden.
 
 **Parameters**
 
@@ -19054,7 +19057,7 @@ Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, t
 - **operationId**: `getCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `crm_follow_up.tasks.read`.
+Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's task, a task of a tenant-wide or unknown pipeline and an id that does not exist (never `403`); the scope is decided before the task is read.
 
 **Parameters**
 
@@ -19079,7 +19082,7 @@ Requires `crm_follow_up.tasks.read`.
 - **operationId**: `cancelCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -19108,7 +19111,7 @@ Requires `crm_follow_up.tasks.read`.
 - **operationId**: `completeCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check, so a replay after the scope was removed answers `404`, never the stored success. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 

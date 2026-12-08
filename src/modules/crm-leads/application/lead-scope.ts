@@ -142,7 +142,7 @@ export type LeadScopeActor = {
   memo: Map<string, Promise<unknown>>;
 };
 
-type RouteActorContext = Pick<
+export type RouteActorContext = Pick<
   TenantRouteHandlerContext<unknown>,
   "tx" | "tenantId" | "tokenHash" | "auth" | "now" | "request" | "clientAddress"
 >;
@@ -602,6 +602,57 @@ export async function refuseUnlessRecordVisible(
       : await leadsVisible(actor, guard, leadIds);
 
   return visible ? null : notFound(what);
+}
+
+/**
+ * Whether the caller may reach a row that a CONSUMER of leads stamped with its
+ * lead's pipeline id (`crm_follow_up`, ADR-0183 section 3): `true` for a
+ * tenant-wide caller (a row that does not exist is the consumer's own `404`,
+ * and asking costs nothing), and for a confined caller only when the stamped
+ * pipeline's scope is covered. A target that does not exist, one whose
+ * pipeline is unknown (`null`), one of a tenant-wide pipeline and one whose
+ * pipeline row is gone are the SAME `false`, each after one decision.
+ */
+export async function stampedTargetVisible(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  target: { found: false } | { found: true; pipelineId: string | null }
+): Promise<boolean> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return true;
+
+  if (!target.found) return refuseMissing(actor, guard);
+
+  if (target.pipelineId === null) return refuseTenantWideLead(actor, guard);
+
+  const pipeline = await fetchPipelineScope(
+    actor.tx,
+    actor.tenantId,
+    target.pipelineId
+  );
+
+  return pipeline.found
+    ? confinedMayReach(actor, guard, pipeline.scope)
+    : refuseMissing(actor, guard);
+}
+
+/**
+ * The scope a person must cover to own work of `pipelineId`
+ * ({@link eligibilityScopeOf} applied to the pipeline's own scope), or `null`
+ * for an unknown or tenant-wide pipeline.
+ */
+export async function pipelineEligibilityScope(
+  actor: LeadScopeActor,
+  pipelineId: string
+): Promise<LeadScopeRef | null> {
+  if (!UUID.test(pipelineId)) return null;
+
+  const pipeline = await fetchPipelineScope(
+    actor.tx,
+    actor.tenantId,
+    pipelineId.toLowerCase()
+  );
+
+  return pipeline.found ? eligibilityScopeOf(pipeline.scope) : null;
 }
 
 /** The uniform refusal of a single-lead route: `null` to go on, else the `404` a missing lead gets. */

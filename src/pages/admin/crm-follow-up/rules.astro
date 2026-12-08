@@ -50,6 +50,7 @@ import {
   emptyValues,
   valuesFromDefinition
 } from "../../../lib/ui/crm-follow-up-rule-form";
+import { createCrmLeadScopePort } from "../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { asUuid } from "../../../modules/crm-follow-up/application/route-support";
 import { loadRules } from "../../../modules/crm-follow-up/application/screen-loaders";
 import {
@@ -87,8 +88,25 @@ const screen = await loadAdminScreen({
   authorize: READ_GUARD,
   load: ({ tx, auth, can }) =>
     loadRules({
-      context: { tx, tenantId: ssr.tenantId, auth, now: new Date() },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        auth,
+        now: new Date(),
+        // ADR-0183: the SAME actor an endpoint builds, so this screen is never
+        // more generous than the route behind it.
+        scope: createCrmLeadScopePort({
+          tx,
+          tenantId: ssr.tenantId,
+          tokenHash: ssr.tokenHash,
+          auth,
+          now: new Date(),
+          request: Astro.request,
+          clientAddress: Astro.clientAddress
+        })
+      },
       selectedRuleId,
+      readGuard: READ_GUARD,
       configureGuard: CONFIGURE_GUARD,
       can
     }),

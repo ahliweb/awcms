@@ -51,6 +51,7 @@ import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { createCrmLeadScopePort } from "../../src/modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import {
   createRule,
@@ -329,7 +330,21 @@ async function screen<T>(
     authorize: entry,
     load: ({ tx, auth, can }) =>
       run({
-        context: { tx, tenantId: tenant, auth, now: new Date() },
+        context: {
+          tx,
+          tenantId: tenant,
+          auth,
+          now: new Date(),
+          scope: createCrmLeadScopePort({
+            tx,
+            tenantId: tenant,
+            tokenHash,
+            auth,
+            now: new Date(),
+            request: new Request("https://budget.example/admin/crm-follow-up"),
+            clientAddress: "127.0.0.1"
+          })
+        },
         can
       }),
     onError: () => {}
@@ -350,6 +365,7 @@ const worklist = (
       loadWorklist({
         context,
         filters,
+        readGuard: SCREEN.readTasks,
         rulesReadGuard: SCREEN.readRules,
         can
       }),
@@ -364,6 +380,7 @@ const detailOf = (token: string, taskId: string | null, tenant = tenantId) =>
       loadTaskDetail({
         context,
         taskId,
+        readGuard: SCREEN.readTasks,
         updateGuard: SCREEN.updateTasks,
         stopGuard: SCREEN.createStop,
         can
@@ -383,6 +400,7 @@ const rulesOf = (
       loadRules({
         context,
         selectedRuleId,
+        readGuard: SCREEN.readRules,
         configureGuard: SCREEN.configureRules,
         can
       }),

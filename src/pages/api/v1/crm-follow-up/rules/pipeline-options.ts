@@ -1,4 +1,5 @@
 import { ok } from "../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { disabledResponse } from "../../../../../modules/crm-follow-up/application/route-support";
 import { CRM_FOLLOW_UP_GUARDS } from "../../../../../modules/crm-follow-up/domain/crm-follow-up-constants";
@@ -23,8 +24,18 @@ export const GET = defineTenantRoute({
 
     if (disabled) return disabled;
 
+    // ADR-0183 section 2 / Owner decision 7: a confined caller is offered only
+    // the pipelines it covers, and never a tenant-wide pipeline.
+    const covered = await createCrmLeadScopePort(context).coveredPipelineIds(
+      CRM_FOLLOW_UP_GUARDS.readRules
+    );
+    const options = await listPipelineOptions(context.tx, context.tenantId);
+
     return ok({
-      items: await listPipelineOptions(context.tx, context.tenantId)
+      items:
+        covered === null
+          ? options
+          : options.filter((option) => covered.includes(option.id))
     });
   }
 });

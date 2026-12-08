@@ -1,9 +1,14 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   createRule,
   listRules
 } from "../../../../../modules/crm-follow-up/application/rule-directory";
+import {
+  ineligibleRuleUsers,
+  refuseUncoveredRulePipeline
+} from "../../../../../modules/crm-follow-up/application/follow-up-scope";
 import {
   auditCrmFollowUp,
   disabledResponse,
@@ -30,7 +35,15 @@ export const GET = defineTenantRoute({
 
     if (disabled) return disabled;
 
-    return ok({ items: await listRules(context.tx, context.tenantId) });
+    // ADR-0183 section 2: a confined caller sees only the rules whose current
+    // revision filters on a pipeline it covers; a tenant-wide rule is never theirs.
+    const covered = await createCrmLeadScopePort(context).coveredPipelineIds(
+      CRM_FOLLOW_UP_GUARDS.readRules
+    );
+
+    return ok({
+      items: await listRules(context.tx, context.tenantId, covered)
+    });
   }
 });
 
@@ -55,6 +68,32 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+    const port = createCrmLeadScopePort(context);
+
+    // ADR-0183 section 2: a confined author may only write a PIPELINE rule over
+    // a pipeline it covers, for people who could own that pipeline's work.
+    const refusedPipeline = await refuseUncoveredRulePipeline(
+      port,
+      CRM_FOLLOW_UP_GUARDS.configureRules,
+      prepared.input.definition.trigger.pipelineId
+    );
+
+    if (refusedPipeline) return refusedPipeline;
+
+    if (
+      (
+        await ineligibleRuleUsers(
+          port,
+          CRM_FOLLOW_UP_GUARDS.configureRules,
+          tx,
+          tenantId,
+          prepared.input.definition,
+          context.now
+        )
+      ).length > 0
+    ) {
+      return unknownUsers();
+    }
 
     return runIdempotent(
       tx,
