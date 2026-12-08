@@ -528,7 +528,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     },
     {
       name: "lead anonymize",
-      permission: "crm_leads.leads.delete",
+      permission: "crm_leads.leads.anonymize",
       run: (t: string | null) =>
         call(anonymizeLead, {
           method: "POST",

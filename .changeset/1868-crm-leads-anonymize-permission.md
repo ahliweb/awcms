@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+security(crm_leads): anonymising erasure is its own permission, `crm_leads.leads.anonymize` (Issue #1868, ADR-0141). `POST /api/v1/crm-leads/leads/{id}/anonymize` no longer uses `leads.delete` (the reversible soft delete, unchanged on `DELETE /leads/{id}`); the new key is high-risk and declares `requiresMfaEnrolment`, so a holder with no enrolled MFA factor is refused `403 MFA_ENROLMENT_REQUIRED` at the chokepoint, and an enrolled holder still needs a fresh step-up (#1761). The refusal runs before the lead id is looked up and before the idempotent runner (uniform, no oracle). `AccessAction` gains `anonymize` (high-risk; never a machine-credential write action). `sql/960` seeds the permission and grants it ONLY to live roles that already hold `leads.delete`, so existing erasure operators keep the ability and nobody gains it; ABAC policies or scoped grants naming `leads.delete` are not translated (grant `leads.anonymize` explicitly). The erasure screen and the edit page's erase link follow the new key; the screen tells an unenrolled viewer to set up an authenticator.

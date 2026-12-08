@@ -152,7 +152,18 @@ export const crmLeadsModule = defineModule({
       activityCode: LEADS_ACTIVITY_CODE,
       action: "delete",
       description:
-        "Soft-delete a lead, or anonymise it on a data subject's erasure request; funnel counts are kept (high-risk, audited at warning)"
+        "Soft-delete a lead (reversible: it can be restored); funnel counts are kept (high-risk, audited at warning)"
+    },
+    {
+      activityCode: LEADS_ACTIVITY_CODE,
+      action: "anonymize",
+      // ADR-0141 / Issue #1868: the erasure is irreversible, so the chokepoint
+      // refuses a holder who has no active MFA factor (`403
+      // MFA_ENROLMENT_REQUIRED`), and the route still asks an enrolled holder
+      // for a fresh step-up. Code, not a column: no row can clear it.
+      requiresMfaEnrolment: true,
+      description:
+        "Anonymise a lead irreversibly on a data subject's erasure request; funnel counts are kept. Requires an enrolled MFA factor (high-risk, audited at warning)"
     },
     {
       activityCode: LEADS_ACTIVITY_CODE,

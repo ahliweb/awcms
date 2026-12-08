@@ -62,6 +62,16 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "delete" as const
   },
+  /**
+   * Anonymising erasure (Issue #1868, ADR-0141): irreversible, so it is its own
+   * permission, separate from the reversible soft delete, and it requires an
+   * ENROLLED MFA factor (`requiresMfaEnrolment` on the descriptor).
+   */
+  anonymizeLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "anonymize" as const
+  },
   restoreLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: LEADS_ACTIVITY_CODE,

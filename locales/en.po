@@ -11355,6 +11355,12 @@ msgstr ""
 msgid "You do not have permission to erase leads."
 msgstr ""
 
+msgid "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back."
+msgstr ""
+
+msgid "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
+msgstr ""
+
 msgid "This lead is already erased."
 msgstr ""
 

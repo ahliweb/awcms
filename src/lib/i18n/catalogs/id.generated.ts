@@ -1092,6 +1092,8 @@ export const ID_CATALOG: CompiledCatalog = {
   "Erase this person's data for good? The name and every contact point are removed and this cannot be undone.": ["Hapus data orang ini untuk selamanya? Nama dan setiap titik kontak dihapus dan ini tidak dapat dibatalkan."],
   "Erase this person's personal data (data-subject request)": ["Hapus data pribadi orang ini (permintaan subjek data)"],
   "Erased": ["Dihapus"],
+  "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back.": ["Menghapus data pribadi prospek memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu, lalu kembali ke sini."],
+  "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased.": ["Menghapus data pribadi memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu di akun Anda; tidak ada yang dihapus."],
   "Erasure": ["Penghapusan"],
   "Error": ["Galat"],
   "Error evidence": ["Bukti kesalahan"],

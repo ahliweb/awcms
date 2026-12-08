@@ -47,6 +47,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { prepareErasureSession, withMfaFeature } from "./erasure-session";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import { hashPassword } from "../../src/lib/auth/password";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
@@ -2123,7 +2124,14 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
       entry: {
         moduleKey: string;
         activityCode: string;
-        action: "read" | "update" | "delete" | "restore" | "create" | "manage";
+        action:
+          | "read"
+          | "update"
+          | "delete"
+          | "anonymize"
+          | "restore"
+          | "create"
+          | "manage";
       },
       run: (input: {
         context: CrmLeadsScreenContext;
@@ -2205,7 +2213,13 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         );
       const edit = (id: string) =>
         screen(world.confA, G.updateLeads, ({ context, can }) =>
-          loadLeadEdit({ context, leadId: id, deleteGuard: G.deleteLeads, can })
+          loadLeadEdit({
+            context,
+            leadId: id,
+            deleteGuard: G.deleteLeads,
+            anonymizeGuard: G.anonymizeLeads,
+            can
+          })
         );
       const merge = (id: string) =>
         screen(world.confA, G.manageMerges, ({ context }) =>
@@ -2221,10 +2235,16 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
             can
           })
         );
-      const anonymize = (id: string) =>
-        screen(world.confA, G.deleteLeads, ({ context }) =>
-          loadLeadAnonymize({ context, leadId: id })
+      const anonymize = async (id: string) => {
+        // The erasure screen needs an enrolled holder (Issue #1868, ADR-0141).
+        await prepareErasureSession(world.confA.token);
+
+        return withMfaFeature(() =>
+          screen(world.confA, G.anonymizeLeads, ({ context }) =>
+            loadLeadAnonymize({ context, leadId: id })
+          )
         );
+      };
 
       for (const [name, run] of [
         ["detail", detail],
