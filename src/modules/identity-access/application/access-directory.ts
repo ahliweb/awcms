@@ -152,11 +152,14 @@ type TenantUserPageRow = TenantUserRow & { display_name: string };
 
 /** A display name that is an address (or the identifier itself) is masked like one. */
 function displayNameForList(displayName: string, loginIdentifier: string) {
+  // NFKC first: a full-width `＠` (U+FF20) is an `@` to a reader and must be
+  // one to this guard (the SQL name branch normalizes the same way).
+  const normalized = displayName.normalize("NFKC");
   const looksLikeAddress =
-    displayName.includes("@") ||
+    normalized.includes("@") ||
     displayName.trim().toLowerCase() === loginIdentifier.trim().toLowerCase();
 
-  return looksLikeAddress ? maskIdentifierValue(displayName) : displayName;
+  return looksLikeAddress ? maskIdentifierValue(normalized) : displayName;
 }
 
 /**
@@ -180,6 +183,11 @@ function displayNameForList(displayName: string, loginIdentifier: string) {
  *   other list screen's `q`; the Referrer-Policy bounds where it can go.
  * - `sort: "identifier"` orders by the RAW identifier while the screen shows it
  *   masked (the behaviour of the API this replaced).
+ * - The guard is a HEURISTIC on the shape of the name: it catches a name that
+ *   contains `@` (after NFKC, so full-width `＠` counts) or equals the
+ *   identifier. A name that is only an address's local part (`caca.local`) is
+ *   not caught: it is a name its owner chose, and anyone holding the profile
+ *   read permission already sees it on `/admin/profiles`.
  * - Names: an SSO just-in-time profile is created with `display_name = email`
  *   (`tenant-sso.ts`). Such a row is excluded from the name branch of the
  *   search and shown masked; the root cause (and backfill of old JIT profiles)
@@ -234,7 +242,7 @@ export async function listTenantUsersPage(
           -- An SSO just-in-time profile is created with display_name = the
           -- address. That row is NOT a name: matching it would reopen the
           -- substring oracle over addresses this search exists to close.
-          AND position('@' in p.display_name) = 0
+          AND position('@' in normalize(p.display_name, NFKC)) = 0
           AND lower(btrim(p.display_name)) <> lower(btrim(i.login_identifier))
         )
         OR lower(btrim(i.login_identifier)) = ${exactIdentifier}::text

@@ -459,6 +459,35 @@ suite("users search and keyset paging (Issue #1727)", () => {
     }
   });
 
+  test("each guard stands alone: an ALIAS address as the name, a non-email name equal to the identifier, a full-width at-sign", async () => {
+    // (a) the name is an address that is NOT the login: only the `@` guard applies.
+    await seedUser({
+      name: "dodo.alias@other.example",
+      email: "dodo@corp.example"
+    });
+    // (b) a non-email identifier used as the name: only the equality guard applies.
+    await seedUser({ name: "ekauser123", email: "ekauser123" });
+    // (c) U+FF20 full-width at-sign, login differs: only NFKC makes `@` visible.
+    await seedUser({
+      name: "fifi\uFF20corp.example",
+      email: "fifi.login@corp.example"
+    });
+
+    const names = async (q: string) =>
+      (await page({ q, limit: 50 })).items.map((u) => u.displayName);
+
+    expect(await names("alias@oth")).toEqual([]);
+    expect(await names("kauser1")).toEqual([]);
+    expect(await names("ifi\uFF20cor")).toEqual([]);
+    expect(await names("ifi@cor")).toEqual([]);
+
+    const shown = (await page({ limit: 50 })).items.map((u) => u.displayName);
+    expect(shown).toHaveLength(3);
+    for (const name of shown) {
+      expect(name).not.toMatch(/alias|kauser1|fifi/);
+    }
+  });
+
   test("without the profile read permission the name is neither shown, searched nor sorted", async () => {
     // The name order (Amy, Zed) is the REVERSE of the identifier order (aa, zz),
     // so a `sort=name` that is honoured without permission is visible.
