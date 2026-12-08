@@ -13,6 +13,7 @@
 
 import { skipProbe } from "./readiness-probe-skips";
 const RUNTIME_ROLE = "awcms_app";
+const WORKER_ROLE = "awcms_worker";
 const TABLE = "public.awcms_email_test_recipients";
 
 export async function probeEmailTestRecipientsGrants(
@@ -161,6 +162,174 @@ export async function probeEmailTestRecipientsGrants(
     if (!(error instanceof ProbeRollback)) {
       findings.push(
         `the probe could not run: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
+  return { ran: true, findings };
+}
+
+/**
+ * The behavioural half of the retention pins on `awcms_email_test_recipients`
+ * (Issue #1829, `sql/735`). In ONE transaction that is always rolled back: seed
+ * a throwaway tenant with allowlist rows of several ages and another tenant's
+ * old row, `SET LOCAL ROLE awcms_worker` and try to delete each in its own
+ * savepoint. Exactly the rows past the 30-day DATABASE floor may go (31 and 200
+ * days); never one of 10 or 29 days, never another tenant's. The worker is also
+ * refused an INSERT and an UPDATE (it holds neither), and a row inserted with a
+ * FUTURE `created_at` is stored no later than the database clock.
+ *
+ * It needs a connection that can seed and assume the role (a superuser, or a
+ * member of the role); otherwise it does not run (`ran: false`) and the exact
+ * policy/trigger pins are the only guard. The caller says so in its evidence.
+ */
+export async function probeEmailTestRecipientsRetentionFloor(
+  sql: Bun.SQL
+): Promise<{ ran: boolean; findings: string[] }> {
+  const can = (await sql`
+    SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${WORKER_ROLE}) AS present,
+           (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super
+  `) as { present: boolean; super: boolean }[];
+
+  if (!can[0]?.present || !can[0].super) return { ran: false, findings: [] };
+
+  const findings: string[] = [];
+
+  try {
+    await sql.begin(async (tx) => {
+      const mine = crypto.randomUUID();
+      const other = crypto.randomUUID();
+
+      for (const id of [mine, other]) {
+        const code = `rdy-${id.slice(0, 8)}`;
+
+        await tx`
+          INSERT INTO public.awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${code}, ${code})
+        `;
+      }
+
+      const seed = async (
+        tenant: string,
+        label: string,
+        ageDays: number
+      ): Promise<string> => {
+        const rows = (await tx.unsafe(
+          `INSERT INTO ${TABLE} (tenant_id, recipient_hash, recipient_masked, created_at)
+           VALUES ($1, $2, 'p***@probe.example', now() - make_interval(days => $3))
+           RETURNING id`,
+          [tenant, label, ageDays]
+        )) as { id: string }[];
+
+        return rows[0]!.id;
+      };
+      const asWorker = async <T>(
+        work: (sp: Bun.TransactionSQL) => Promise<T>
+      ): Promise<T> =>
+        tx.savepoint(async (sp) => {
+          await sp`SELECT set_config('app.current_tenant_id', ${mine}, true)`;
+          await sp.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+          const result = await work(sp);
+
+          await sp.unsafe("RESET ROLE");
+
+          return result;
+        });
+      const attempt = async (
+        run: (sp: Bun.TransactionSQL) => Promise<unknown[]>
+      ): Promise<string> => {
+        try {
+          return `rows:${(await asWorker(run)).length}`;
+        } catch (error) {
+          return `error:${String((error as { errno?: unknown }).errno ?? "unknown")}`;
+        }
+      };
+      const expectThat = (label: string, got: string, want: string): void => {
+        if (got !== want) {
+          findings.push(`${label}: expected ${want}, got ${got}`);
+        }
+      };
+
+      const ids = {
+        d10: await seed(mine, "probe-d10", 10),
+        d29: await seed(mine, "probe-d29", 29),
+        d31: await seed(mine, "probe-d31", 31),
+        d200: await seed(mine, "probe-d200", 200),
+        foreign: await seed(other, "probe-foreign", 200)
+      };
+      const del = (id: string) => (sp: Bun.TransactionSQL) =>
+        sp.unsafe(`DELETE FROM ${TABLE} WHERE id = $1 RETURNING id`, [
+          id
+        ]) as Promise<unknown[]>;
+
+      // The refusal is silent for the policy (rows:0) and an error 23514 for the
+      // trigger when the policy is gone; both are a refusal, so a finding is a
+      // DELETE that went through.
+      for (const [label, id] of [
+        ["a 10-day row", ids.d10],
+        ["a 29-day row", ids.d29],
+        ["another tenant's 200-day row", ids.foreign]
+      ] as const) {
+        const got = await attempt(del(id));
+
+        if (got === "rows:1") {
+          findings.push(`the worker deleted ${label}`);
+        }
+      }
+      expectThat(
+        "the worker deleting a 31-day row (past the floor)",
+        await attempt(del(ids.d31)),
+        "rows:1"
+      );
+      expectThat(
+        "the worker deleting a 200-day row (past the floor)",
+        await attempt(del(ids.d200)),
+        "rows:1"
+      );
+      expectThat(
+        "an INSERT by the worker (no grant)",
+        await attempt(
+          (sp) =>
+            sp.unsafe(
+              `INSERT INTO ${TABLE} (tenant_id, recipient_hash, recipient_masked)
+               VALUES ($1, 'probe-worker-insert', 'p***@probe.example') RETURNING id`,
+              [mine]
+            ) as Promise<unknown[]>
+        ),
+        "error:42501"
+      );
+      expectThat(
+        "an UPDATE by the worker (no grant)",
+        await attempt(
+          (sp) =>
+            sp.unsafe(
+              `UPDATE ${TABLE} SET created_at = now() - interval '999 days' RETURNING id`
+            ) as Promise<unknown[]>
+        ),
+        "error:42501"
+      );
+
+      // A future created_at is clamped to the database clock (the retention
+      // clock is never ahead of it).
+      const future = (await tx.unsafe(
+        `INSERT INTO ${TABLE} (tenant_id, recipient_hash, recipient_masked, created_at)
+         VALUES ($1, 'probe-future', 'p***@probe.example', now() + interval '400 days')
+         RETURNING created_at <= now() AS clamped`,
+        [mine]
+      )) as { clamped: boolean }[];
+
+      if (future[0]?.clamped !== true) {
+        findings.push("a future created_at was stored as given (not clamped)");
+      }
+
+      // Always roll back: nothing of the probe survives.
+      throw new ProbeRollback();
+    });
+  } catch (error) {
+    if (!(error instanceof ProbeRollback)) {
+      findings.push(
+        `the retention probe could not run: ${error instanceof Error ? error.message : String(error)}`
       );
     }
   }

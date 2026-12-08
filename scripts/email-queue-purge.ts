@@ -28,6 +28,7 @@
  * has ever counted. Seeing that number before it happens is worth one flag.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import {
@@ -35,6 +36,7 @@ import {
   EMAIL_MESSAGE_DEFAULT_RETENTION_DAYS,
   EMAIL_PROVIDER_EVENT_DEFAULT_RETENTION_DAYS,
   EMAIL_PROVIDER_EVENT_PENDING_RETENTION_DAYS,
+  EMAIL_TEST_RECIPIENT_DEFAULT_RETENTION_DAYS,
   purgeEmailQueue,
   resolveEmailRetentionCutoff
 } from "../src/modules/email/application/email-queue-purge";
@@ -57,7 +59,12 @@ async function previewTenant(
   sql: Bun.SQL,
   tenantId: string,
   now: Date
-): Promise<{ attempts: number; messages: number; providerEvents: number }> {
+): Promise<{
+  attempts: number;
+  messages: number;
+  providerEvents: number;
+  testRecipients: number;
+}> {
   const messageCutoff = resolveEmailRetentionCutoff(
     now,
     EMAIL_MESSAGE_DEFAULT_RETENTION_DAYS
@@ -100,10 +107,22 @@ async function previewTenant(
       )
   `) as CountRow[];
 
+  // Issue #1829: the same window the purge uses.
+  const testRecipientCutoff = resolveEmailRetentionCutoff(
+    now,
+    EMAIL_TEST_RECIPIENT_DEFAULT_RETENTION_DAYS
+  );
+  const testRecipients = (await sql`
+    SELECT count(*)::int AS total
+    FROM awcms_email_test_recipients
+    WHERE tenant_id = ${tenantId} AND created_at < ${testRecipientCutoff}
+  `) as CountRow[];
+
   return {
     attempts: attempts[0]?.total ?? 0,
     messages: messages[0]?.total ?? 0,
-    providerEvents: providerEvents[0]?.total ?? 0
+    providerEvents: providerEvents[0]?.total ?? 0,
+    testRecipients: testRecipients[0]?.total ?? 0
   };
 }
 
@@ -121,19 +140,40 @@ async function main() {
     let totalAttempts = 0;
     let totalMessages = 0;
     let totalProviderEvents = 0;
+    let totalTestRecipients = 0;
     let failedTenants = 0;
 
     for (const tenant of tenants) {
       if (dryRun) {
-        // No `withTenantOrThrow`, and therefore no RLS session variable: this
-        // runs as `awcms_worker`, which the policies bind, and every query
-        // above carries its own `tenant_id = ?`. Counting is the one operation
-        // where that is enough — it writes nothing.
-        const preview = await previewTenant(sql, tenant.id, now);
+        // Counted INSIDE the tenant's own transaction (Issue #1829). The first
+        // version counted on the bare pooled handle, with no RLS session
+        // variable: every table here is FORCE RLS on the tenant GUC, so the
+        // preview saw no rows and a dry run reported `0` over a backlog the real
+        // run then deleted (found by running both against the same rows as the
+        // real `awcms_worker` login). It writes nothing.
+        try {
+          const preview = await withTenantOrThrow(
+            sql,
+            tenant.id,
+            (tx) => previewTenant(tx as unknown as Bun.SQL, tenant.id, now),
+            { workClass: "maintenance" }
+          );
 
-        totalAttempts += preview.attempts;
-        totalMessages += preview.messages;
-        totalProviderEvents += preview.providerEvents;
+          totalAttempts += preview.attempts;
+          totalMessages += preview.messages;
+          totalProviderEvents += preview.providerEvents;
+          totalTestRecipients += preview.testRecipients;
+        } catch (error) {
+          // tx-swallow-ok: `withTenantOrThrow` already rolled its own tenant
+          // transaction back when it threw; one tenant's failure must not stop
+          // the preview of every other tenant, the same as the real run below.
+          failedTenants += 1;
+          logScriptFailure(
+            `email:queue:purge tenant ${tenant.id} DRY RUN FAILED`,
+            error
+          );
+        }
+
         continue;
       }
 
@@ -149,11 +189,13 @@ async function main() {
           totalAttempts += result.purgedAttempts;
           totalMessages += result.purgedMessages;
           totalProviderEvents += result.purgedProviderEvents;
+          totalTestRecipients += result.purgedTestRecipients;
 
           if (
             result.purgedAttempts +
               result.purgedMessages +
-              result.purgedProviderEvents ===
+              result.purgedProviderEvents +
+              result.purgedTestRecipients ===
             0
           ) {
             break;
@@ -173,7 +215,8 @@ async function main() {
       `email:queue:purge ${dryRun ? "DRY RUN" : "complete"} — ` +
         `correlationId=${correlationId} tenants=${tenants.length} ` +
         `attempts=${totalAttempts} messages=${totalMessages} ` +
-        `providerEvents=${totalProviderEvents} failedTenants=${failedTenants}`
+        `providerEvents=${totalProviderEvents} ` +
+        `testRecipients=${totalTestRecipients} failedTenants=${failedTenants}`
     );
   } catch (error) {
     // tx-swallow-ok: The handle here is a pooled client, not a transaction
