@@ -1,3 +1,12 @@
+import {
+  encodeKeysetCursor,
+  utcMicrosecondTextSql
+} from "../../_shared/keyset-pagination";
+import {
+  containsPattern,
+  withDirection,
+  type DirectionalCursor
+} from "../../_shared/keyset-search";
 import type {
   CreateFormDraftInput,
   UpdateFormDraftInput
@@ -108,26 +117,120 @@ export type ListFormDraftsFilter = {
   status?: "draft" | "submitted" | "abandoned" | "expired";
 };
 
-/** `LIMIT 100`, newest first — mirrors `workflows/tasks`'s bounded-list convention (no pagination cursor for a generic scratch-data table). */
+const FORM_DRAFT_LIST_LIMIT = 100;
+
+export type ListFormDraftsPageOptions = ListFormDraftsFilter & {
+  /**
+   * Issue #1727 — case-insensitive substring over `module_key`, `wizard_key`,
+   * `resource_type` and `resource_id`. Never the `payload`: it is whatever the
+   * owning wizard stored, may hold personal data, and searching it would turn a
+   * janitor's filter into a read of every draft's contents.
+   */
+  q?: string | null;
+  limit?: number;
+  cursor?: DirectionalCursor | null;
+};
+
+export type FormDraftsPage = {
+  drafts: FormDraftView[];
+  /** Cursor for older drafts, or `null` when this is the last page. */
+  nextCursor: string | null;
+  /** Cursor for more recently updated drafts, or `null` on the first page. */
+  prevCursor: string | null;
+};
+
+type FormDraftPageRow = FormDraftRow & { updated_at_cursor: string };
+
+/**
+ * One keyset page of the tenant's non-deleted drafts, most recently UPDATED
+ * first (the order this list has always had). The position is
+ * `(updated_at, id)`, not `created_at`: the cursor carries the full
+ * microsecond text of `updated_at` (see `_shared/keyset-pagination.ts`).
+ *
+ * A draft that is edited while somebody pages moves to the top, so it can be
+ * seen twice or not at all across pages — the inherent price of a keyset over a
+ * column that changes, and acceptable for a janitor's view of scratch data.
+ * It is never an unbounded scan and never an `OFFSET`.
+ */
+export async function listFormDraftsPage(
+  tx: Bun.SQL,
+  tenantId: string,
+  options: ListFormDraftsPageOptions = {}
+): Promise<FormDraftsPage> {
+  const limit = Math.min(
+    Math.max(options.limit ?? FORM_DRAFT_LIST_LIMIT, 1),
+    FORM_DRAFT_LIST_LIMIT
+  );
+  const moduleKey = options.moduleKey ?? null;
+  const wizardKey = options.wizardKey ?? null;
+  const status = options.status ?? null;
+  const pattern = containsPattern(options.q ?? null);
+  const going = options.cursor?.direction === "before";
+  const cursorUpdatedAt = options.cursor
+    ? options.cursor.cursor.createdAt
+    : null;
+  const cursorId = options.cursor ? options.cursor.cursor.id : null;
+
+  const fetched = (await tx`
+    SELECT id, tenant_id, module_key, wizard_key, resource_type, resource_id,
+      current_step, payload, status, created_by, updated_by, submitted_by,
+      expires_at, created_at, updated_at, submitted_at,
+      ${tx.unsafe(utcMicrosecondTextSql("updated_at"))} AS updated_at_cursor
+    FROM awcms_form_drafts
+    WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
+      AND (${moduleKey}::text IS NULL OR module_key = ${moduleKey})
+      AND (${wizardKey}::text IS NULL OR wizard_key = ${wizardKey})
+      AND (${status}::text IS NULL OR status = ${status})
+      AND (
+        ${pattern}::text IS NULL
+        OR module_key ILIKE ${pattern} ESCAPE '\\'
+        OR wizard_key ILIKE ${pattern} ESCAPE '\\'
+        OR resource_type ILIKE ${pattern} ESCAPE '\\'
+        OR resource_id ILIKE ${pattern} ESCAPE '\\'
+      )
+      AND (
+        ${cursorUpdatedAt}::timestamptz IS NULL
+        OR (updated_at, id) ${tx.unsafe(going ? ">" : "<")} (${cursorUpdatedAt}::timestamptz, ${cursorId}::uuid)
+      )
+    ORDER BY updated_at ${tx.unsafe(going ? "ASC" : "DESC")}, id ${tx.unsafe(going ? "ASC" : "DESC")}
+    LIMIT ${limit + 1}
+  `) as FormDraftPageRow[];
+
+  // The extra row proves another page exists in the direction of travel; the
+  // other direction exists iff we arrived by a cursor.
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const arrivedByCursor =
+    options.cursor !== null && options.cursor !== undefined;
+  const olderExists = going ? arrivedByCursor : hasMore;
+  const newerExists = going ? hasMore : arrivedByCursor;
+
+  return {
+    drafts: rows.map(toView),
+    nextCursor:
+      olderExists && last
+        ? encodeKeysetCursor(last.updated_at_cursor, last.id)
+        : null,
+    prevCursor:
+      newerExists && first
+        ? withDirection(
+            "before",
+            encodeKeysetCursor(first.updated_at_cursor, first.id)
+          )
+        : null
+  };
+}
+
+/** The newest-first list (up to 100) every caller before #1727 used. */
 export async function listFormDrafts(
   tx: Bun.SQL,
   tenantId: string,
   filter: ListFormDraftsFilter = {}
 ): Promise<FormDraftView[]> {
-  const rows = (await tx`
-    SELECT id, tenant_id, module_key, wizard_key, resource_type, resource_id,
-      current_step, payload, status, created_by, updated_by, submitted_by,
-      expires_at, created_at, updated_at, submitted_at
-    FROM awcms_form_drafts
-    WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
-      AND (${filter.moduleKey ?? null}::text IS NULL OR module_key = ${filter.moduleKey ?? null})
-      AND (${filter.wizardKey ?? null}::text IS NULL OR wizard_key = ${filter.wizardKey ?? null})
-      AND (${filter.status ?? null}::text IS NULL OR status = ${filter.status ?? null})
-    ORDER BY updated_at DESC
-    LIMIT 100
-  `) as FormDraftRow[];
-
-  return rows.map(toView);
+  return (await listFormDraftsPage(tx, tenantId, filter)).drafts;
 }
 
 export async function updateFormDraft(

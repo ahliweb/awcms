@@ -13436,3 +13436,32 @@ msgstr ""
 
 msgid "Name or role"
 msgstr ""
+
+msgid "{count} draft on this page matches your search and filters"
+msgid_plural "{count} drafts on this page match your search and filters"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Module key: {value}"
+msgstr ""
+
+msgid "Wizard key: {value}"
+msgstr ""
+
+msgid "Server-side scratch state for multi-step forms. Drafts are created by the wizards of other modules — this screen is for inspecting and clearing them, not for authoring. Search or filter the list, and page back through older drafts. Purged automatically by"
+msgstr ""
+
+msgid "Search form drafts"
+msgstr ""
+
+msgid "Module, wizard or resource"
+msgstr ""
+
+msgid "Form drafts, most recently updated first"
+msgstr ""
+
+msgid "No form drafts"
+msgstr ""
+
+msgid "Drafts appear here as soon as a module's wizard saves one."
+msgstr ""

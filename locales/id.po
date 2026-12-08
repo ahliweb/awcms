@@ -13367,3 +13367,31 @@ msgstr "Cari undangan"
 
 msgid "Name or role"
 msgstr "Nama atau peran"
+
+msgid "{count} draft on this page matches your search and filters"
+msgid_plural "{count} drafts on this page match your search and filters"
+msgstr[0] "{count} draf di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Module key: {value}"
+msgstr "Kunci modul: {value}"
+
+msgid "Wizard key: {value}"
+msgstr "Kunci wizard: {value}"
+
+msgid "Server-side scratch state for multi-step forms. Drafts are created by the wizards of other modules — this screen is for inspecting and clearing them, not for authoring. Search or filter the list, and page back through older drafts. Purged automatically by"
+msgstr "Keadaan sementara sisi server untuk formulir bertahap. Draf dibuat oleh wizard modul lain — layar ini untuk memeriksa dan membersihkannya, bukan untuk menulis. Cari atau saring daftarnya, dan telusuri draf yang lebih lama. Dibersihkan otomatis oleh"
+
+msgid "Search form drafts"
+msgstr "Cari draf formulir"
+
+msgid "Module, wizard or resource"
+msgstr "Modul, wizard, atau sumber daya"
+
+msgid "Form drafts, most recently updated first"
+msgstr "Draf formulir, yang terakhir diperbarui lebih dulu"
+
+msgid "No form drafts"
+msgstr "Belum ada draf formulir"
+
+msgid "Drafts appear here as soon as a module's wizard saves one."
+msgstr "Draf muncul di sini begitu wizard sebuah modul menyimpannya."

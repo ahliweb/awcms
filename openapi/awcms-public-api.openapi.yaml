@@ -18608,7 +18608,7 @@ paths:
       tags:
         - Form Drafts
       summary: List this tenant's non-deleted form drafts.
-      description: "Bounded to the 100 most recently updated non-deleted drafts, newest first. No pagination cursor: this is scratch state a caller filters by its own moduleKey/wizardKey, not a browsable archive."
+      description: Keyset-paginated, most recently updated first; at most 100 per page (the default). A caller that resumes its own wizard still filters by moduleKey/wizardKey; `q` and `cursor` exist for the admin screen that browses everything.
       parameters:
         - name: moduleKey
           in: query
@@ -18625,6 +18625,27 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/FormDraftStatus"
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over `moduleKey`, `wizardKey`, `resourceType` and `resourceId` (never the `payload`). At most 100 characters; `%`, `_` and `\` match themselves. Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          required: false
+          description: Drafts per page; defaults to 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          required: false
+          description: An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.
+          schema:
+            type: string
       responses:
         "200":
           description: Form draft list.
@@ -18644,6 +18665,10 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/FormDraft"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (older) page, or null when this is the last.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
