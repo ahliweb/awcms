@@ -44,6 +44,7 @@
  *   authentication decision.
  */
 import { safeErrorDetail } from "../logging/error-sanitizer";
+import { currentWorkerId } from "../server/supervisor-status";
 
 export type MetricLabels = Record<string, string>;
 
@@ -214,6 +215,18 @@ export const METRIC_DEFINITIONS = {
     approxCardinality: "~10 known provider families.",
     privacyNote:
       "Same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  provider_call_http_class_total: {
+    name: "provider_call_http_class_total",
+    type: "counter",
+    description:
+      "Count of provider HTTP responses by provider family and a closed status class (Issue #1412): 429 (rate limited), 5xx (provider fault), 4xx (other client error), other. Complements provider_call_total, which only knows success/failure; this is the provider-outage versus our-own-fault signal. Only emitted by call sites that actually see an HTTP status (telegram delivery, cloudflare dns, object storage, SSO/OIDC, turnstile, email-mailketing, whatsapp-delivery, push-delivery, social_publishing, telegram-engagement).",
+    allowedLabelKeys: ["provider", "statusClass"],
+    approxCardinality:
+      "At most ~15 provider families (the ~10 breaker families plus the family literals email-mailketing, whatsapp-delivery, push-delivery, social_publishing, telegram-engagement; each a code-hardcoded prefix) x 4 code-defined status classes (429, 5xx, 4xx, other) = ~60 series bound; 2xx/3xx are deliberately NOT emitted (provider_call_total covers success).",
+    privacyNote:
+      "`statusClass` is produced by `classifyProviderHttpStatus` and can only be one of four literals — never the raw status, a body, a header or a provider retry hint. `provider` follows the same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
   provider_circuit_state: {
@@ -764,6 +777,20 @@ function filterLabels(name: MetricName, labels: MetricLabels): MetricLabels {
     if (Object.prototype.hasOwnProperty.call(labels, key)) {
       filtered[key] = labels[key]!;
     }
+  }
+
+  // Issue #1506 (ADR-0172): every series a supervised worker records carries
+  // the worker slot, so per-process gauges (pool, work-class gates) from
+  // different processes are distinguishable instead of overwriting one
+  // another. Injected HERE, not declared per metric: it is process identity,
+  // never call-site data, and it overrides a same-named key a caller might
+  // pass. A small decimal (at most the node's vCPU count distinct values), so
+  // it multiplies each metric's cardinality by at most N. Absent on the
+  // default one-process boot: label sets are unchanged there.
+  const workerId = currentWorkerId();
+
+  if (workerId !== undefined) {
+    filtered.workerId = workerId;
   }
 
   return filtered;

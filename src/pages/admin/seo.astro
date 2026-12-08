@@ -58,6 +58,7 @@
  * time.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -736,7 +737,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <input type="hidden" name="unresolvedOnly" value="true" />
         )}
 
-        <button type="submit">{t("Apply filters")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply filters")}
+        </button>
       </form>
     )}
 
@@ -1065,7 +1068,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
       <h2 class="admin-section-title" id="redirect-recover-title">
         {t("Recover a deleted rule")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Soft-deleted rules are excluded from the list above, so restore and purge are addressed by rule id. Deleting a rule on this page sends you back here with its id filled in."
         )}
@@ -1162,7 +1165,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <input type="hidden" name="targetType" value={targetTypeFilter} />
         )}
 
-        <button type="submit">{t("Apply")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply")}
+        </button>
       </form>
     )}
 
@@ -1246,30 +1251,38 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                   </td>
                   {showNotFoundActions && (
                     <td data-label={t("Actions")} class="stacked-block">
-                      <div class="row-actions">
-                        <input
-                          type="text"
-                          placeholder="redirect rule id (optional)"
-                          aria-label={`Suggested redirect rule id for ${row.normalizedPath}`}
-                          data-observation-suggested={row.id}
-                          value={row.suggestedRedirectId ?? ""}
-                        />
+                      <RowActions
+                        menuId={`observation-menu-${row.id}`}
+                        label={t("More actions for {name}", {
+                          name: row.normalizedPath
+                        })}
+                      >
+                        <Fragment slot="primary">
+                          <input
+                            type="text"
+                            placeholder="redirect rule id (optional)"
+                            aria-label={`Suggested redirect rule id for ${row.normalizedPath}`}
+                            data-observation-suggested={row.id}
+                            value={row.suggestedRedirectId ?? ""}
+                          />
+                          <button
+                            type="button"
+                            class="btn-secondary admin-row-primary observation-resolve-btn"
+                            data-observation-id={row.id}
+                          >
+                            {t("Resolve")}
+                          </button>
+                        </Fragment>
                         <button
                           type="button"
-                          class="module-toggle observation-resolve-btn"
-                          data-observation-id={row.id}
-                        >
-                          {t("Resolve")}
-                        </button>
-                        <button
-                          type="button"
-                          class="btn-inline btn-inline--danger observation-dismiss-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger observation-dismiss-btn"
                           data-observation-id={row.id}
                           data-observation-path={row.normalizedPath}
                         >
                           {t("Dismiss")}
                         </button>
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -1314,6 +1327,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     sendJson
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const configError = messageBox("seo-config-form-error");
   const settingsError = messageBox("redirect-settings-error");

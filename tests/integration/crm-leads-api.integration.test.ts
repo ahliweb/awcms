@@ -74,6 +74,9 @@ import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[i
 import { POST as addTouch } from "../../src/pages/api/v1/crm-leads/leads/[id]/touches";
 import { POST as moveLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/move";
 import { POST as assignLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/assign";
+import { GET as eligibleOwners } from "../../src/pages/api/v1/crm-leads/leads/[id]/eligible-owners";
+import { isEligibleStaffMember } from "../../src/modules/identity-access/application/eligible-staff-directory";
+import { officeScopeHierarchyPortAdapter } from "../../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { GET as getCandidates } from "../../src/pages/api/v1/crm-leads/leads/[id]/candidates";
 import { POST as convertLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/conversions";
 import { POST as manualConvertLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/manual-conversions";
@@ -208,6 +211,8 @@ async function seedUser(
   return { token, tenantUserId: tenantUser[0]!.id };
 }
 
+/** The permission a person must hold tenant-wide to own a lead (#1672). */
+const OWNER_KEY = "crm_leads.leads.update";
 const ALL_PERMISSIONS = (crmLeadsModule.permissions ?? []).map(
   (p) => `crm_leads.${p.activityCode}.${p.action}`
 );
@@ -523,7 +528,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     },
     {
       name: "lead anonymize",
-      permission: "crm_leads.leads.delete",
+      permission: "crm_leads.leads.anonymize",
       run: (t: string | null) =>
         call(anonymizeLead, {
           method: "POST",
@@ -565,6 +570,16 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
           path: `${BASE}/leads/${ids.lead}/assign`,
           params: { id: ids.lead },
           body: { expectedVersion: 1, ownerTenantUserId: null },
+          token: t
+        })
+    },
+    {
+      name: "eligible owners",
+      permission: "crm_leads.leads.assign",
+      run: (t: string | null) =>
+        call(eligibleOwners, {
+          path: `${BASE}/leads/${ids.lead}/eligible-owners`,
+          params: { id: ids.lead },
           token: t
         })
     },
@@ -842,7 +857,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
   test("T-C1: confirmation, replay, reversal and a flagged manual conversion", async () => {
     await enableTenant();
     const pipeline = await newPipeline();
-    const owner = await seedUser(env.tenantId, "owner", []);
+    const owner = await seedUser(env.tenantId, "owner", [OWNER_KEY]);
     let lead = await newLead(pipeline.id, {
       ownerTenantUserId: owner.tenantUserId
     });
@@ -1140,7 +1155,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     });
     expect(bogus.body.error?.code).toBe("OWNER_NOT_FOUND");
 
-    const owner = await seedUser(env.tenantId, "own", []);
+    const owner = await seedUser(env.tenantId, "own", [OWNER_KEY]);
     const assigned = await call(assignLead, {
       method: "POST",
       path: `${BASE}/leads/${lead.id}/assign`,
@@ -1182,7 +1197,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
 
   /** A lead walked to `qualified` (with an owner, for the guard) and optionally converted. */
   async function qualifiedLead(pipelineId: string): Promise<any> {
-    const owner = await seedUser(env.tenantId, "own", []);
+    const owner = await seedUser(env.tenantId, "own", [OWNER_KEY]);
     let lead = await newLead(pipelineId, {
       ownerTenantUserId: owner.tenantUserId,
       contactPoints: []
@@ -1398,5 +1413,247 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
       }
     });
     expect(big.status).toBe(413);
+  });
+  describe("eligible owners (Issue #1672)", () => {
+    async function ownerTenantUserId(): Promise<string> {
+      const rows = (await admin()`
+        SELECT tu.id FROM awcms_tenant_users tu
+        JOIN awcms_sessions s ON s.identity_id = tu.identity_id
+        WHERE tu.tenant_id = ${env.tenantId}
+          AND s.token_hash = ${hashSessionToken(env.token)}
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    }
+
+    async function setup() {
+      await enableTenant();
+      const pipeline = await newPipeline();
+      const lead = await newLead(pipeline.id);
+      const eligible = await seedUser(env.tenantId, "elig", [OWNER_KEY]);
+      const reader = await seedUser(env.tenantId, "reader", [
+        "crm_leads.leads.read"
+      ]);
+      const inactive = await seedUser(env.tenantId, "inactive", [OWNER_KEY]);
+      const confined = await seedUser(env.tenantId, "confined", [OWNER_KEY]);
+
+      await admin()`
+        UPDATE awcms_tenant_users SET status = 'inactive'
+        WHERE id = ${inactive.tenantUserId}
+      `;
+      const office = (await admin()`
+        SELECT id FROM awcms_offices WHERE tenant_id = ${env.tenantId} LIMIT 1
+      `) as { id: string }[];
+
+      await admin()`
+        INSERT INTO awcms_business_scope_assignments
+          (tenant_id, tenant_user_id, scope_type, scope_id,
+           granted_by_tenant_user_id, effective_from)
+        VALUES (${env.tenantId}, ${confined.tenantUserId}, 'office',
+                ${office[0]!.id}, ${await ownerTenantUserId()},
+                now() - interval '1 minute')
+      `;
+
+      return { lead, eligible, reader, inactive, confined };
+    }
+
+    function listed(res: { body: Envelope }): string[] {
+      return (res.body.data.items as { tenantUserId: string }[]).map(
+        (item) => item.tenantUserId
+      );
+    }
+
+    test("lists only people who may own a lead: an unreadable, inactive, confined or foreign person is absent", async () => {
+      const { lead, eligible, reader, inactive, confined } = await setup();
+
+      await admin()`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${OTHER_TENANT}, 'crm-other', 'crm-other')
+      `;
+      const foreign = await seedUser(OTHER_TENANT, "foreign", [OWNER_KEY]);
+      const res = await call(eligibleOwners, {
+        path: `${BASE}/leads/${lead.id}/eligible-owners`,
+        params: { id: lead.id }
+      });
+
+      expect(res.status).toBe(200);
+      const ids = listed(res);
+
+      expect(ids).toContain(eligible.tenantUserId);
+      expect(ids).toContain(await ownerTenantUserId());
+      for (const absent of [reader, inactive, confined, foreign]) {
+        expect(ids).not.toContain(absent.tenantUserId);
+      }
+      // Display name and id only.
+      for (const item of res.body.data.items) {
+        expect(Object.keys(item).sort()).toEqual([
+          "displayName",
+          "tenantUserId"
+        ]);
+      }
+
+      // The list is never wider than the write-time predicate, person by person.
+      for (const person of [eligible, reader, inactive, confined]) {
+        const sameAsList = await withTenantOrThrow(
+          getHandlerDatabaseClient(),
+          env.tenantId,
+          (tx) =>
+            isEligibleStaffMember(
+              tx,
+              env.tenantId,
+              person.tenantUserId,
+              { permissionKey: OWNER_KEY, scope: null },
+              new Date(),
+              officeScopeHierarchyPortAdapter
+            )
+        );
+
+        expect(sameAsList).toBe(ids.includes(person.tenantUserId));
+      }
+    });
+
+    test("an unknown, foreign-tenant or deleted lead is one 404; a caller without `assign` is refused", async () => {
+      const { lead } = await setup();
+      const unknown = crypto.randomUUID();
+      const noAssign = await seedUser(
+        env.tenantId,
+        "noassign",
+        ALL_PERMISSIONS.filter((p) => p !== "crm_leads.leads.assign")
+      );
+
+      expect(
+        (
+          await call(eligibleOwners, {
+            path: `${BASE}/leads/${unknown}/eligible-owners`,
+            params: { id: unknown }
+          })
+        ).status
+      ).toBe(404);
+      expect(
+        (
+          await call(eligibleOwners, {
+            path: `${BASE}/leads/${lead.id}/eligible-owners`,
+            params: { id: lead.id },
+            token: noAssign.token
+          })
+        ).status
+      ).toBe(403);
+
+      const del = await call(deleteLead, {
+        method: "DELETE",
+        path: `${BASE}/leads/${lead.id}`,
+        params: { id: lead.id },
+        headers: { "if-match": `"${lead.version}"` }
+      });
+
+      expect(del.status).toBe(200);
+      expect(
+        (
+          await call(eligibleOwners, {
+            path: `${BASE}/leads/${lead.id}/eligible-owners`,
+            params: { id: lead.id }
+          })
+        ).status
+      ).toBe(404);
+    });
+
+    test("assign re-checks eligibility at write time: an ineligible, inactive, confined or foreign pick is refused as one answer, an eligible pick and oneself pass", async () => {
+      const { lead, eligible, reader, inactive, confined } = await setup();
+
+      await admin()`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${OTHER_TENANT}, 'crm-other', 'crm-other')
+      `;
+      const foreign = await seedUser(OTHER_TENANT, "foreign", [OWNER_KEY]);
+      const attempt = (ownerTenantUserId: string | null, version: number) =>
+        call(assignLead, {
+          method: "POST",
+          path: `${BASE}/leads/${lead.id}/assign`,
+          params: { id: lead.id },
+          body: { expectedVersion: version, ownerTenantUserId }
+        });
+      const refusals = [];
+
+      for (const person of [reader, inactive, confined, foreign]) {
+        const res = await attempt(person.tenantUserId, lead.version);
+
+        refusals.push({ status: res.status, body: res.body });
+      }
+
+      const unknown = await attempt(crypto.randomUUID(), lead.version);
+
+      for (const refusal of [...refusals, unknown]) {
+        expect(refusal.status).toBe(422);
+        expect(refusal.body.error?.code).toBe("OWNER_NOT_FOUND");
+      }
+      // Indistinguishable: the same message for every refusal.
+      expect(
+        new Set(
+          [...refusals, unknown].map((refusal) => refusal.body.error?.message)
+        ).size
+      ).toBe(1);
+      // Nothing changed.
+      const unchanged = await call(getLead, {
+        path: `${BASE}/leads/${lead.id}`,
+        params: { id: lead.id }
+      });
+
+      expect(unchanged.body.data.ownerTenantUserId).toBeNull();
+      expect(unchanged.body.data.version).toBe(lead.version);
+
+      const ok = await attempt(eligible.tenantUserId, lead.version);
+
+      expect(ok.status).toBe(200);
+      expect(ok.body.data.ownerTenantUserId).toBe(eligible.tenantUserId);
+
+      // Oneself needs no `update`: the caller just passed the `assign` guard.
+      const assignOnly = await seedUser(env.tenantId, "assignonly", [
+        "crm_leads.leads.assign"
+      ]);
+      const self = await call(assignLead, {
+        method: "POST",
+        path: `${BASE}/leads/${lead.id}/assign`,
+        params: { id: lead.id },
+        body: {
+          expectedVersion: ok.body.data.version,
+          ownerTenantUserId: assignOnly.tenantUserId
+        },
+        token: assignOnly.token
+      });
+
+      expect(self.status).toBe(200);
+      expect(self.body.data.ownerTenantUserId).toBe(assignOnly.tenantUserId);
+    });
+
+    test("losing the permission between the list and the write refuses the pick", async () => {
+      const { lead, eligible } = await setup();
+      const list = await call(eligibleOwners, {
+        path: `${BASE}/leads/${lead.id}/eligible-owners`,
+        params: { id: lead.id }
+      });
+
+      expect(listed(list)).toContain(eligible.tenantUserId);
+
+      await admin()`
+        DELETE FROM awcms_role_permissions
+        WHERE tenant_id = ${env.tenantId}
+          AND role_id IN (
+            SELECT id FROM awcms_roles
+            WHERE tenant_id = ${env.tenantId} AND role_code LIKE 'role-elig-%'
+          )
+      `;
+      const res = await call(assignLead, {
+        method: "POST",
+        path: `${BASE}/leads/${lead.id}/assign`,
+        params: { id: lead.id },
+        body: {
+          expectedVersion: lead.version,
+          ownerTenantUserId: eligible.tenantUserId
+        }
+      });
+
+      expect(res.status).toBe(422);
+      expect(res.body.error?.code).toBe("OWNER_NOT_FOUND");
+    });
   });
 });

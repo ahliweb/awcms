@@ -11,7 +11,10 @@ import {
   userIdempotencyActor
 } from "../../../../../modules/_shared/idempotency";
 import { log } from "../../../../../lib/logging/logger";
-import { restoreParty } from "../../../../../modules/profile-identity/application/party-directory";
+import {
+  ProfileAnonymizedError,
+  restoreParty
+} from "../../../../../modules/profile-identity/application/party-directory";
 import { toPartyMaskedAdminDTO } from "../../../../../modules/profile-identity/domain/projection";
 
 /**
@@ -89,13 +92,30 @@ export const POST = defineTenantRoute<Prepared>({
       });
     }
 
-    const restored = await restoreParty(
-      tx,
-      tenantId,
-      auth.context.tenantUserId,
-      profileId,
-      correlationId
-    );
+    let restored: Awaited<ReturnType<typeof restoreParty>>;
+
+    try {
+      restored = await restoreParty(
+        tx,
+        tenantId,
+        auth.context.tenantUserId,
+        profileId,
+        correlationId
+      );
+    } catch (error) {
+      // tx-swallow-ok: ProfileAnonymizedError is raised by a read-only check
+      // after the guarded UPDATE matched ZERO rows, on a healthy transaction;
+      // nothing was written, and the 409 is the answer.
+      if (error instanceof ProfileAnonymizedError) {
+        return fail(
+          409,
+          error.code,
+          "The profile was anonymised after 90 days in the trash and cannot be restored."
+        );
+      }
+
+      throw error;
+    }
 
     if (!restored) {
       return fail(

@@ -47,6 +47,7 @@
  * parameters. Anything else is left unresolved rather than guessed at.
  */
 import { listModules } from "../src/modules";
+import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
 
 const SCREEN_GLOB = "src/pages/admin/**/*.astro";
 
@@ -263,6 +264,88 @@ export function evaluateScreenCoverage(
   return problems;
 }
 
+/**
+ * Descriptor-declared `screensPending` (Issue #1463), validated under the
+ * central ceiling and flattened to permission keys.
+ *
+ * The ceiling: a descriptor may only ADD to the ledger. It can name only its own
+ * module's DECLARED permissions, must give a reason, cannot repeat a key, cannot
+ * name a key that is a central decision (`DELIBERATELY_UNSCREENED` stays central
+ * and cannot be re-labelled as unfinished work) and cannot duplicate a central
+ * `NOT_YET_SCREENED` line (a permission is on one list, once).
+ */
+export function evaluateScreensPending(
+  modules: readonly Pick<
+    ModuleDescriptor,
+    "key" | "permissions" | "screensPending"
+  >[],
+  decisions: Readonly<Record<string, string>>,
+  centralLedger: readonly string[]
+): { keys: string[]; problems: CoverageProblem[] } {
+  const keys: string[] = [];
+  const problems: CoverageProblem[] = [];
+  const central = new Set(centralLedger);
+  const seen = new Set<string>();
+
+  for (const module of modules) {
+    const own = new Set(
+      (module.permissions ?? []).map(
+        (permission) =>
+          `${module.key}.${permission.activityCode}.${permission.action}`
+      )
+    );
+
+    for (const entry of module.screensPending ?? []) {
+      const where = `${module.key}.screensPending "${entry.permission}"`;
+
+      if (typeof entry.reason !== "string" || entry.reason.trim() === "") {
+        problems.push(`${where} has no reason.`);
+      }
+
+      if (!entry.permission.startsWith(`${module.key}.`)) {
+        problems.push(
+          `${where} names a permission of another module. A descriptor can ` +
+            "only declare pending screens for its own permissions."
+        );
+        continue;
+      }
+
+      if (!own.has(entry.permission)) {
+        problems.push(
+          `${where} names a permission ${module.key} does not declare.`
+        );
+        continue;
+      }
+
+      if (entry.permission in decisions) {
+        problems.push(
+          `${where} is a central DELIBERATELY_UNSCREENED decision. A ` +
+            "descriptor cannot reclassify a decision as unfinished work."
+        );
+        continue;
+      }
+
+      if (central.has(entry.permission)) {
+        problems.push(
+          `${where} is also on the central NOT_YET_SCREENED ledger. Keep it ` +
+            "in exactly one place."
+        );
+        continue;
+      }
+
+      if (seen.has(entry.permission)) {
+        problems.push(`${where} is declared more than once.`);
+        continue;
+      }
+
+      seen.add(entry.permission);
+      keys.push(entry.permission);
+    }
+  }
+
+  return { keys, problems };
+}
+
 export async function collectCoverage(): Promise<
   Coverage & { screens: string[] }
 > {
@@ -305,12 +388,18 @@ async function main(): Promise<void> {
 
   const { NOT_YET_SCREENED } = await import("./admin-screen-coverage-ledger");
 
+  const pending = evaluateScreensPending(
+    listModules(),
+    DELIBERATELY_UNSCREENED,
+    NOT_YET_SCREENED
+  );
+
+  problems.push(...pending.problems);
   problems.push(
-    ...evaluateScreenCoverage(
-      { claimed, declared },
-      DELIBERATELY_UNSCREENED,
-      NOT_YET_SCREENED
-    )
+    ...evaluateScreenCoverage({ claimed, declared }, DELIBERATELY_UNSCREENED, [
+      ...NOT_YET_SCREENED,
+      ...pending.keys
+    ])
   );
 
   if (problems.length > 0) {
@@ -328,7 +417,8 @@ async function main(): Promise<void> {
     `admin:screen-coverage:check OK — ${screens.length} screens claim ` +
       `${claimed.size} of ${declared.length} declared permissions; ` +
       `${Object.keys(DELIBERATELY_UNSCREENED).length} deliberate, ` +
-      `${NOT_YET_SCREENED.length} awaiting a screen.`
+      `${NOT_YET_SCREENED.length + pending.keys.length} awaiting a screen ` +
+      `(${pending.keys.length} declared on descriptors).`
   );
 }
 

@@ -35,6 +35,10 @@ import type {
   UpdateAccountInput
 } from "../domain/channel-accounts-validation";
 import { revokeConnection } from "./connection-directory";
+import {
+  clearBotPublishAuthorization,
+  isBotPublishAuthorized
+} from "./publish-authorization-directory";
 import type { SecretStorePort } from "./secret-store";
 import { revokeAccountWebhookSubscriptions } from "./webhook-subscription-directory";
 
@@ -70,6 +74,12 @@ export type AccountView = {
 export type AccountWithMode = AccountView & {
   /** Who may see and operate it: `assigned` (default, fail-closed) or `tenant_wide`. */
   accessMode: ChannelAccessMode;
+  /**
+   * Issue #1712: whether a person authorised this Telegram bot to lend its token
+   * to publishing channels. Always `false` for any other account.
+   */
+  publishAuthorized: boolean;
+  publishAuthorizedAt: string | null;
 };
 
 type AccountRow = {
@@ -93,6 +103,8 @@ type AccountRow = {
   version: number;
   /** Selected only by the application-role paths (see {@link AccountWithMode}). */
   access_mode?: ChannelAccessMode;
+  publish_authorized?: boolean;
+  publish_authorized_at?: Date | null;
   created_at_cursor?: string;
 };
 
@@ -122,7 +134,12 @@ function toView(row: AccountRow): AccountView {
 }
 
 function toViewWithMode(row: AccountRow): AccountWithMode {
-  return { ...toView(row), accessMode: row.access_mode ?? "assigned" };
+  return {
+    ...toView(row),
+    accessMode: row.access_mode ?? "assigned",
+    publishAuthorized: row.publish_authorized ?? false,
+    publishAuthorizedAt: row.publish_authorized_at?.toISOString() ?? null
+  };
 }
 
 /** What the capability and credential paths need from an account, including the secret reference (internal use only). */
@@ -192,6 +209,24 @@ export async function fetchAccessMode(
   return rows.length === 0 ? null : rows[0]!.access_mode;
 }
 
+/** The account's publish authorisation, for the application-role paths that show it (Issue #1712). */
+export async function fetchPublishAuthorization(
+  tx: Bun.SQL,
+  tenantId: string,
+  accountId: string
+): Promise<{ publishAuthorized: boolean; publishAuthorizedAt: string | null }> {
+  const rows = (await tx`
+    SELECT publish_authorized, publish_authorized_at
+    FROM awcms_channel_accounts
+    WHERE tenant_id = ${tenantId} AND id = ${accountId} AND deleted_at IS NULL
+  `) as { publish_authorized: boolean; publish_authorized_at: Date | null }[];
+
+  return {
+    publishAuthorized: rows[0]?.publish_authorized ?? false,
+    publishAuthorizedAt: rows[0]?.publish_authorized_at?.toISOString() ?? null
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Visibility: assignments are ADDITIVE to the permission checks
 // ---------------------------------------------------------------------------
@@ -256,6 +291,7 @@ export type CreateAccountOutcome =
         | "CONNECTION_REQUIRED"
         | "PARENT_REQUIRED"
         | "PARENT_INVALID"
+        | "PARENT_NOT_PUBLISH_AUTHORIZED"
         | "EXTERNAL_ID_INVALID"
         | "ACCOUNT_ALREADY_REGISTERED";
     };
@@ -360,7 +396,8 @@ export async function createAccount(
     }
 
     const parent = (await tx`
-      SELECT provider, account_kind, business_scope_type, business_scope_id
+      SELECT provider, account_kind, business_scope_type, business_scope_id,
+             publish_authorized
       FROM awcms_channel_accounts
       WHERE tenant_id = ${tenantId} AND id = ${input.parentAccountId}
         AND deleted_at IS NULL
@@ -369,6 +406,7 @@ export async function createAccount(
       account_kind: string;
       business_scope_type: string | null;
       business_scope_id: string | null;
+      publish_authorized: boolean;
     }[];
 
     if (
@@ -392,6 +430,18 @@ export async function createAccount(
           String(parent[0]!.business_scope_id).toLowerCase())
     ) {
       return { outcome: "refused", code: "PARENT_INVALID" };
+    }
+
+    // Issue #1712 (ADR-0180 option b): a Telegram channel borrows its bot's
+    // token to publish, so the bot must carry the "may publish" marker a person
+    // set. A distinct code is no oracle: the route has already established that
+    // the caller may operate this parent (`authorizeParentBinding`).
+    if (
+      input.provider === "telegram" &&
+      shape.parentKind === "bot" &&
+      !parent[0]!.publish_authorized
+    ) {
+      return { outcome: "refused", code: "PARENT_NOT_PUBLISH_AUTHORIZED" };
     }
   } else if (input.parentAccountId) {
     return { outcome: "refused", code: "PARENT_INVALID" };
@@ -419,7 +469,8 @@ export async function createAccount(
               account_kind, external_id, display_name, auth_mode,
               connection_id, parent_account_id, secret_id, status,
               status_reason, connected_at, revoked_at, created_at,
-              updated_at, version, access_mode
+              updated_at, version, access_mode, publish_authorized,
+              publish_authorized_at
   `) as AccountRow[];
 
   // One generic answer for "already yours" and "another tenant holds it": the
@@ -471,7 +522,7 @@ export async function listAccounts(
            acc.auth_mode, acc.connection_id, acc.parent_account_id,
            acc.secret_id, acc.status, acc.status_reason, acc.connected_at,
            acc.revoked_at, acc.created_at, acc.updated_at, acc.version,
-           acc.access_mode,
+           acc.access_mode, acc.publish_authorized, acc.publish_authorized_at,
            ${tx.unsafe(keysetCursorCreatedAtSql("acc"))} AS created_at_cursor
     FROM awcms_channel_accounts AS acc
     WHERE acc.tenant_id = ${tenantId}
@@ -578,7 +629,8 @@ export async function updateAccount(
               account_kind, external_id, display_name, auth_mode,
               connection_id, parent_account_id, secret_id, status,
               status_reason, connected_at, revoked_at, created_at,
-              updated_at, version, access_mode
+              updated_at, version, access_mode, publish_authorized,
+              publish_authorized_at
   `) as AccountRow[];
 
   return rows.length === 0
@@ -605,6 +657,12 @@ export type WriteCredentialOutcome =
       version: number;
       /** The account was moved back to `pending` (`CREDENTIAL_REPLACED`) and must be attested again (audit M2, Issue #1142). */
       demoted: boolean;
+      /**
+       * Issue #1712: the bot's "may publish" marker was withdrawn, because the
+       * person authorised the OLD token and a new one could belong to another
+       * bot. A person must authorise the bot again.
+       */
+      publishAuthorizationCleared: boolean;
     }
   | { outcome: "not_found" }
   | {
@@ -655,6 +713,36 @@ async function demoteAfterCredentialChange(
   return true;
 }
 
+/**
+ * Issue #1712: a Telegram bot's "may publish" marker attests THE TOKEN a person
+ * authorised. Replacing it withdraws the marker, so a swapped-in token of
+ * another bot never inherits the authorisation. Replacing in place keeps the
+ * secret reference, which the guard of sql/660 cannot see, so this clears it
+ * here; a write that changes the reference (the first token) is cleared by the
+ * guard before this runs, and `wasMarked` (read under the row lock before the
+ * write) keeps the answer, and so the audit row, truthful.
+ */
+async function withdrawAfterCredentialChange(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  account: AccountRecord,
+  wasMarked: boolean
+): Promise<boolean> {
+  if (account.provider !== "telegram" || account.accountKind !== "bot") {
+    return false;
+  }
+
+  const cleared = await clearBotPublishAuthorization(
+    tx,
+    tenantId,
+    actorTenantUserId,
+    account.id
+  );
+
+  return cleared || wasMarked;
+}
+
 export async function writeAccountCredential(
   tx: Bun.SQL,
   store: SecretStorePort,
@@ -675,10 +763,13 @@ export async function writeAccountCredential(
   // it borrows its account's token. A token stored on it would be one the
   // worker's row policy hides (sql/348) and the dispatcher never reads, i.e. a
   // dead copy of a live secret.
+  // Issue #1157: nor does a Telegram CHANNEL; it borrows its authorising bot's
+  // token, and a token stored on it would never be read.
   if (
     !purpose ||
     (account.provider === "mailketing" &&
-      account.accountKind === "sender_identity")
+      account.accountKind === "sender_identity") ||
+    (account.provider === "telegram" && account.accountKind === "channel")
   ) {
     return { outcome: "refused", code: "CREDENTIAL_NOT_APPLICABLE" };
   }
@@ -686,6 +777,13 @@ export async function writeAccountCredential(
   if (account.status === "revoked" || account.status === "disabled") {
     return { outcome: "refused", code: "ACCOUNT_STATE_INVALID" };
   }
+
+  // Before any write: the guard of sql/660 clears the marker itself when the
+  // secret reference changes, and the audit row must still say it was cleared.
+  const wasMarked =
+    account.provider === "telegram" && account.accountKind === "bot"
+      ? await isBotPublishAuthorized(tx, tenantId, account.id)
+      : false;
 
   if (account.secretId) {
     const replaced = await store.replace(tx, {
@@ -712,6 +810,13 @@ export async function writeAccountCredential(
           tenantId,
           actorTenantUserId,
           account
+        ),
+        publishAuthorizationCleared: await withdrawAfterCredentialChange(
+          tx,
+          tenantId,
+          actorTenantUserId,
+          account,
+          wasMarked
         )
       };
     }
@@ -740,6 +845,13 @@ export async function writeAccountCredential(
       tenantId,
       actorTenantUserId,
       account
+    ),
+    publishAuthorizationCleared: await withdrawAfterCredentialChange(
+      tx,
+      tenantId,
+      actorTenantUserId,
+      account,
+      wasMarked
     )
   };
 }

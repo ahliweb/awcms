@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_PLATFORM } from "../_shared/platform-sidebar-sections";
 
 export const workflowApprovalModule = defineModule({
   key: "workflow",
@@ -96,8 +97,16 @@ export const workflowApprovalModule = defineModule({
       tableName: "awcms_workflow_decisions",
       ownerModuleKey: "workflow",
       subjectColumns: [
-        { column: "decided_by_tenant_user_id", references: "tenant_user" },
-        { column: "on_behalf_of_tenant_user_id", references: "tenant_user" }
+        {
+          column: "decided_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "on_behalf_of_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -109,9 +118,21 @@ export const workflowApprovalModule = defineModule({
       tableName: "awcms_workflow_task_assignments",
       ownerModuleKey: "workflow",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "reassigned_to_tenant_user_id", references: "tenant_user" },
-        { column: "reassigned_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "reassigned_to_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "reassigned_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -123,10 +144,26 @@ export const workflowApprovalModule = defineModule({
       tableName: "awcms_workflow_delegations",
       ownerModuleKey: "workflow",
       subjectColumns: [
-        { column: "delegator_tenant_user_id", references: "tenant_user" },
-        { column: "delegate_tenant_user_id", references: "tenant_user" },
-        { column: "created_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "delegator_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "delegate_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "created_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -138,8 +175,16 @@ export const workflowApprovalModule = defineModule({
       tableName: "awcms_workflow_instances",
       ownerModuleKey: "workflow",
       subjectColumns: [
-        { column: "requested_by_tenant_user_id", references: "tenant_user" },
-        { column: "cancelled_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "requested_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "cancelled_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -228,6 +273,8 @@ export const workflowApprovalModule = defineModule({
     {
       labelKey: "admin.layout.nav_approvals",
       path: "/admin/approvals",
+      sectionLabelKey: PLATFORM_SECTION_PLATFORM,
+      sectionScope: "shared",
       order: 62,
       requiredPermission: "workflow.approval.read"
     }

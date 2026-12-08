@@ -1,5 +1,6 @@
 import { defineModule } from "../_shared/module-contract";
 import { FORM_DRAFT_PERMISSIONS } from "./domain/form-draft-permissions";
+import { PLATFORM_SECTION_DATA } from "../_shared/platform-sidebar-sections";
 
 /**
  * Single source of truth for this module's `dataLifecycle` descriptor key,
@@ -57,10 +58,25 @@ export const formDraftsModule = defineModule({
   navigation: [
     {
       labelKey: "admin.layout.nav_form_drafts",
+      label: "Form drafts",
+      icon: "file",
       path: "/admin/form-drafts",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       // Sits with the other `system` screens, after `/admin/sidebar-menu` (33).
       order: 34,
       requiredPermission: "form_drafts.draft.read"
+    }
+  ],
+  screensPending: [
+    {
+      permission: "form_drafts.draft.create",
+      reason:
+        "no screen creates a draft; drafts are written by the forms that own them"
+    },
+    {
+      permission: "form_drafts.draft.update",
+      reason: "no screen edits or submits a draft; the owning form does"
     }
   ],
   permissions: FORM_DRAFT_PERMISSIONS.map((permission) => ({
@@ -102,10 +118,10 @@ export const formDraftsModule = defineModule({
       tableName: "awcms_form_drafts",
       ownerModuleKey: "form_drafts",
       subjectColumns: [
-        { column: "created_by", references: "tenant_user" },
-        { column: "updated_by", references: "tenant_user" },
-        { column: "submitted_by", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" }
+        { column: "created_by", references: "tenant_user", kind: "subject" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
+        { column: "submitted_by", references: "tenant_user", kind: "actor" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // The one table here whose whole content is the subject's own keystrokes

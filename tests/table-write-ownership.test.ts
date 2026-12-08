@@ -118,6 +118,16 @@ describe("findSharedTableWrites", () => {
       "awcms_channel_provider_connections",
       "awcms_channel_secrets",
       "awcms_channel_account_capabilities",
+      // #1686: the rolled-back visitor-session retention-floor probe.
+      "awcms_visitor_sessions",
+      // #1819: the rolled-back media-registry retention-floor probe.
+      "awcms_site_profile",
+      "awcms_blog_settings",
+      "awcms_news_media_purge_tombstones",
+      // #1485: the rolled-back crm_follow_up retention-floor probe.
+      "awcms_crm_follow_up_tasks",
+      "awcms_crm_follow_up_task_actions",
+      "awcms_crm_follow_up_notifications",
       "awcms_telegram_engagement_endpoints",
       "awcms_telegram_engagement_contacts",
       // #1268: the telegram probe's refused forged-opt-in attempt.
@@ -156,7 +166,35 @@ describe("findSharedTableWrites", () => {
       "awcms_abac_policies",
       "awcms_abac_policy_versions",
       // Issue #1479: the sender-verify role probe (scripts/lib/email-senders-verify-readiness.ts).
-      "awcms_email_sender_dns_evidence"
+      "awcms_email_sender_dns_evidence",
+      // Issue #1608: the passkey challenge purge-floor probe (scripts/lib/passkey-store-readiness.ts).
+      "awcms_passkey_challenges",
+      // Issue #1833: the rolled-back temporary-credential retention-floor probe.
+      "awcms_sessions",
+      "awcms_mfa_challenges",
+      "awcms_session_handoff_codes",
+      "awcms_oidc_auth_requests",
+      // Issue #1834: the rolled-back retention-anonymization sweep probe.
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_subject_requests",
+      // Issue #1843: the rolled-back retained-profile anonymisation probe.
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_profile_identifiers",
+      "awcms_profile_entity_links",
+      // Issue #1682: the rolled-back lead retention sweep probe.
+      "awcms_contact_link_evidence",
+      "awcms_crm_lead_contact_points",
+      "awcms_crm_lead_conversions",
+      "awcms_crm_lead_extensions",
+      "awcms_crm_lead_merges",
+      "awcms_crm_lead_milestones",
+      "awcms_crm_lead_notes",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
@@ -346,7 +384,10 @@ describe("the real repository", () => {
       .filter(
         (write) =>
           write.table === "awcms_profiles" &&
-          write.file !== "scripts/lib/channel-accounts-access-guards.ts"
+          write.file !== "scripts/lib/channel-accounts-access-guards.ts" &&
+          // Issue #1834: the rolled-back retention-sweep probe, the second
+          // named probe file (excused in DOCUMENTED_EXCEPTIONS).
+          write.file !== "scripts/security-readiness.ts"
       )
       .map((write) => write.owner);
 
@@ -356,7 +397,7 @@ describe("the real repository", () => {
     ]);
   }, 60000);
 
-  test("#1215 audit L4: the tooling excused on the four identity tables is that one probe file and no other", async () => {
+  test("#1215 audit L4: the tooling excused on the four identity tables is those two named probe files and no other", async () => {
     // The gate excuses by OWNER ("(scripts tooling)"), which is every script, so
     // a reason that says "confined to that one function" is a claim only this
     // test enforces: a second script writing these tables fails here.
@@ -373,8 +414,99 @@ describe("the real repository", () => {
       )
       .map((write) => write.file);
 
-    expect([...new Set(files)]).toEqual([
-      "scripts/lib/channel-accounts-access-guards.ts"
+    // Two named probe files, each one rolled-back transaction (the second is
+    // Issue #1834's retention-sweep probe). A THIRD file fails here.
+    expect([...new Set(files)].sort()).toEqual([
+      "scripts/lib/channel-accounts-access-guards.ts",
+      "scripts/security-readiness.ts"
+    ]);
+  }, 60000);
+
+  test("#1841: the media-registry probe exception is that ONE file; a second script writing those tables is a finding", () => {
+    const MEDIA_PROBE_TABLES = [
+      "awcms_site_profile",
+      "awcms_blog_settings",
+      "awcms_news_media_purge_tombstones"
+    ];
+
+    for (const table of MEDIA_PROBE_TABLES) {
+      const entry = DOCUMENTED_EXCEPTIONS.find(
+        (candidate) =>
+          candidate.table === table &&
+          candidate.reason.includes("probeMediaRegistryRetentionFloors")
+      );
+
+      expect(entry?.excusedFile, `${table} exception names its file`).toBe(
+        "scripts/security-readiness.ts"
+      );
+
+      const writes = [
+        {
+          table,
+          owner: "some_module",
+          file: "src/modules/some-module/application/x.ts"
+        },
+        {
+          table,
+          owner: "(scripts tooling)",
+          file: "scripts/security-readiness.ts"
+        }
+      ];
+
+      // The reviewed probe file stays forgiven ...
+      expect(findSharedTableWrites(writes)).toEqual([]);
+
+      // ... any other script is the second writer again.
+      const shared = findSharedTableWrites([
+        ...writes,
+        {
+          table,
+          owner: "(scripts tooling)",
+          file: "scripts/planted-other-script.ts"
+        }
+      ]);
+
+      expect(shared).toHaveLength(1);
+      expect(shared[0]!.table).toBe(table);
+    }
+  });
+
+  test("an exception without excusedFile keeps forgiving the whole owner (unchanged behaviour)", () => {
+    expect(
+      findSharedTableWrites([
+        {
+          table: "awcms_passkey_challenges",
+          owner: "identity_access",
+          file: "src/modules/identity-access/application/x.ts"
+        },
+        {
+          table: "awcms_passkey_challenges",
+          owner: "(scripts tooling)",
+          file: "scripts/lib/anything.ts"
+        }
+      ])
+    ).toEqual([]);
+  });
+
+  test("#1837 F4: the tooling excused on the four temporary-credential tables is scripts/security-readiness.ts and no other", async () => {
+    // Same reading as the identity-table pin above: the gate excuses by OWNER,
+    // so a reason that says "confined to the readiness probe" is enforced only
+    // here. A new script writing a session table would not redden the gate.
+    const writes = await collectTableWrites();
+    const files = writes
+      .filter(
+        (write) =>
+          [
+            "awcms_sessions",
+            "awcms_mfa_challenges",
+            "awcms_session_handoff_codes",
+            "awcms_oidc_auth_requests"
+          ].includes(write.table) && write.owner === "(scripts tooling)"
+      )
+      .map((write) => write.file);
+
+    expect([...new Set(files)].sort()).toEqual([
+      "scripts/security-readiness.ts"
     ]);
   }, 60000);
 

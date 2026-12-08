@@ -6,8 +6,9 @@
  *   of factor type. The migration keeps exactly the codes that were spendable
  *   before it ran, and nothing else.
  * - A2 (`sql/443`): every session records how it reached `aal2`; a handoff code
- *   snapshots it; no row can claim a passkey step-up while no credential table
- *   exists; `origin_auth` admits `passkey` (Q7).
+ *   snapshots it; a passkey step-up must name an existing credential (the FK
+ *   `sql/472` put where `sql/443`'s refusal stood); `origin_auth` admits
+ *   `passkey` (Q7).
  *
  * Every application-level assertion runs as the real least-privilege
  * `awcms_app` login (`getAppRoleSql`), never as a superuser. The two migration
@@ -28,7 +29,9 @@
  *   owner's backfill errors/sees nothing and the CHECK refuses the populated
  *   table -> "sql/443 backfill" RED.
  * - `sql/443`: delete `awcms_sessions_passkey_step_up_unavailable` -> a passkey
- *   step-up with an arbitrary id is stored -> "no passkey step-up" RED.
+ *   step-up with an arbitrary id is stored -> "no passkey step-up" RED. (Since
+ *   `sql/472` the FK replaces that constraint; the test now names the FK and
+ *   `passkey-s2b-schema` covers ownership.)
  * - `stepUpSession`: drop `stepped_up_method` from the refresh UPDATE -> the
  *   refreshed session keeps claiming the old method -> "refresh replaces" RED.
  */
@@ -372,7 +375,7 @@ describeIt(
       });
     });
 
-    test("A2: no passkey step-up can be stored while no credential table exists, even with an id", async () => {
+    test("A2: a passkey step-up naming no credential of this person is refused (sql/472)", async () => {
       const person = await seedPerson(TENANT, "a2-passkey@example.test");
 
       expect(
@@ -384,7 +387,11 @@ describeIt(
             passkeyId: crypto.randomUUID()
           })
         )
-      ).toBe("awcms_sessions_passkey_step_up_unavailable");
+      ).toContain(
+        // The BEFORE INSERT ownership guard answers before the FK does; the FK
+        // itself is asserted in `passkey-s2b-schema`.
+        "a session can only be stepped up by a passkey of its own principal"
+      );
     });
 
     test("Q7: origin_auth admits `passkey` and still refuses an unknown value", async () => {
@@ -537,15 +544,16 @@ describeIt(
       const a = await seedPerson(TENANT, "r443-a@example.test");
       const b = await seedPerson(OTHER_TENANT, "r443-b@example.test");
 
-      // Undo sql/443 so the real file can run against pre-443 rows.
+      // Undo sql/443 so the real file can run against pre-443 rows. sql/472
+      // replaced the refusal with an FK and hung triggers on the column, so
+      // the column goes with CASCADE and sql/472 is replayed afterwards.
       await admin.unsafe(`
       ALTER TABLE awcms_sessions
         DROP CONSTRAINT awcms_sessions_stepped_up_method_check,
         DROP CONSTRAINT awcms_sessions_stepped_up_method_level_check,
         DROP CONSTRAINT awcms_sessions_stepped_up_passkey_id_check,
-        DROP CONSTRAINT awcms_sessions_passkey_step_up_unavailable,
-        DROP COLUMN stepped_up_method,
-        DROP COLUMN stepped_up_passkey_id,
+        DROP COLUMN stepped_up_method CASCADE,
+        DROP COLUMN stepped_up_passkey_id CASCADE,
         DROP CONSTRAINT awcms_sessions_origin_auth_check;
       ALTER TABLE awcms_sessions ADD CONSTRAINT awcms_sessions_origin_auth_check
         CHECK (origin_auth IN ('password', 'sso', 'handoff', 'switch', 'delegated'));
@@ -553,9 +561,8 @@ describeIt(
         DROP CONSTRAINT awcms_session_handoff_codes_stepped_up_method_check,
         DROP CONSTRAINT awcms_session_handoff_codes_stepped_up_method_level_check,
         DROP CONSTRAINT awcms_session_handoff_codes_stepped_up_passkey_id_check,
-        DROP CONSTRAINT awcms_session_handoff_codes_passkey_step_up_unavailable,
-        DROP COLUMN stepped_up_method,
-        DROP COLUMN stepped_up_passkey_id;
+        DROP COLUMN stepped_up_method CASCADE,
+        DROP COLUMN stepped_up_passkey_id CASCADE;
     `);
 
       for (const [tenantId, person, level] of [
@@ -574,6 +581,9 @@ describeIt(
       }
 
       await replayAsOwner("sql/443_awcms_session_step_up_method.sql");
+      // Put sql/472 back on top, as the same owner — which also proves it
+      // re-runs cleanly over an existing schema.
+      await replayAsOwner("sql/472_awcms_principal_passkeys.sql");
 
       const rows = (await admin`
       SELECT tenant_id, assurance_level, stepped_up_method, stepped_up_passkey_id

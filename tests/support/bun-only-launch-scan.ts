@@ -304,6 +304,13 @@ export function scanDockerfile(
     }
 
     if (ins.keyword === "CMD" || ins.keyword === "ENTRYPOINT") {
+      // `ENTRYPOINT []` launches nothing: it only clears the base image's
+      // entrypoint so the `CMD` is the whole command (the distroless base
+      // declares `ENTRYPOINT ["/usr/local/bin/bun"]`; Issue #1785). The `CMD`
+      // that follows is still held to "must start bun".
+      if (ins.keyword === "ENTRYPOINT" && /^\[\s*\]$/.test(ins.args.trim())) {
+        continue;
+      }
       const words = execWords(ins.args);
       // `ENTRYPOINT ["sh","-c",...]` style shells are not a Bun launch, but
       // here nothing needs one; the first word must be bun so the process IS Bun.

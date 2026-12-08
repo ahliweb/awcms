@@ -24,6 +24,10 @@ import { getMfaStatus } from "../../identity-access/application/mfa";
 import { requireStepUp } from "../../identity-access/application/mfa-session-assurance";
 import { holdsTenantWidePermissionKey } from "../../identity-access/application/auth-context";
 import {
+  queryCallerScopeConfined,
+  queryHeldScopeCandidates
+} from "../../identity-access/application/business-scope-confinement";
+import {
   createAuthorizationReadCache,
   type AuthorizationReadCache
 } from "../../identity-access/application/authorization-read-cache";
@@ -544,21 +548,13 @@ export function callerIsScopeConfined(
 async function queryScopeConfined(
   context: AccountRouteContext
 ): Promise<boolean> {
-  const rows = (await context.tx`
-    SELECT 1 FROM awcms_business_scope_assignments
-    WHERE tenant_id = ${context.tenantId}
-      AND tenant_user_id = ${context.auth.context.tenantUserId}
-      AND status = 'active'
-      AND scope_type <> 'tenant'
-      AND (effective_to IS NULL OR effective_to > ${context.now})
-    LIMIT 1
-  `) as unknown[];
-
-  return rows.length > 0;
+  return queryCallerScopeConfined(
+    context.tx,
+    context.tenantId,
+    context.auth.context.tenantUserId,
+    context.now
+  );
 }
-
-/** At most this many scopes are considered for one caller; past it the answer is truncated, which only ever HIDES rows (fail-closed). */
-const MAX_COVERED_SCOPE_CANDIDATES = 200;
 
 /**
  * The business scopes a scope-confined caller holds for `guard`, as concrete
@@ -609,49 +605,19 @@ async function decideCoveredScopes(
   guard: AccountGuard,
   options: { recordDecision?: boolean }
 ): Promise<ScopeRef[]> {
-  const held = (await context.tx`
-    SELECT scope_type, scope_id::text AS scope_id
-    FROM awcms_business_scope_assignments
-    WHERE tenant_id = ${context.tenantId}
-      AND tenant_user_id = ${context.auth.context.tenantUserId}
-      AND status = 'active'
-      AND scope_type <> 'tenant'
-      AND effective_from <= ${context.now}
-      AND (effective_to IS NULL OR effective_to > ${context.now})
-    ORDER BY scope_type, scope_id
-    LIMIT ${MAX_COVERED_SCOPE_CANDIDATES}
-  `) as { scope_type: string; scope_id: string }[];
-  const candidates = new Map<string, ScopeRef>();
-
-  for (const row of held) {
-    if (candidates.size >= MAX_COVERED_SCOPE_CANDIDATES) break;
-
-    candidates.set(`${row.scope_type}:${row.scope_id}`, {
-      type: row.scope_type,
-      id: row.scope_id
-    });
-
-    // Sequential: `tx` is one connection.
-    const resolution = await HIERARCHY_PORT.resolveScope(
-      context.tx,
-      context.tenantId,
-      row.scope_type,
-      row.scope_id
-    );
-
-    for (const descendant of resolution.descendantScopes) {
-      if (candidates.size >= MAX_COVERED_SCOPE_CANDIDATES) break;
-
-      candidates.set(`${descendant.scopeType}:${descendant.scopeId}`, {
-        type: descendant.scopeType,
-        id: descendant.scopeId
-      });
-    }
-  }
+  // The candidates are the shared question (`identity_access`, ADR-0181
+  // section 2): held assignments plus their descendants, bounded.
+  const candidates = await queryHeldScopeCandidates(
+    context.tx,
+    context.tenantId,
+    context.auth.context.tenantUserId,
+    context.now,
+    HIERARCHY_PORT
+  );
 
   const covered: ScopeRef[] = [];
 
-  for (const candidate of candidates.values()) {
+  for (const candidate of candidates) {
     if (
       await scopeCoveredFor(
         context,

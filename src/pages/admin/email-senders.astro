@@ -107,6 +107,12 @@ const TEST_GUARD = {
   action: "test"
 } as const;
 
+const RECIPIENTS_GUARD = {
+  moduleKey: "email",
+  activityCode: "test_recipients",
+  action: "manage"
+} as const;
+
 const PATH = "/admin/email-senders";
 const CONNECTIONS_PATH = "/admin/channel-accounts";
 
@@ -117,6 +123,10 @@ const NOTICES: Record<string, string> = {
   ),
   "test-queued": t(
     "The test email was queued. Its result appears on the email queue once the dispatcher has sent it."
+  ),
+  "recipient-added": t("The address was added to the test-recipient list."),
+  "recipient-removed": t(
+    "The address was removed from the test-recipient list."
   ),
   "deployment-set": t(
     "The deployment sender is now the default. It applies to messages queued from now on."
@@ -141,7 +151,11 @@ const screen = await loadAdminScreen({
         clientAddress: Astro.clientAddress
       },
       (guard) => can({ ...guard }),
-      { policyGuard: POLICY_GUARD, testGuard: TEST_GUARD }
+      {
+        policyGuard: POLICY_GUARD,
+        testGuard: TEST_GUARD,
+        recipientsGuard: RECIPIENTS_GUARD
+      }
     ),
   onError: (error) => {
     logAdminPageError(
@@ -247,7 +261,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-senders-migration-title">
             {t("Mailketing API version")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <span class="admin-status-pill" data-tone="success">
               <span class="admin-status-pill-dot" aria-hidden="true" />
               {t("Tenant senders: API v2")}
@@ -288,12 +302,12 @@ function laneText(lane: EmailSenderLane | null): string {
             </p>
           )}
           {migrationKind === "v2_verified" && (
-            <p class="page-description" id="email-senders-migration-ok">
+            <p class="admin-card-hint" id="email-senders-migration-ok">
               {t("The deployment sender uses the verified Mailketing API v2.")}
             </p>
           )}
           {migrationKind === "not_mailketing" && (
-            <p class="page-description" id="email-senders-migration-none">
+            <p class="admin-card-hint" id="email-senders-migration-none">
               {t(
                 "The deployment sender is not Mailketing, so there is no API version to migrate."
               )}
@@ -306,13 +320,13 @@ function laneText(lane: EmailSenderLane | null): string {
               )}
             </p>
           )}
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A check older than {minutes} minutes is out of date and holds sending, exactly as the queue does. Credit below {floor} holds every sender of that account.",
               { minutes: windowMinutes, floor: data.creditFloor }
             )}
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Mailketing sends outbound mail only. These senders have no inbox: replies are not received here."
             )}
@@ -451,7 +465,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-senders-list-title">
             {t("Sender identities")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A sender is usable only when the provider reported it verified, recently, and its account has credit. The default is chosen per brand; messages already queued keep the sender they were given and are never moved to another."
             )}
@@ -653,7 +667,7 @@ function laneText(lane: EmailSenderLane | null): string {
             <h2 class="admin-section-title" id="email-deployment-title">
               {t("Deployment sender")}
             </h2>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {data.deploymentIsDefault === true
                 ? t(
                     "Mail with no sender named goes out from the deployment sender."
@@ -666,11 +680,11 @@ function laneText(lane: EmailSenderLane | null): string {
                       "The default sender is not shown to you; the deployment sender is used where a message asks for it."
                     )}
             </p>
-            <p class="page-description">{laneText(data.deploymentLane)}</p>
+            <p class="admin-card-hint">{laneText(data.deploymentLane)}</p>
             {data.canConfigurePolicy &&
               data.routingEnabled &&
               data.deploymentIsDefault === false && (
-                <p class="page-description">
+                <p class="admin-card-hint">
                   <button
                     type="button"
                     class="btn btn-secondary js-email-use-deployment-sender"
@@ -698,7 +712,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-test-title">
             {t("Send a test email")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
             )}
@@ -784,6 +798,109 @@ function laneText(lane: EmailSenderLane | null): string {
           )}
         </section>
 
+        {data.canManageTestRecipients && (
+          <section
+            class="admin-section fade-in-up"
+            aria-labelledby="email-recipients-title"
+            id="email-test-recipients"
+          >
+            <h2 class="admin-section-title" id="email-recipients-title">
+              {t("Test-recipient list")}
+            </h2>
+            <p class="admin-card-hint">
+              {t(
+                "Addresses, besides a person's own login address, that a test email may be sent to. Only a hash and a masked form are stored, so an address cannot be read back; remove one and add it again to change it. Every change is audited."
+              )}
+            </p>
+            <p
+              id="email-recipients-error"
+              class="admin-create-error"
+              role="alert"
+              tabindex="-1"
+              hidden
+            />
+            <div
+              class="data-table-scroll"
+              role="region"
+              tabindex="0"
+              aria-labelledby="email-recipients-caption"
+            >
+              <table
+                class="data-table data-table--stack"
+                id="email-recipients-table"
+              >
+                <caption id="email-recipients-caption">
+                  {tn(
+                    "{count} address on the list",
+                    "{count} addresses on the list",
+                    data.testRecipients.length,
+                    { count: data.testRecipients.length }
+                  )}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t("Address")}</th>
+                    <th scope="col">{t("Added")}</th>
+                    <th scope="col">{t("Action")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.testRecipients.length === 0 ? (
+                    <tr>
+                      <td colspan={3}>
+                        <span class="cell-muted" id="email-recipients-empty">
+                          {t("No address has been added yet.")}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (
+                    data.testRecipients.map((entry) => (
+                      <tr data-recipient-id={entry.id}>
+                        <th scope="row" data-label={t("Address")}>
+                          {entry.recipientMasked}
+                        </th>
+                        <td data-label={t("Added")}>
+                          {formatUtcMinute(entry.createdAt)}
+                        </td>
+                        <td data-label={t("Action")}>
+                          <button
+                            type="button"
+                            class="btn btn-secondary js-email-recipient-remove"
+                            data-recipient-id={entry.id}
+                            data-recipient-masked={entry.recipientMasked}
+                          >
+                            {t("Remove")}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <form id="email-recipient-add-form" class="admin-form" novalidate>
+              <label for="email-recipient-add-input">
+                {t("Add an address")}
+              </label>
+              <input
+                id="email-recipient-add-input"
+                name="recipient"
+                type="email"
+                required
+                autocomplete="off"
+                maxlength="254"
+              />
+              <button
+                id="email-recipient-add-submit"
+                type="submit"
+                class="btn btn-secondary"
+              >
+                {t("Add to the list")}
+              </button>
+            </form>
+          </section>
+        )}
+
         <section
           class="admin-section fade-in-up"
           aria-labelledby="email-related-title"
@@ -822,7 +939,7 @@ function laneText(lane: EmailSenderLane | null): string {
           <h2 class="admin-section-title" id="email-unavailable-title">
             {t("Not available yet")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "These are not offered because nothing safe stands behind them yet. They are shown so you know they are missing, not forgotten."
             )}
@@ -883,6 +1000,20 @@ function laneText(lane: EmailSenderLane | null): string {
           )}
           data-test-person-only={t(
             "This needs a signed-in person; a machine credential cannot do it."
+          )}
+
+          data-recipient-failed={t(
+            "The test-recipient list could not be changed. Please try again."
+          )}
+          data-recipient-invalid={t("Enter a valid email address.")}
+          data-recipient-full={t(
+            "The test-recipient list is full. Remove an address before adding another."
+          )}
+          data-recipient-remove-confirm={t(
+            "Remove {recipient} from the test-recipient list? A test email can no longer be sent to it."
+          )}
+          data-recipient-gone={t(
+            "That address is no longer on the list. Reload the page."
           )}
         ></div>
       </>
@@ -1060,8 +1191,8 @@ function laneText(lane: EmailSenderLane | null): string {
     const label = select.selectedOptions[0]?.dataset.label ?? "";
     const confirmed = await confirmAction(
       say("testConfirm")
-        .replace("{sender}", label)
-        .replace("{recipient}", maskRecipient(recipient.toLowerCase()))
+        .replace("{sender}", () => label)
+        .replace("{recipient}", () => maskRecipient(recipient.toLowerCase()))
     );
 
     if (!confirmed) return;
@@ -1080,6 +1211,99 @@ function laneText(lane: EmailSenderLane | null): string {
     }
 
     testError.show(testMessageFor(result.errorCode));
+    unlock();
+  });
+
+  const recipientError = messageBox("email-recipients-error");
+
+  /**
+   * Every code below is one `/api/v1/email/test-recipients` route really emits
+   * (`tests/admin-email-senders-page-contract.test.ts` holds each case to the
+   * routes' source).
+   */
+  function recipientMessageFor(errorCode: string | null): string {
+    switch (errorCode) {
+      case "VALIDATION_ERROR":
+        return say("recipientInvalid");
+      case "LIST_FULL":
+        return say("recipientFull");
+      case "NOT_FOUND":
+        return say("recipientGone");
+      case "INTERACTIVE_SESSION_REQUIRED":
+        return say("testPersonOnly");
+      case "ACCESS_DENIED":
+        return say("forbidden");
+      case "IDEMPOTENCY_CONFLICT":
+        return say("conflict");
+      default:
+        return say("recipientFailed");
+    }
+  }
+
+  onSubmit("email-recipient-add-form", async ({ form, submit }) => {
+    recipientError.clear();
+
+    const input = form.elements.namedItem("recipient");
+
+    if (!(input instanceof HTMLInputElement)) return;
+
+    const recipient = input.value.trim();
+
+    if (!input.checkValidity() || recipient === "") {
+      recipientError.show(say("recipientInvalid"));
+      return;
+    }
+
+    const body = { recipient };
+    const url = "/api/v1/email/test-recipients";
+    const unlock = submit ? lockElement(submit, say("busy")) : () => {};
+    const result = await sendJson("POST", url, body, {
+      "Idempotency-Key": keyFor({ method: "POST", url, body })
+    });
+
+    if (result.ok) {
+      holdForNavigation();
+      window.location.assign(
+        `${window.location.pathname}?notice=recipient-added`
+      );
+      return;
+    }
+
+    recipientError.show(recipientMessageFor(result.errorCode));
+    unlock();
+  });
+
+  onAction(".js-email-recipient-remove", async (button) => {
+    recipientError.clear();
+
+    const id = button.dataset.recipientId;
+
+    if (!id) return;
+
+    // A replacer FUNCTION: a string replacement would read `$&` or `$1` in the
+    // text as a pattern.
+    const masked = button.dataset.recipientMasked ?? "";
+    const confirmed = await confirmAction(
+      say("recipientRemoveConfirm").replace("{recipient}", () => masked)
+    );
+
+    if (!confirmed) return;
+
+    const url = `/api/v1/email/test-recipients/${encodeURIComponent(id)}`;
+    const unlock = lockElement(button, say("busy"));
+    const result = await sendJson("DELETE", url, undefined, {
+      "Idempotency-Key": keyFor({ method: "DELETE", url, body: null })
+    });
+
+    if (result.ok) {
+      holdForNavigation();
+      window.location.assign(
+        `${window.location.pathname}?notice=recipient-removed`
+      );
+      return;
+    }
+
+    recipientError.show(recipientMessageFor(result.errorCode));
     unlock();
   });
 </script>

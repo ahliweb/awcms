@@ -10,6 +10,7 @@ import {
   MODULE_ACTIVITY_SUMMARY_PROJECTION_KEY
 } from "./domain/projection-keys";
 import { REPORTING_PROJECTION_PERMISSIONS } from "./domain/projection-permissions";
+import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
  * Freshness policy shared by the two `cursor_table`-strategy projections
@@ -70,6 +71,8 @@ export const reportingModule = defineModule({
     {
       labelKey: "admin.layout.nav_reporting",
       path: "/admin/reporting",
+      sectionLabelKey: PLATFORM_SECTION_AUDIT,
+      sectionScope: "shared",
       order: 76,
       requiredPermission: "reporting.projections.read"
     }
@@ -133,7 +136,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_export_runs",
       tableName: "awcms_reporting_export_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -144,7 +149,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_rebuild_runs",
       tableName: "awcms_reporting_rebuild_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -154,7 +161,9 @@ export const reportingModule = defineModule({
       key: "reporting.reporting_reconciliation_runs",
       tableName: "awcms_reporting_reconciliation_runs",
       ownerModuleKey: "reporting",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:

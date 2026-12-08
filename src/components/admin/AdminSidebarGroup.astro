@@ -1,0 +1,103 @@
+---
+/**
+ * One group of the admin sidebar: the links of a module, or — when the entries
+ * declare a `sectionLabelKey` (Issue #1779) — one labelled FOLD of a section.
+ *
+ * Extracted from `AdminLayout.astro` so the two shapes share a single list of
+ * links instead of two copies that would drift. Presentation only: the group is
+ * already filtered by `composeSidebarSections` (permission and tenant-module),
+ * so nothing here can reveal a link.
+ *
+ * A section is a nested `<details>`, the same script-free control the menu type
+ * above it uses (ADR-0120): `aria-expanded` is implicit, Enter and Space work,
+ * and it needs no inline script under `default-src 'self'`. It ships `open`, so
+ * the default is the full menu.
+ */
+import { Fragment as FragmentTag } from "astro/jsx-runtime";
+import { getTranslatorFor } from "../../lib/i18n";
+import { resolveAdminIcon } from "../../lib/ui/admin-icons";
+import type { ComposedModuleGroup } from "../../modules/module-management/domain/sidebar-menu";
+
+interface Props {
+  group: ComposedModuleGroup;
+}
+
+const { group } = Astro.props;
+const { t } = getTranslatorFor(Astro.locals.locale);
+
+const isSection = group.isSection && group.moduleLabel !== null;
+// A section is a fold; a plain module block adds no wrapper element at all, so
+// a module that declares no section renders exactly the markup it always did.
+const Wrap = isSection ? "details" : FragmentTag;
+const wrapProps = isSection
+  ? {
+      class: "admin-sidebar-subgroup",
+      open: true,
+      // Issue #1780 — the key the sidebar tools remember a closed fold by.
+      "data-sidebar-key": `section:${group.sectionKey ?? ""}`
+    }
+  : {};
+---
+
+<li class="admin-sidebar-module">
+  <Wrap {...wrapProps}>
+    {isSection && group.moduleLabel !== null ? (
+      <summary class="admin-sidebar-subgroup-label">
+        <span class="admin-sidebar-subgroup-label-text">
+          {t(group.moduleLabel)}
+        </span>
+        <svg
+          class="admin-sidebar-caret"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+    ) : (
+      group.moduleLabel !== null && (
+        <span class="admin-sidebar-module-label">{t(group.moduleLabel)}</span>
+      )
+    )}
+    <ul class="admin-sidebar-links">
+      {group.entries.map((entry) => (
+        <li>
+          <a
+            href={entry.path}
+            aria-current={entry.isCurrent ? "page" : undefined}
+          >
+            {/* ADR-0120 — `entry.icon` was a field the contract declared, the
+                  composition checker validated, and NOTHING rendered.
+                  `resolveAdminIcon` never echoes an unknown name back, so a bad
+                  descriptor value becomes a neutral dot rather than attribute
+                  content. */}
+            <svg
+              class="admin-sidebar-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d={resolveAdminIcon(entry.icon)} />
+            </svg>
+            <span class="admin-sidebar-link-label">{t(entry.label)}</span>
+            {/* See `ModuleNavigationEntry.badgeCount` (module-contract.ts):
+                  rendered only when a composed entry actually carries one. */}
+            {entry.badgeCount !== undefined && (
+              <span class="admin-sidebar-count">{entry.badgeCount}</span>
+            )}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </Wrap>
+</li>

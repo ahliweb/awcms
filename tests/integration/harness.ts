@@ -69,7 +69,7 @@
  * ------------------------------------------------------------------------
  * `ci.yml`'s `quality` job runs `bun test` with NO Postgres service and no
  * `DATABASE_URL`, so `integrationEnabled` is false there and every suite
- * skips cleanly. Two pipelines DO provide a `postgres:18.6` service, set
+ * skips cleanly. Two pipelines DO provide a `postgres:18.7` service, set
  * `DATABASE_URL`, and migrate before executing this suite for real:
  * `ci.yml`'s dedicated `integration-tests` job (`bun test tests/integration/`
  * — scoped to exactly these 4 harness-based files, added alongside this
@@ -105,6 +105,9 @@
  * `bun test` fires neither `process.on("exit")` nor `"beforeExit"` (verified),
  * so `afterAll` is the only teardown hook — hence the ref-count.
  */
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
 import type { APIContext, APIRoute } from "astro";
 
 import {
@@ -120,6 +123,16 @@ import {
 } from "../../src/lib/security/public-form-challenge";
 import { installExtensionPointSource } from "../../src/modules/_shared/extension-point-source";
 import { listModules } from "../../src/modules";
+import {
+  isAnonymizeRequest,
+  prepareErasureSession,
+  RAW_SESSION_HEADER
+} from "./erasure-session";
+import type { ModuleHarnessRequestHook } from "../../src/modules/_shared/module-contract";
+import {
+  applyRequestHooks,
+  type RegisteredHarnessHook
+} from "./harness-request-hooks";
 
 // Every harness-based suite is a composition root of its own process (ADR-0164).
 installExtensionPointSource(listModules);
@@ -577,7 +590,7 @@ export async function setupIntegrationDatabase(): Promise<void> {
 /**
  * `afterAll` entry point for WORLD-1 files. The last to release drops the
  * database and the owner role — a single-use database cleaned up after itself,
- * exactly as the `postgres:18.6` CI service is thrown away after the job.
+ * exactly as the `postgres:18.7` CI service is thrown away after the job.
  */
 export async function teardownIntegrationDatabase(): Promise<void> {
   if (!integrationEnabled) {
@@ -863,6 +876,12 @@ export type InvokeOptions = {
    * never overwritten. A no-op when no provider is on (the default).
    */
   challenge?: false;
+  /**
+   * Opt out of a request hook by key (Issue #1469): `{ "my-hook": false }`.
+   * Module hooks are registered on `ModuleDescriptor.harnessHooks`; `challenge`
+   * above is the central hook's own opt-out.
+   */
+  hooks?: Record<string, false>;
 };
 
 export type InvokeResult<T = unknown> = {
@@ -871,37 +890,80 @@ export type InvokeResult<T = unknown> = {
   response: Response;
 };
 
-async function withSolvedChallenge(
+/**
+ * The central request hook: a SOLVED public-form challenge for a platform
+ * pre-session form (Issue #1353). Its opt-out is `challenge: false`. Module
+ * hooks (`ModuleDescriptor.harnessHooks`, Issue #1469) run after it.
+ */
+const CHALLENGE_HOOK: RegisteredHarnessHook = {
+  key: "challenge",
+  paths: null,
+  run: async (request) => {
+    // The route-to-form map is what the owning modules DECLARED
+    // (`publicFormChallengeForms`, Issue #1353), not a table in this file.
+    const formName = resolvePublicFormForRoute(request.pathname);
+
+    if (formName === undefined) {
+      return null;
+    }
+
+    return solvePublicFormChallengeForTests(formName, request.tenantHeader);
+  }
+};
+
+let moduleHooksPromise: Promise<RegisteredHarnessHook[]> | undefined;
+
+/** The hooks modules declare, loaded once from their own `testing/` files. */
+function loadModuleHooks(): Promise<RegisteredHarnessHook[]> {
+  moduleHooksPromise ??= (async () => {
+    const hooks: RegisteredHarnessHook[] = [];
+
+    for (const module of listModules()) {
+      for (const declared of module.harnessHooks ?? []) {
+        const loaded = (await import(
+          pathToFileURL(resolve(declared.file)).href
+        )) as { harnessRequestHook?: ModuleHarnessRequestHook };
+
+        if (typeof loaded.harnessRequestHook !== "function") {
+          throw new Error(
+            `${declared.file} must export harnessRequestHook (declared by ${module.key}.harnessHooks "${declared.key}").`
+          );
+        }
+
+        hooks.push({
+          key: declared.key,
+          paths: declared.paths,
+          run: loaded.harnessRequestHook
+        });
+      }
+    }
+
+    return hooks;
+  })();
+
+  return moduleHooksPromise;
+}
+
+async function withRequestHooks(
   options: InvokeOptions,
   method: string,
   path: string
 ): Promise<unknown> {
-  const body = options.body;
   const pathname = path.split("?")[0] ?? path;
-  // The route-to-form map is what the owning modules DECLARED
-  // (`publicFormChallengeForms`, Issue #1353), not a table in this file.
-  const formName = resolvePublicFormForRoute(pathname);
+  const tenantHeader =
+    Object.entries(options.headers ?? {}).find(
+      ([name]) => name.toLowerCase() === "x-awcms-tenant-id"
+    )?.[1] ?? null;
 
-  if (
-    options.challenge === false ||
-    method === "GET" ||
-    formName === undefined ||
-    typeof body !== "object" ||
-    body === null ||
-    Array.isArray(body)
-  ) {
-    return body;
-  }
-
-  const tenantHeader = Object.entries(options.headers ?? {}).find(
-    ([name]) => name.toLowerCase() === "x-awcms-tenant-id"
-  )?.[1];
-  const solved = await solvePublicFormChallengeForTests(
-    formName,
-    tenantHeader ?? null
+  return applyRequestHooks(
+    [CHALLENGE_HOOK, ...(await loadModuleHooks())],
+    { method, pathname, tenantHeader },
+    options.body,
+    {
+      ...options.hooks,
+      ...(options.challenge === false ? { challenge: false } : {})
+    }
   );
-
-  return solved === null ? body : { ...solved, ...body };
 }
 
 /**
@@ -917,7 +979,7 @@ export async function invoke<T = unknown>(
   const method = options.method ?? "GET";
   const path = options.path ?? "/";
   const url = new URL(`http://integration.test${path}`);
-  const requestBody = await withSolvedChallenge(options, method, path);
+  const requestBody = await withRequestHooks(options, method, path);
   const hasBody = requestBody !== undefined && method !== "GET";
 
   const request = new Request(url.toString(), {
@@ -935,7 +997,36 @@ export async function invoke<T = unknown>(
     clientAddress: "127.0.0.1"
   } as unknown as APIContext;
 
-  const response = await handler(context);
+  // An anonymising erasure needs an enrolled holder on a fresh session
+  // (Issue #1868): arrange it for suites that only USE the erasure; a suite
+  // that tests the refusal sends `x-test-raw-session` and arranges its own.
+  const headerEntries = Object.entries(options.headers ?? {});
+  const rawSession = headerEntries.some(
+    ([name]) => name.toLowerCase() === RAW_SESSION_HEADER
+  );
+  const bearer = headerEntries
+    .find(([name]) => name.toLowerCase() === "authorization")?.[1]
+    ?.replace(/^Bearer\s+/i, "");
+  const priorMfa = process.env.AUTH_MFA_ENABLED;
+  const prepared =
+    !rawSession && bearer && isAnonymizeRequest(method, url.pathname);
+
+  if (prepared) {
+    await prepareErasureSession(bearer);
+    process.env.AUTH_MFA_ENABLED = "true";
+  }
+
+  let response: Response;
+
+  try {
+    response = await handler(context);
+  } finally {
+    if (prepared) {
+      if (priorMfa === undefined) delete process.env.AUTH_MFA_ENABLED;
+      else process.env.AUTH_MFA_ENABLED = priorMfa;
+    }
+  }
+
   const text = await response.text();
   const body = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T);
 

@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
 
 export const profileIdentityModule = defineModule({
   key: "profile_identity",
@@ -22,10 +23,32 @@ export const profileIdentityModule = defineModule({
     {
       labelKey: "admin.layout.nav_profiles",
       path: "/admin/profiles",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 10,
       requiredPermission: "profile_identity.profile_management.read"
     }
   ],
+  /**
+   * The two key rings that protect `national_id` and `tax_id` at rest (ADR-0182,
+   * Issue #1704). Declared here, where `identifier-protection.ts` reads them.
+   * Optional as a whole: an install that never stores a NIK or NPWP carries no
+   * secret for it; a protected write without them answers `503
+   * IDENTIFIER_PROTECTION_UNCONFIGURED` (no plaintext fallback). The pair rules
+   * (set together, share no key with each other or with any other ring) are in
+   * `identifierProtectionKeyProblems`; the secrets are web-only (central
+   * `WEB_ONLY`: no job holds them in release N).
+   */
+  environment: {
+    rules: [
+      {
+        name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+        type: "string",
+        secret: true
+      },
+      { name: "PROFILE_IDENTIFIER_HASH_KEYS", type: "string", secret: true }
+    ]
+  },
   permissions: [
     {
       activityCode: "profile_management",
@@ -54,6 +77,34 @@ export const profileIdentityModule = defineModule({
     }
   ],
   /**
+   * Issue #1688, epic #1397: the retention answer for the two profile tables
+   * this module writes. Owner decision of 6 December 2026 (comment on #1397,
+   * class "Identitas & akun"): kept while the account is active, anonymised 90
+   * days after a soft delete (ADR-0094). A reasoned refusal is the mechanism
+   * `data-lifecycle.md` names for a table whose lifecycle is a person's, not an
+   * age. Each reason says what is and is NOT automated, so nothing reads as a
+   * promise the code does not keep.
+   *
+   * `awcms_profile_entity_links` has no entry here on purpose: no code in the
+   * repo writes it, and a module can only refuse for a table its own code
+   * writes. Its answer is in the central list of
+   * `scripts/data-lifecycle-table-coverage-check.ts`.
+   */
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_profiles",
+        reason:
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per person or organisation a tenant records, created only through person-profile.ts (an account needs one, awcms_identities.profile_id) and party-directory.ts (a module registering a customer, supplier or other party), never as a side effect of a page view: the ceiling follows accounts and registered parties. Basis: operational, the profile is the record the rest of the tenant's data refers to. Policy: kept while the account is active; display_name and legal_name are anonymised 90 days after the owning account is deactivated (ADR-0094). Automated since Issue #1834 for the profile of an ACCOUNT: the 90-day proposal of the account (identity_access, sql/880 and sql/881) is approved by a human checker and the same erasure overwrites the profile's names and identifiers. Automated since Issue #1843 for a profile with no account (a registered customer, supplier or other party) that is soft-deleted (deleted_at, restorable) for 90 days: the job data-lifecycle:retained-profile-anonymization:run overwrites display_name and legal_name AUTONOMOUSLY, with no checker (owner decision of 2026-12-07, ADR-0188), through awcms_anonymize_retained_profiles (sql/940), a SECURITY DEFINER function owned by a no-login role that is floored in the database (RESTRICTIVE policies on the 90 days and on the sentinel it may write, no UPDATE on deleted_at); a profile an account refers to is never touched by it, and a legal hold on the profile_identity class pauses it; risk_level and verification_status stay, they are CHECK-constrained enums that identify nobody once the name is gone."
+      },
+      {
+        table: "awcms_profile_identifiers",
+        reason:
+          "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per identifier of a profile (email, phone, national or tax id, a partner code), written only by identifier-directory.ts (the profile API and the modules registering a party), and at most one live row per value by the unique indexes, so the ceiling is profiles times the identifiers a person has, not traffic. Basis: operational, the identifier is how a person is found and contacted. Policy: kept while the profile is; a soft delete (deleted_at) starts the clock and the row is to be anonymised 90 days later (ADR-0094). Anything that anonymises it MUST overwrite every column that can hold the value, which after ADR-0182 release N are five: normalized_value, value_hash, masked_value, value_encrypted and value_hash_keyed, exactly the list the subject-data descriptor anonymises; clearing only the plaintext would leave the ciphertext beside it. The approved 90-day anonymisation of an account (Issue #1834) runs that same erasure for every identifier of the account's profile, all five columns (proved in tests/integration/retention-anonymization-decide.integration.test.ts). Automated since Issue #1843 (ADR-0188), by the same autonomous job and with all five columns in one statement: an identifier soft-deleted on its own (deleted_at) while the person stays, and the identifiers of a profile that is due (softDeleteParty does not cascade to them). The release that drops the plaintext for national_id and tax_id (ADR-0182 contract release) does not change this policy."
+      }
+    ]
+  },
+  /**
    * ADR-0094 wave 2 (Issue #557) — the person's own record, and the one place a
    * subject request reaches by a THIRD id.
    *
@@ -68,11 +119,11 @@ export const profileIdentityModule = defineModule({
       tableName: "awcms_profiles",
       ownerModuleKey: "profile_identity",
       subjectColumns: [
-        { column: "id", references: "profile" },
-        { column: "created_by", references: "tenant_user" },
-        { column: "updated_by", references: "tenant_user" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        { column: "id", references: "profile", kind: "subject" },
+        { column: "created_by", references: "tenant_user", kind: "actor" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // NOT severed with the identity row, and this is the table that shows why
@@ -81,6 +132,7 @@ export const profileIdentityModule = defineModule({
       // `awcms_identities` makes the login address unresolvable and leaves
       // every one of them standing.
       erasure: "anonymize",
+      actorRowColumns: ["profile_type"],
       rationale:
         "The person themselves: the name they are known by, the legal name behind it, and the verification and risk assessments this tenant made ABOUT them. An assessment somebody else recorded about a person is exactly what a subject-access request is for, and there is no other table it can be read from.",
       // The comment above described the defect and the fix was missing:
@@ -100,32 +152,54 @@ export const profileIdentityModule = defineModule({
       tableName: "awcms_profile_identifiers",
       ownerModuleKey: "profile_identity",
       subjectColumns: [
-        { column: "profile_id", references: "profile" },
-        { column: "deleted_by", references: "tenant_user" },
-        { column: "restored_by", references: "tenant_user" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "deleted_by", references: "tenant_user", kind: "actor" },
+        { column: "restored_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "Every email address, phone number and national identifier held for this person. The most sensitive rows in the schema and the ones a subject most needs to see; `normalized_value` is the identifier in the clear, so the export carries the MASKED form only.",
+        "Every email address, phone number and national identifier held for this person. The most sensitive rows in the schema and the ones a subject most needs to see; `normalized_value` is the identifier in the clear, so the export carries the MASKED form only until the export projection of ADR-0182 (release N+2 and later) hands the subject their own value through the export authority.",
       // `normalized_value` is the plaintext identifier and `value_hash` is the
       // lookup key derived from it — handing back either would turn a subject's
       // own export into a re-identification oracle for the hashing scheme every
-      // other row in this table uses.
-      redactedColumns: ["normalized_value", "value_hash"],
+      // other row in this table uses. `value_encrypted` and `value_hash_keyed`
+      // (ADR-0182, release N) are the ciphertext and the keyed lookup key of the
+      // same value: the generic export never decrypts, and never hands out a
+      // ciphertext or a hash.
+      redactedColumns: [
+        "normalized_value",
+        "value_hash",
+        "value_encrypted",
+        "value_hash_keyed"
+      ],
       // `masked_value` is the third one, and it was never written by anything:
       // `j***@e***` alongside a name is a re-identification, so an erasure that
       // scrubs the clear value and the hash while leaving the mask has erased
       // the parts nobody reads. `value_hash` is under a partial unique index —
       // the executor derives that and gives each row its own sentinel, so a
       // person with two identifiers no longer aborts the erasure.
-      anonymizedColumns: ["normalized_value", "value_hash", "masked_value"]
+      //
+      // `value_encrypted` and `value_hash_keyed` (ADR-0182) are overwritten too:
+      // an erasure that scrubs the plaintext and leaves the ciphertext beside it
+      // has erased the part nobody reads. `value_hash_keyed` is under a partial
+      // unique index, so it receives the per-row `[erased]:<uuid>` sentinel the
+      // format CHECK of sql/690 admits (tests/integration/identifier-protection).
+      anonymizedColumns: [
+        "normalized_value",
+        "value_hash",
+        "masked_value",
+        "value_encrypted",
+        "value_hash_keyed"
+      ]
     },
     {
       key: "profile_identity.profile_entity_links",
       tableName: "awcms_profile_entity_links",
       ownerModuleKey: "profile_identity",
-      subjectColumns: [{ column: "profile_id", references: "profile" }],
+      subjectColumns: [
+        { column: "profile_id", references: "profile", kind: "subject" }
+      ],
       exportable: true,
       erasure: "hard_delete",
       rationale:

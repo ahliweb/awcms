@@ -96,6 +96,8 @@ export const siteSearchModule = defineModule({
   navigation: [
     {
       labelKey: "admin.layout.nav_site_search",
+      label: "Site search",
+      icon: "search",
       path: "/admin/site-search",
       order: 40,
       requiredPermission: "site_search.index.read"
@@ -205,6 +207,17 @@ export const siteSearchModule = defineModule({
         "Extraction errors per source and resource. Operational diagnostics about documents, naming no person and matchable to none."
     }
   ],
+  // Issue #1697 (epic #1397, owner decision of 6 Dec 2026, class "Turunan"): the
+  // index is derived and follows its source; it has no clock of its own.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_site_search_documents",
+        reason:
+          "ADR-0040 / Issue #1697. A DERIVED copy of published content that FOLLOWS ITS SOURCE and has no clock of its own (owner decision of 6 Dec 2026): it can be rebuilt from the source at any time. The ceiling is the source: the unique index (tenant_id, source_key, resource_id, locale) allows one document per resource per locale, and a document leaves with its source row, through `removeSearchResource` when content is archived, deleted or unpublished and through the 15-minute `site-search:reconcile` sweep, which deletes every document whose source row is gone or no longer public. Only public content is ever admitted (a CHECK pins `privacy_classification = 'public'`). An age-based `generic` descriptor would be actively wrong: it deletes by age with no status predicate, so it would empty the search of live pages until the next rebuild. Not decided here, and not guessed: whether any registered source indexes text about a named person that is not already public (the PII verdict of title, summary, body_text and tags stays `unknown`), and documents of a source key that is no longer registered, which no sweep reaches and are kept."
+      }
+    ]
+  },
   jobs: [
     {
       command: "bun run site-search:reconcile",

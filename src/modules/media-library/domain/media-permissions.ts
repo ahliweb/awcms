@@ -97,6 +97,22 @@ export const MEDIA_PERMISSIONS = {
   /** Hard purge an already soft-deleted media object. */
   purge: "media_library.media.purge",
   /**
+   * Mint a short-lived link to the bytes of a PRIVATE media object (ADR-0186
+   * section 5, Issue #1745, `sql/891`). The tenth key.
+   *
+   * Deliberately NOT `read`: `read` is the metadata bar, gates the
+   * public-facing `GET /api/v1/media/objects` and is satisfiable by a machine
+   * credential. A link that serves private bytes is a different and
+   * higher-value capability. A machine credential can NEVER mint one: `download`
+   * is in neither of the action sets a machine may act within (ADR-0049,
+   * ADR-0092), so it is refused before any permission is looked up, even when
+   * someone grants it on purpose. HIGH-RISK in `access-control.ts`.
+   *
+   * Declared and seeded in slice S1; enforced by slice S2's
+   * `POST /api/v1/media/objects/{id}/download-url`.
+   */
+  download: "media_library.media.download",
+  /**
    * Abort one's own not-yet-uploaded upload session (Issue #634). New in
    * this issue — #633's original set (create/read/verify/delete/restore/purge,
    * plus the since-revoked attach/detach) had no "cancel" concept yet because

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](booking.md)
 
-<!-- i18n-source-hash: sha256:3220f1b5d86d08f0eadc0f21b3180409e05ad526af282f95a782d99972759261 -->
+<!-- i18n-source-hash: sha256:b3e175b564aa8cde9a60b746b78e8d861c12df098ca410fa921f3cdac52ed8e4 -->
 
 # Booking — resource, jadwal, dan reservasi (paket dokumen modul)
 
@@ -917,11 +917,11 @@ terhadap repo ini: tak ada migrasi yang membuat `btree_gist` hari ini; `sql/001`
 (`pgcrypto`) dan `sql/064` (`pg_trgm`) sudah menjalankan `CREATE EXTENSION IF NOT
 EXISTS`; ketiganya **ekstensi trusted** di PostgreSQL 13+ (pemilik database
 dengan `CREATE` pada database bisa membuatnya tanpa superuser); profil
-deployment mem-pin `postgres:18.6`. Biaya: satu `CREATE EXTENSION IF NOT EXISTS
+deployment mem-pin `postgres:18.7`. Biaya: satu `CREATE EXTENSION IF NOT EXISTS
 btree_gist;` di migrasi booking, satu baris pra-pemeriksaan operator di runbook
 deploy, dan satu mode kegagalan yang diketahui — database terkelola yang peran
 migrasinya tak bisa membuat ekstensi trusted menggagalkan migrasi sebelum tabel
-apa pun ada. Profil offline/LAN (`postgres:18.6`) tak terpengaruh. ADR-0127 §4
+apa pun ada. Profil offline/LAN (`postgres:18.7`) tak terpengaruh. ADR-0127 §4
 menolak ekstensi untuk jendela pajak; alasannya (hak istimewa) tidak berlaku untuk
 ekstensi trusted, dan kalimat basi di `sql/171` adalah komentar historis di
 migrasi terapan, yang immutable dan dibiarkan. (Bila deployment target benar-benar

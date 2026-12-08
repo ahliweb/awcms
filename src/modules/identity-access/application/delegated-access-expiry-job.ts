@@ -47,7 +47,8 @@ import { recordCounter } from "../../../lib/observability/metrics-port";
 import {
   iterateTenantsInBatches,
   fetchActiveTenants,
-  type BatchPassResult
+  type BatchPassResult,
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import {
@@ -68,6 +69,7 @@ export type DelegatedAccessExpiryResult = {
   tenantsChecked: number;
   grantsExpired: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
   aborted: boolean;
 };
 
@@ -145,6 +147,7 @@ export async function runDelegatedAccessExpiry(
       tenantsChecked: tenants.length,
       grantsExpired,
       tenantsHitPassLimit: [],
+      failedTenants: [],
       aborted
     };
   }
@@ -163,6 +166,7 @@ export async function runDelegatedAccessExpiry(
     tenantsChecked: outcome.tenants.length,
     grantsExpired: outcome.totalCount,
     tenantsHitPassLimit,
+    failedTenants: outcome.failedTenants,
     aborted: outcome.aborted
   };
 }

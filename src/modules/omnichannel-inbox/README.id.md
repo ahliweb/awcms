@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b8bdd2d4b3a76f6fcaccca414db5384077e9cdc97d50ba6fc6d5af6e9c9709cd -->
+<!-- i18n-source-hash: sha256:8b0e974e6a5cb37b13704a3da2516f7a13b8fb8c4951d496d47cbabb689a587b -->
 
 # `omnichannel_inbox`
 
@@ -81,6 +81,27 @@ domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   port `workflow_notification` yang ada (template
   `omnichannel_inbox.sla_breached`, variabel hanya `breachedCount`; template
   yang tidak ada adalah no-op senyap).
+- **Ringkasan harian pelanggaran yang belum ditugaskan** (K19.12, job yang
+  sama, transaksi tersendiri per tenant): percakapan yang tak dipegang siapa
+  pun melanggar tanpa suara, sehingga sekali per tenant per hari UTC (putaran
+  pertama pada atau setelah 01.00 UTC) pemegang `conversations.assign` tenant-
+  wide diberi tahu, lewat port yang sama (template
+  `omnichannel_inbox.sla_unassigned_daily`, variabel hanya
+  `unassignedBreachedCount`), berapa percakapan open/pending yang melanggar dan
+  belum ditugaskan **dalam scope yang mereka jangkau** (pemegang tak terkurung:
+  semuanya, termasuk yang tenant-wide; pemegang terkurung, yang kurungannya
+  sudah berlaku: hanya scope dan leluhurnya, diputuskan oleh aturan
+  `assigneeEligibility` yang sama dengan penugasan). Hitungan nol tidak
+  dikirimi apa pun. Satu baris per (tenant, hari) di
+  `awcms_inbox_sla_summaries` (`sql/474`, hanya hitungan) adalah kunci
+  idempotensi, ditulis dalam transaksi yang sama dengan baris outbox di bawah
+  advisory lock: putaran gagal diulang, putaran bersamaan tidak mengirim apa
+  pun. Template yang tidak ada tidak mengantre apa pun (opt-in tenant); harinya
+  tetap dicatat. Diaudit sebagai `sla_summary.produced` (hitungan dan bendera
+  `truncated`). Dibatasi: 500 grup scope dan 200 penerima per hari. Baris lebih
+  tua dari 90 hari dipangkas job itu sendiri. Layar operator sudah dibangun
+  (lihat Layar di bawah); catatan internal K19.13 dibangun sebagai kode tertutup
+  (lihat "Catatan internal" di bawah).
 
 ## Akses
 
@@ -117,11 +138,59 @@ tenant** hari ini, dan jendela rebuild dibatasi pada angka yang sama
 `tests/omnichannel-inbox-domain.test.ts`), sehingga rebuild tidak dapat
 menghidupkan kembali percakapan yang sudah di-purge.
 
+## Catatan internal (Issue #1668, K19.13)
+
+Catatan internal adalah **penanda berkode tertutup**: kodenya, siapa yang
+menambahkan, dan kapan. Tidak ada kolom teks, label, JSON, atau lampiran di
+tabel maupun API, sehingga tidak perlu keputusan retensi teks bebas (keputusan
+pemilik 2026-12-06: daftar kode adalah **daftar tetap platform di kode**, tidak
+pernah dibuat tenant).
+
+- **Kode** (`NOTE_CODES`): `needs_follow_up`, `waiting_on_customer`,
+  `waiting_on_internal_team`, `escalated_to_supervisor`, `callback_requested`,
+  `identity_check_needed`, `duplicate_conversation`, `suspected_spam`,
+  `handed_to_other_team`, `resolved_outside_inbox`. Tiap kode punya label
+  Inggris dan Indonesia (`noteCodeLabel`).
+- **Ditegakkan di database.** `sql/600` menyimpan daftar itu dalam CHECK
+  (`awcms_inbox_notes_code_check`) dan bentuk `^[a-z][a-z0-9_]{2,63}$` dalam
+  CHECK kedua yang independen, sehingga bug atau penulis lain tidak bisa
+  menyimpan hal lain. Tes membaca balik CHECK itu dan menyamakannya dengan
+  `NOTE_CODES`. Menambah kode adalah **satu PR**: satu entri di `NOTE_CODES`,
+  satu label, dan satu migrasi kecil yang mengganti CHECK daftar dengan
+  `NOT VALID` lalu `VALIDATE` (resepnya di header `sql/600`). Alternatifnya,
+  CHECK bentuk saja dengan daftar hanya di kode, membuat kode baru gratis tetapi
+  membiarkan database menerima kode tak dikenal; tabel rujukan menambah tabel
+  global dan entri kesiapannya untuk sepuluh baris.
+- **Endpoint.** `GET /conversations/{id}/notes` (`notes.read`, terbaru dulu,
+  paling banyak 100) dan `POST /conversations/{id}/notes` (`notes.create`,
+  orang yang masuk, isi persis `{ code }`). Keduanya menerapkan visibilitas
+  percakapan (business scope): tak dikenal, milik tenant lain, dan tak terlihat
+  adalah satu `404`, dan pengurungan yang belum mulai tetap mengurung. `sql/601`
+  menyemai dua izin itu; terpisah dari `conversations.*`.
+- **Hanya-tambah, berbatas.** Role runtime tidak punya UPDATE atau DELETE pada
+  tabel; catatan ikut percakapannya (`ON DELETE CASCADE`, purge retensi) dan
+  punya deskriptor `data_lifecycle` terdelegasi serta cap `subjectData` (kolom
+  penulis). Paling banyak 100 catatan per percakapan, dihitung di bawah kunci
+  baris percakapan (`409 NOTE_LIMIT_REACHED`). Percakapan pelanggan yang menarik
+  diri tidak menerima catatan (`409 CUSTOMER_UNREACHABLE`, gagal-tertutup).
+- **Tanpa efek di tempat lain.** Menambah catatan tidak menggeser `version`
+  percakapan, tidak menulis baris riwayat, tidak mengirim apa pun, dan tidak
+  menerbitkan event domain. Event audit `omnichannel_inbox.conversation.note_added`
+  hanya menyebut percakapan dan id catatan (kodenya tetap di tabel).
+- **Tanpa `Idempotency-Key`.** Seperti perubahan tag, ini penanda berkode
+  tertutup yang berbatas dan hanya-tambah, bukan aksi berisiko tinggi; ulangan
+  paling banyak menambah satu penanda, tidak pernah melewati batas. Dicatat di
+  sini agar menjadi keputusan, bukan kelalaian.
+- **Layar.** `/admin/omnichannel-inbox/{id}` mendapat bagian "Catatan internal":
+  `<select>` kode platform (tanpa input teks), daftar dengan "Anda" atau
+  "staf lain" dan waktunya. Daftar butuh `notes.read`, formulir `notes.create`.
+
 ## Keputusan terbuka (dicatat, gagal-tertutup sementara)
 
 - Q2: apakah visibilitas juga butuh penugasan akun kanal? Hari ini tidak.
 - Q3: pelanggaran yang belum ditugaskan tidak memberi tahu siapa pun.
-- Q4: catatan internal belum dibangun.
+- Q4: diputuskan 2026-12-06: catatan internal ada sebagai kode tertutup dari
+  daftar tetap platform, tidak pernah teks bebas (lihat "Catatan internal").
 - Kebijakan ABAC deny milik penanggung jawab tidak dapat dievaluasi untuknya;
   chokepoint menerapkannya pada setiap permintaannya.
 - Yang masih dapat dilakukan kredensial `awcms_worker` yang bocor di inbox:
@@ -134,8 +203,9 @@ menghidupkan kembali percakapan yang sudah di-purge.
 
 ## Layar (Issue #1164, UP-14)
 
-Halaman Astro server-rendered di `/admin/omnichannel-inbox`, satu entri sidebar
-(`omnichannel_inbox.conversations.read`), seluruhnya membaca lewat fungsi milik
+Halaman Astro server-rendered di `/admin/omnichannel-inbox`, dua entri sidebar
+(antrean, `omnichannel_inbox.conversations.read`; halaman pengaturan,
+`omnichannel_inbox.sla_policies.read`), seluruhnya membaca lewat fungsi milik
 rute sendiri (`visibilityFor`, `listConversations`, `getConversation`,
 `listSlaPolicies`), sehingga pembatasan lingkup bisnis dan isolasi tenant adalah
 milik API, bukan salinan. Tidak menampilkan isi pesan, nama, alamat, atau id
@@ -157,8 +227,13 @@ Telegram: staf disebut "Anda" atau "staf lain".
   append-only; ubah status, atur label, catat respons (`conversations.update`),
   tugaskan ke saya / batalkan penugasan (`conversations.assign`,
   `Idempotency-Key`). Setiap tulis membawa `expectedVersion`. **"Tugaskan ke
-  orang lain" ditampilkan nonaktif**: belum ada endpoint yang mendaftar calon
-  penerima tugas.
+  orang lain"** memuat calon penerima tugas sesuai permintaan dari
+  `GET .../conversations/{id}/eligible-assignees` (Isu #1486, lihat bagian
+  pemilih di bawah): satu halaman sekali muat, hanya orang yang lolos aturan
+  penugasan, tidak pernah kotak id pengguna bebas. Pilihan dikirim lewat
+  endpoint penugasan yang sama dengan "tugaskan ke saya", yang memeriksa ulang
+  kelayakan saat menulis. Kontrol dinonaktifkan untuk pelanggan yang menolak
+  atau menarik diri.
 - `/admin/omnichannel-inbox/settings` — kebijakan SLA (daftar; buat bawaan
   tenant, pensiunkan), katalog label (buat, hapus), dan bangun ulang proyeksi.
   Kebijakan baru memilih cakupannya: bawaan seluruh tenant (tidak ditawarkan
@@ -168,25 +243,46 @@ Telegram: staf disebut "Anda" atau "staf lain".
 
 ## Keputusan terbuka
 
-- Q2/Q3/Q4 ADR-0160 tetap terbuka dan gagal-tertutup; layar tidak menambah
-  keputusan.
+- Q2/Q3 ADR-0160 tetap terbuka dan gagal-tertutup; layar tidak menambah
+  keputusan. Q4 sudah diputuskan (catatan kode tertutup, lihat "Catatan
+  internal").
 - Inbox commerce di hilir (utas milik embedder) **tidak** diproyeksikan ke inbox
   ini. Perlu-tidaknya adalah keputusan manusia; tidak ada yang membacanya di sini.
-- Sengaja belum dibangun: tampilan utas split-pane, catatan internal dan balasan
-  cepat (inbox tidak menyimpan teks, ADR-0160 bagian 1), dan toolbar aksi massal
-  (tidak ada API massal).
+- Sengaja belum dibangun (dilacak di #1667 dan isu lanjutan yang disebutnya):
+  tampilan utas split-pane, catatan internal teks bebas dan balasan cepat (inbox
+  tidak menyimpan teks, ADR-0160 bagian 1; kotak balasan pun tidak ada, jawaban
+  keluar lewat rute milik kanal kedatangan lalu dicatat di sini), dan toolbar
+  aksi massal (tidak ada API massal).
 
 ## Bangun realtime (sql/418)
 
 Stream `inbox.status.progress` (ADR-0154) dibangunkan lintas instance oleh trigger baris pada `awcms_inbox_conversations` yang memberi tahu `{id tenant, topik}` saat commit (PostgreSQL LISTEN/NOTIFY, tanpa layanan baru). Ia dikirim MATI (GUC database `awcms.realtime_wake` plus `REALTIME_WAKE_HINT_ENABLED`; commit ber-NOTIFY mengurangi throughput, terukur). Ia hanya mempersingkat tunggu sebelum tick berikutnya: stream tetap mengotorisasi ulang dan membaca dari cursor-nya, jadi petunjuk yang hilang hanya berbiaya latensi, bukan kebenaran. Lihat `docs/awcms/realtime-progress-streams.id.md`.
 
+## Anggaran query-plan bacaan realtime (Isu #1595)
+
+Bacaan `inbox.status.progress` berjalan sekali per tick per stream, sehingga biayanya dikalikan jumlah stream terbuka. `tests/integration/omnichannel-inbox-status-plan-budget.integration.test.ts` menjalankan fungsi ASLI yang diekspor (diikat seperti yang diikat stream, sebagai role runtime dalam konteks tenant) atas `INBOX_PLAN_ROWS` percakapan (bawaan 50.000, tiga tenant 60/20/20, sekitar 3% aktif) dan mengukur apa yang disentuh tiap bacaan lewat penghitung statistik lokal-transaksi (tuple indeks, tuple heap, blok buffer tabel dan semua indeksnya), tidak pernah dengan `enable_seqscan = off`. Anggaran tertulis, untuk tenant pemanggil dengan `A` baris aktif (open/pending):
+
+| Bacaan                               | Tuple indeks | Tuple heap           | Blok        | Terukur (A = 910) |
+| ------------------------------------ | ------------ | -------------------- | ----------- | ----------------- |
+| hitungan (tanpa batas dan ber-scope) | <= 2A        | <= A/10 (index-only) | <= A/8 + 30 | 910 / 0 / 24      |
+| head, snapshot terbaru               | <= 300       | <= 300               | <= 60       | 2-5 / 0 / 7-16    |
+| perubahan sejak cursor (limit 50)    | <= 400       | <= 400               | <= 80       | 52-128 / 0 / 9-17 |
+| cursor masih sah                     | <= 10        | <= 10                | <= 30       | 1 / 0 / 6-15      |
+
+Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work_idx`), bukan jendela retensi; bacaan perubahan mengikuti halamannya (`awcms_inbox_conversations_progress_idx`). Dua kontrol men-drop tiap indeks dan menegaskan anggaran lalu terlampaui (tanpa indeks parsial, bacaan hitungan memindai seluruh tabel: 50.000 tuple heap), sehingga anggaran tidak hampa. Turunkan `INBOX_PLAN_ROWS` agar lokal lebih cepat; anggaran dinyatakan relatif terhadap `A`, tetapi kontrol dan batas 300/400 mengandaikan setidaknya beberapa ribu baris.
+
+## Event turunan untuk penghentian tindak lanjut CRM (Issue #1485 O2, ADR-0187)
+
+Proyeksi akan memancarkan SATU event tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied` (versi 1.0), saat ia menerapkan inbound terverifikasi untuk pertama kalinya, agar `crm_follow_up` dapat menghentikan cadence staf dari lead yang tertaut ke kontak itu. Inbox tidak membaca tabel `crm_*` dan tidak mengenal lead: event itu hanya menghabiskan satu baris outbox bila tak ada yang mengonsumsi (ADR-0013: modul System memancarkan, modul domain mengonsumsi). Payload: hanya id, `sourceKind`, `channelAccountId`, `contactRef` (referensi opak yang sudah dibawa event sumber), `sourceEventId` (event amplop inbound asalnya; consumer mengurutkan menurut `event_sequence` event ITU) dan `inboundAt`; tidak pernah isi pesan, nama, id Telegram, atau nilai kontak. Tidak pernah saat rebuild atau replay; tidak pernah untuk respons staf, gema outbound, atau notifikasi.
+
+**Status: dideklarasikan (irisan S1), dipancarkan di irisan S2.** Tipenya didaftarkan, tercantum di `events.publishes` dan di kanal AsyncAPI agar langganan consumer lolos validasi; projector belum memancarkan apa pun. S2 juga memverifikasi, dengan tes sebagai role dispatcher, bahwa transaksi projector sendiri boleh meng-append (klaim itu sudah diverifikasi untuk role dispatcher itu sendiri: lihat laporan ADR-0187 S1).
+
 ## Tindak lanjut
 
-- Pemilih lingkup bisnis untuk kebijakan SLA per lingkup (pemilih orang untuk
-  "tugaskan ke orang lain" sudah hadir bersama #1486, lihat di bawah).
-- Topik realtime "inbox hint" (registry ADR-0154), event outbound "balasan
-  diantrekan" dari modul kanal untuk menggantikan pencatatan respons manual,
-  dan inbound WhatsApp setelah tersedia.
+- Event outbound "balasan diantrekan" dari modul kanal untuk menggantikan
+  pencatatan respons manual, dan inbound WhatsApp setelah tersedia. (Pemilih
+  lingkup bisnis untuk kebijakan SLA hadir bersama #1580, pemilih orang
+  bersama #1486, dan topik realtime `inbox.status.progress` bersama #1171.)
 - Bila `data_lifecycle` kelak punya override retensi per tenant, jendela
   rebuild wajib mengikutinya.
 

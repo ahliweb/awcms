@@ -57,7 +57,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Switch follow-up on or off for this tenant
-      description: "High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`. The switch and the cap are the TENANT's: a caller CONFINED to a business scope (ADR-0183) is refused `403 ACCESS_DENIED` even with the key, decided before the idempotent runner; a tenant-wide caller is unchanged. Reading the settings stays open to every `rules.read` holder (one boolean and a cap the screens already show)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -101,7 +101,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: "The tenant's follow-up rules"
-      description: "At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`."
+      description: "At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) is listed only the rules whose CURRENT revision filters on a pipeline it covers (`exact` or `descendant`); a tenant-wide rule (no pipeline filter) is never a confined caller's."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -142,7 +142,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Create a rule with its first immutable revision
-      description: "A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). A caller CONFINED to a business scope (ADR-0183) may write only a PIPELINE rule over a pipeline it covers, for people who could own that pipeline's work; a tenant-wide rule is for tenant-wide callers (`422 PIPELINE_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -181,7 +181,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`USER_NOT_FOUND`."
+          description: "`USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike)."
           content:
             application/json:
               schema:
@@ -198,7 +198,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Dry-run a draft revision against a sample trigger
-      description: "READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`."
+      description: "READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -229,6 +229,118 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: "`PIPELINE_NOT_FOUND` (ADR-0183: a CONFINED caller named a pipeline it does not cover, none at all, or one that does not exist, all answered alike)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-follow-up/rules/eligible-staff:
+    get:
+      operationId: listCrmFollowUpEligibleStaff
+      tags:
+        - CRM Follow-up
+      summary: List the staff the rule editor may offer as assignee or escalation recipient
+      description: "Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`). With `pipelineId` (ADR-0183) the list is narrowed to the people who could own that pipeline's work (a tenant-wide holder, or someone whose started assignment covers the pipeline's scope); a CONFINED caller naming a pipeline it does not cover gets an empty list."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: pipelineId
+          in: query
+          description: "Narrow the list to the people eligible for this pipeline's business scope."
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 400
+      responses:
+        "200":
+          description: One page of eligible staff.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "items":
+                        [
+                          {
+                            "tenantUserId": "00000000-0000-4000-8000-000000000000",
+                            "displayName": "example"
+                          }
+                        ],
+                      "nextCursor": "example"
+                    },
+                  "meta": {}
+                }
+              schema:
+                $ref: "#/components/schemas/CrmFollowUpEligibleStaffList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-follow-up/rules/pipeline-options:
+    get:
+      operationId: listCrmFollowUpPipelineOptions
+      tags:
+        - CRM Follow-up
+      summary: List the pipelines the rule editor's trigger filter may name
+      description: "Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision. A caller CONFINED to a business scope (ADR-0183) is offered only the pipelines it covers, never a tenant-wide pipeline."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The active pipelines.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "items":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "code": "example",
+                            "name": "example"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
+              schema:
+                $ref: "#/components/schemas/CrmFollowUpPipelineOptionList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -241,7 +353,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: One rule with every revision
-      description: "Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`."
+      description: "Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's rule, a tenant-wide rule and an id that does not exist (never `403`), and sees only the revisions whose pipeline filter it covers (no count of the hidden ones)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -293,7 +405,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Publish the next immutable revision of a rule
-      description: "Tasks already created keep the revision that created them. An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Tasks already created keep the revision that created them. A caller CONFINED to a business scope (ADR-0183) must cover the rule's CURRENT filter (else the uniform `404`, decided before the idempotent runner) and the NEW filter (`422 PIPELINE_NOT_FOUND`). An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -340,7 +452,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`USER_NOT_FOUND`."
+          description: "`USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike)."
           content:
             application/json:
               schema:
@@ -357,7 +469,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Archive a rule
-      description: "The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a rule whose current filter it does not cover, decided before the idempotent runner. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -415,7 +527,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: The follow-up queue
-      description: "Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`."
+      description: "Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) lists only the tasks of the pipelines it covers (`exact` or `descendant`, never `ancestor`); a task of a tenant-wide pipeline or of an unknown pipeline is never a confined caller's. The page, its `nextCursor` and every count are over that same filtered set, and nothing says how many were hidden."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: status
@@ -498,7 +610,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: One task with its actions and notices
-      description: "Requires `crm_follow_up.tasks.read`."
+      description: "Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's task, a task of a tenant-wide or unknown pipeline and an id that does not exist (never `403`); the scope is decided before the task is read."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: id
@@ -543,7 +655,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Complete a task with a closed outcome
-      description: "Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check, so a replay after the scope was removed answers `404`, never the stored success. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -601,7 +713,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Cancel one task
-      description: "`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -659,7 +771,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: "A lead's stop signals"
-      description: "Oldest first. An unknown lead answers an empty list (this module holds no lead copy and is no existence oracle). Requires `crm_follow_up.tasks.read`."
+      description: "Oldest first. A TENANT-WIDE caller keeps the original contract: an unknown lead answers an empty list (this module holds no lead copy). A caller CONFINED to a business scope (ADR-0183) must cover the lead's pipeline: a lead that is uncovered, of a tenant-wide pipeline or missing answers the SAME `404`, never `403`, so a non-empty list can never prove that another brand's lead exists or why it stopped; a covered lead with no signal answers `200` with an empty list. Requires `crm_follow_up.tasks.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: leadId
@@ -695,6 +807,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -706,7 +820,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Stop all follow-up for a lead
-      description: "Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -744,6 +858,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           description: "Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
           content:
@@ -1045,6 +1161,65 @@ components:
           type: string
           format: uuid
           nullable: true
+    CrmFollowUpEligibleStaffList:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          required: [items, nextCursor]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  tenantUserId:
+                    type: string
+                    format: uuid
+                  displayName:
+                    type: string
+                required:
+                  - tenantUserId
+                  - displayName
+            nextCursor:
+              type: [string, "null"]
+        meta:
+          type: object
+    CrmFollowUpPipelineOptionList:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  code:
+                    type: string
+                  name:
+                    type: string
+                required:
+                  - id
+                  - code
+                  - name
+        meta:
+          type: object
     CrmFollowUpSimulation:
       type: object
       properties:
@@ -1293,6 +1468,7 @@ components:
           enum:
             - lead_event
             - staff
+            - inbound_event
         sourceEventId:
           type: string
           format: uuid

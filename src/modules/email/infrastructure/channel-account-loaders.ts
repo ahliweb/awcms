@@ -43,7 +43,7 @@ export type EmailSenderAccessContext = Pick<
 export type EmailSenderAccessGuard = {
   moduleKey: string;
   activityCode: string;
-  action: "read" | "configure" | "use" | "approve" | "test";
+  action: "read" | "configure" | "use" | "approve" | "test" | "manage";
 };
 
 export type EmailSenderAccess = {

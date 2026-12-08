@@ -64,6 +64,8 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { stripComments } from "./lib/source-text";
+import { fragmentNames } from "./lib/module-environment";
+import { listModules } from "../src/modules";
 
 const SOURCE_ROOTS = ["src", "scripts"];
 const SOURCE_EXTENSIONS = [".ts", ".astro", ".mjs"];
@@ -281,7 +283,7 @@ export const TOOLING_ONLY: readonly { name: string; reason: string }[] = [
  * contain `name` as a string literal, so an entry cannot outlive the code that
  * justified it.
  */
-export const COMPUTED_ENV_READS: readonly {
+export const CENTRAL_COMPUTED_ENV_READS: readonly {
   name: string;
   file: string;
   /**
@@ -352,6 +354,47 @@ export const COMPUTED_ENV_READS: readonly {
     }))
   )
 ];
+
+/**
+ * Computed reads declared on module descriptors (`environment.computedReads`,
+ * Issue #1466), as the same shape the central list uses. An unparseable needle
+ * is skipped here and reported by `validateModuleEnvironment`.
+ */
+export function descriptorComputedReads(
+  modules: ReturnType<typeof listModules>
+): { name: string; file: string; needle: RegExp; reason: string }[] {
+  return modules.flatMap((module) =>
+    (module.environment?.computedReads ?? []).flatMap((read) => {
+      try {
+        return [{ ...read, needle: new RegExp(read.needle) }];
+      } catch {
+        return [];
+      }
+    })
+  );
+}
+
+/** Central entries plus descriptor-declared ones; both are read. */
+export const COMPUTED_ENV_READS: readonly {
+  name: string;
+  file: string;
+  needle: RegExp;
+  reason: string;
+}[] = [
+  ...CENTRAL_COMPUTED_ENV_READS,
+  ...descriptorComputedReads(listModules())
+];
+
+/** Names documented by descriptor `exampleFragment`s. */
+export function descriptorExampleNames(
+  modules: ReturnType<typeof listModules>
+): Set<string> {
+  return new Set(
+    modules.flatMap((module) =>
+      fragmentNames(module.environment?.exampleFragment ?? "")
+    )
+  );
+}
 
 export type EnvCoverageViolation = { name: string; files: string[] };
 
@@ -426,9 +469,12 @@ export async function collectEnvReads(): Promise<Map<string, string[]>> {
 
 async function main(): Promise<void> {
   const reads = await collectEnvReads();
-  const declared = declaredInEnvExample(await Bun.file(ENV_EXAMPLE).text());
+  const exampleNames = declaredInEnvExample(await Bun.file(ENV_EXAMPLE).text());
+  const declared = new Set([
+    ...exampleNames,
+    ...descriptorExampleNames(listModules())
+  ]);
   const violations = findCoverageViolations(reads, declared);
-
   if (violations.length === 0) {
     console.log(
       `config:env:coverage:check OK — ${reads.size} variabel env dibaca kode, ` +

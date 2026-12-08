@@ -1,5 +1,6 @@
 import { defineModule } from "../_shared/module-contract";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
+import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
 
 export const tenantAdminModule = defineModule({
   key: "tenant_admin",
@@ -79,7 +80,11 @@ export const tenantAdminModule = defineModule({
       tableName: "awcms_tenant_status_transitions",
       ownerModuleKey: "tenant_admin",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -117,12 +122,16 @@ export const tenantAdminModule = defineModule({
     {
       labelKey: "admin.layout.nav_tenants",
       path: "/admin/tenants",
+      sectionLabelKey: PLATFORM_SECTION_TENANT,
+      sectionScope: "shared",
       order: 29,
       requiredPermission: "tenant_admin.tenant_provisioning.read"
     },
     {
       labelKey: "admin.layout.nav_offices",
       path: "/admin/offices",
+      sectionLabelKey: PLATFORM_SECTION_TENANT,
+      sectionScope: "shared",
       order: 30,
       requiredPermission: "tenant_admin.office_management.read"
     }

@@ -1116,7 +1116,7 @@ suite("the Facebook Pages connector against PostgreSQL", () => {
         // points DATABASE_URL at the ephemeral database).
         const local = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
         const original = await Bun.file(
-          "sql/427_awcms_social_dispatch_secret_view_and_value_bounds.sql"
+          "sql/570_awcms_social_dispatch_telegram_channel.sql"
         ).text();
         const from = original.indexOf(`CREATE POLICY ${policy}\n`);
         const statement = original.slice(
@@ -1589,9 +1589,18 @@ suite("the Facebook Pages connector against PostgreSQL", () => {
 
     const MIGRATION = "sql/386_awcms_social_dispatch_source_recheck.sql";
 
-    /** Re-applies sql/386 verbatim (it is idempotent): the reviewed state. */
+    /**
+     * Re-applies sql/386 verbatim (it is idempotent) and then sql/893, which
+     * replaces the media function with the reviewed one (ADR-0186): the reviewed
+     * state.
+     */
     async function restore(local: Bun.SQL) {
       await local.unsafe(await Bun.file(MIGRATION).text());
+      await local.unsafe(
+        await Bun.file(
+          "sql/893_awcms_social_source_media_state_private.sql"
+        ).text()
+      );
     }
 
     const FUNCTION_MUTATIONS: [string, string, (body: string) => string][] = [

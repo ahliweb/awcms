@@ -1,8 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenantOrThrow } from "../../../../lib/database/tenant-context";
-import { resolvePublicTenantByCode } from "../../../../lib/tenant/public-tenant-resolver";
+import { withTenantByCodeOrThrow } from "../../../../lib/database/tenant-context";
 import { escapeHtml } from "../../../../lib/html/escape";
 import { resolveRequestOrigin } from "../../../../lib/http/site-origin";
 import { DEFAULT_LOCALE } from "../../../../lib/i18n/locales";
@@ -83,101 +82,104 @@ export const GET: APIRoute = async ({ locals, params, request, url }) => {
 
   try {
     const sql = getDatabaseClient();
-    const tenant = await resolvePublicTenantByCode(sql, tenantCode);
+    // Issue #1632 — tenant lookup and tenant transaction are ONE transaction
+    // (was: an autocommit lookup, then a second `withTenantOrThrow`). An
+    // unknown or inactive tenant is the same generic 404 as before.
+    const outcome = await withTenantByCodeOrThrow(
+      sql,
+      tenantCode,
+      async (tx, tenant) => {
+        if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
+          return notFoundHtmlResponse();
+        }
 
-    if (!tenant) {
-      return notFoundHtmlResponse();
-    }
+        const page = await fetchPublicBlogPageBySlug(tx, tenant.tenantId, slug);
 
-    return await withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
-      if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
-        return notFoundHtmlResponse();
-      }
+        if (!page) {
+          return notFoundHtmlResponse();
+        }
 
-      const page = await fetchPublicBlogPageBySlug(tx, tenant.tenantId, slug);
-
-      if (!page) {
-        return notFoundHtmlResponse();
-      }
-
-      const urls = buildLocalisedPublicUrls(
-        resolveRequestOrigin(url, request),
-        `/blog/${tenantCode}/pages/${page.slug}`,
-        locals.locale,
-        coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
-      );
-      const blogRootPath = buildLocalisedPublicUrls(
-        resolveRequestOrigin(url, request),
-        `/blog/${tenantCode}`,
-        locals.locale,
-        coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
-      ).basePath;
-
-      const seoTitle = resolveSeoTitle(page);
-      const metaDescription = resolveMetaDescription(page);
-      const canonicalUrl = resolveCanonicalUrl(page, urls.canonicalUrl);
-
-      // One bulk resolution for both embed kinds, same as the post route —
-      // an id that does not resolve to a verified media object renders nothing
-      // rather than a broken `<img>`. Issue #624: collected from both stored
-      // body shapes, so the ids follow whichever one renders below.
-      const bodyMedia = collectBlogBodyMediaObjectIds(page);
-      const mediaObjectIds = [
-        ...new Set([
-          ...bodyMedia.galleryImageMediaObjectIds,
-          ...bodyMedia.videoThumbnailMediaObjectIds
-        ])
-      ];
-      const resolvedMedia =
-        await mediaLibraryPortAdapter.resolveMediaReferences(
-          tx,
-          tenant.tenantId,
-          mediaObjectIds
+        const urls = buildLocalisedPublicUrls(
+          resolveRequestOrigin(url, request),
+          `/blog/${tenantCode}/pages/${page.slug}`,
+          locals.locale,
+          coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
         );
-      const resolvedMediaUrls = new Map(
-        [...resolvedMedia].map(([id, media]) => [id, media.publicUrl])
-      );
+        const blogRootPath = buildLocalisedPublicUrls(
+          resolveRequestOrigin(url, request),
+          `/blog/${tenantCode}`,
+          locals.locale,
+          coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
+        ).basePath;
 
-      const contentHtml = renderBlogBodyHtml(page, resolvedMediaUrls);
+        const seoTitle = resolveSeoTitle(page);
+        const metaDescription = resolveMetaDescription(page);
+        const canonicalUrl = resolveCanonicalUrl(page, urls.canonicalUrl);
 
-      // No share buttons and no `NewsArticle` JSON-LD: a privacy policy is not
-      // an article, and stamping one with `datePublished`/`author` would tell a
-      // crawler something untrue about what it is looking at.
-      const bodyHtml = `<article>
+        // One bulk resolution for both embed kinds, same as the post route —
+        // an id that does not resolve to a verified media object renders nothing
+        // rather than a broken `<img>`. Issue #624: collected from both stored
+        // body shapes, so the ids follow whichever one renders below.
+        const bodyMedia = collectBlogBodyMediaObjectIds(page);
+        const mediaObjectIds = [
+          ...new Set([
+            ...bodyMedia.galleryImageMediaObjectIds,
+            ...bodyMedia.videoThumbnailMediaObjectIds
+          ])
+        ];
+        const resolvedMedia =
+          await mediaLibraryPortAdapter.resolveMediaReferences(
+            tx,
+            tenant.tenantId,
+            mediaObjectIds
+          );
+        const resolvedMediaUrls = new Map(
+          [...resolvedMedia].map(([id, media]) => [id, media.publicUrl])
+        );
+
+        const contentHtml = renderBlogBodyHtml(page, resolvedMediaUrls);
+
+        // No share buttons and no `NewsArticle` JSON-LD: a privacy policy is not
+        // an article, and stamping one with `datePublished`/`author` would tell a
+        // crawler something untrue about what it is looking at.
+        const bodyHtml = `<article>
   <h1>${escapeHtml(page.title)}</h1>
   ${contentHtml}
 </article>
 <p><a href="${escapeHtml(blogRootPath)}">Back to blog</a></p>`;
 
-      const html = renderPublicPageShell({
-        title: seoTitle,
-        description: metaDescription,
-        canonicalUrl,
-        hreflangAlternates: urls.hreflangAlternates,
-        bodyHtml,
-        locale: page.locale,
-        siteName: tenant.tenantName,
-        robotsContent: resolveRobotsMetaContent(page.visibility),
-        variant: "article"
-      });
+        const html = renderPublicPageShell({
+          title: seoTitle,
+          description: metaDescription,
+          canonicalUrl,
+          hreflangAlternates: urls.hreflangAlternates,
+          bodyHtml,
+          locale: page.locale,
+          siteName: tenant.tenantName,
+          robotsContent: resolveRobotsMetaContent(page.visibility),
+          variant: "article"
+        });
 
-      // Finding B3 — publish the tenant this response belongs to, so middleware
-      // does not repeat the `awcms_tenants` lookup this route already made on
-      // every cache MISS. `discovery-route.ts:145` is the working precedent.
-      //
-      // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
-      // 404 is a cacheable status, so publishing before the missing-resource
-      // branch would annotate that 404 differently from the unknown-tenant one
-      // and answer "is this tenant code live?" from a single request. Every
-      // `return notFound…` above is therefore left unpublished, and this sits
-      // immediately before the only response that serves the resource.
-      publishEdgeCacheTenant(locals, tenant.tenantId);
+        // Finding B3 — publish the tenant this response belongs to, so middleware
+        // does not repeat the `awcms_tenants` lookup this route already made on
+        // every cache MISS. `discovery-route.ts:145` is the working precedent.
+        //
+        // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
+        // 404 is a cacheable status, so publishing before the missing-resource
+        // branch would annotate that 404 differently from the unknown-tenant one
+        // and answer "is this tenant code live?" from a single request. Every
+        // `return notFound…` above is therefore left unpublished, and this sits
+        // immediately before the only response that serves the resource.
+        publishEdgeCacheTenant(locals, tenant.tenantId);
 
-      return new Response(html, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8" }
-      });
-    });
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" }
+        });
+      }
+    );
+
+    return outcome.status === "ok" ? outcome.value : notFoundHtmlResponse();
   } catch (error) {
     log(
       readDatabaseBusyRetryAfter(error) === null ? "error" : "warning",

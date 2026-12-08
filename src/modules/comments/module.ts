@@ -125,6 +125,20 @@ export const commentsModule = defineModule({
       requiredPermission: "comments.moderation.read"
     }
   ],
+  screensPending: [
+    {
+      permission: "comments.moderation.delete",
+      reason: "the moderation queue has no delete control yet"
+    },
+    {
+      permission: "comments.settings.read",
+      reason: "no comment settings screen yet"
+    },
+    {
+      permission: "comments.settings.update",
+      reason: "no comment settings screen yet"
+    }
+  ],
   permissions: [
     {
       activityCode: COMMENTS_MODERATION_ACTIVITY_CODE,
@@ -203,7 +217,9 @@ export const commentsModule = defineModule({
       key: "comments.comments",
       tableName: "awcms_comments_comments",
       ownerModuleKey: COMMENTS_MODULE_KEY,
-      subjectColumns: [{ column: "author_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "author_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       // `author_display_name`, `author_email_masked` and `author_ip_hash` are
       // copied onto the comment at write time, so severing the identity leaves
@@ -234,7 +250,9 @@ export const commentsModule = defineModule({
       key: "comments.moderation_events",
       tableName: "awcms_comments_moderation_events",
       ownerModuleKey: COMMENTS_MODULE_KEY,
-      subjectColumns: [{ column: "actor_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "actor_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:

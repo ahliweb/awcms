@@ -92,7 +92,7 @@ export const telegramDeliveryModule = defineModule({
     basePath: "/api/v1/telegram"
   },
   /**
-   * Six permissions, every one enforced by an endpoint added in the same change,
+   * Six permissions (plus the progress read of Issue #1597, ADR-0178), every one enforced by an endpoint added in the same change,
    * claimed by `/admin/telegram` and seeded by `sql/218`. Queueing a message is
    * deliberately NOT a permission here: it is a capability-port call authorised by
    * the CONSUMER's own permission for its own business action.
@@ -133,6 +133,16 @@ export const telegramDeliveryModule = defineModule({
       action: "configure",
       description:
         "Turn Telegram delivery on or off for this tenant (high-risk, audited; turning it off revokes every binding)"
+    },
+    {
+      // Issue #1597, ADR-0178: the realtime topic `telegram.delivery.progress`
+      // (REST snapshot + SSE stream), seeded by `sql/520`. Separate from
+      // `messages.read` so live progress can be granted without the recent-message
+      // list: it carries counts and message ids with their status, nothing else.
+      activityCode: "progress",
+      action: "read",
+      description:
+        "Watch the tenant's Telegram delivery progress live (counts per status and message ids with their status; never a chat id, a binding, a recipient, a template variable, a message body, a provider message id or an error text)"
     }
   ],
   navigation: [
@@ -152,6 +162,13 @@ export const telegramDeliveryModule = defineModule({
         "telegram_delivery.bindings.revoke",
         "telegram_delivery.settings.configure"
       ]
+    }
+  ],
+  screensPending: [
+    {
+      permission: "telegram_delivery.progress.read",
+      reason:
+        "the live telegram.delivery.progress topic is enforced by GET /api/v1/telegram/progress and its stream; no screen consumes it yet (Issue #1597, ADR-0178)"
     }
   ],
   jobs: [
@@ -219,8 +236,8 @@ export const telegramDeliveryModule = defineModule({
       tableName: "awcms_telegram_bindings",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
       subjectColumns: [
-        { column: "principal_id", references: "tenant_user" },
-        { column: "revoked_by", references: "tenant_user" }
+        { column: "principal_id", references: "tenant_user", kind: "subject" },
+        { column: "revoked_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "anonymize",
@@ -245,7 +262,9 @@ export const telegramDeliveryModule = defineModule({
       key: "telegram_delivery.telegram_link_codes",
       tableName: "awcms_telegram_link_codes",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
-      subjectColumns: [{ column: "principal_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "principal_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -256,7 +275,9 @@ export const telegramDeliveryModule = defineModule({
       key: "telegram_delivery.telegram_messages",
       tableName: "awcms_telegram_messages",
       ownerModuleKey: TELEGRAM_MODULE_KEY,
-      subjectColumns: [{ column: "principal_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "principal_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:

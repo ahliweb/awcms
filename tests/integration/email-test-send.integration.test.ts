@@ -71,6 +71,7 @@ import {
   hashIdentifierValue,
   maskIdentifierValue
 } from "../../src/modules/profile-identity/domain/identifier";
+import { emailRecipientHashesFor } from "../../src/modules/email/domain/email-recipient-hash";
 import { POST as testSend } from "../../src/pages/api/v1/email/senders/[accountId]/test-send";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
@@ -79,6 +80,10 @@ const RING_KEY = Buffer.from(
   Array.from({ length: 32 }, (_, i) => (i * 7 + 3) % 251)
 ).toString("base64");
 const RING = `k1:${RING_KEY}`;
+// The recipient-hash ring (Issue #1663), distinct from the channel ring above.
+const RECIPIENT_HASH_RING = `k1:${Buffer.from(
+  Array.from({ length: 32 }, (_, i) => (i * 11 + 5) % 251)
+).toString("base64")}`;
 const CANARY_TOKEN = "CANARY-MAILKETING-TOKEN-1521";
 const TEST_KEY = "email.senders.test";
 const CA_ENV = {
@@ -306,13 +311,24 @@ async function otherTenant(code: string): Promise<string> {
   return id;
 }
 
-async function allowlist(tenantId: string, address: string): Promise<void> {
+/**
+ * Adds an allow-list row under the KEYED hash (Issue #1663, ADR-0179), or, with
+ * `legacy`, under the pre-change unkeyed value a row from before it still holds.
+ */
+async function allowlist(
+  tenantId: string,
+  address: string,
+  legacy = false
+): Promise<void> {
   const normalized = address.trim().toLowerCase();
+  const hashes = emailRecipientHashesFor(tenantId, normalized);
+
+  if (!hashes) throw new Error("test ring is not configured");
 
   await admin()`
     INSERT INTO awcms_email_test_recipients
       (tenant_id, recipient_hash, recipient_masked)
-    VALUES (${tenantId}, ${hashIdentifierValue(normalized)},
+    VALUES (${tenantId}, ${legacy ? hashIdentifierValue(normalized) : hashes.primary},
             ${maskIdentifierValue(normalized, "email")})
   `;
 }
@@ -385,7 +401,8 @@ suite("email test send (Issue #1521)", () => {
     for (const name of [
       "CHANNEL_ACCOUNTS_ENABLED",
       "CHANNEL_SECRETS_ENCRYPTION_KEYS",
-      "EMAIL_SENDER_ROUTING_ENABLED"
+      "EMAIL_SENDER_ROUTING_ENABLED",
+      "EMAIL_RECIPIENT_HASH_KEYS"
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -393,6 +410,7 @@ suite("email test send (Issue #1521)", () => {
     process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
     process.env.CHANNEL_SECRETS_ENCRYPTION_KEYS = RING;
     process.env.EMAIL_SENDER_ROUTING_ENABLED = "true";
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RECIPIENT_HASH_RING;
     handlerReady = await ensureHandlerDatabaseReady();
   });
 
@@ -410,6 +428,7 @@ suite("email test send (Issue #1521)", () => {
     process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
     process.env.CHANNEL_SECRETS_ENCRYPTION_KEYS = RING;
     process.env.EMAIL_SENDER_ROUTING_ENABLED = "true";
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = RECIPIENT_HASH_RING;
     resetProviderCircuitBreakersForTests();
     await resetHandlerDatabase();
     env = await bootstrap();
@@ -449,6 +468,13 @@ suite("email test send (Issue #1521)", () => {
       to_address: env.owner.login
     });
     expect(rows[0]!.id).toBe(res.body.data!.messageId);
+    // The queue row carries the KEYED hash of the address (ADR-0179 slice 2b),
+    // never the plain SHA-256 an earlier version wrote.
+    expect(rows[0]!.to_address_hash).toBe(
+      emailRecipientHashesFor(env.tenantId, env.owner.login.toLowerCase())!
+        .primary
+    );
+    expect(String(rows[0]!.to_address_hash)).toMatch(/^k1:[0-9a-f]{64}$/);
 
     // The raw recipient is in the queue row (the dispatcher needs it) and
     // nowhere else: not the response, not the audit row, not the idempotency
@@ -529,6 +555,105 @@ suite("email test send (Issue #1521)", () => {
       1
     );
     expect(await testMessages(env.tenantId)).toHaveLength(1);
+  });
+
+  test("a legacy (unkeyed) allow-list row still admits and is rewritten under the keyed hash by the very send (Issue #1663)", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+
+    await allowlist(env.tenantId, "legacy.inbox@partner.example", true);
+
+    const res = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "Legacy.Inbox@Partner.Example"
+    });
+
+    expect(res.status).toBe(202);
+    expect(res.body.data!.recipientSource).toBe("allowlist");
+
+    const stored = (await admin()`
+      SELECT recipient_hash FROM awcms_email_test_recipients
+      WHERE tenant_id = ${env.tenantId}
+    `) as { recipient_hash: string }[];
+
+    expect(stored.map((row) => row.recipient_hash)).toEqual([
+      emailRecipientHashesFor(env.tenantId, "legacy.inbox@partner.example")!
+        .primary
+    ]);
+  });
+
+  test("with no usable recipient-hash ring nobody is admitted, in the SAME refusal, the caller's own login included (the queue row needs the keyed hash; Issue #1663)", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+
+    await allowlist(env.tenantId, "listed.inbox@partner.example");
+    delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+    const listed = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "listed.inbox@partner.example"
+    });
+    const stranger = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: "stranger@elsewhere.example"
+    });
+    const own = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: env.owner.login
+    });
+
+    expect(listed.status).toBe(422);
+    expect(listed.body.error?.code).toBe("RECIPIENT_NOT_ALLOWED");
+    expect(JSON.stringify(listed.body)).toBe(JSON.stringify(stranger.body));
+    expect(JSON.stringify(own.body)).toBe(JSON.stringify(stranger.body));
+    expect(own.status).toBe(422);
+    expect(await testMessages(env.tenantId)).toHaveLength(0);
+  });
+
+  test("a suppression written before the ring (unkeyed) or under an older key still holds a test send back: the message is recorded `suppressed`, never queued", async () => {
+    if (!handlerReady) return;
+
+    const sender = await readySender(env.tenantId);
+    const address = env.owner.login.toLowerCase();
+
+    // The pre-#1663 unkeyed suppression for the caller's own address.
+    await admin()`
+      INSERT INTO awcms_email_suppression_list
+        (tenant_id, recipient_hash, recipient_masked, reason)
+      VALUES (${env.tenantId}, ${hashIdentifierValue(address)},
+              ${maskIdentifierValue(address, "email")}, 'manual')
+    `;
+
+    const res = await send({
+      tenantId: env.tenantId,
+      token: env.owner.token,
+      accountId: sender.id,
+      recipient: env.owner.login
+    });
+
+    expect(res.status).toBe(202);
+    // Audit L-3 of #1828: the answer says what the row IS. `queued` here would
+    // tell the operator a mail is on its way that the guard has already held back.
+    expect(res.body.data?.status).toBe("suppressed");
+
+    const rows = await testMessages(env.tenantId);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: "suppressed",
+      last_error: "Recipient is on the suppression list."
+    });
+    expect(res.body.data?.messageId).toBe(rows[0]!.id);
   });
 
   test("the allowlist is tenant-scoped: another tenant's entry never admits this tenant's caller", async () => {
@@ -857,7 +982,7 @@ suite("email test send (Issue #1521)", () => {
     );
   });
 
-  test("the allowlist is read-only for the request role and invisible across tenants", async () => {
+  test("the allowlist is invisible across tenants and the request role cannot UPDATE it (sql/490: INSERT and DELETE only)", async () => {
     if (!handlerReady) return;
 
     const other = await otherTenant("tst-other-list");
@@ -887,32 +1012,19 @@ suite("email test send (Issue #1521)", () => {
       "m***@partner.example"
     ]);
 
-    for (const [what, write] of [
-      [
-        "INSERT",
-        (tx: Bun.TransactionSQL) => tx`
-          INSERT INTO awcms_email_test_recipients
-            (tenant_id, recipient_hash, recipient_masked)
-          VALUES (${env.tenantId}, ${"a".repeat(64)}, 'a***@b.example')`
-      ],
-      [
-        "UPDATE",
-        (tx: Bun.TransactionSQL) => tx`
+    // UPDATE is the one verb the request role does not hold: a row is never
+    // edited. (INSERT and DELETE are granted by sql/490 and covered, with the
+    // RLS reach, in email-test-recipients.integration.test.ts.)
+    const error = (await assertRejected(
+      asApp(
+        (tx) => tx`
           UPDATE awcms_email_test_recipients SET recipient_masked = 'x***@y.z'`
-      ],
-      [
-        "DELETE",
-        (tx: Bun.TransactionSQL) => tx`DELETE FROM awcms_email_test_recipients`
-      ]
-    ] as const) {
-      const error = (await assertRejected(
-        asApp(write),
-        `the request role running ${what} on the allowlist`
-      )) as Error & { errno?: unknown };
+      ),
+      "the request role running UPDATE on the allowlist"
+    )) as Error & { errno?: unknown };
 
-      // 42501 insufficient_privilege: no grant, not merely a filtered row.
-      expect(String(error.errno)).toBe("42501");
-    }
+    // 42501 insufficient_privilege: no grant, not merely a filtered row.
+    expect(String(error.errno)).toBe("42501");
   });
 
   test("the dispatcher sends the fixed content from the sender's own address, and honours suppression", async () => {

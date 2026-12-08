@@ -45,7 +45,9 @@ import {
   encodeKeysetCursor,
   keysetCursorCreatedAtSql
 } from "../../_shared/keyset-pagination";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import { getChannelOAuthAdapter } from "./oauth-adapter-registry";
+import { SecretStoreError } from "./secret-store-error";
 import type { SecretStorePort } from "./secret-store";
 
 const MAX_PENDING_STATES_PER_PERSON = 10;
@@ -263,6 +265,248 @@ export async function sweepExpiredOAuthStates(
   return { statesDeleted: expired.length, connectionsFailed };
 }
 
+/**
+ * ADR-0174 section 2, owner decision Q9: a connection that names an external
+ * subject (one connection per Facebook Page) and that no live account claims
+ * within this window is revoked, and its ciphertext hard-deleted.
+ */
+export const UNCLAIMED_CONNECTION_SECONDS = 24 * 60 * 60;
+
+/** The six social providers whose tokens `awcms_social_token` manages (sql/479). */
+export const SOCIAL_TOKEN_PROVIDERS = [
+  "facebook",
+  "instagram",
+  "threads",
+  "tiktok",
+  "youtube",
+  "linkedin"
+] as const;
+
+/**
+ * Revokes, in a bounded batch for ONE tenant, the social connections that name
+ * an external subject and that no live account has claimed within
+ * {@link UNCLAIMED_CONNECTION_SECONDS} (ADR-0174 slice S1, scheduled since S2).
+ *
+ * Scope: the six social providers whose tokens `awcms_social_token` (sql/479)
+ * manages. The SQL selects ONLY rows it will revoke (a revoked row leaves the
+ * filter), oldest first with the id as tie-breaker, so a backlog above `limit`
+ * drains over successive runs and none starves. The window rests on
+ * `created_at` and `external_subject_id`, neither of which the token role can
+ * write (audit lesson 5).
+ *
+ * Each candidate goes through {@link revokeUnclaimedConnection}, which takes
+ * the row lock and only THEN decides (S1 audit L4). A `failed` connection that
+ * still references a token is included only with `includeFailed` (the app
+ * path, `startOAuthGrant`): the token role cannot see a failed grant's token,
+ * so it could not erase it (sql/482), and the scheduled job leaves those to the
+ * app path.
+ */
+export async function sweepUnclaimedConnections(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  tenantId: string,
+  now: Date,
+  limit = 50,
+  options: { includeFailed?: boolean; correlationId?: string } = {}
+): Promise<{ connectionsRevoked: number; errors: number }> {
+  void store;
+  const includeFailed = options.includeFailed ?? true;
+  const cutoff = new Date(now.getTime() - UNCLAIMED_CONNECTION_SECONDS * 1000);
+  const unclaimed = (await tx`
+    SELECT c.id FROM awcms_channel_provider_connections AS c
+    WHERE c.tenant_id = ${tenantId}
+      AND c.external_subject_id IS NOT NULL
+      AND (c.grant_state IN ('active', 'expired')
+           OR (${includeFailed}::boolean
+               AND c.grant_state = 'failed'
+               AND (c.access_secret_id IS NOT NULL
+                    OR c.refresh_secret_id IS NOT NULL)))
+      AND c.provider = ANY(${tx.array([...SOCIAL_TOKEN_PROVIDERS], "text")})
+      AND c.created_at < ${cutoff}
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_channel_accounts AS a
+        WHERE a.tenant_id = c.tenant_id AND a.connection_id = c.id
+          AND a.deleted_at IS NULL AND a.status <> 'revoked')
+    ORDER BY c.created_at, c.id
+    LIMIT ${limit}
+  `) as { id: string }[];
+  let connectionsRevoked = 0;
+  let errors = 0;
+
+  // Security audit L4 of PR #1638: each row in its own savepoint, so one row
+  // the database refuses (or whose tokens cannot all be erased) is rolled
+  // back ALONE, audited, counted, and skipped; the rest of the batch is
+  // revoked. The next sweep retries it.
+  for (const row of unclaimed) {
+    try {
+      // Every caller passes its open transaction (the OAuth start route, the
+      // token job's tenant pass); `savepoint` exists only on that type.
+      const outcome = await (tx as Bun.TransactionSQL).savepoint((sp) =>
+        revokeUnclaimedConnection(sp, tenantId, row.id, now, {
+          includeFailed,
+          correlationId: options.correlationId
+        })
+      );
+
+      if (outcome === "revoked") connectionsRevoked += 1;
+    } catch {
+      // tx-swallow-ok: the failed row ran inside its own savepoint, which is
+      // rolled back; the outer transaction is healthy.
+      errors += 1;
+
+      // Issue #1825 (audit M-1): the token role may write this row only for a
+      // connection that is `active` or `expired` (sql/831), which is what the
+      // savepoint's rollback left, so the scheduled sweep always qualifies. A
+      // row the policy refuses (the app path's `includeFailed` run as that
+      // role, or a state a concurrent writer moved) must not abort the batch:
+      // it gets its own savepoint, and the failure is already counted above.
+      try {
+        await (tx as Bun.TransactionSQL).savepoint((sp) =>
+          recordAuditEvent(sp, {
+            tenantId,
+            moduleKey: "channel_accounts",
+            action: "channel_accounts.connection.unclaimed_revoke_failed",
+            resourceType: "channel_provider_connection",
+            resourceId: row.id,
+            severity: "warning",
+            message: UNCLAIMED_REVOKE_FAILED_MESSAGE,
+            attributes: {},
+            correlationId: options.correlationId
+          })
+        );
+      } catch {
+        // tx-swallow-ok: the refused audit row ran inside its own savepoint,
+        // which is rolled back; the outer transaction is healthy and the
+        // failure of this row is counted in `errors`.
+      }
+    }
+  }
+
+  return { connectionsRevoked, errors };
+}
+
+/**
+ * Revokes ONE unclaimed connection, deciding only after the row lock is held
+ * (S1 audit L4). Binding an account to a connection takes a key-share lock on
+ * the connection row (its foreign key), which `FOR UPDATE` excludes: once the
+ * lock is ours, the re-check below sees every account bound before it, and no
+ * account can be bound until this transaction ends.
+ *
+ * The grant becomes `revoked` and its token ciphertext is deleted in ONE
+ * statement (a writable CTE). That is what lets the token role do it: the
+ * delete still sees each token through the reference the same statement
+ * clears, and the foreign key is checked at the end of the statement. Two
+ * statements (clear, then delete) would leave the role unable to see, and so
+ * to delete, the ciphertext. No account is touched: by definition none is
+ * bound. One `warning` audit row, with no actor (a system revocation).
+ */
+export async function revokeUnclaimedConnection(
+  tx: Bun.SQL,
+  tenantId: string,
+  connectionId: string,
+  now: Date,
+  options: { includeFailed?: boolean; correlationId?: string } = {}
+): Promise<"revoked" | "skipped"> {
+  const cutoff = new Date(now.getTime() - UNCLAIMED_CONNECTION_SECONDS * 1000);
+  const rows = (await tx`
+    SELECT provider, grant_state, external_subject_id, created_at,
+           access_secret_id, refresh_secret_id, pending_code_secret_id
+    FROM awcms_channel_provider_connections
+    WHERE tenant_id = ${tenantId} AND id = ${connectionId}
+    FOR UPDATE
+  `) as {
+    provider: string;
+    grant_state: ChannelGrantState;
+    external_subject_id: string | null;
+    created_at: Date;
+    access_secret_id: string | null;
+    refresh_secret_id: string | null;
+    pending_code_secret_id: string | null;
+  }[];
+  const row = rows[0];
+  const revocable =
+    row !== undefined &&
+    row.external_subject_id !== null &&
+    (SOCIAL_TOKEN_PROVIDERS as readonly string[]).includes(row.provider) &&
+    row.created_at.getTime() < cutoff.getTime() &&
+    (row.grant_state === "active" ||
+      row.grant_state === "expired" ||
+      ((options.includeFailed ?? true) &&
+        row.grant_state === "failed" &&
+        (row.access_secret_id !== null || row.refresh_secret_id !== null)));
+
+  if (!row || !revocable) return "skipped";
+
+  const claimed = (await tx`
+    SELECT 1 FROM awcms_channel_accounts
+    WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
+      AND deleted_at IS NULL AND status <> 'revoked'
+    LIMIT 1
+  `) as unknown[];
+
+  if (claimed.length > 0) return "skipped";
+
+  const secretIds = [
+    row.access_secret_id,
+    row.refresh_secret_id,
+    row.pending_code_secret_id
+  ].filter((id): id is string => id !== null);
+  const erased = (await tx`
+    WITH erased AS (
+      DELETE FROM awcms_channel_secrets
+      WHERE tenant_id = ${tenantId}
+        AND id = ANY(${tx.array(secretIds, "uuid")})
+      RETURNING id
+    ), revoked AS (
+      UPDATE awcms_channel_provider_connections
+      SET grant_state = 'revoked', revoked_at = now(),
+          access_secret_id = NULL, refresh_secret_id = NULL,
+          pending_code_secret_id = NULL, refresh_lease_until = NULL,
+          updated_at = now(), version = version + 1
+      WHERE tenant_id = ${tenantId} AND id = ${connectionId}
+      RETURNING 1
+    )
+    SELECT (SELECT count(*)::int FROM erased) AS erased,
+           (SELECT count(*)::int FROM revoked) AS revoked
+  `) as { erased: number; revoked: number }[];
+
+  // Every referenced token must be gone with the grant. A mismatch means a
+  // token was invisible to this role: refuse (the transaction rolls back)
+  // rather than leave ciphertext without a reference.
+  if (
+    erased[0]?.revoked !== 1 ||
+    erased[0]?.erased !== new Set(secretIds).size
+  ) {
+    throw new Error(
+      "channel_accounts: an unclaimed connection could not be revoked with all of its tokens erased"
+    );
+  }
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    moduleKey: "channel_accounts",
+    action: "channel_accounts.connection.unclaimed_revoked",
+    resourceType: "channel_provider_connection",
+    resourceId: connectionId,
+    severity: "warning",
+    message: UNCLAIMED_REVOKED_MESSAGE,
+    attributes: { provider: row.provider },
+    correlationId: options.correlationId
+  });
+
+  return "revoked";
+}
+
+/** The audit messages the token role may write, byte for byte (sql/482). */
+export const EXCHANGE_COMPLETED_MESSAGE =
+  "A provider connection hand-off was exchanged and its tokens stored.";
+export const EXCHANGE_FAILED_MESSAGE =
+  "A provider connection hand-off could not be exchanged; the person must authorise again.";
+export const UNCLAIMED_REVOKE_FAILED_MESSAGE =
+  "An unclaimed provider connection could not be revoked; the next sweep retries it.";
+export const UNCLAIMED_REVOKED_MESSAGE =
+  "A provider connection that no account claimed within 24 hours was revoked and its tokens erased.";
+
 // ---------------------------------------------------------------------------
 // OAuth start
 // ---------------------------------------------------------------------------
@@ -314,6 +558,7 @@ export async function startOAuthGrant(
   }
 
   await sweepExpiredOAuthStates(tx, store, tenantId, now);
+  await sweepUnclaimedConnections(tx, store, tenantId, now);
 
   const pending = (await tx`
     SELECT count(*)::int AS pending FROM awcms_channel_oauth_states
@@ -515,17 +760,16 @@ async function eraseHandoffSecrets(
 
   if (!row) return;
 
-  await tx`
-    UPDATE awcms_channel_provider_connections
-    SET pending_code_secret_id = NULL
-    WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-  `;
-
+  // Delete FIRST, while the pending connection still references the row: the
+  // token role (`awcms_social_token`, sql/479) sees, and so may delete, a code
+  // or verifier only through that reference. Both references clear themselves
+  // (ON DELETE SET NULL: sql/478 for the code, sql/318 for the verifier), so
+  // the reference never outlives the ciphertext and the ciphertext never
+  // outlives the reference under any role.
   if (row.pending_code_secret_id) {
     await store.remove(tx, tenantId, row.pending_code_secret_id);
   }
 
-  // The state's reference clears itself (ON DELETE SET NULL).
   if (row.pkce_secret_id) {
     await store.remove(tx, tenantId, row.pkce_secret_id);
   }
@@ -602,6 +846,361 @@ export async function failConnectionGrant(
   `;
 
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// The token-exchange job (ADR-0174 slice S2): claim, derive, close
+// ---------------------------------------------------------------------------
+
+/** At most this many Page connections are derived from one grant; mirrors the sql/482 guard. */
+export const MAX_DERIVED_CONNECTIONS_PER_GRANT = 50;
+
+/** A hand-off claimed for exchange: its code and verifier now exist only in this object. */
+export type ClaimedHandoff = {
+  connectionId: string;
+  provider: string;
+  code: string;
+  codeVerifier: string | null;
+  requestedScopes: string[];
+};
+
+export type ClaimOutcome =
+  | { outcome: "claimed"; handoff: ClaimedHandoff }
+  | { outcome: "unreadable"; connectionId: string; provider: string }
+  | { outcome: "none" };
+
+/**
+ * Claims the OLDEST unclaimed hand-off of one of `providers` for ONE tenant:
+ * locks it (`SKIP LOCKED`, so concurrent runners take different rows), decrypts
+ * the authorisation code and the PKCE verifier, and DELETES both ciphertexts
+ * in this transaction through {@link eraseHandoffSecrets}. After commit the
+ * code exists only in the returned object: a code is handed to a provider at
+ * most once, whatever happens next (ADR-0174 section 2, "never repeats the
+ * exchange with the same code"). The selection names only rows it will claim
+ * (a claimed row has no code and leaves the filter), oldest first, so none
+ * starves behind a batch limit.
+ *
+ * A hand-off whose ciphertext cannot be read (a retired key, a damaged row) is
+ * failed here, hand-off erased, and reported as `unreadable`: it must not block
+ * the queue. A missing key ring is not that case and throws.
+ */
+export async function claimNextHandoff(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  tenantId: string,
+  providers: readonly string[]
+): Promise<ClaimOutcome> {
+  if (providers.length === 0) return { outcome: "none" };
+
+  const rows = (await tx`
+    SELECT c.id, c.provider, c.pending_code_secret_id, s.pkce_secret_id,
+           s.requested_scopes
+    FROM awcms_channel_provider_connections AS c
+    LEFT JOIN awcms_channel_oauth_states AS s
+      ON s.tenant_id = c.tenant_id AND s.id = c.oauth_state_id
+    WHERE c.tenant_id = ${tenantId}
+      AND c.grant_state = 'pending'
+      AND c.auth_mode = 'oauth2'
+      AND c.pending_code_secret_id IS NOT NULL
+      AND c.provider = ANY(${tx.array([...providers], "text")})
+    ORDER BY c.created_at, c.id
+    LIMIT 1
+    FOR UPDATE OF c SKIP LOCKED
+  `) as {
+    id: string;
+    provider: string;
+    pending_code_secret_id: string;
+    pkce_secret_id: string | null;
+    requested_scopes: string[] | null;
+  }[];
+  const row = rows[0];
+
+  if (!row) return { outcome: "none" };
+
+  let code: string;
+  let codeVerifier: string | null = null;
+
+  try {
+    code = await store.resolve(tx, {
+      tenantId,
+      secretId: row.pending_code_secret_id,
+      purpose: "oauth_authorization_code"
+    });
+
+    if (row.pkce_secret_id) {
+      codeVerifier = await store.resolve(tx, {
+        tenantId,
+        secretId: row.pkce_secret_id,
+        purpose: "oauth_pkce_verifier"
+      });
+    }
+  } catch (error) {
+    // tx-swallow-ok: only a SecretStoreError is kept, and it is raised by the
+    // store in JS after its SELECT succeeded (no row, or a ciphertext that does
+    // not authenticate): no database error, the transaction is healthy. Any
+    // other error, a database one included, is rethrown below.
+    if (
+      error instanceof SecretStoreError &&
+      error.code !== "KEY_RING_UNAVAILABLE"
+    ) {
+      await failConnectionGrant(tx, store, tenantId, row.id);
+
+      return {
+        outcome: "unreadable",
+        connectionId: row.id,
+        provider: row.provider
+      };
+    }
+
+    throw error;
+  }
+
+  await eraseHandoffSecrets(tx, store, tenantId, row.id);
+
+  return {
+    outcome: "claimed",
+    handoff: {
+      connectionId: row.id,
+      provider: row.provider,
+      code,
+      codeVerifier,
+      requestedScopes: row.requested_scopes ?? []
+    }
+  };
+}
+
+/**
+ * Fails the hand-offs a crashed run claimed and never finished (`pending`
+ * with the code already gone). The exchange job holds a run-wide advisory
+ * lock, so while it runs no other run is mid-exchange: every such row is an
+ * orphan, and its code was consumed, so it can never be exchanged. Bounded,
+ * oldest first.
+ */
+export async function failOrphanedClaims(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  tenantId: string,
+  limit = 50
+): Promise<{ connectionId: string; provider: string }[]> {
+  const rows = (await tx`
+    SELECT id, provider FROM awcms_channel_provider_connections
+    WHERE tenant_id = ${tenantId}
+      AND grant_state = 'pending'
+      AND auth_mode = 'oauth2'
+      AND pending_code_secret_id IS NULL
+      AND provider = ANY(${tx.array([...SOCIAL_TOKEN_PROVIDERS], "text")})
+    ORDER BY created_at, id
+    LIMIT ${limit}
+    FOR UPDATE SKIP LOCKED
+  `) as { id: string; provider: string }[];
+  const failed: { connectionId: string; provider: string }[] = [];
+
+  for (const row of rows) {
+    if (await failConnectionGrant(tx, store, tenantId, row.id)) {
+      failed.push({ connectionId: row.id, provider: row.provider });
+    }
+  }
+
+  return failed;
+}
+
+/** One Page (or other subject) and the least-privilege token derived for it. */
+export type DerivedSubjectToken = {
+  externalSubjectId: string;
+  accessToken: string;
+  expiresAt: Date | null;
+};
+
+export type DeriveOutcome =
+  | { outcome: "derived"; connectionIds: string[] }
+  | { outcome: "not_found" }
+  | { outcome: "refused"; code: "GRANT_STATE_INVALID" | "NO_SUBJECTS" };
+
+/**
+ * ADR-0174 section 2, owner decision Q3 (a): ONE connection per Page. For a
+ * CLAIMED hand-off (pending, code already erased), stores each Page token as
+ * a new `provider_access_token` and inserts one `active` connection naming the
+ * Page, carrying the grant's tenant, provider, state, person and business
+ * scope; then closes the hand-off (`revoked`). The user token is not a
+ * parameter: it never reaches this function or any row (Q2 (a)).
+ *
+ * Duplicate subjects are folded; more than
+ * {@link MAX_DERIVED_CONNECTIONS_PER_GRANT} is refused by the database. Scopes
+ * are recorded only where the person was asked for them (the provider may
+ * report earlier grants as well): the database refuses anything wider.
+ */
+export async function deriveConnectionsFromGrant(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  tenantId: string,
+  handoffId: string,
+  subjects: readonly DerivedSubjectToken[],
+  grantedScopes: readonly string[],
+  now: Date
+): Promise<DeriveOutcome> {
+  const rows = (await tx`
+    SELECT c.provider, c.grant_state, c.pending_code_secret_id,
+           c.oauth_state_id, c.connected_by, c.business_scope_type,
+           c.business_scope_id, s.requested_scopes
+    FROM awcms_channel_provider_connections AS c
+    LEFT JOIN awcms_channel_oauth_states AS s
+      ON s.tenant_id = c.tenant_id AND s.id = c.oauth_state_id
+    WHERE c.tenant_id = ${tenantId} AND c.id = ${handoffId}
+    FOR UPDATE OF c
+  `) as {
+    provider: string;
+    grant_state: ChannelGrantState;
+    pending_code_secret_id: string | null;
+    oauth_state_id: string | null;
+    connected_by: string | null;
+    business_scope_type: string | null;
+    business_scope_id: string | null;
+    requested_scopes: string[] | null;
+  }[];
+  const handoff = rows[0];
+
+  if (!handoff) return { outcome: "not_found" };
+  if (
+    handoff.grant_state !== "pending" ||
+    handoff.pending_code_secret_id !== null ||
+    handoff.oauth_state_id === null
+  ) {
+    return { outcome: "refused", code: "GRANT_STATE_INVALID" };
+  }
+
+  const unique = new Map<string, DerivedSubjectToken>();
+
+  for (const subject of subjects) {
+    if (!unique.has(subject.externalSubjectId)) {
+      unique.set(subject.externalSubjectId, subject);
+    }
+  }
+
+  if (unique.size === 0) return { outcome: "refused", code: "NO_SUBJECTS" };
+
+  const requested = new Set(handoff.requested_scopes ?? []);
+  const scopes = [...new Set(grantedScopes)]
+    .filter((scope) => requested.has(scope))
+    .sort();
+  const scopeHash = publicValueDigest(scopes.join(" "));
+  const connectionIds: string[] = [];
+
+  for (const subject of unique.values()) {
+    const access = await store.put(tx, {
+      tenantId,
+      purpose: "provider_access_token",
+      plaintext: subject.accessToken,
+      createdBy: null
+    });
+    const created = (await tx`
+      INSERT INTO awcms_channel_provider_connections
+        (tenant_id, provider, auth_mode, grant_state, granted_scopes,
+         scope_list_hash, issued_at, expires_at, access_secret_id,
+         oauth_state_id, connected_by, business_scope_type,
+         business_scope_id, external_subject_id)
+      VALUES (${tenantId}, ${handoff.provider}, 'oauth2', 'active', ${scopes},
+              ${scopeHash}, ${now}, ${subject.expiresAt}, ${access.secretId},
+              ${handoff.oauth_state_id}, ${handoff.connected_by},
+              ${handoff.business_scope_type}, ${handoff.business_scope_id},
+              ${subject.externalSubjectId})
+      RETURNING id
+    `) as { id: string }[];
+
+    connectionIds.push(created[0]!.id);
+  }
+
+  await tx`
+    UPDATE awcms_channel_provider_connections
+    SET grant_state = 'revoked', revoked_at = now(),
+        refresh_lease_until = NULL, updated_at = now(),
+        version = version + 1
+    WHERE tenant_id = ${tenantId} AND id = ${handoffId}
+  `;
+
+  return { outcome: "derived", connectionIds };
+}
+
+/**
+ * The audit row of one exchange outcome (ADR-0174 section 4): `info` when the
+ * hand-off became connections, `warning` when it failed. Closed values only:
+ * the provider, a code of the caller's closed vocabulary, a count. Never a
+ * token, a code from the provider or provider text (sql/482 refuses them).
+ */
+export async function recordExchangeOutcome(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    connectionId: string;
+    provider: string;
+    correlationId?: string;
+  } & (
+    | { completed: true; derivedConnections: number }
+    | { completed: false; code: string }
+  )
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    moduleKey: "channel_accounts",
+    action: input.completed
+      ? "channel_accounts.connection.exchange_completed"
+      : "channel_accounts.connection.exchange_failed",
+    resourceType: "channel_provider_connection",
+    resourceId: input.connectionId,
+    severity: input.completed ? "info" : "warning",
+    message: input.completed
+      ? EXCHANGE_COMPLETED_MESSAGE
+      : EXCHANGE_FAILED_MESSAGE,
+    attributes: input.completed
+      ? {
+          provider: input.provider,
+          derivedConnections: input.derivedConnections
+        }
+      : { provider: input.provider, code: input.code },
+    correlationId: input.correlationId
+  });
+}
+
+/** The audit messages of a refresh outcome, byte for byte (sql/670). */
+export const REFRESH_FAILED_MESSAGE =
+  "A provider connection token refresh failed; the next attempt follows after the retry interval.";
+export const REAUTHORISATION_REQUIRED_MESSAGE =
+  "A provider connection could not be refreshed and is no longer usable; the person must authorise again.";
+
+/**
+ * The audit row of a refresh that did not succeed (ADR-0174 section 4): a
+ * `warning` either way, `refresh_failed` while it will be retried and
+ * `reauthorisation_required` when the grant ended. Closed values only (the
+ * provider and a code of the refresher's closed vocabulary): never a token or
+ * provider text, which sql/670 refuses. A routine success is not audited (a
+ * short-lived provider would write a row per connection per hour); it is the
+ * job's own summary line.
+ */
+export async function recordRefreshOutcome(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    connectionId: string;
+    provider: string;
+    code: string;
+    reauthorisationRequired: boolean;
+    correlationId?: string;
+  }
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    moduleKey: "channel_accounts",
+    action: input.reauthorisationRequired
+      ? "channel_accounts.connection.reauthorisation_required"
+      : "channel_accounts.connection.refresh_failed",
+    resourceType: "channel_provider_connection",
+    resourceId: input.connectionId,
+    severity: "warning",
+    message: input.reauthorisationRequired
+      ? REAUTHORISATION_REQUIRED_MESSAGE
+      : REFRESH_FAILED_MESSAGE,
+    attributes: { provider: input.provider, code: input.code },
+    correlationId: input.correlationId
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -704,9 +1303,11 @@ export async function acquireRefreshLease(
   tx: Bun.SQL,
   tenantId: string,
   connectionId: string,
-  now: Date
+  now: Date,
+  /** The lease length; the scheduled job sizes it to its attempt budget (issue #1778, L5). */
+  leaseSeconds: number = REFRESH_LEASE_SECONDS
 ): Promise<LeaseOutcome> {
-  const leaseUntil = new Date(now.getTime() + REFRESH_LEASE_SECONDS * 1000);
+  const leaseUntil = new Date(now.getTime() + leaseSeconds * 1000);
   const rows = (await tx`
     UPDATE awcms_channel_provider_connections
     SET refresh_lease_until = ${leaseUntil}, version = version + 1,
@@ -725,7 +1326,29 @@ export async function acquireRefreshLease(
 export type CompleteRefreshOutcome =
   { outcome: "refreshed" } | { outcome: "lease_lost" };
 
-/** Stores the refreshed tokens, but only for the holder of the lease it took (its version must still be current). */
+/**
+ * Stores the refreshed tokens, but only for the holder of the lease it took
+ * (its version must still be current).
+ *
+ * ## The swap (ADR-0174 section 4, slice S3)
+ *
+ * The new access token (and the provider's ROTATED refresh token, when there
+ * is one) is INSERTED as a new secret, then ONE statement repoints the
+ * connection at it and deletes the old ciphertext. Never an in-place overwrite:
+ * the token role has no UPDATE on `awcms_channel_secrets` (an overwrite would
+ * let it rewrite any visible token), and never "repoint, then delete": once the
+ * pointer moved, the delete policy no longer sees the old row through it, so it
+ * would be orphaned. One statement (a writable CTE) keeps the old token visible
+ * to the delete through the pointer the same statement moves, and the foreign
+ * key is checked at the end of the statement (the technique of
+ * {@link revokeUnclaimedConnection}). The new refresh token exists before the
+ * old one is deleted, in the same transaction, so a crash never leaves the
+ * connection without a usable refresh token on our side.
+ *
+ * The same statement runs for `awcms_app` and for `awcms_social_token`
+ * (sql/670 bounds the role's pointer moves to exactly this shape). A stale
+ * lease stores nothing: the version check comes before any insert.
+ */
 export async function completeRefresh(
   tx: Bun.SQL,
   store: SecretStorePort,
@@ -738,64 +1361,67 @@ export async function completeRefresh(
     expiresAt: Date | null;
   }
 ): Promise<CompleteRefreshOutcome> {
-  const claimed = (await tx`
-    UPDATE awcms_channel_provider_connections
-    SET refresh_lease_until = NULL, refresh_failure_count = 0,
-        expires_at = ${tokens.expiresAt}, version = version + 1,
-        updated_at = now()
+  const held = (await tx`
+    SELECT access_secret_id, refresh_secret_id
+    FROM awcms_channel_provider_connections
     WHERE tenant_id = ${tenantId} AND id = ${connectionId}
       AND grant_state = 'active' AND version = ${leaseVersion}
       AND refresh_lease_until IS NOT NULL
-    RETURNING access_secret_id, refresh_secret_id
+    FOR UPDATE
   `) as { access_secret_id: string | null; refresh_secret_id: string | null }[];
-  const row = claimed[0];
+  const row = held[0];
 
   if (!row) return { outcome: "lease_lost" };
 
-  if (row.access_secret_id) {
-    await store.replace(tx, {
-      tenantId,
-      secretId: row.access_secret_id,
-      purpose: "provider_access_token",
-      plaintext: tokens.accessToken
-    });
-  } else {
-    const access = await store.put(tx, {
-      tenantId,
-      purpose: "provider_access_token",
-      plaintext: tokens.accessToken,
-      createdBy: null
-    });
-
-    await tx`
-      UPDATE awcms_channel_provider_connections
-      SET access_secret_id = ${access.secretId}
-      WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-    `;
-  }
-
-  if (tokens.refreshToken) {
-    if (row.refresh_secret_id) {
-      await store.replace(tx, {
-        tenantId,
-        secretId: row.refresh_secret_id,
-        purpose: "provider_refresh_token",
-        plaintext: tokens.refreshToken
-      });
-    } else {
-      const refresh = await store.put(tx, {
+  const access = await store.put(tx, {
+    tenantId,
+    purpose: "provider_access_token",
+    plaintext: tokens.accessToken,
+    createdBy: null
+  });
+  const rotated = tokens.refreshToken
+    ? await store.put(tx, {
         tenantId,
         purpose: "provider_refresh_token",
         plaintext: tokens.refreshToken,
         createdBy: null
-      });
+      })
+    : null;
+  const replaced = [
+    row.access_secret_id,
+    rotated ? row.refresh_secret_id : null
+  ].filter((id): id is string => id !== null);
+  const swapped = (await tx`
+    WITH moved AS (
+      UPDATE awcms_channel_provider_connections
+      SET access_secret_id = ${access.secretId},
+          refresh_secret_id = ${rotated?.secretId ?? row.refresh_secret_id},
+          expires_at = ${tokens.expiresAt},
+          refresh_lease_until = NULL, refresh_failure_count = 0,
+          version = version + 1, updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${connectionId}
+        AND grant_state = 'active' AND version = ${leaseVersion}
+        AND refresh_lease_until IS NOT NULL
+      RETURNING 1
+    ), erased AS (
+      DELETE FROM awcms_channel_secrets
+      WHERE tenant_id = ${tenantId}
+        AND id = ANY(${tx.array(replaced, "uuid")})
+        AND EXISTS (SELECT 1 FROM moved)
+      RETURNING id
+    )
+    SELECT (SELECT count(*)::int FROM moved) AS moved,
+           (SELECT count(*)::int FROM erased) AS erased
+  `) as { moved: number; erased: number }[];
 
-      await tx`
-        UPDATE awcms_channel_provider_connections
-        SET refresh_secret_id = ${refresh.secretId}
-        WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-      `;
-    }
+  // Every replaced token must be gone with the move. A mismatch means a token
+  // this caller could not see: refuse (the transaction rolls back, the lease
+  // stays and expires on its own) rather than leave ciphertext behind or
+  // point at a token whose predecessor survived.
+  if (swapped[0]?.moved !== 1 || swapped[0]?.erased !== replaced.length) {
+    throw new Error(
+      "channel_accounts: a refreshed connection could not be swapped with its old tokens erased"
+    );
   }
 
   return { outcome: "refreshed" };
@@ -808,16 +1434,29 @@ export type FailRefreshOutcome =
 
 /**
  * A failed refresh. `permanent` (the provider says the grant is invalid or
- * revoked) or too many failures end the grant (`expired`) and degrade its
- * accounts, which stops sends; otherwise the lease is pushed out by a bounded
- * exponential backoff. No path retries immediately.
+ * revoked) or too many failures end the grant (`expired`) and, by default,
+ * degrade its accounts, which stops sends; otherwise the lease is pushed out
+ * by a bounded exponential backoff. No path retries immediately.
+ *
+ * `options` is how the scheduled token job (ADR-0174 slice S3) uses the same
+ * function under the token role, which has no account write:
+ * `degradeAccounts: false` leaves the accounts alone (the dispatcher already
+ * refuses a grant that is not `active`); `retryAfterSeconds` fixes the delay
+ * to the configured retry interval (owner decision Q7: hourly) instead of the
+ * exponential one; `maxFailures` lets the grant survive as many attempts as
+ * cover its refresh window instead of the default five.
  */
 export async function failRefresh(
   tx: Bun.SQL,
   tenantId: string,
   connectionId: string,
   leaseVersion: number,
-  options: { permanent: boolean },
+  options: {
+    permanent: boolean;
+    degradeAccounts?: boolean;
+    retryAfterSeconds?: number;
+    maxFailures?: number;
+  },
   now: Date
 ): Promise<FailRefreshOutcome> {
   const rows = (await tx`
@@ -831,7 +1470,10 @@ export async function failRefresh(
 
   const failures = rows[0]!.refresh_failure_count + 1;
 
-  if (options.permanent || failures >= MAX_REFRESH_FAILURES) {
+  if (
+    options.permanent ||
+    failures >= (options.maxFailures ?? MAX_REFRESH_FAILURES)
+  ) {
     await tx`
       UPDATE awcms_channel_provider_connections
       SET grant_state = 'expired', refresh_lease_until = NULL,
@@ -839,21 +1481,26 @@ export async function failRefresh(
           updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${connectionId}
     `;
-    await tx`
-      UPDATE awcms_channel_accounts
-      SET status = 'degraded', status_reason = 'TOKEN_REFRESH_FAILED',
-          updated_at = now(), version = version + 1
-      WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
-        AND deleted_at IS NULL AND status = 'connected'
-    `;
+
+    if (options.degradeAccounts ?? true) {
+      await tx`
+        UPDATE awcms_channel_accounts
+        SET status = 'degraded', status_reason = 'TOKEN_REFRESH_FAILED',
+            updated_at = now(), version = version + 1
+        WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
+          AND deleted_at IS NULL AND status = 'connected'
+      `;
+    }
 
     return { outcome: "expired" };
   }
 
-  const backoff = Math.min(
-    REFRESH_LEASE_SECONDS * 2 ** failures,
-    MAX_REFRESH_BACKOFF_SECONDS
-  );
+  const backoff =
+    options.retryAfterSeconds ??
+    Math.min(
+      REFRESH_LEASE_SECONDS * 2 ** failures,
+      MAX_REFRESH_BACKOFF_SECONDS
+    );
 
   await tx`
     UPDATE awcms_channel_provider_connections

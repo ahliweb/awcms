@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:227646026624170dd8e211cccf2e50168aefaa97363e72fea6497d15b5074056 -->
+<!-- i18n-source-hash: sha256:235126068b396558cc547d53b37edfbc41836696f72d461a71bce748e3d277bd -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -211,6 +211,11 @@ test:e2e` (atau `bunx playwright test`) diam-diam menjalankan proses
    Ini bukan birokrasi: tumpang tindihnya berharga TIGA diagnosis (dua di
    antaranya salah) dan menahan satu spec yang sudah bekerja di luar `main`
    selama satu putaran penuh.
+   Spec boleh menyatakan gelombangnya sendiri dengan satu baris header,
+   `// @e2e-wave: read` atau `// @e2e-wave: write` (Issue #1464), sebagai ganti
+   entri di daftar pusat; keduanya dibaca, spec yang ada di dua tempat atau
+   bernilai tak dikenal membuat tes klasifikasi gagal, dan penjaga impor
+   gelombang baca berlaku untuk keduanya.
 
 ## File referensi
 

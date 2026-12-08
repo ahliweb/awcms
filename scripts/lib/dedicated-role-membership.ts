@@ -1,7 +1,8 @@
 /**
  * Role membership of a dedicated-role job's database role (the #1145
- * credential-path security review, MEDIUM-2). Shared by the two dedicated
- * roles that decrypt channel credentials: `awcms_social_dispatch` and
+ * credential-path security review, MEDIUM-2). Shared by the dedicated roles
+ * that decrypt channel credentials: `awcms_social_dispatch`,
+ * `awcms_social_token` (sql/479, ADR-0174) and
  * `awcms_telegram_engagement_dispatch`.
  *
  * ## The gap
@@ -37,6 +38,7 @@ export const NEVER_DEDICATED_ROLE_MEMBERS: readonly string[] = [
   "awcms_worker",
   "awcms_setup",
   "awcms_social_dispatch",
+  "awcms_social_token",
   "awcms_telegram_engagement_dispatch"
 ];
 

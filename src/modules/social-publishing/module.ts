@@ -97,14 +97,28 @@ export const socialPublishingModule = defineModule({
   name: "Social Publishing",
   version: "0.1.0",
   /**
-   * `experimental`: the operator screen is a recorded follow-up and ADR-0021
-   * criterion 1 asks every ACTIVE module for an admin screen. No `navigation`
-   * entry until that screen lands in the same change (a nav entry without a
-   * page is a permanent 404). The API is complete.
+   * `experimental`, deliberately, after the operator screens landed (Issue
+   * #1634): the module is OFF by default (`SOCIAL_PUBLISHING_ENABLED`) and its
+   * only connector sits behind its own flag, which is also OFF. The screens exist
+   * (`/admin/social-publishing`, `/new`, `/{id}`, `/rules`), so ADR-0021
+   * criterion 1 is met; flipping the module to `active` is a separate decision
+   * for when a connector is switched on, not part of the screens.
    */
   status: "experimental",
+  // Moved here instead of raising `APP_BUDGET_BYTES` (Issue #1461): +5,007 B
+  // for the three operator-screen page scripts (`/admin/social-publishing/[id]`,
+  // `/new`, `/rules`) and their shared pure body-builder (#1634). The list
+  // ships no script. The effective APP budget grows by exactly this.
+  // Re-measured after rebasing onto main (2026-12-07): CI measured the APP
+  // surface 259 B over the effective budget, so +399 B (259 B + the usual
+  // 140 B margin).
+  clientAssetAllowance: {
+    appBytes: 5_406,
+    reason:
+      "Social-publishing operator screens: publication detail actions, new publication and rules page scripts plus the shared body builder (#1634)."
+  },
   description:
-    "Account-scoped social publishing (Issue #1145, ADR-0157, ADR-0148 capability C3) behind the existing `SocialPublishingPort` that `blog_content` calls when an article is published. One publication (an immutable content snapshot: text, link and a media object verified through `media_library` for type, size and rights status) fans out to ONE JOB PER TARGET `channel_account`, idempotent per (article, trigger, account) by a unique key; a job names the account and holds no token and no secret reference, because the dispatcher resolves the credential for that account at dispatch time through the dispatcher-only `ChannelPublisherCredentialPort`. A tenant can require approval (the default; a manual publication cannot be approved by its creator) and schedule a publication. Provider adapters are plug-ins behind a `SocialPublishAdapter` interface with a per-provider capability map that is a CEILING and never a grant: content the map cannot carry is REFUSED, never downgraded, and an account still needs a granted `publish` capability with evidence, a connected account and an active connection, re-checked at enqueue and at dispatch (revoked or disabled fails the job, degraded or expired holds it, nothing is ever rerouted to another account or provider). The dispatcher claims with a lease, enforces fair share and a per-account daily cap under an advisory lock, calls the provider OUTSIDE any transaction through an `ssrfSafeFetch` client with a timeout and a per-account circuit breaker, and finalises with a compare-and-set; a published job is terminal (database trigger), so a partial failure of a sibling never replays it and never alters the source article. Ships ONE connector, Facebook Pages (Issue #1146: Graph API v27.0 `/{page-id}/feed` and `/{page-id}/photos` with the Page access token, text and image only, no provider dedupe key so an unknown outcome waits for an operator, a token Graph refuses degrades the account), behind its own switch SOCIAL_PUBLISHING_FACEBOOK_ENABLED (default off); the dispatch job runs only as its own DB role `awcms_social_dispatch` (sql/358, sql/373) and composes the real credential path only behind that switch. The other connectors are #1147 to #1151, each with its own provider approval. Off by default (SOCIAL_PUBLISHING_ENABLED); the composition roots swap `blog_content`'s no-op adapter for the real one only when it is on, and each tenant also opts in (auto_publish_enabled, default false).",
+    "Account-scoped social publishing (Issue #1145, ADR-0157, ADR-0148 capability C3) behind the existing `SocialPublishingPort` that `blog_content` calls when an article is published. One publication (an immutable content snapshot: text, link and a media object verified through `media_library` for type, size and rights status) fans out to ONE JOB PER TARGET `channel_account`, idempotent per (article, trigger, account) by a unique key; a job names the account and holds no token and no secret reference, because the dispatcher resolves the credential for that account at dispatch time through the dispatcher-only `ChannelPublisherCredentialPort`. A tenant can require approval (the default; a manual publication cannot be approved by its creator) and schedule a publication. Provider adapters are plug-ins behind a `SocialPublishAdapter` interface with a per-provider capability map that is a CEILING and never a grant: content the map cannot carry is REFUSED, never downgraded, and an account still needs a granted `publish` capability with evidence, a connected account and an active connection, re-checked at enqueue and at dispatch (revoked or disabled fails the job, degraded or expired holds it, nothing is ever rerouted to another account or provider). The dispatcher claims with a lease, enforces fair share and a per-account daily cap under an advisory lock, calls the provider OUTSIDE any transaction through an `ssrfSafeFetch` client with a timeout and a per-account circuit breaker, and finalises with a compare-and-set; a published job is terminal (database trigger), so a partial failure of a sibling never replays it and never alters the source article. Ships TWO connectors. The first is Facebook Pages (Issue #1146: Graph API v27.0 `/{page-id}/feed` and `/{page-id}/photos` with the Page access token, text and image only, no provider dedupe key so an unknown outcome waits for an operator, a token Graph refuses degrades the account), behind its own switch SOCIAL_PUBLISHING_FACEBOOK_ENABLED (default off). A second connector, Telegram channels (Issue #1157, ADR-0180: `sendMessage` and `sendPhoto` by a bot that is an administrator with the post right, which the dispatcher verifies BEFORE a channel account can be scheduled and re-reads right before every post, through the fixed-body definer `awcms_social_report_telegram_channel_check`; no idempotency key, so an unknown outcome waits for an operator), is behind SOCIAL_PUBLISHING_TELEGRAM_ENABLED (default off). The dispatch job runs only as its own DB role `awcms_social_dispatch` (sql/358, sql/373, sql/570) and composes the real credential path only behind a connector's switch. The other connectors are #1147 to #1151, each with its own provider approval. Off by default (SOCIAL_PUBLISHING_ENABLED); the composition roots swap `blog_content`'s no-op adapter for the real one only when it is on, and each tenant also opts in (auto_publish_enabled, default false).",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -153,6 +167,26 @@ export const socialPublishingModule = defineModule({
     ],
     subscribes: []
   },
+  navigation: [
+    {
+      labelKey: "admin.layout.nav_social_publishing",
+      path: "/admin/social-publishing",
+      order: 88,
+      requiredPermission: "social_publishing.publications.read"
+    },
+    {
+      labelKey: "admin.layout.nav_social_publishing_rules",
+      path: "/admin/social-publishing/rules",
+      order: 89,
+      requiredPermission: "social_publishing.rules.read"
+    },
+    {
+      labelKey: "admin.layout.nav_social_publishing_new",
+      path: "/admin/social-publishing/new",
+      order: 90,
+      requiredPermission: "social_publishing.publications.publish"
+    }
+  ],
   /**
    * Nine permissions, every one enforced by an endpoint added in the same change
    * and seeded by `sql/331`. Using an account is additionally gated by the
@@ -214,6 +248,26 @@ export const socialPublishingModule = defineModule({
         "Switch automatic publishing and the approval requirement for this tenant (high-risk, audited at warning)"
     }
   ],
+  environment: {
+    rules: [
+      // ADR-0174 slice S2; moved from the central RULES by Issue #1466. The
+      // Facebook exchange switch (default off, refused in production until Meta
+      // app review, Q10; the cross-rule stays in validate-env.ts) and the public
+      // Meta app id. The token job's own login (SOCIAL_TOKEN_DATABASE_URL) stays
+      // central beside the other dedicated-role logins, and the app SECRET is
+      // deliberately not a rule: config:validate refuses it in the web
+      // application's environment.
+      { name: "SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED", type: "bool" },
+      { name: "SOCIAL_META_APP_ID", type: "string" },
+      // ADR-0174 slice S3, owner decision Q7: the INITIAL refresh window (days
+      // before expiry, 14) and retry interval (minutes after a failure, 60),
+      // configurable until a measured baseline replaces them. The job refuses
+      // a value outside 1-180 days and 1-120 minutes (a descriptor rule has
+      // only a minimum).
+      { name: "SOCIAL_TOKEN_REFRESH_WINDOW_DAYS", type: "int", min: 1 },
+      { name: "SOCIAL_TOKEN_REFRESH_RETRY_MINUTES", type: "int", min: 1 }
+    ]
+  },
   jobs: [
     {
       command: "bun run social-publishing:dispatch",
@@ -223,10 +277,38 @@ export const socialPublishingModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Drain the due social publish queue (claim lease, per-account fair share and daily cap, account re-check, provider call outside any transaction, retry/backoff, per-account circuit breaker) for every active tenant.",
+        "Verify Telegram channels' bot rights (Issue #1157), then drain the due social publish queue (claim lease, per-account fair share and daily cap, account re-check, provider call outside any transaction, retry/backoff, per-account circuit breaker) for every active tenant.",
       recommendedSchedule: "Every 2 minutes via cron/systemd timer.",
       environmentNotes:
-        'No-op when SOCIAL_PUBLISHING_ENABLED is not "true". Connects ONLY as the dedicated role awcms_social_dispatch through SOCIAL_PUBLISHING_DATABASE_URL (no fallback; the role ships NOLOGIN, must be a member of no other role, and is checked at start) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS, but composes the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED="true" (default off: every credential request is refused and nothing is decrypted). ADR-0157 section 6. Requires outbound HTTPS to the providers; on an offline/LAN deployment it stays a no-op.',
+        'No-op when SOCIAL_PUBLISHING_ENABLED is not "true". Connects ONLY as the dedicated role awcms_social_dispatch through SOCIAL_PUBLISHING_DATABASE_URL (no fallback; the role ships NOLOGIN, must be a member of no other role, and is checked at start) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS, but composes the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED="true" or SOCIAL_PUBLISHING_TELEGRAM_ENABLED="true" (default off: every credential request is refused and nothing is decrypted). With the Telegram switch on, each pass also verifies the pending and degraded Telegram channels of every tenant before it claims (ADR-0180, sql/570). ADR-0157 section 6. Requires outbound HTTPS to the providers; on an offline/LAN deployment it stays a no-op.',
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run social-publishing:token-exchange",
+      schedule: {
+        mode: "cron",
+        expression: "* * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Finish OAuth hand-offs (ADR-0174 slice S2): claim the oldest pending hand-off (code and verifier decrypted then deleted, so a code is exchanged at most once), exchange it with the provider outside any transaction, derive one least-privilege connection per Facebook Page and discard the user token, or fail it; fail hand-offs a crashed run left claimed; revoke Page connections no account claimed within 24 hours, for every active tenant.",
+      recommendedSchedule: "Every minute via cron/systemd timer.",
+      environmentNotes:
+        'No-op when SOCIAL_PUBLISHING_ENABLED is not "true", or when SOCIAL_TOKEN_DATABASE_URL is unset and no connector is switched on. Connects ONLY as the dedicated role awcms_social_token through SOCIAL_TOKEN_DATABASE_URL (no fallback; the role ships NOLOGIN, must be a member of no other role, and is checked at start; it refuses to run next to another database login) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS. Calls a provider only when that connector is switched on: SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED (default off, refused unless APP_ENV is explicitly development or test, until Meta app review, ADR-0174 Q10) with SOCIAL_META_APP_ID and SOCIAL_META_APP_SECRET, the app secret living in this job only (ADR-0174 Q5). One run at a time (advisory lock). Exits non-zero when a tenant or a connection fails. Requires outbound HTTPS only with a connector on; on an offline/LAN deployment it stays a no-op.',
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run social-publishing:token-refresh",
+      schedule: {
+        mode: "cron",
+        expression: "17 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Keep live social connections ahead of token expiry (ADR-0174 slice S3): select the active connections whose token expires inside the refresh window (14 days by default), nearest expiry first, lease each (one winner), refresh through the connector with no transaction open and a per-provider circuit breaker, enforce the per-provider scope allow-list, and swap the tokens atomically (insert the new, repoint and delete the old in one statement); back off hourly or end the grant on failure with an audit row of closed values, for every active tenant.",
+      recommendedSchedule: "Hourly via cron/systemd timer.",
+      environmentNotes:
+        'No-op when SOCIAL_PUBLISHING_ENABLED is not "true", or when no refresher is composed (no connector registers one yet: a Facebook Page token has no refresh). Connects ONLY as the dedicated role awcms_social_token through SOCIAL_TOKEN_DATABASE_URL (no fallback; delivered by the job-only secret file /etc/awcms/job-secrets/social-publishing:token-refresh.env, never the web container; the role ships NOLOGIN, must be a member of no other role, and is checked at start; it refuses to run next to another database login) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS. SOCIAL_TOKEN_REFRESH_WINDOW_DAYS (default 14, 1-180) and SOCIAL_TOKEN_REFRESH_RETRY_MINUTES (default 60, 1-120) are the initial owner values (Q7), configurable. One run at a time (advisory lock). Exits non-zero when a tenant or a connection fails unexpectedly. Requires outbound HTTPS only with a connector on; on an offline/LAN deployment it stays a no-op.',
       safeInOfflineLan: true
     },
     {

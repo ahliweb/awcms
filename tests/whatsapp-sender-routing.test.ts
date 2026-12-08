@@ -1403,9 +1403,14 @@ describe("static contracts", () => {
 
     const owners = new Set<string>();
 
+    // Scoped to the `awcms_whatsapp_` prefix this module owns (#1735). The old
+    // `awcms_\w*whatsapp\w*` also matched a legitimate queue of ANOTHER module
+    // (`awcms_commerce_whatsapp_messages` in a derived `commerce` module), which
+    // is not a second queue of `whatsapp-delivery`. A table added under this
+    // module's own prefix still fails here, so the "one queue" intent holds.
     for (const file of readdirSync("sql")) {
       for (const match of read(`sql/${file}`).matchAll(
-        /CREATE TABLE IF NOT EXISTS (awcms_\w*whatsapp\w*)/g
+        /CREATE TABLE IF NOT EXISTS (awcms_whatsapp_\w+)/g
       )) {
         owners.add(match[1]!);
       }
@@ -1502,7 +1507,22 @@ describe("static contracts", () => {
         (CHANNEL_SECRET_PURPOSES as readonly string[]).includes(name)
       );
 
-    expect(new Set(asked)).toEqual(new Set(purposes));
+    // Issue #1157: the same file also resolves the bot token a Telegram
+    // CHANNEL borrows for `social_publishing` (its own DB role, `sql/570`). That
+    // purpose is NOT one the worker may read (the policy above stays exactly
+    // three purposes) and it is reachable only behind a `telegram` provider
+    // guard, so no WhatsApp, email or other path can steer a lookup to it.
+    const WORKER_FORBIDDEN_PURPOSE = "bot_token";
+
+    expect(purposes).not.toContain(WORKER_FORBIDDEN_PURPOSE);
+    expect(new Set(asked)).toEqual(
+      new Set([...purposes, WORKER_FORBIDDEN_PURPOSE])
+    );
+    // The auth-mode comparison and the purpose it selects: two mentions, both in the one guarded expression below.
+    expect(adapter.match(/"bot_token"/g)).toHaveLength(2);
+    expect(adapter).toMatch(
+      /account\.auth_mode === "bot_token" && account\.provider === "telegram"\s*\?\s*"bot_token"/
+    );
     // The permissive policy of sql/318 is not touched, and the migration says
     // honestly what AES-GCM associated data does not do.
     expect(migration).not.toMatch(/DROP POLICY|ALTER POLICY/);

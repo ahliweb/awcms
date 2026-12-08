@@ -36,7 +36,8 @@ import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-const VALIDATOR = "scripts/validate-env.ts";
+// The RULES array moved out of validate-env.ts into this pure-data file (Issue #1466).
+const VALIDATOR = "scripts/lib/env-rules.ts";
 const DOC = "docs/awcms/deployment-profiles.md";
 
 /** `- Wajib non-kosong: \`A\`, \`B\`, \`C\`.` — the bullet operators read. */

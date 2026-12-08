@@ -93,3 +93,9 @@ The owner approved the orchestrator's recommendations on 24 November 2026 (mass 
 - **Q2: visibility is permission plus scope (K19.11).** No channel-account assignment condition.
 - **Q3: an unassigned SLA breach is reported as a daily summary (K19.12),** not as one e-mail per event.
 - **Q4: internal notes are deferred (K19.13).** If built, only closed codes with no free text until the controller decides a retention.
+
+## Decision note (6 December 2026, K19.13 closed (#1668))
+
+Dated note only: the Decision above is unchanged, and the answer below is the owner's, not an agent's.
+
+- **Q4: internal notes are built as closed codes, from a fixed platform list.** The code list lives in code (`NOTE_CODES`) and in a database CHECK, never as free text and never tenant-authored, so no free-text retention decision is needed. Adding a code is one PR. Implemented by Issue #1668 (`sql/600`, `sql/601`); see the module README, "Internal notes".

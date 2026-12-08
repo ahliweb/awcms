@@ -723,7 +723,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
             <section aria-labelledby="tax-draft-heading">
               <h3 id="tax-draft-heading">{t("Create a draft version")}</h3>
               <form id="rule-version-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "A draft changes nothing until it is published. Using an existing profile code adds the next version of that profile; a new code starts a new profile. This product ships no country profile: the rates and categories are yours to supply and verify."
                   )}
@@ -870,7 +870,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
                     />
                   </label>
                 </details>
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Treatment is one of {treatments}; a component basis is one of {bases}. The server validates every field and refuses an unknown one.",
                     {
@@ -1176,7 +1176,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
       {view === "report" && (
         <section class="fade-in-up" aria-labelledby="tax-report-heading">
           <h2 id="tax-report-heading">{t("Reconciliation report")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Totals of the finalised snapshots for a tax-date period, by rule version, component and treatment, net of reversals. The integrity block re-adds every stored document from its own lines and reports any that disagree. The period may span at most {days} days.",
               { days: TAX_REPORT_MAX_DAYS }

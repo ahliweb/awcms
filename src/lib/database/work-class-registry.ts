@@ -75,6 +75,16 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled expiry sweep (identity-access:delegated-access:expiry, ADR-0090) — the same tolerant-of-delay profile as identity-access:business-scope:expiry, and for the same reason: the authorization decision is already made at the chokepoint, so a late pass costs bookkeeping and never access. Both its sweep and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/data-lifecycle-retention-anonymization-propose.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/data-lifecycle-retained-profile-anonymization.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled autonomous anonymisation of profiles and identifiers no account owns, soft-deleted for 90 days (data-lifecycle:retained-profile-anonymization:run, Issue #1843) — tolerant of delay by construction: the rows are already soft-deleted and hidden from every reader, so a late pass costs a later overwrite and never exposes anything. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
   "scripts/booking-holds-expire.ts": {
     workClass: "maintenance",
     rationale:
@@ -89,6 +99,16 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     workClass: "maintenance",
     rationale:
       'Scheduled follow-up dispatcher (crm-follow-up:dispatch, Issue #1165, ADR-0159), every minute — database-only: each tenant pass escalates overdue tasks and settles due staff notices (sql/369), handing a notice to the e-mail outbox through the workflow_notification port (one row; the provider is called by email:dispatch, another process). A late pass delays a staff reminder by a minute and never touches a lead. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/crm-leads-retention-sweep.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled autonomous retention sweep of leads (crm-leads:retention:sweep, Issue #1682, ADR-0189) — tolerant of delay by construction: a late pass costs a later erasure and never exposes anything, and the leads it reaches are already past their window. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/crm-follow-up-retention-purge.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: "maintenance" explicitly.'
   },
   "scripts/form-draft-purge.ts": {
     workClass: "maintenance",

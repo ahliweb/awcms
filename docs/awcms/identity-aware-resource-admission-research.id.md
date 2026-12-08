@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](identity-aware-resource-admission-research.md)
 
-<!-- i18n-source-hash: sha256:fee56a3ac3e11837f3555d0251d4afc1c53f8b89c4ac6fe36d656cb2049867ad -->
+<!-- i18n-source-hash: sha256:5558edea4361a75a1d0f95e39c72e05e34e4f5cfc4c8af40874170dde7d97206 -->
 
 # Admisi sumber daya berbasis identitas — riset dan usulan ADR
 
@@ -8,6 +8,7 @@
 - Date: 2026-11-28
 - Status: riset USULAN, sebelum Gerbang 9. Bukan ADR yang diterima, bukan fitur yang terimplementasi, bukan bukti produksi.
 - Related issue: #1541
+- Continued by: [`resource-admission-specification.id.md`](resource-admission-specification.id.md) — Spesifikasi dan jejak kontrak yang melanjutkan usulan ini (#1541): baseline terverifikasi, dimensi bucket, kontrak policy, jejak skenario, rollout dan pemilik.
 - Evidence snapshot: `main` pada commit `f19aa0a8b8e0` (2026-11-28), hanya pembacaan statis.
 - Document changeset: rujukan diperiksa ulang saat pengambilalihan, pernyataan yang tidak dapat diverifikasi dihapus atau ditandai, cermin bahasa Indonesia ditambahkan; semua butir desain tetap `proposed`.
 

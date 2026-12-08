@@ -52,6 +52,77 @@ family:
 # FAMILY_OWNED_CONTRACT_VERSIONS in src/modules/_shared/family-contract.ts and
 # given teeth by a SEMANTIC contract test that goes RED if the control drifts.
 contracts:
+  # 4.23.0 sejak Issue #1845: field opsional
+  # `SubjectDataDescriptor.actorRowColumns` DITAMBAHKAN dan `SubjectDataColumn.kind`
+  # kini bermakna juga untuk EKSPOR (penambahan murni, jadi MINOR): baris yang
+  # cocok HANYA lewat kolom `actor` diekspor sebagai metadata (`actorStampedRows`),
+  # tak pernah utuh; deskriptor yang `exportable` wajib mengklasifikasikan kolomnya.
+  # 4.22.0 sejak Issue #1834: field opsional `SubjectDataColumn.kind`
+  # (`subject` | `actor`) DITAMBAHKAN (penambahan murni, jadi MINOR). Deskriptor
+  # yang MENULIS (anonymize/hard_delete/status_transition_then_purge) wajib
+  # mengklasifikasikan tiap kolom subjeknya; penghapusan hanya menulis baris
+  # yang cocok lewat kolom `subject`, tidak lewat stempel aktor.
+  # 4.21.0 sejak Issue #1782: field opsional `ModuleDescriptor.topbarIndicators`
+  # (`ModuleTopbarIndicator`) DITAMBAHKAN (penambahan murni, jadi MINOR). Modul
+  # menyatakan indikator topbar (ikon, tautan, jalur hitungan, izin); shell
+  # menggambarnya hanya untuk penampil pemegang izin lewat satu poller generik.
+  # Visibilitas bukan otorisasi: endpoint hitungan wajib mengotorisasi sendiri
+  # (default-deny). Tidak ada modul base yang memakainya.
+  #
+  # 4.20.0 sejak Issue #1779: field opsional `ModuleNavigationEntry.sectionLabelKey`,
+  # `sectionLabel` dan `sectionScope` DITAMBAHKAN (penambahan murni, jadi MINOR).
+  # Modul menyatakan sub-kelompok bersegel (lipatan) sidebar untuk tiap entri
+  # navigasinya; tanpa field itu satu blok per modul, persis seperti sebelumnya.
+  # Hanya presentasi: izin, rute, guard, dan filter modul-tenant tidak berubah.
+  #
+  # 4.19.0 sejak Issue #1471: field opsional `ModuleDescriptor.expectedPrivileges`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Ekspektasi hak `awcms_app` yang
+  # DIPERSEMPIT untuk tabel FORCE-RLS milik modul dinyatakan deskriptor di bawah
+  # plafon pusat (hanya mempersempit; matriks pusat tetap pemenang; tidak ada
+  # jalur ke awcms_worker atau role khusus).
+  #
+  # 4.18.0 sejak Issue #1470: field opsional `ModuleDescriptor.migrationSettings`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Setelan sesi non-tenant yang
+  # dibaca migrasi modul boleh dinyatakan deskriptor, terikat prefiks
+  # `awcms.<kunci_modul>.`; GUC tenant dan daftar pusat tetap pusat.
+  #
+  # 4.17.0 sejak Issue #1469: field opsional `ModuleDescriptor.harnessHooks`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Hook request harness integrasi
+  # didaftarkan modul (berkas `testing/` miliknya, path fragmen OpenAPI sendiri)
+  # di bawah plafon pusat; hook `challenge` tetap pusat.
+  #
+  # 4.16.0 sejak Issue #1467: field opsional `ModuleDescriptor.exemptions`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Penolakan beralasan milik modul
+  # (tabel bounded-by-design, tabel tanpa data subjek, berkas pembaca grant
+  # akses) boleh dinyatakan deskriptor di bawah plafon pusat.
+  #
+  # 4.15.0 sejak Issue #1466: field opsional `ModuleDescriptor.environment`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Aturan env, fragmen
+  # .env.example, computed read, dan scoping env job boleh dinyatakan modul di
+  # bawah plafon pusat (hanya menambah/mempersempit).
+  #
+  # 4.14.0 sejak Issue #1465: field opsional `ModuleDescriptor.registerAfter`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Urutan registry modul boleh
+  # dinyatakan deskriptor (kunci modul yang diikuti), bukan posisi di index.ts.
+  #
+  # 4.13.0 sejak Issue #1463: field opsional `ModuleDescriptor.screensPending`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Ledger cakupan layar boleh
+  # dideklarasikan deskriptor; gerbang membaca ledger pusat dan deskriptor.
+  #
+  # 4.12.0 sejak Issue #1462: field opsional `ModuleNavigationEntry.label`
+  # DITAMBAHKAN (penambahan murni, jadi MINOR). Label sidebar kini boleh
+  # dideklarasikan entri `navigation` deskriptor; tabel pusat tetap menang.
+  # (4.9.0/4.10.0 dipegang PR #1525/#1582, 4.11.0 oleh #1603.)
+
+  # 4.11.0 sejak Issue #1461: field opsional `clientAssetAllowance` DITAMBAHKAN
+  # (penambahan murni, jadi MINOR). Jatah bobot aset klien per-modul yang
+  # dijumlahkan gerbang `build:asset-budget:check` di bawah plafon pusat.
+  #
+  # 4.10.0 sejak Issue #1524: field opsional
+  # `publicFormChallengeProviders[].sharedBurnLedger` DITAMBAHKAN (penambahan
+  # murni, MINOR): provider yang `verify`-nya tidak menolak pemakaian kedua
+  # sebuah token memilih ledger burn bersama di database (`sql/470`).
+  #
   # 4.9.0 sejak Issue #1353 (adopsi seam): field opsional
   # `publicFormChallengeForms` (rute form publik dideklarasikan modul pemilik,
   # bukan tabel bersama harness) dan `publicFormChallengeProviders[].widget`
@@ -145,7 +216,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.9.0"
+  moduleDescriptorContractVersion: "4.24.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base
@@ -233,8 +304,11 @@ contracts:
     # 1.4.0 (#1143, integrated after 1.3.0) adds the refusal reason
     # CONTAINER_BINDING_INVALID, the optional container identity of a resolved
     # sender (a Meta number's WABA) and the exported ChannelWebhookVerifierPort,
-    # additively.
-    channel_account: "1.4.0"
+    # additively. 1.5.0 (#1157) adds the exported
+    # ChannelPublisherVerificationPort and
+    # ChannelPublisherVerificationCredentialPort (a Telegram channel's
+    # administrator rights are verified before it can publish), additively.
+    channel_account: "1.5.0"
     # social_publishing is owned (provided) by the base `social_publishing`
     # module (#1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     # consumed (optional) by `blog_content`. First assigned number: the port
@@ -249,8 +323,14 @@ contracts:
     # crm_lead is owned (provided) by the base `crm_leads` module (#1166,
     # ADR-0153), port `_shared/ports/crm-lead-port.ts`: a downstream customer
     # authority reads lead state and confirms or reverses a conversion with
-    # opaque ids only. First assigned number.
-    crm_lead: "1.0.0"
+    # opaque ids only. First assigned number. 1.1.0 (#1485 O2, ADR-0187) adds
+    # the read-only `listLeadIdsLinkedToContact`.
+    crm_lead: "1.1.0"
+    # crm_follow_up_stop is owned (provided) by the base `crm_follow_up` module
+    # (#1485 O2, ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a
+    # producer that knows a channel account and an opaque contact tells
+    # follow-up the contact replied. Counts only. First assigned number.
+    crm_follow_up_stop: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"
@@ -281,16 +361,16 @@ stack:
       declared: "1.3.0"
       source: .github/workflows/ci.yml minimum-supported job setup-bun (== engines floor)
   astro:
-    declared: "^7.4.13"
+    declared: "^7.4.14"
     source: package.json dependencies.astro
   astroNode:
-    declared: "^11.1.14"
+    declared: "^11.1.15"
     source: package.json dependencies["@astrojs/node"]
   typescript:
     declared: "^7.0.2"
     source: package.json devDependencies.typescript
   postgres:
-    declared: "18.6"
+    declared: "18.7"
     source: .github/workflows/ci.yml services.postgres image
 
 # Intentional divergences from a contract this repo must bind against — today

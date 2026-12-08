@@ -110,7 +110,7 @@ const messages = {
     "Switch the lead pipeline on for this tenant and review each pipeline's published stages and allowed moves."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the leads")}</a>
   </p>
 
@@ -147,7 +147,7 @@ const messages = {
         <h2 class="admin-section-title" id="crm-settings-switch-title">
           {t("This tenant")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "While the pipeline is off for this tenant, leads can be read but not created or changed. Pipelines can be prepared in the meantime."
           )}
@@ -305,7 +305,7 @@ const messages = {
               number: String(revision.revisionNumber)
             })}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A published revision never changes. A new revision is published through the API; leads in a removed stage are moved by an explicit, audited migration."
             )}

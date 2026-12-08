@@ -1,4 +1,9 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import {
+  refuseUncoveredRulePipeline,
+  refuseUnlessLeadStopVisible
+} from "../../../../../modules/crm-follow-up/application/follow-up-scope";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   disabledResponse,
@@ -28,6 +33,35 @@ export const POST = defineTenantRoute<SimulateInput>({
     const disabled = disabledResponse();
 
     if (disabled) return disabled;
+
+    // ADR-0183 section 2: a confined caller simulates only over pipelines it
+    // covers, and the lead-keyed reads inside the simulation (the lead's stop
+    // signals and live tasks) follow the lead routes' own rule, so the
+    // simulation is not a side door around the list.
+    const port = createCrmLeadScopePort(context);
+    const { definition, trigger, leadId } = context.prepared;
+    const guard = CRM_FOLLOW_UP_GUARDS.readRules;
+    const refusedPipeline =
+      (await refuseUncoveredRulePipeline(
+        port,
+        guard,
+        definition.trigger.pipelineId
+      )) ??
+      (trigger.pipelineId === null
+        ? null
+        : await refuseUncoveredRulePipeline(port, guard, trigger.pipelineId));
+
+    if (refusedPipeline) return refusedPipeline;
+
+    if (leadId !== null) {
+      const refusedLead = await refuseUnlessLeadStopVisible(
+        port,
+        guard,
+        leadId
+      );
+
+      if (refusedLead) return refusedLead;
+    }
 
     try {
       return ok(

@@ -41,6 +41,7 @@
  * connector, and none exists yet. See `/admin/channel-accounts`.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -67,6 +68,12 @@ import {
   maskExternalId
 } from "../../../lib/ui/channel-accounts-screen";
 import {
+  ALL_EVIDENCE_KINDS,
+  CAPABILITY_STATES,
+  CONTRACT_ONLY_EVIDENCE_KINDS,
+  capabilityFormRows
+} from "../../../lib/ui/channel-accounts-write";
+import {
   fetchAccountHealth,
   type AccountHealthView
 } from "../../../modules/channel-accounts/application/account-directory";
@@ -74,6 +81,10 @@ import {
   resolveAccountDetailAccess,
   type AccountDetailAccess
 } from "../../../modules/channel-accounts/application/account-screen-access";
+import {
+  resolveAccountWriteAccess,
+  type AccountWriteAccess
+} from "../../../modules/channel-accounts/application/account-write-screen";
 import {
   listAccountCapabilities,
   type CapabilityView
@@ -117,6 +128,21 @@ const CREDENTIALS_GUARD = {
   activityCode: "credentials",
   action: "manage"
 } as const;
+/**
+ * Issue #1154 — the two write forms. Literals for the coverage gate; the
+ * page-contract test holds each equal to `CHANNEL_ACCOUNTS_GUARDS` and to the
+ * endpoint that enforces it.
+ */
+const ASSIGN_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "assignments",
+  action: "assign"
+} as const;
+const CAPABILITY_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "capabilities",
+  action: "configure"
+} as const;
 const SENDER_POLICY_GUARD = {
   moduleKey: "whatsapp_delivery",
   activityCode: "sender_policy",
@@ -147,6 +173,16 @@ const NOTICES: Record<string, string> = {
   ),
   "connection-revoked": t(
     "The provider authorisation was revoked and its credentials were erased."
+  ),
+  "account-registered": t(
+    "The account was registered. It stays pending until a connector verifies it. Store its credential below if it needs one."
+  ),
+  "person-assigned": t("The person was added to this account."),
+  "role-changed": t("The person's role on this account was changed."),
+  "person-removed": t("The person no longer has access to this account."),
+  "access-mode-set": t("Who can see this account was changed."),
+  "capability-recorded": t(
+    "The capability was recorded. Recording it does not make it usable by itself; the row below shows whether it is usable now."
   )
 };
 const noticeKey = Astro.url.searchParams.get("notice") ?? "";
@@ -160,6 +196,7 @@ type DetailData =
       access: Extract<AccountDetailAccess, { visible: true }>;
       health: AccountHealthView | null;
       capabilities: CapabilityView[];
+      write: AccountWriteAccess;
       sender: SenderScreen | null;
       progress: WhatsappSenderProgressSnapshot | null;
     };
@@ -198,6 +235,13 @@ const screen = await loadAdminScreen({
     const health = await fetchAccountHealth(tx, ssr.tenantId, account.id);
     const capabilities =
       (await listAccountCapabilities(tx, ssr.tenantId, account.id)) ?? [];
+    // Issue #1154: the people and evidence forms, each on its own authority.
+    const write = await resolveAccountWriteAccess(context, account, can, {
+      guards: {
+        manageAssignments: ASSIGN_GUARD,
+        grantCapability: CAPABILITY_GUARD
+      }
+    });
     let sender: SenderScreen | null = null;
 
     if (isWhatsappSenderShape(account.provider, account.accountKind)) {
@@ -227,6 +271,7 @@ const screen = await loadAdminScreen({
       access,
       health,
       capabilities,
+      write,
       sender,
       progress
     };
@@ -254,6 +299,20 @@ const confirmAccountText = account?.displayName ?? "";
 const confirmConnectionText = providerName;
 const sender = detail?.sender ?? null;
 const progress = detail?.progress ?? null;
+const write = detail?.write ?? null;
+const assignment = write?.assignment ?? null;
+const canConfigureCapabilities = write?.canConfigureCapabilities ?? false;
+const formRows = detail ? capabilityFormRows(detail.capabilities) : [];
+const ASSIGNMENT_KIND_LABELS: Record<string, string> = {
+  owner: t("Owner"),
+  operator: t("Operator"),
+  viewer: t("Viewer")
+};
+const CAPABILITY_STATE_LABELS: Record<string, string> = {
+  granted: t("Granted"),
+  pending_approval: t("Pending approval"),
+  denied: t("Denied")
+};
 const hasActions =
   detail !== null &&
   (detail.canDisconnect ||
@@ -280,7 +339,7 @@ function quota(health: AccountHealthView): string | null {
     "Status, health and what this account is allowed to do, with the evidence for each. Credentials are never shown."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH} id="channel-account-back">
       <span aria-hidden="true">‹</span>
       {t("All channel accounts")}
@@ -392,7 +451,7 @@ function quota(health: AccountHealthView): string | null {
           {t("Health")}
         </h2>
         {detail.health === null ? (
-          <p class="page-description" id="channel-account-health-none">
+          <p class="admin-card-hint" id="channel-account-health-none">
             {t(
               "No health report yet. Health is reported by a provider connector and is never set by a person, so this account is not shown as healthy until one reports."
             )}
@@ -451,13 +510,13 @@ function quota(health: AccountHealthView): string | null {
           <h2 class="admin-section-title" id="channel-account-progress-title">
             {t("Delivery progress")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Messages queued through this sender in the last {days} days that you may see, by status. It updates while this page is open; it is not a delivery receipt and it stops when the tab is closed.",
               { days: progress.countWindowDays }
             )}
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <strong>{t("Connection")}:</strong>{" "}
             <span data-progress-state>
               {t("Not live — showing the state as of {time}", {
@@ -555,7 +614,7 @@ function quota(health: AccountHealthView): string | null {
         <h2 class="admin-section-title" id="channel-account-capabilities-title">
           {t("Capabilities and evidence")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "What this account may do is decided per capability: the provider must offer it, a grant must be recorded with evidence, and the account and its authorisation must be active. A capability the provider does not offer is listed but disabled. Recording or withdrawing a grant is done through the API."
           )}
@@ -584,6 +643,11 @@ function quota(health: AccountHealthView): string | null {
                 <th scope="col">{t("Evidence state")}</th>
                 <th scope="col">{t("Evidence")}</th>
                 <th scope="col">{t("Usable now")}</th>
+                {canConfigureCapabilities && (
+                  <th scope="col">
+                    <span class="visually-hidden">{t("Record evidence")}</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -649,13 +713,475 @@ function quota(health: AccountHealthView): string | null {
                         </>
                       )}
                     </td>
+                    {canConfigureCapabilities && (
+                      <td data-label={t("Record evidence")}>
+                        {display.disabled ? (
+                          <span class="cell-muted">{t("Not available")}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            class="btn btn-secondary js-capability-pick"
+                            data-capability={capability.capability}
+                          >
+                            {t("Record evidence")}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+
+        {canConfigureCapabilities && (
+          <div id="channel-account-capability-section" class="admin-subsection">
+            <h3 class="admin-subsection-title">
+              {t("Record capability evidence")}
+            </h3>
+            <p class="admin-card-hint">
+              {t(
+                "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail."
+              )}
+            </p>
+            <p
+              id="channel-account-error-capability"
+              class="admin-create-error"
+              role="alert"
+              tabindex="-1"
+              hidden
+            ></p>
+            <form
+              id="channel-account-capability-form"
+              class="admin-form"
+              autocomplete="off"
+              novalidate
+              data-account-id={account.id}
+            >
+              <div id="channel-account-cap-fields">
+                <div class="admin-field">
+                  <label for="channel-account-cap-select">
+                    {t("Capability")}
+                  </label>
+                  <select
+                    id="channel-account-cap-select"
+                    aria-describedby="channel-account-cap-hint"
+                    required
+                  >
+                    <option value="">{t("Choose a capability")}</option>
+                    {formRows.map((row) => (
+                      <option
+                        value={row.capability}
+                        disabled={row.disabled}
+                        data-restricted={row.restricted ? "true" : "false"}
+                      >
+                        {channelCapabilityLabel(t, row.capability)}
+                        {row.disabled ? ` (${t("not available")})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-cap-hint"
+                    hidden
+                  >
+                    {t(
+                      "This capability is restricted by the provider: only a contract reference or a written authorisation can unlock it."
+                    )}
+                  </p>
+                </div>
+                <div class="admin-field">
+                  <label for="channel-account-cap-state">{t("Decision")}</label>
+                  <select id="channel-account-cap-state" required>
+                    {CAPABILITY_STATES.map((state) => (
+                      <option value={state}>
+                        {CAPABILITY_STATE_LABELS[state]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div id="channel-account-cap-evidence-box" hidden>
+                  <div class="admin-field">
+                    <label for="channel-account-cap-kind">
+                      {t("Evidence kind")}
+                    </label>
+                    <select id="channel-account-cap-kind">
+                      {ALL_EVIDENCE_KINDS.map((kind) => (
+                        <option
+                          value={kind}
+                          data-contract={
+                            (
+                              CONTRACT_ONLY_EVIDENCE_KINDS as readonly string[]
+                            ).includes(kind)
+                              ? "true"
+                              : "false"
+                          }
+                        >
+                          {capabilityEvidenceKindLabel(t, kind)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div class="admin-field">
+                    <label for="channel-account-cap-ref">
+                      {t("Evidence reference")}
+                    </label>
+                    <input
+                      id="channel-account-cap-ref"
+                      type="text"
+                      maxlength="200"
+                      autocomplete="off"
+                      spellcheck="false"
+                      aria-describedby="channel-account-cap-ref-hint"
+                    />
+                    <p
+                      class="admin-field-hint"
+                      id="channel-account-cap-ref-hint"
+                    >
+                      {t(
+                        "A reference only: a review id, a contract number or the hash of the granted scope list. Never paste a token or a password here; it is shown in the table above."
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary">
+                    {t("Review")}
+                  </button>
+                </div>
+              </div>
+              <div id="channel-account-cap-review" hidden>
+                <p class="admin-card-hint">
+                  {t("Check what will be recorded, then confirm.")}
+                </p>
+                <dl class="admin-detail-list">
+                  <dt>{t("Capability")}</dt>
+                  <dd id="channel-account-cap-review-capability"></dd>
+                  <dt>{t("Decision")}</dt>
+                  <dd id="channel-account-cap-review-state"></dd>
+                  <dt>{t("Evidence")}</dt>
+                  <dd id="channel-account-cap-review-evidence"></dd>
+                </dl>
+                <div>
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    id="channel-account-cap-confirm"
+                  >
+                    {t("Confirm and record")}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    id="channel-account-cap-back"
+                  >
+                    {t("Back to edit")}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        )}
       </section>
+
+      {assignment !== null && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="channel-account-people-title"
+          id="channel-account-people"
+        >
+          <h2 class="admin-section-title" id="channel-account-people-title">
+            {t("People with access")}
+          </h2>
+          <p class="admin-card-hint">
+            {t(
+              "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
+            )}
+          </p>
+
+          <div id="channel-account-access-mode-panel" class="admin-subsection">
+            <h3 class="admin-subsection-title">{t("Who can see it")}</h3>
+            <p class="admin-card-hint" id="channel-account-access-mode-state">
+              {assignment.accessMode === "tenant_wide"
+                ? t(
+                    "Open to the whole tenant: anyone who holds the permission can see and use this account."
+                  )
+                : t(
+                    "Assigned people only: only the people listed below, and administrators who may assign people, can see this account."
+                  )}
+            </p>
+            <p
+              id="channel-account-error-mode"
+              class="admin-create-error"
+              role="alert"
+              tabindex="-1"
+              hidden
+            ></p>
+            <form
+              id="channel-account-access-mode-form"
+              class="admin-form"
+              autocomplete="off"
+              novalidate
+              data-account-id={account.id}
+              data-current-mode={assignment.accessMode}
+              data-confirm-text={account.displayName}
+            >
+              <div class="admin-field">
+                <label for="channel-account-access-mode">
+                  {t("Visibility")}
+                </label>
+                <select id="channel-account-access-mode">
+                  <option
+                    value="assigned"
+                    selected={assignment.accessMode === "assigned"}
+                  >
+                    {t("Assigned people only")}
+                  </option>
+                  <option
+                    value="tenant_wide"
+                    selected={assignment.accessMode === "tenant_wide"}
+                  >
+                    {t("Whole tenant")}
+                  </option>
+                </select>
+              </div>
+              <div id="channel-account-mode-confirm-box" hidden>
+                <div class="admin-field">
+                  <label for="channel-account-mode-confirm">
+                    {t("Type the account name to confirm")}
+                  </label>
+                  <input
+                    id="channel-account-mode-confirm"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="channel-account-mode-confirm-hint"
+                  />
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-mode-confirm-hint"
+                  >
+                    {t(
+                      "Opening this account to the whole tenant widens who can send as it. Type {name} to confirm.",
+                      { name: account.displayName }
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-secondary">
+                  {t("Save visibility")}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="admin-subsection">
+            <h3 class="admin-subsection-title">{t("Assigned people")}</h3>
+            {assignment.moreAssignees && (
+              <p class="state-notice" id="channel-account-assignees-truncated">
+                {t(
+                  "This account has more assigned people than this screen loads. The API lists the rest."
+                )}
+              </p>
+            )}
+            <p
+              id="channel-account-error-assign"
+              class="admin-create-error"
+              role="alert"
+              tabindex="-1"
+              hidden
+            ></p>
+            <div
+              class="data-table-scroll"
+              role="region"
+              tabindex="0"
+              aria-labelledby="channel-account-assignees-caption"
+            >
+              <table
+                class="data-table data-table--stack"
+                id="channel-account-assignees"
+              >
+                <caption id="channel-account-assignees-caption">
+                  {tn(
+                    "{count} person",
+                    "{count} people",
+                    assignment.assignees.length,
+                    { count: assignment.assignees.length }
+                  )}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t("Person")}</th>
+                    <th scope="col">{t("Role")}</th>
+                    <th scope="col">{t("Since")}</th>
+                    <th scope="col">
+                      <span class="visually-hidden">{t("Actions")}</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignment.assignees.length === 0 ? (
+                    <tr>
+                      <td colspan={4}>
+                        <span class="cell-muted">
+                          {t(
+                            "Nobody is assigned. Only administrators who may assign people can see this account."
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : (
+                    assignment.assignees.map((person) => (
+                      <tr data-assignee={person.tenantUserId}>
+                        <td data-label={t("Person")}>
+                          {person.displayName ?? t("Unavailable person")}
+                        </td>
+                        <td data-label={t("Role")}>
+                          <label
+                            class="visually-hidden"
+                            for={`channel-account-role-${person.id}`}
+                          >
+                            {t("Role of {name}", {
+                              name:
+                                person.displayName ?? t("Unavailable person")
+                            })}
+                          </label>
+                          <select id={`channel-account-role-${person.id}`}>
+                            {Object.entries(ASSIGNMENT_KIND_LABELS).map(
+                              ([kind, label]) => (
+                                <option
+                                  value={kind}
+                                  selected={person.kind === kind}
+                                >
+                                  {label}
+                                </option>
+                              )
+                            )}
+                          </select>
+                        </td>
+                        <td data-label={t("Since")}>
+                          {formatUtcMinute(person.createdAt)}
+                        </td>
+                        <td data-label={t("Actions")}>
+                          <RowActions
+                            menuId={`channel-account-person-menu-${person.id}`}
+                            label={t("More actions for {name}", {
+                              name:
+                                person.displayName ?? t("Unavailable person")
+                            })}
+                          >
+                            <Fragment slot="primary">
+                              <button
+                                type="button"
+                                class="btn-secondary admin-row-primary js-assignment-save"
+                                data-account-id={account.id}
+                                data-person-id={person.tenantUserId}
+                                data-select-id={`channel-account-role-${person.id}`}
+                              >
+                                {t("Save role")}
+                              </button>
+                            </Fragment>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger js-assignment-remove"
+                              data-confirm={t(
+                                "Remove this person from the account? They can no longer operate it."
+                              )}
+                              data-account-id={account.id}
+                              data-assignment-id={person.id}
+                            >
+                              {t("Remove")}
+                            </button>
+                          </RowActions>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p class="admin-card-hint">
+              {t(
+                "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
+              )}
+            </p>
+          </div>
+
+          <div class="admin-subsection">
+            <h3 class="admin-subsection-title">{t("Add a person")}</h3>
+            {assignment.candidates.length === 0 ? (
+              <p class="admin-card-hint" id="channel-account-no-candidates">
+                {t(
+                  "Nobody else is eligible: a person must be active, hold the permission to view channel accounts, and cover this account's business scope."
+                )}
+              </p>
+            ) : (
+              <form
+                id="channel-account-assign-form"
+                class="admin-form"
+                autocomplete="off"
+                novalidate
+                data-account-id={account.id}
+              >
+                {assignment.moreCandidates && (
+                  <p class="state-notice" id="channel-account-candidates-more">
+                    {t(
+                      "More people are eligible than this list shows. Showing the first {count} by name.",
+                      { count: assignment.candidates.length }
+                    )}
+                  </p>
+                )}
+                <div class="admin-field">
+                  <label for="channel-account-assign-person">
+                    {t("Person")}
+                  </label>
+                  <select id="channel-account-assign-person" required>
+                    <option value="">{t("Choose a person")}</option>
+                    {assignment.candidates.map((person) => (
+                      <option value={person.tenantUserId}>
+                        {person.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div class="admin-field">
+                  <label for="channel-account-assign-kind">{t("Role")}</label>
+                  <select
+                    id="channel-account-assign-kind"
+                    aria-describedby="channel-account-assign-kind-hint"
+                  >
+                    <option value="operator" selected>
+                      {ASSIGNMENT_KIND_LABELS.operator}
+                    </option>
+                    <option value="viewer">
+                      {ASSIGNMENT_KIND_LABELS.viewer}
+                    </option>
+                    <option value="owner">
+                      {ASSIGNMENT_KIND_LABELS.owner}
+                    </option>
+                  </select>
+                  <p
+                    class="admin-field-hint"
+                    id="channel-account-assign-kind-hint"
+                  >
+                    {t(
+                      "An owner answers for the account and can change who has access. An operator uses it. A viewer only sees it."
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary">
+                    {t("Add person")}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
 
       {hasActions && (
         <section
@@ -670,7 +1196,7 @@ function quota(health: AccountHealthView): string | null {
             <div id="channel-account-default-sender" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Default sender")}</h3>
               {sender.isDefault !== null && (
-                <p class="page-description" id="channel-account-default-state">
+                <p class="admin-card-hint" id="channel-account-default-state">
                   {sender.isDefault
                     ? t(
                         "This account is the default WhatsApp sender for its scope."
@@ -702,7 +1228,7 @@ function quota(health: AccountHealthView): string | null {
               )}
               {sender.canMakeDefault && sender.isDefault !== true && (
                 <>
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Making this account the default changes which number sends when no sender is named. It applies to messages queued from now on; messages already queued keep the sender they were given."
                     )}
@@ -734,7 +1260,7 @@ function quota(health: AccountHealthView): string | null {
               class="admin-subsection"
             >
               <h3 class="admin-subsection-title">{t("Replace credential")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Your role may write credentials, but the form is withheld: writing one needs two-factor authentication enrolled on your account, or a policy denies it."
                 )}
@@ -745,7 +1271,7 @@ function quota(health: AccountHealthView): string | null {
           {detail.canReplaceCredential && (
             <div id="channel-account-credential" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Replace credential")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Writing a new credential overwrites the stored one. The old value cannot be shown and the new value is never displayed again. Writing a credential needs two-factor authentication and may ask for a fresh code."
                 )}
@@ -815,7 +1341,7 @@ function quota(health: AccountHealthView): string | null {
           {detail.canDisconnect && (
             <div id="channel-account-disconnect" class="admin-subsection">
               <h3 class="admin-subsection-title">{t("Disconnect account")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Disconnecting is permanent. Nothing will send or publish as this account again, its stored credential is erased and its webhook subscriptions are revoked. The provider is not told: revoke it there as well."
                 )}
@@ -878,7 +1404,7 @@ function quota(health: AccountHealthView): string | null {
               <h3 class="admin-subsection-title">
                 {t("Revoke provider authorisation")}
               </h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {tn(
                   "Revoking is permanent. The authorisation's credentials are erased and up to {count} account bound to it is disconnected.",
                   "Revoking is permanent. The authorisation's credentials are erased and up to {count} accounts bound to it are disconnected.",
@@ -930,6 +1456,49 @@ function quota(health: AccountHealthView): string | null {
         </section>
       )}
 
+      {/* The write forms' strings (Issue #1154), read back by their own client module. */}
+      <div
+        id="channel-account-write-i18n"
+        hidden
+        data-busy={t("Please wait…")}
+        data-not-found={t(
+          "That account or authorisation no longer exists, or you cannot act on it."
+        )}
+        data-forbidden={t("You do not have permission to do that.")}
+        data-conflict={t(
+          "That was already done, or the request conflicts with an earlier one. Reload the page."
+        )}
+        data-invalid={t("Check the values you entered and try again.")}
+        data-mismatch={t("What you typed does not match. Nothing was changed.")}
+        data-last-owner={t(
+          "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
+        )}
+        data-owner-required={t(
+          "Make a person an owner of the account before restricting it to its assigned people."
+        )}
+        data-person-not-found={t("That person is not in this tenant.")}
+        data-choose-person={t("Choose a person first.")}
+        data-assign-failed={t(
+          "Could not change who has access. Please try again."
+        )}
+        data-remove-failed={t("Could not remove the person. Please try again.")}
+        data-mode-failed={t(
+          "Could not change who can see the account. Please try again."
+        )}
+        data-mode-unchanged={t("That is already the current setting.")}
+        data-choose-capability={t("Choose a capability first.")}
+        data-evidence-required={t(
+          "A granted capability needs an evidence kind and a reference."
+        )}
+        data-no-evidence={t("None needed for this decision")}
+        data-capability-refused={t(
+          "This capability cannot be recorded for this account: the provider does not offer it, or a restricted one needs a contract reference or written authorisation."
+        )}
+        data-account-state={t("The account's state does not allow this.")}
+        data-capability-failed={t(
+          "Could not record the capability. Please try again."
+        )}
+      ></div>
       {/* Strings the client script cannot translate itself (it cannot load the
           catalogue): rendered here, read back from `data-*`. */}
       <div
@@ -1008,6 +1577,18 @@ function quota(health: AccountHealthView): string | null {
   } from "../../../lib/ui/admin-idempotency-key";
   import { confirmationMatches } from "../../../lib/ui/channel-accounts-screen";
   import { mountDeliveryProgress } from "../../../lib/ui/delivery-progress-client";
+  import {
+    mountAssignments,
+    mountCapabilityForm
+  } from "../../../lib/ui/channel-accounts-write-client";
+  import { initRowActions } from "../../../lib/ui/row-actions-client";
+
+  initRowActions();
+
+  // Issue #1154 — who may operate the account, and the capability evidence form
+  // (each renders only for a caller whose permission and ownership allow it).
+  mountAssignments();
+  mountCapabilityForm();
 
   // Issue #1171 — the live delivery progress panel (rendered only for a caller
   // who may read it). Works with no stream: see the module header.

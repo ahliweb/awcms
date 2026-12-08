@@ -43,7 +43,8 @@ import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   fetchActiveTenants,
   iterateTenantsInBatches,
-  type BatchPassResult
+  type BatchPassResult,
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -61,6 +62,7 @@ export type BookingHoldExpiryResult = {
   holdsExpired: number;
   allocationsReleased: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
   aborted: boolean;
 };
 
@@ -140,6 +142,7 @@ export async function runBookingHoldExpiry(
       holdsExpired,
       allocationsReleased: 0,
       tenantsHitPassLimit: [],
+      failedTenants: [],
       aborted
     };
   }
@@ -158,6 +161,7 @@ export async function runBookingHoldExpiry(
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),
+    failedTenants: outcome.failedTenants,
     aborted: outcome.aborted
   };
 }

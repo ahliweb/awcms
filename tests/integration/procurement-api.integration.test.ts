@@ -40,6 +40,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { installIdentifierRings } from "./identifier-rings";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
@@ -456,11 +457,17 @@ suite("procurement HTTP surface (Issue #888)", () => {
   let annex = "";
   let supplier = "";
 
+  // ADR-0182 (Issue #1704): every supplier identifier is protected, so the add
+  // and the reveal need the procurement rings; without them both answer 503.
+  let restoreRings: () => void = () => {};
+
   beforeAll(async () => {
+    restoreRings = installIdentifierRings();
     handlerReady = await ensureHandlerDatabaseReady();
   });
 
   afterAll(async () => {
+    restoreRings();
     await teardownHandlerDatabase();
   });
 
@@ -1554,6 +1561,67 @@ suite("procurement HTTP surface (Issue #888)", () => {
           })
         ).status
       ).toBe(404);
+    });
+
+    test("without the procurement key rings the add and the reveal answer the same uniform 503 and store and disclose nothing (ADR-0182)", async () => {
+      if (!handlerReady) return;
+      const identifierId = await addTaxId(supplier);
+      const before = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_procurement_supplier_identifiers
+        WHERE tenant_id = ${env.tenantId}
+      `) as { n: number }[];
+
+      // Remove all four rings for this test (restored in `finally`).
+      const restore = installIdentifierRings({});
+
+      try {
+        const bodies: string[] = [];
+        const unknownSupplier = crypto.randomUUID();
+
+        for (const supplierId of [supplier, unknownSupplier]) {
+          const add = await call(addIdentifier, {
+            method: "POST",
+            path: `/api/v1/procurement/suppliers/${supplierId}/identifiers`,
+            params: { id: supplierId },
+            body: { type: "payment_ref", value: FAKE_PAYMENT_REF, label: null }
+          });
+          const reveal = await call(revealIdentifier, {
+            method: "POST",
+            path: `/api/v1/procurement/suppliers/${supplierId}/identifiers/${identifierId}/reveal`,
+            params: { id: supplierId, identifierId }
+          });
+
+          expect(add.status).toBe(503);
+          expect(reveal.status).toBe(503);
+          expect(add.body.error?.code).toBe(
+            "IDENTIFIER_PROTECTION_UNCONFIGURED"
+          );
+          expect(reveal.body.error?.code).toBe(
+            "IDENTIFIER_PROTECTION_UNCONFIGURED"
+          );
+          bodies.push(JSON.stringify(add.body), JSON.stringify(reveal.body));
+        }
+
+        // One body for every supplier (existing or not) and both operations.
+        expect(new Set(bodies).size).toBe(1);
+        expect(bodies[0]).not.toContain(FAKE_PAYMENT_REF);
+        expect(bodies[0]).not.toContain(FAKE_TAX_ID);
+      } finally {
+        restore();
+      }
+
+      const after = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_procurement_supplier_identifiers
+        WHERE tenant_id = ${env.tenantId}
+      `) as { n: number }[];
+      const reveals = (await admin()`
+        SELECT count(*)::int AS n FROM awcms_audit_events
+        WHERE tenant_id = ${env.tenantId}
+          AND action = 'procurement.supplier.identifier.revealed'
+      `) as { n: number }[];
+
+      expect(after[0]!.n).toBe(before[0]!.n);
+      expect(reveals[0]!.n).toBe(0);
     });
 
     test("a supplier soft-delete is refused with open documents, restorable, and its identity link is a validated reference", async () => {

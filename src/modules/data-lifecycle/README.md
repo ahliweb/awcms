@@ -93,8 +93,12 @@ itself duplicated into a mutable settings table.
 (`data_lifecycle.data_lifecycle_runs`, declared in this module's own `module.ts`)
 — the module dogfoods its own generic engine on data it owns outright, the only
 way to prove real (non-delegated) archive/purge execution without reaching into
-another module's schema. Two existing tables are registered as `"delegated"`
-adopters: `logging.audit_events` and `visitor_analytics.visit_events`.
+another module's schema. Among the tables registered as `"delegated"`
+adopters (many more since) are `logging.audit_events`,
+`visitor_analytics.visit_events` and, since Issue #1686,
+`visitor_analytics.visitor_sessions` — the pilot of the PII retention review
+(epic #1397): a delegated descriptor whose job anonymises at 90 days and deletes at
+13 months, replacing the table's entry in the legacy ledger.
 
 ## Registry validation gate
 
@@ -279,6 +283,29 @@ Verbatim match to `domain/data-lifecycle-permissions.ts`'s
 
 Real archive/purge execution is deliberately **not** exposed over HTTP — an
 unattended maintenance operation, not a user action.
+
+## 90-day account anonymisation proposals (Issue #1834, ADR-0184 Accepted)
+
+The "Identitas & akun" class of epic #1397 (owner decision of 6 December 2026) is anonymised 90 days after an account is deactivated, through ADR-0094. This module owns the ledger that carries it and the job that feeds it.
+
+- **`bun run data-lifecycle:retention-anonymization:propose`** (daily, `awcms_worker`) calls `awcms_propose_retention_anonymizations` (`sql/881`, a narrow SECURITY DEFINER function) which opens one `pending_approval` erasure request per account that is due, oldest first, bounded per pass. **It erases nothing.** The request has `origin = 'retention_sweep'`, `scope = 'account_class'` and no maker (`requested_by` is NULL, allowed by a CHECK for this origin only), and at most one is pending per account (partial unique index).
+- **A human decides it** through `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Before the claim writes anything, the endpoint asks `awcms_retention_anonymization_eligible` again for that account (after a NO KEY UPDATE lock on the membership row) and refuses a proposal that is no longer due with `409 SUBJECT_NOT_DUE`: the account was reactivated, became the last administrator, is under a legal hold that reaches the class, or was already erased. An approved `account_class` request hands the executor only the `identity_access` and `profile_identity` descriptors; a person's own `full` request is unchanged.
+- **`--dry-run`** lists how many accounts a real run would propose for, per tenant, and opens nothing.
+- **Owner decisions of 2026-12-07** (ADR-0184): the checker is not waived, and approval of a proposal is ONE human (no maker, so maker-is-not-checker is not involved; a CHECK keeps a sweep request pending until a decision names a checker other than the person it is about); profiles and identifiers with no account are a separate sub-issue; accounts inactive before the release start at the migration time; legal holds are per descriptor and fail closed.
+- **The checker is shown what approving writes** (the tables and whether each is anonymised, deleted or revoked) on `/admin/subject-requests`, and the approval's audit row records `origin`, `scope` and the tables written with their row counts.
+- **An export returns whole rows only where the row IS the person's.** A row that names the person ONLY through an `actor` column (the invitation they sent, the registration request they reviewed, the supplier profile they created) is somebody else's: it comes back as METADATA in `actorStampedRows` (the row id, the matched stamp, its timestamps and the descriptor's allow-listed `actorRowColumns`), never in `rows`, so a staff member's export no longer carries the name or address of a colleague, an applicant or a supplier (Issue #1845, contract 4.23.0). A row matching through a `subject` column is exported whole, as before, and appears once. An unclassified column is read as `actor` (fail-closed) and `subject-data:registry:check` requires every column of an exportable descriptor to be classified. Both lists share the one row cap, and a replay of a payroll table re-reads both classes by id.
+- **An erasure writes only rows that ARE the person's.** Every column of a descriptor that writes is classified `kind: "subject"` or `"actor"` (contract 4.22.0, ADR-0184 Decision 6); the executor writes through subject columns only, for the sweep and for a person's own `full` request alike, and `subject-data:registry:check` fails on an unclassified column. Before this, erasing the person who last edited a supplier overwrote the supplier's name.
+
+## Autonomous anonymisation of profiles and identifiers no account owns (Issue #1843, ADR-0188)
+
+The same class, the part ADR-0184 left to a sub-issue. A profile (`awcms_profiles`, a customer, supplier or other party) or an identifier (`awcms_profile_identifiers`) that was soft-deleted 90 days ago or more, and that no account refers to, is anonymised by **`bun run data-lifecycle:retained-profile-anonymization:run`** (daily, `awcms_worker`) **with no checker**: the owner decided on 2026-12-07 that the permissioned, audited soft delete is the human act.
+
+- **One writer.** `awcms_anonymize_retained_profiles` (`sql/940`, SECURITY DEFINER, owned by the NOLOGIN role `awcms_profile_anonymizer`) overwrites `display_name`/`legal_name` and the five value columns of the identifier (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`) with the ADR-0094 sentinel, in one statement per kind. `awcms_worker` has EXECUTE on it and no table privilege.
+- **The floor is in the database.** The owner role has UPDATE on those columns and `updated_at` only (never `deleted_at`), and RESTRICTIVE policies limit it to rows soft-deleted for 90 days or more and to the sentinel values, so an edited function body still cannot reach further.
+- **"Due" is one function** (`awcms_retained_profile_eligible`): 90 days on the DATABASE clock, no `awcms_identities` row refers to the profile, not already erased, no active legal hold with no descriptor or on a `profile_identity.*` descriptor (the whole class pauses). Identifiers of a due profile follow it (`softDeleteParty` does not cascade). Rows are matched by their own id, never through an actor stamp.
+- **A profile a live record still refers to is not due** (ADR-0188, fail-closed): an account (`awcms_identities`), a live supplier or employment, a WhatsApp message or an entity link keeps it, and the identifiers of such a profile do not follow it. The list is `domain/retained-profile-referrers.ts`; a test and a `security:readiness` check fail when a new foreign key to `awcms_profiles` is not registered. The UPDATE floors of the owner role carry the same exclusions plus the legal hold. Restoring an anonymised profile answers `409 PROFILE_ANONYMIZED`. Statutory retention of payroll and tax records is not covered by this job.
+- **Bounded, no starvation.** At most 100 rows of each kind per pass, oldest first, erased rows drop out of the predicate; the job loops passes per tenant to a ceiling and reports `partial` when it hits it. One tenant's failure does not stop the others. The audit row carries counts only.
+- **`--dry-run`** counts what a run would reach per tenant and writes nothing. The job ships registered but NOT active (`backlog: "review-before-first-run"`, owner decision of 2026-12-08, ADR-0188): its crontab line is commented out until the operator has read `--dry-run` per production tenant, because a row soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Activation procedure in ADR-0188.
 
 ## Configuration
 

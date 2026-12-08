@@ -381,7 +381,9 @@ const selectedTask = selectedInstanceId
         {t("Overdue only")}
       </label>
 
-      <button type="submit">{t("Apply filters")}</button>
+      <button class="btn-secondary" type="submit">
+        {t("Apply filters")}
+      </button>
     </form>
   )}
 
@@ -576,7 +578,7 @@ const selectedTask = selectedInstanceId
         {t("Instance history")}
         <span class="count-pill">{history.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         <span class="cell-code">{selectedInstanceId}</span>
         {selectedTask && (
           <span class="cell-muted">
@@ -666,7 +668,7 @@ const selectedTask = selectedInstanceId
         {t("Delegations")}
         <span class="count-pill">{delegations.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "A delegation lets the delegate decide on the delegator's behalf while it is in effect. It never widens what the delegate may decide beyond the delegator's own eligibility."
         )}

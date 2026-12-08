@@ -25,6 +25,7 @@ paths:
       description: "PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth."
       operationId: analyticsCollect
       security: []
+      x-awcms-session-free: "The reader beacon. Rate-limited per IP in the handler; a session would defeat its purpose."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -699,6 +700,12 @@ components:
           type: integer
         sessionsRawDetailCleared:
           type: integer
+        sessionsAnonymized:
+          type: integer
+          description: >-
+            Sessions idle for the anonymise window (90 days by default, never
+            under 90) whose keyed hashes, raw address, login snapshot, linked
+            identity and city/region were erased this pass. Issue #1686.
         sessionsDeleted:
           type: integer
         rollupsDeleted:

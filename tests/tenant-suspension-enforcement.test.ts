@@ -268,7 +268,7 @@ describe("the factories with no chokepoint", () => {
     expect(source).toContain("resolvePlatformTenantIdIgnoringStatus(");
   });
 
-  test("every opt-out states a REASON, and the set is the four that only remove access", async () => {
+  test("every opt-out states a REASON, and the set is the five that only remove access", async () => {
     const declared: Record<string, string> = {};
 
     for await (const entry of new Bun.Glob("src/pages/api/**/*.ts").scan(".")) {
@@ -285,6 +285,7 @@ describe("the factories with no chokepoint", () => {
     // SUSPENDED_TENANT_ALLOWED_PERMISSION_KEYS is.
     expect(Object.keys(declared).sort()).toEqual([
       "src/pages/api/v1/auth/sessions/[id].ts",
+      "src/pages/api/v1/auth/sessions/end-everywhere.ts",
       "src/pages/api/v1/auth/sessions/index.ts",
       "src/pages/api/v1/auth/sessions/revoke-all.ts",
       "src/pages/api/v1/push/subscriptions/[id].ts"

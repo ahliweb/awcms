@@ -5,7 +5,8 @@
  *   scan            (bawaan) jalankan OpenGrep, bandingkan dengan baseline, gerbang ERROR baru.
  *   baseline --buat     buat baseline (hanya bila belum ada) dari semua temuan ERROR saat ini.
  *   baseline --rapikan  buang entri basi dari baseline; tidak pernah menambah.
- *   sinkron-aturan  sinkron ulang salinan opengrep-rules pada commit terpin.
+ *   sinkron-aturan  sinkron ulang salinan opengrep-rules pada commit terpin; hasilnya diverifikasi terhadap manifest.
+  manifest        (pemelihara, bukan jalur CI) cek manifest hash aturan terpin terhadap upstream; --tulis membangkitkannya ulang.
  *
  * Exit: 0 lolos, 1 ada ERROR baru, 2 galat alat (gagal tertutup).
  * Runtime: Bun saja.
@@ -15,6 +16,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,24 +27,73 @@ import {
   writeFileSync
 } from "node:fs";
 import { arch, homedir, platform, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  bacaCatatanVerifikasi,
+  pasangAlat,
+  tulisCatatanVerifikasi,
+  verifikasiBinerCache,
+  type Pengunduh
+} from "../l1/pasang-alat-l1";
+import {
+  verifikasiArtefak,
+  type HasilVerifikasi,
+  type JalankanAnak,
+  type PemverifikasiBiner,
+  type SpekCosignBlobCert
+} from "../l1/verifikasi-tanda-tangan";
 
 // ---------------------------------------------------------------- pin (ubah sengaja, lihat README)
 
 /** Naikkan hanya lewat prosedur README: unduh, cek digest release, uji, perbarui pin. */
 export const OPENGREP_VERSION = "v2.1.0";
 export const OPENGREP_ASSETS: Readonly<
-  Record<string, { asset: string; sha256: string }>
+  Record<
+    string,
+    { asset: string; sha256: string; sigSha256: string; certSha256: string }
+  >
 > = {
   x64: {
     asset: "opengrep_linux_x86",
-    sha256: "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974"
+    sha256: "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974",
+    sigSha256:
+      "762eb7481a63cee1b545ac960892e34ee7e09295d8234dff9a290df161c2acda",
+    certSha256:
+      "79521096561c52bb71c911fc0ed3533a9cea3a98f2ca2cc4c5c15f9708611b56"
   },
   arm64: {
     asset: "opengrep_linux_aarch64",
-    sha256: "3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092"
+    sha256: "3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092",
+    sigSha256:
+      "7d7188d32fcc16a2631477ab0ebe3f2e82e3b4c22143e26f2e1dd1fbd9786169",
+    certSha256:
+      "dc796cc000eb47e71c7e7408e8602fab9b46e0a01a79579d52dd58fc5ed23c11"
   }
 };
+/**
+ * Identitas penandatangan OpenGrep (aturan 17, dicocokkan PERSIS): workflow rolling-release di cabang main milik opengrep,
+ * penerbit OIDC GitHub Actions. Teramati dari sertifikat `.cert` rilis v2.1.0 (laporan riset §11a).
+ */
+export const OPENGREP_IDENTITAS =
+  "https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main";
+export const OPENGREP_PENERBIT = "https://token.actions.githubusercontent.com";
+
+/** Spek verifikasi cosign untuk aset OpenGrep terpin. */
+export function spekOpengrep(pin: {
+  asset: string;
+  sigSha256: string;
+  certSha256: string;
+}): SpekCosignBlobCert {
+  const dasar = `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}`;
+  return {
+    jenis: "cosign-blob-cert",
+    sig: { url: `${dasar}.sig`, sha256: pin.sigSha256 },
+    cert: { url: `${dasar}.cert`, sha256: pin.certSha256 },
+    identitas: OPENGREP_IDENTITAS,
+    penerbit: OPENGREP_PENERBIT
+  };
+}
 export const RULES_REPO = "https://github.com/opengrep/opengrep-rules.git";
 export const RULES_COMMIT = "f1d2b562b414783763fd02a6ed2736eaed622efa";
 /** `yaml/github-actions` menggantikan cakupan analisis workflow (keputusan pemilik 2026-11-27). */
@@ -51,6 +102,24 @@ export const RULES_DIRS = [
   "typescript",
   "yaml/github-actions"
 ] as const;
+/**
+ * Jumlah berkas aturan upstream pada `RULES_COMMIT` (diukur dengan `sinkron-aturan` pada commit terpin):
+ * 203 di `javascript/` + `typescript/` dan 9 di `yaml/github-actions/`. Standar (checklist "Aturan yang disalin persis
+ * 212 berkas ... repo tanpa workflow boleh 203") mewajibkan 203 JS/TS selalu, dan 9 aturan workflow bila repo memuat
+ * workflow GitHub Actions. Angka ini hanya dokumentasi dan pagar uji: yang menegakkan adalah manifest hash
+ * (`rules.manifest.json`, lihat `verifikasiAturanUpstream`). Naikkan HANYA bersama `RULES_COMMIT` dan manifest
+ * (README "Menaikkan commit aturan").
+ */
+export const RULES_UPSTREAM_JSTS = 203;
+export const RULES_UPSTREAM_GHA = 9;
+export const RULES_UPSTREAM_FILES = RULES_UPSTREAM_JSTS + RULES_UPSTREAM_GHA;
+
+/** Repo memuat workflow GitHub Actions (`.github/workflows/*.yml|yaml`) di `root`. */
+export function punyaWorkflowGithub(root: string): boolean {
+  const d = join(root, ".github", "workflows");
+  if (!existsSync(d)) return false;
+  return readdirSync(d).some((n) => /\.ya?ml$/.test(n));
+}
 
 /** Di opengrep-rules, `*.test.yaml` dan `*.fixed.yaml` adalah fixture uji aturan YAML, bukan aturan. */
 export function isRuleFile(name: string): boolean {
@@ -309,15 +378,19 @@ export function countBySeverity(
 // ---------------------------------------------------------------- argumen
 
 export interface Options {
-  command: "scan" | "baseline" | "sinkron-aturan";
+  command: "scan" | "baseline" | "sinkron-aturan" | "manifest";
   root: string;
   baseline: string;
   aturan: string;
+  /** Berkas manifest hash aturan upstream (bawaan: di samping skrip). */
+  manifest: string;
   cache?: string;
   keluaran?: string;
   exclude: string[];
   buat: boolean;
   rapikan: boolean;
+  /** Hanya `manifest`: tulis ulang manifest (bukan hanya cek). */
+  tulis: boolean;
 }
 
 export function parseArgs(
@@ -327,7 +400,12 @@ export function parseArgs(
   const args = [...argv];
   let command: Options["command"] = "scan";
   const first = args[0];
-  if (first === "scan" || first === "baseline" || first === "sinkron-aturan") {
+  if (
+    first === "scan" ||
+    first === "baseline" ||
+    first === "sinkron-aturan" ||
+    first === "manifest"
+  ) {
     command = first;
     args.shift();
   }
@@ -335,16 +413,19 @@ export function parseArgs(
     root: cwd,
     baseline: "",
     aturan: "",
+    manifest: "",
     cache: undefined as string | undefined,
     keluaran: undefined as string | undefined,
     exclude: [] as string[],
     buat: false,
-    rapikan: false
+    rapikan: false,
+    tulis: false
   };
   const takesValue = new Set([
     "--root",
     "--baseline",
     "--aturan",
+    "--manifest",
     "--cache",
     "--keluaran",
     "--exclude"
@@ -358,6 +439,7 @@ export function parseArgs(
       a = a.slice(0, eq);
     }
     if (a === "--buat") o.buat = true;
+    else if (a === "--tulis") o.tulis = true;
     else if (a === "--rapikan") o.rapikan = true;
     else if (takesValue.has(a)) {
       if (val === undefined) {
@@ -374,11 +456,13 @@ export function parseArgs(
     root,
     baseline: o.baseline ? resolve(cwd, o.baseline) : join(root, BASELINE_REL),
     aturan: o.aturan ? resolve(cwd, o.aturan) : join(root, RULES_REL),
+    manifest: o.manifest ? resolve(cwd, o.manifest) : MANIFEST_PATH,
     cache: o.cache ? resolve(cwd, o.cache) : undefined,
     keluaran: o.keluaran ? resolve(cwd, o.keluaran) : undefined,
     exclude: o.exclude,
     buat: o.buat,
-    rapikan: o.rapikan
+    rapikan: o.rapikan,
+    tulis: o.tulis
   };
 }
 
@@ -396,26 +480,101 @@ export function opengrepCacheDir(override?: string): string {
   return join(base, "opengrep", OPENGREP_VERSION);
 }
 
-/** Pastikan binary terpin ada dan terverifikasi. Unduh ke `.part`, verifikasi, baru rename. */
-export async function ensureOpengrep(cacheOverride?: string): Promise<string> {
-  const pin = platform() === "linux" ? OPENGREP_ASSETS[arch()] : undefined;
+async function unduhBerkas(url: string): Promise<Uint8Array> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(10 * 60 * 1000),
+    redirect: "follow"
+  });
+  if (!res.ok) throw new Error(`Unduh gagal: ${res.status} ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export interface OpsiEnsure {
+  unduh?: Pengunduh;
+  jalankan?: JalankanAnak;
+  /** Pemverifikasi cosign terpin; bawaan: dipasang dari pin L1 (butuh jaringan sekali). */
+  cosign?: PemverifikasiBiner;
+  /** Cache cosign (bukan cache OpenGrep). */
+  cacheCosign?: string;
+  /** Hanya untuk uji: ganti pin aset (sha256 biner, tanda tangan, sertifikat). Tidak terhubung ke CLI. */
+  pin?: {
+    asset: string;
+    sha256: string;
+    sigSha256: string;
+    certSha256: string;
+  };
+}
+
+/**
+ * Pastikan binary terpin ada dan terverifikasi. Unduh ke `.part`, cek sha256, verifikasi tanda tangan cosign
+ * (identitas persis; gagal = Error, binary tidak masuk cache), baru rename. Cache hit memeriksa ulang sha256; bila catatan
+ * verifikasi di samping binary (terikat sha256, jenis, dan identitas spek) tidak ada, rusak, atau tidak cocok, verifikasi
+ * tanda tangan penuh dijalankan atas binary di cache lalu dicatat. Gagal = Error (exit 2), binary tidak dipakai dan cache
+ * tidak dihapus (aturan 17: WAJIB bila rilis menyediakan tanda tangan).
+ */
+export async function ensureOpengrep(
+  cacheOverride?: string,
+  opsi: OpsiEnsure = {}
+): Promise<string> {
+  const pin =
+    opsi.pin ?? (platform() === "linux" ? OPENGREP_ASSETS[arch()] : undefined);
   if (!pin)
     throw new Error(
       `Tidak ada binary OpenGrep terpin untuk ${platform()}/${arch()} (hanya linux x64 dan arm64).`
     );
   const dir = opengrepCacheDir(cacheOverride);
   const exe = join(dir, "opengrep");
-  // Binary di cache dipercaya hanya setelah diverifikasi ulang.
-  if (existsSync(exe) && (await sha256File(exe)) === pin.sha256) return exe;
+  const pemverifikasi = () =>
+    opsi.cosign ??
+    pasangAlat("cosign", {
+      cache: opsi.cacheCosign,
+      unduh: opsi.unduh,
+      jalankan: opsi.jalankan
+    });
+  // Binary di cache dipercaya hanya setelah sha256 diverifikasi ulang dan tanda tangannya terbukti.
+  if (existsSync(exe) && (await sha256File(exe)) === pin.sha256) {
+    const spek = spekOpengrep(pin);
+    const c = bacaCatatanVerifikasi(dir, pin.sha256, spek);
+    if (c && !("tercatat" in c)) {
+      console.log(
+        `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; tanda tangan terverifikasi saat pemasangan (${c.mode}, ${c.identitas})`
+      );
+      return exe;
+    }
+    console.log(
+      `OpenGrep ${OPENGREP_VERSION}: sha256 cocok; ${c && "tercatat" in c ? c.alasan : "catatan verifikasi tidak ada"}; verifikasi tanda tangan penuh atas binary di cache`
+    );
+    const hasil = await verifikasiBinerCache({
+      dir,
+      exe,
+      sha256: pin.sha256,
+      versi: OPENGREP_VERSION,
+      namaAset: pin.asset,
+      spek,
+      cosign: await pemverifikasi(),
+      unduh: opsi.unduh ?? unduhBerkas,
+      jalankan: opsi.jalankan
+    });
+    console.log(
+      `OpenGrep ${OPENGREP_VERSION}: tanda tangan cosign binary di cache terverifikasi (${hasil.mode}); identitas ${hasil.identitas}; penerbit ${hasil.penerbit}; cosign ${hasil.pemverifikasi.versi}`
+    );
+    return exe;
+  }
 
   mkdirSync(dir, { recursive: true });
   const part = `${exe}.part`;
   rmSync(part, { force: true });
   rmSync(exe, { force: true });
   const url = `https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${pin.asset}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(20 * 60 * 1000) });
-  if (!res.ok) throw new Error(`Unduh OpenGrep gagal: ${res.status} ${url}`);
-  await Bun.write(part, res);
+  if (opsi.unduh) {
+    await Bun.write(part, await opsi.unduh(url));
+  } else {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(20 * 60 * 1000)
+    });
+    if (!res.ok) throw new Error(`Unduh OpenGrep gagal: ${res.status} ${url}`);
+    await Bun.write(part, res);
+  }
   const actual = await sha256File(part);
   if (actual !== pin.sha256) {
     rmSync(part, { force: true });
@@ -423,8 +582,26 @@ export async function ensureOpengrep(cacheOverride?: string): Promise<string> {
       `Checksum OpenGrep tidak cocok: harap ${pin.sha256}, dapat ${actual}. Binary ditolak.`
     );
   }
+  let hasil: HasilVerifikasi;
+  try {
+    const cosign = await pemverifikasi();
+    hasil = await verifikasiArtefak(spekOpengrep(pin), {
+      berkasArtefak: part,
+      namaAset: pin.asset,
+      cosign,
+      unduh: opsi.unduh ?? unduhBerkas,
+      jalankan: opsi.jalankan
+    });
+  } catch (e) {
+    rmSync(part, { force: true });
+    throw e;
+  }
+  console.log(
+    `OpenGrep ${OPENGREP_VERSION}: tanda tangan cosign terverifikasi (${hasil.mode}); identitas ${hasil.identitas}; penerbit ${hasil.penerbit}; cosign ${hasil.pemverifikasi.versi}`
+  );
   chmodSync(part, 0o755);
   renameSync(part, exe);
+  tulisCatatanVerifikasi(dir, pin.sha256, OPENGREP_VERSION, hasil);
   return exe;
 }
 
@@ -472,9 +649,260 @@ function countRuleFiles(dir: string): number {
   return n;
 }
 
+// ---------------------------------------------------------------- manifest aturan upstream (integritas isi)
+
+/** Satu berkas aturan upstream terpin: path relatif terhadap direktori aturan (pemisah `/`) dan sha256 isinya. */
+export interface BerkasManifest {
+  path: string;
+  sha256: string;
+}
+
+/**
+ * Manifest terpin aturan upstream pada `RULES_COMMIT`: satu entri per berkas aturan di `RULES_DIRS` ditambah sha256 `LICENSE`.
+ * Dibangkitkan dari sinkron sungguhan (`manifest --tulis`), bukan diketik tangan; berubah hanya bersama `RULES_COMMIT`.
+ */
+export interface ManifestAturan {
+  versi: 1;
+  commit: string;
+  license: string;
+  berkas: BerkasManifest[];
+}
+
+/** Manifest yang dikirim bersama template, di samping skrip ini. */
+export const MANIFEST_PATH = fileURLToPath(
+  new URL("./rules.manifest.json", import.meta.url)
+);
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** Validasi bentuk manifest (gagal tertutup bila rusak); path harus relatif, bersih, dan di bawah `RULES_DIRS`. */
+export function parseManifest(raw: unknown): ManifestAturan {
+  const o = raw as Partial<ManifestAturan> | null;
+  if (
+    !o ||
+    o.versi !== 1 ||
+    typeof o.commit !== "string" ||
+    typeof o.license !== "string" ||
+    !Array.isArray(o.berkas)
+  ) {
+    throw new Error(
+      "Manifest aturan rusak: butuh {versi:1, commit, license, berkas:[...]}"
+    );
+  }
+  if (!/^[0-9a-f]{40}$/.test(o.commit))
+    throw new Error(
+      `Manifest aturan: commit bukan SHA-1 40 heksadesimal: ${o.commit}`
+    );
+  if (!SHA256_RE.test(o.license))
+    throw new Error("Manifest aturan: sha256 license tidak sah");
+  const seen = new Set<string>();
+  for (const e of o.berkas as BerkasManifest[]) {
+    if (
+      typeof e?.path !== "string" ||
+      typeof e?.sha256 !== "string" ||
+      !SHA256_RE.test(e.sha256)
+    ) {
+      throw new Error(`Manifest aturan: entri tidak sah ${JSON.stringify(e)}`);
+    }
+    const bersih =
+      !e.path.includes("\\") &&
+      e.path.split("/").every((x) => x !== "" && x !== "." && x !== "..");
+    if (!bersih || !RULES_DIRS.some((d) => e.path.startsWith(`${d}/`)))
+      throw new Error(`Manifest aturan: path tidak sah ${e.path}`);
+    if (seen.has(e.path))
+      throw new Error(`Manifest aturan: path ganda ${e.path}`);
+    seen.add(e.path);
+  }
+  const berkas = o.berkas as BerkasManifest[];
+  const jumlah = masalahJumlahManifest(berkas);
+  if (jumlah) throw new Error(`Manifest aturan: ${jumlah}`);
+  return { versi: 1, commit: o.commit, license: o.license, berkas };
+}
+
+/**
+ * Manifest WAJIB utuh: tepat `RULES_UPSTREAM_JSTS` entri di `javascript/` + `typescript/` dan tepat `RULES_UPSTREAM_GHA`
+ * di `yaml/github-actions/`. Manifest parsial (dan salinan aturan subset yang sama) tidak boleh lolos hanya karena cocok
+ * dengan dirinya sendiri. Mengembalikan pesan masalah, atau `null` bila jumlahnya tepat.
+ */
+export function masalahJumlahManifest(
+  berkas: readonly BerkasManifest[]
+): string | null {
+  const gha = berkas.filter((e) => e.path.startsWith(`${DIR_GHA}/`)).length;
+  const jsts = berkas.filter(
+    (e) => e.path.startsWith("javascript/") || e.path.startsWith("typescript/")
+  ).length;
+  if (jsts === RULES_UPSTREAM_JSTS && gha === RULES_UPSTREAM_GHA) return null;
+  return `jumlah entri tidak utuh (javascript+typescript ${jsts}, wajib ${RULES_UPSTREAM_JSTS}; yaml/github-actions ${gha}, wajib ${RULES_UPSTREAM_GHA})`;
+}
+
+/** Baca manifest dari berkas lalu pastikan commit-nya sama dengan `RULES_COMMIT` (manifest dan pin naik bersama). */
+export function muatManifest(path: string = MANIFEST_PATH): ManifestAturan {
+  if (!existsSync(path)) throw new Error(`Manifest aturan tidak ada: ${path}`);
+  const m = parseManifest(JSON.parse(readFileSync(path, "utf8")));
+  if (m.commit !== RULES_COMMIT) {
+    throw new Error(
+      `Manifest aturan bercommit ${m.commit.slice(0, 12)}, pin RULES_COMMIT ${RULES_COMMIT.slice(0, 12)}: naikkan keduanya bersama ("manifest --tulis")`
+    );
+  }
+  return m;
+}
+
+/**
+ * Normalkan akhir baris sebelum hash: setiap CRLF menjadi LF (satu `\r` tunggal TIDAK diubah). Hash aturan tidak boleh
+ * bergantung pada `core.autocrlf` atau atribut `eol` di checkout; berkas yang sudah LF hasilnya identik dengan byte aslinya,
+ * dan perubahan isi selain akhir baris tetap mengubah hash.
+ */
+export function normalkanAkhirBaris(data: Uint8Array): Buffer {
+  const keluar = Buffer.allocUnsafe(data.length);
+  let n = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === 0x0d && data[i + 1] === 0x0a) continue;
+    keluar[n++] = data[i];
+  }
+  return keluar.subarray(0, n);
+}
+
+/** sha256 isi berkas dengan akhir baris ternormalisasi (CRLF menjadi LF); lihat `normalkanAkhirBaris`. */
+export function sha256Sync(path: string): string {
+  return createHash("sha256")
+    .update(normalkanAkhirBaris(readFileSync(path)))
+    .digest("hex");
+}
+
+/** Semua entri non-direktori di bawah `dir`, sebagai path relatif terhadap `awal` ber-`/`, tanpa mengikuti symlink. */
+function daftarEntri(
+  dir: string,
+  awal: string,
+  acc: { rel: string; berkas: boolean }[] = []
+): { rel: string; berkas: boolean }[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) daftarEntri(p, awal, acc);
+    else
+      acc.push({
+        rel: relative(awal, p).split(sep).join("/"),
+        berkas: e.isFile()
+      });
+  }
+  return acc;
+}
+
+export const MAKS_CONTOH_MASALAH = 10;
+const DIR_GHA = "yaml/github-actions";
+
+/**
+ * Verifikasi isi salinan aturan upstream terhadap `manifest` (gagal tertutup; mengembalikan daftar masalah, kosong = utuh):
+ * - `LICENSE` harus ada dan sha256-nya cocok;
+ * - setiap berkas manifest di direktori yang wajib harus ada, berupa berkas biasa (bukan symlink), dengan sha256 cocok;
+ * - berkas lain apa pun di direktori upstream yang wajib dan tidak ada di manifest ditolak ("asing"): aturan asing tidak
+ *   boleh menyamar sebagai aturan terpin (symlink dihitung asing);
+ * - `javascript/` dan `typescript/` selalu wajib; `yaml/github-actions/` wajib bila `punyaWorkflow` atau direktorinya ada
+ *   (repo tanpa workflow boleh tanpa direktori itu, sesuai standar; entri manifest-nya dilewati).
+ * Aturan milik repo di `lokal/` dan berkas di luar direktori upstream tidak diperiksa di sini.
+ * Pesan menyebut paling banyak `MAKS_CONTOH_MASALAH` path contoh beserta jumlah totalnya.
+ */
+export function verifikasiAturanUpstream(
+  dir: string,
+  manifest: ManifestAturan,
+  opsi: { punyaWorkflow?: boolean } = {}
+): string[] {
+  const masalah: string[] = [];
+  const licensePath = join(dir, "LICENSE");
+  if (!existsSync(licensePath)) masalah.push("LICENSE tidak ada");
+  else if (sha256Sync(licensePath) !== manifest.license)
+    masalah.push("LICENSE berubah (sha256 tidak cocok manifest)");
+
+  const ghaWajib =
+    (opsi.punyaWorkflow ?? true) ||
+    existsSync(join(dir, "yaml", "github-actions"));
+  const dirWajib = RULES_DIRS.filter((d) => d !== DIR_GHA || ghaWajib);
+
+  const hilang: string[] = [];
+  const berubah: string[] = [];
+  const diManifest = new Set<string>();
+  for (const e of manifest.berkas) {
+    if (e.path.startsWith(`${DIR_GHA}/`) && !ghaWajib) continue;
+    diManifest.add(e.path);
+    const p = join(dir, ...e.path.split("/"));
+    let st;
+    try {
+      st = lstatSync(p);
+    } catch {
+      hilang.push(e.path);
+      continue;
+    }
+    if (!st.isFile() || sha256Sync(p) !== e.sha256) berubah.push(e.path);
+  }
+  const asing: string[] = [];
+  for (const d of dirWajib) {
+    const akar = join(dir, ...d.split("/"));
+    if (!existsSync(akar)) continue;
+    for (const e of daftarEntri(akar, dir))
+      if (!e.berkas || !diManifest.has(e.rel)) asing.push(e.rel);
+  }
+  asing.sort();
+
+  const total = hilang.length + berubah.length + asing.length;
+  if (total > 0) {
+    const contoh = [
+      ...hilang.map((x) => `hilang: ${x}`),
+      ...berubah.map((x) => `berubah: ${x}`),
+      ...asing.map((x) => `asing: ${x}`)
+    ];
+    const baris = [
+      `${total} berkas aturan upstream tidak sesuai manifest (hilang ${hilang.length}, berubah ${berubah.length}, asing ${asing.length})`,
+      ...contoh.slice(0, MAKS_CONTOH_MASALAH)
+    ];
+    if (total > MAKS_CONTOH_MASALAH)
+      baris.push(`dan ${total - MAKS_CONTOH_MASALAH} lainnya`);
+    masalah.push(baris.join("; "));
+  }
+  return masalah;
+}
+
+/** `SUMBER.md` harus ada dan menyebut `RULES_COMMIT` (catatan asal; bukan bukti integritas, itu tugas manifest). */
+export function masalahSumber(dir: string): string[] {
+  const sumber = join(dir, "SUMBER.md");
+  if (!existsSync(sumber)) return ["SUMBER.md tidak ada"];
+  if (!readFileSync(sumber, "utf8").includes(RULES_COMMIT))
+    return [
+      `SUMBER.md tidak menyebut commit terpin ${RULES_COMMIT.slice(0, 12)}`
+    ];
+  return [];
+}
+
+/** Bangkitkan manifest dari direktori berisi salinan aturan upstream (hanya berkas aturan di `RULES_DIRS`, plus `LICENSE`). */
+export function bangkitkanManifest(
+  dir: string,
+  commit: string
+): ManifestAturan {
+  const berkas: BerkasManifest[] = [];
+  for (const d of RULES_DIRS) {
+    const akar = join(dir, ...d.split("/"));
+    if (!existsSync(akar) || !statSync(akar).isDirectory())
+      throw new Error(`Direktori ${d}/ tidak ada di ${dir}`);
+    for (const f of listRuleYaml(akar))
+      berkas.push({
+        path: relative(dir, f).split(sep).join("/"),
+        sha256: sha256Sync(f)
+      });
+  }
+  berkas.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const licensePath = join(dir, "LICENSE");
+  if (!existsSync(licensePath))
+    throw new Error("LICENSE upstream tidak ditemukan");
+  return { versi: 1, commit, license: sha256Sync(licensePath), berkas };
+}
+
+export function renderManifest(m: ManifestAturan): string {
+  const baris = m.berkas.map(
+    (e) => `    { "path": ${JSON.stringify(e.path)}, "sha256": "${e.sha256}" }`
+  );
+  return `{\n  "versi": 1,\n  "commit": "${m.commit}",\n  "license": "${m.license}",\n  "berkas": [\n${baris.join(",\n")}\n  ]\n}\n`;
+}
+
 interface ScanOutcome {
   findings: Finding[];
-  engineErrors: { type?: string; level?: string; message?: string }[];
+  engineErrors: EngineError[];
   scanned: number;
   ruleFiles: number;
   ms: number;
@@ -492,11 +920,21 @@ async function runEngine(
   tmp: string,
   wantSarif: boolean
 ): Promise<ScanOutcome> {
-  const ruleFiles = countRuleFiles(opts.aturan);
-  if (ruleFiles === 0)
+  const manifest = muatManifest(opts.manifest);
+  const masalah = [
+    ...verifikasiAturanUpstream(opts.aturan, manifest, {
+      punyaWorkflow: punyaWorkflowGithub(opts.root)
+    }),
+    ...masalahSumber(opts.aturan)
+  ];
+  if (masalah.length > 0) {
     throw new Error(
-      `Tidak ada berkas aturan di ${opts.aturan}. Jalankan "sinkron-aturan".`
+      `Aturan upstream terpin tidak utuh di ${opts.aturan}: ${masalah.join("; ")}. ` +
+        `Jalankan "bun tools/ci/sast/opengrep-scan.ts sinkron-aturan", lalu commit hasilnya (aturan lokal saja tidak cukup; ` +
+        `aturan upstream tidak boleh diubah, dihapus, atau ditambah di luar lokal/).`
     );
+  }
+  const ruleFiles = countRuleFiles(opts.aturan);
   const exe = await ensureOpengrep(opts.cache);
   const jsonOut = join(tmp, "opengrep.json");
   const sarifOut = join(tmp, "opengrep.sarif");
@@ -529,11 +967,20 @@ async function runEngine(
     throw new Error("OpenGrep tidak menulis keluaran JSON");
   const doc = JSON.parse(readFileSync(jsonOut, "utf8")) as {
     results?: RawResult[];
-    errors?: { type?: string; level?: string; message?: string }[];
+    errors?: EngineError[];
     paths?: { scanned?: string[] };
   };
   if (!Array.isArray(doc.results))
     throw new Error("Keluaran JSON OpenGrep tanpa `results`");
+  // Berlaku untuk semua subperintah yang memindai (scan dan baseline): aturan yang gagal dimuat tidak boleh lolos diam-diam.
+  const fatal = fatalEngineErrors(doc.errors ?? [], {
+    root: opts.root,
+    aturan: opts.aturan
+  });
+  if (fatal.length > 0)
+    throw new Error(
+      `Galat pemuatan aturan atau pola (aturan tidak ikut memindai): ${JSON.stringify(fatal.slice(0, 3))}`
+    );
 
   const cache = new Map<string, string[]>();
   const readSource = (path: string, start: number, end: number): string => {
@@ -554,15 +1001,53 @@ async function runEngine(
   };
 }
 
-/** Galat mesin yang dianggap fatal: aturan rusak. Galat parse berkas sumber hanya dilaporkan. */
+/** Satu entri `errors[]` keluaran JSON OpenGrep. `type` bisa string atau larik (mis. `["PartialParsing", [...]]`). */
+export interface EngineError {
+  type?: unknown;
+  level?: string;
+  message?: string;
+  rule_id?: string;
+  path?: string;
+}
+
+/** Nama jenis galat sebagai string: larik memakai elemen pertama, nilai lain jadi "". */
+function jenisGalat(e: EngineError): string {
+  const t = Array.isArray(e.type) ? e.type[0] : e.type;
+  return typeof t === "string" ? t : "";
+}
+
+/**
+ * Galat mesin yang fatal: aturan atau pola gagal dimuat, sehingga aturan itu diam-diam tidak ikut memindai.
+ * Galat parse BERKAS SUMBER (Syntax error, Lexical error, PartialParsing, dst.) hanya dicatat.
+ *
+ * Dasar keputusan (teramati dari OpenGrep v2.1.0, bukan regex teks semata). Tiga bentuk galat aturan yang teramati:
+ *   - `{type:"Rule parse error", level:"error", rule_id:"...", tanpa path}`: pola/aturan tak terurai (bahkan "Pattern parse
+ *     error" pada pola rusak muncul sebagai "Rule parse error"); jenis ini mengandung kata "parse error", sehingga filter
+ *     lama yang membuang `Parse ?Error` menelannya.
+ *   - `{type:"InvalidRuleSchemaError", rule_id, path:<berkas aturan>}` dan `{type:"Invalid YAML", path:<berkas aturan>}`.
+ * Maka galat fatal bila SALAH SATU: (1) jenisnya keluarga aturan/pola/skema/konfigurasi/YAML; (2) `path`-nya ada di direktori
+ * aturan (berkas aturan bukan target pindai; targetnya selalu dikecualikan); (3) level `error` dengan `rule_id` tetapi tanpa
+ * `path` (galat tingkat aturan, tidak terikat berkas target). Galat parse sumber selalu membawa `path` berkas target dan tanpa
+ * `rule_id`. Sebagai pertahanan berlapis, `runEngine` juga menolak kode keluar mesin bukan 0 (aturan rusak teramati
+ * memberi kode 2, 4, atau 7).
+ */
 export function fatalEngineErrors(
-  errors: readonly { type?: string; level?: string; message?: string }[]
+  errors: readonly EngineError[],
+  dalam?: { root: string; aturan: string }
 ) {
-  return errors.filter(
-    (e) =>
-      /rule|config|schema|yaml/i.test(e.type ?? "") &&
-      !/PartialParsing|Parse ?Error|Lexical/i.test(e.type ?? "")
-  );
+  const dirAturan = dalam ? resolve(dalam.aturan) + sep : undefined;
+  return errors.filter((e) => {
+    if (/rule|pattern|schema|config|yaml/i.test(jenisGalat(e))) return true;
+    if (
+      e.path !== undefined &&
+      dirAturan &&
+      (resolve(dalam!.root, e.path) + sep).startsWith(dirAturan)
+    )
+      return true;
+    return (
+      e.level === "error" && e.rule_id !== undefined && e.path === undefined
+    );
+  });
 }
 
 async function withTmp<T>(fn: (tmp: string) => Promise<T>): Promise<T> {
@@ -604,11 +1089,6 @@ async function cmdScan(opts: Options): Promise<number> {
   const keluaran = opts.keluaran;
   return withTmp(async (tmp) => {
     const out = await runEngine(opts, tmp, keluaran !== undefined);
-    const fatal = fatalEngineErrors(out.engineErrors);
-    if (fatal.length > 0)
-      throw new Error(
-        `Galat mesin fatal: ${JSON.stringify(fatal.slice(0, 3))}`
-      );
     const diff = diffBaseline(out.findings, baseline);
     const jumlah = countBySeverity(out.findings);
     const lolos = diff.baru.length === 0;
@@ -733,67 +1213,133 @@ Salinan aturan, bukan tulisan repo ini. Jangan edit tangan; sinkron ulang dengan
 bun tools/ci/sast/opengrep-scan.ts sinkron-aturan
 \`\`\`
 
-Skrip meng-clone sparse ke direktori sementara, checkout commit terpin di atas, memverifikasi \`git rev-parse HEAD\`, menyalin berkas, lalu menulis ulang berkas ini. Untuk pindah commit, ubah \`RULES_COMMIT\` di \`opengrep-scan.ts\` lewat PR, sinkron, lalu perbarui baseline dengan tinjauan manusia.
+Skrip meng-clone sparse ke direktori sementara, checkout commit terpin di atas, memverifikasi \`git rev-parse HEAD\`, menyalin berkas ke staging dan memverifikasi sha256 tiap berkas terhadap \`tools/ci/sast/rules.manifest.json\` (berbeda = ditolak, direktori aturan tidak diubah), lalu menyalin dan menulis ulang berkas ini. Untuk pindah commit, ubah \`RULES_COMMIT\` di \`opengrep-scan.ts\` bersama manifest (\`manifest --tulis\`) lewat PR, sinkron, lalu perbarui baseline dengan tinjauan manusia.
 `;
 }
 
-async function cmdSinkron(opts: Options): Promise<number> {
+/** Clone sparse `RULES_REPO` ke `tmp/rules`, checkout `RULES_COMMIT` terpin dan verifikasi `HEAD`. */
+async function ambilUpstream(
+  tmp: string
+): Promise<{ clone: string; commitDate: string }> {
   const git = async (cwd: string, ...a: string[]) => {
     const r = await run(["git", ...a], cwd);
     if (r.code !== 0)
       throw new Error(`git ${a.join(" ")} gagal: ${r.stderr.slice(-1000)}`);
     return r.stdout.trim();
   };
-  return withTmp(async (tmp) => {
-    const clone = join(tmp, "rules");
-    mkdirSync(clone);
-    await git(clone, "init", "-q");
-    await git(clone, "remote", "add", "origin", RULES_REPO);
-    await git(clone, "sparse-checkout", "set", ...RULES_DIRS);
-    await git(
-      clone,
-      "fetch",
-      "-q",
-      "--depth",
-      "1",
-      "--filter=blob:none",
-      "origin",
-      RULES_COMMIT
-    );
-    await git(clone, "checkout", "-q", "--detach", "FETCH_HEAD");
-    const head = await git(clone, "rev-parse", "HEAD");
-    if (head !== RULES_COMMIT)
-      throw new Error(`Commit tidak cocok pin: ${head} != ${RULES_COMMIT}`);
-    const commitDate = await git(clone, "show", "-s", "--format=%cI", "HEAD");
+  const clone = join(tmp, "rules");
+  mkdirSync(clone);
+  await git(clone, "init", "-q");
+  await git(clone, "remote", "add", "origin", RULES_REPO);
+  await git(clone, "sparse-checkout", "set", ...RULES_DIRS);
+  await git(
+    clone,
+    "fetch",
+    "-q",
+    "--depth",
+    "1",
+    "--filter=blob:none",
+    "origin",
+    RULES_COMMIT
+  );
+  await git(clone, "checkout", "-q", "--detach", "FETCH_HEAD");
+  const head = await git(clone, "rev-parse", "HEAD");
+  if (head !== RULES_COMMIT)
+    throw new Error(`Commit tidak cocok pin: ${head} != ${RULES_COMMIT}`);
+  return {
+    clone,
+    commitDate: await git(clone, "show", "-s", "--format=%cI", "HEAD")
+  };
+}
 
+/** Salin berkas aturan (bukan fixture) dari `clone` dan `LICENSE` ke `tujuan`; mengembalikan jumlah berkas aturan. */
+function salinAturanUpstream(clone: string, tujuan: string): number {
+  let jumlah = 0;
+  for (const d of RULES_DIRS) {
+    const src = join(clone, d);
+    if (!existsSync(src) || !statSync(src).isDirectory())
+      throw new Error(`Direktori ${d}/ tidak ada di commit terpin`);
+    for (const f of listRuleYaml(src)) {
+      const to = join(tujuan, relative(clone, f));
+      mkdirSync(dirname(to), { recursive: true });
+      cpSync(f, to);
+      jumlah++;
+    }
+  }
+  const licenseSrc = join(clone, "LICENSE");
+  if (!existsSync(licenseSrc))
+    throw new Error("LICENSE upstream tidak ditemukan di commit terpin");
+  cpSync(licenseSrc, join(tujuan, "LICENSE"));
+  return jumlah;
+}
+
+async function cmdSinkron(opts: Options): Promise<number> {
+  const manifest = muatManifest(opts.manifest);
+  return withTmp(async (tmp) => {
+    const { clone, commitDate } = await ambilUpstream(tmp);
+    // Salin ke staging dulu dan verifikasi terhadap manifest SEBELUM menyentuh direktori aturan repo.
+    const stage = join(tmp, "stage");
+    mkdirSync(stage);
+    const jumlah = salinAturanUpstream(clone, stage);
+    const masalah = verifikasiAturanUpstream(stage, manifest, {
+      punyaWorkflow: true
+    });
+    if (masalah.length > 0) {
+      throw new Error(
+        `Hasil sinkron berbeda dari manifest terpin (${opts.manifest}): ${masalah.join("; ")}. ` +
+          `Direktori aturan tidak diubah. Tinjau diff upstream, lalu naikkan manifest bersama RULES_COMMIT ("manifest --tulis") lewat PR.`
+      );
+    }
     const dest = opts.aturan;
     for (const d of RULES_DIRS)
       rmSync(join(dest, d), { recursive: true, force: true });
     mkdirSync(dest, { recursive: true });
-    let jumlah = 0;
-    for (const d of RULES_DIRS) {
-      const src = join(clone, d);
-      if (!existsSync(src) || !statSync(src).isDirectory())
-        throw new Error(`Direktori ${d}/ tidak ada di commit terpin`);
-      for (const f of listRuleYaml(src)) {
-        const to = join(dest, relative(clone, f));
-        mkdirSync(dirname(to), { recursive: true });
-        cpSync(f, to);
-        jumlah++;
-      }
-    }
-    if (jumlah === 0) throw new Error("Tidak ada berkas aturan tersalin");
-    const licenseSrc = join(clone, "LICENSE");
-    if (!existsSync(licenseSrc))
-      throw new Error("LICENSE upstream tidak ditemukan di commit terpin");
-    cpSync(licenseSrc, join(dest, "LICENSE"));
+    for (const d of RULES_DIRS)
+      cpSync(join(stage, d), join(dest, d), { recursive: true });
+    cpSync(join(stage, "LICENSE"), join(dest, "LICENSE"));
     writeFileSync(
       join(dest, "SUMBER.md"),
       renderSumber(commitDate, jumlah, today())
     );
     console.log(
-      `Sinkron aturan: ${jumlah} berkas + LICENSE + SUMBER.md -> ${dest} (commit ${RULES_COMMIT.slice(0, 12)})`
+      `Sinkron aturan: ${jumlah} berkas + LICENSE + SUMBER.md -> ${dest} (commit ${RULES_COMMIT.slice(0, 12)}); terverifikasi terhadap manifest`
     );
+    return 0;
+  });
+}
+
+/**
+ * Pemelihara (bukan jalur CI): bangkitkan manifest dari upstream pada `RULES_COMMIT`. Tanpa `--tulis` hanya membandingkan
+ * dengan manifest yang ada (kode 2 bila berbeda); dengan `--tulis` menulis ulang berkas manifest.
+ */
+async function cmdManifest(opts: Options): Promise<number> {
+  return withTmp(async (tmp) => {
+    const { clone } = await ambilUpstream(tmp);
+    const stage = join(tmp, "stage");
+    mkdirSync(stage);
+    salinAturanUpstream(clone, stage);
+    const baru = bangkitkanManifest(stage, RULES_COMMIT);
+    const jumlah = masalahJumlahManifest(baru.berkas);
+    if (jumlah)
+      throw new Error(
+        `Hasil sinkron upstream pada RULES_COMMIT tidak dapat dijadikan manifest: ${jumlah}`
+      );
+    const teks = renderManifest(baru);
+    const ringkas = `${baru.berkas.length} berkas aturan + LICENSE (commit ${RULES_COMMIT.slice(0, 12)})`;
+    if (opts.tulis) {
+      writeFileSync(opts.manifest, teks);
+      console.log(`Manifest ditulis: ${ringkas} -> ${opts.manifest}`);
+      return 0;
+    }
+    if (
+      !existsSync(opts.manifest) ||
+      readFileSync(opts.manifest, "utf8") !== teks
+    ) {
+      throw new Error(
+        `Manifest ${opts.manifest} berbeda dari upstream pada RULES_COMMIT (${ringkas}); tinjau, lalu jalankan "manifest --tulis".`
+      );
+    }
+    console.log(`Manifest sesuai upstream: ${ringkas}`);
     return 0;
   });
 }
@@ -802,6 +1348,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     const opts = parseArgs(argv);
     if (opts.command === "sinkron-aturan") return await cmdSinkron(opts);
+    if (opts.command === "manifest") return await cmdManifest(opts);
     if (opts.command === "baseline") return await cmdBaseline(opts);
     return await cmdScan(opts);
   } catch (e) {

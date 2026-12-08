@@ -21,13 +21,20 @@
  *   entity in this repository. A campaign module would add its own topic over
  *   its own rows; until then the per-sender lane below is the real, durable
  *   progress there is to show.
- * - **Per-message status** across channels: ADR-0154 task 3, its own change.
- *   The per-sender lane already streams message status for WhatsApp.
+ * - **Per-message status** for email and Telegram: ADR-0178 decided one topic
+ *   per channel, each its own change (Issue #1597). WhatsApp and push are
+ *   admitted below.
  *
  * ## Admitted since
  *
+ * - **Push delivery** (`push_delivery.progress.read`): admitted by ADR-0178, the
+ *   first channel of Issue #1597, over `awcms_push_messages`.
  * - **Inbox hint** (`omnichannel_inbox.status.read`): admitted once the inbox
  *   (Issue #1164, ADR-0160) gave it a durable row to project.
+ * - **Telegram delivery** (`telegram_delivery.progress.read`): admitted by
+ *   ADR-0178 (one topic per channel), Issue #1597, over `awcms_telegram_messages`.
+ * - **Email delivery** (`email.progress.read`): admitted by ADR-0178 (one topic
+ *   per channel), Issue #1597, over `awcms_email_messages`.
  */
 export type RealtimeTopicEntry = {
   /** Code-defined name carried in the envelope and as the `topic` metric label. */
@@ -42,6 +49,9 @@ export type RealtimeTopicEntry = {
 
 export const WHATSAPP_SENDER_PROGRESS_TOPIC = "whatsapp.sender.progress";
 export const INBOX_STATUS_PROGRESS_TOPIC = "inbox.status.progress";
+export const PUSH_DELIVERY_PROGRESS_TOPIC = "push.delivery.progress";
+export const TELEGRAM_DELIVERY_PROGRESS_TOPIC = "telegram.delivery.progress";
+export const EMAIL_DELIVERY_PROGRESS_TOPIC = "email.delivery.progress";
 
 export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
   {
@@ -57,5 +67,26 @@ export const REALTIME_TOPICS: readonly RealtimeTopicEntry[] = [
     permission: { activityCode: "status", action: "read" },
     streamPath: "/api/v1/omnichannel-inbox/progress/stream",
     snapshotPath: "/api/v1/omnichannel-inbox/progress"
+  },
+  {
+    topic: PUSH_DELIVERY_PROGRESS_TOPIC,
+    moduleKey: "push_delivery",
+    permission: { activityCode: "progress", action: "read" },
+    streamPath: "/api/v1/push/progress/stream",
+    snapshotPath: "/api/v1/push/progress"
+  },
+  {
+    topic: TELEGRAM_DELIVERY_PROGRESS_TOPIC,
+    moduleKey: "telegram_delivery",
+    permission: { activityCode: "progress", action: "read" },
+    streamPath: "/api/v1/telegram/progress/stream",
+    snapshotPath: "/api/v1/telegram/progress"
+  },
+  {
+    topic: EMAIL_DELIVERY_PROGRESS_TOPIC,
+    moduleKey: "email",
+    permission: { activityCode: "progress", action: "read" },
+    streamPath: "/api/v1/email/progress/stream",
+    snapshotPath: "/api/v1/email/progress"
   }
 ];

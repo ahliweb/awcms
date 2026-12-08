@@ -98,6 +98,31 @@ export async function listPipelines(
   return rows.map(toPipeline);
 }
 
+/** What a picker needs of a pipeline and nothing more (Issue #1486). */
+export type PipelineOption = { id: string; code: string; name: string };
+
+/**
+ * The tenant's ACTIVE pipelines as picker options: id, code and name only — no
+ * scope, no time zone, no revision (Issue #1486). Ordered by code, at most 200
+ * (the same bound as {@link listPipelines}); an archived pipeline is not offered
+ * because a new rule filter on it could never match a new lead.
+ */
+export async function listPipelineOptions(
+  tx: Sql,
+  tenantId: string
+): Promise<PipelineOption[]> {
+  const rows = (await tx`
+    SELECT id, code, name
+    FROM awcms_crm_pipelines
+    WHERE tenant_id = ${tenantId}
+      AND status = 'active'
+    ORDER BY code
+    LIMIT 200
+  `) as PipelineOption[];
+
+  return rows.map((row) => ({ id: row.id, code: row.code, name: row.name }));
+}
+
 export async function fetchRevision(
   tx: Sql,
   tenantId: string,

@@ -93,7 +93,8 @@ describe("/admin/users links to invitations, on the right keys", () => {
   test("the anchor it targets exists on the invitations page", async () => {
     const invitations = await readFile(INVITATIONS_PAGE, "utf8");
 
-    expect(invitations).toContain('id="invitations-new-heading"');
+    // Rendered as the card's `<h2 id>` by `AdminFormCard` (Issue #1726).
+    expect(invitations).toContain('headingId="invitations-new-heading"');
   });
 
   test("the label has an Indonesian translation", async () => {

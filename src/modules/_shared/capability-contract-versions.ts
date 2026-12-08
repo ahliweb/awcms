@@ -166,8 +166,12 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `CONTAINER_BINDING_INVALID`, the OPTIONAL `containerAccountId`/
     // `containerExternalId` of a resolved sender (a Meta number's WABA), and the
     // exported `ChannelWebhookVerifierPort` (signed Meta webhooks). Additive:
-    // no signature changed.
-    channel_account: "1.4.0",
+    // no signature changed. `1.5.0` (Issue #1157) ADDS the exported
+    // `ChannelPublisherVerificationPort` and
+    // `ChannelPublisherVerificationCredentialPort` (a Telegram channel's
+    // administrator rights are verified before it can publish). Additive: new
+    // interfaces, no signature changed.
+    channel_account: "1.5.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a
@@ -184,5 +188,14 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // ADR-0153 section 6), port `_shared/ports/crm-lead-port.ts`: read a lead's
     // state, confirm or reverse a conversion, opaque ids only. No in-repo
     // consumer: the customer authority is downstream. First assigned number.
-    crm_lead: "1.0.0"
+    // 1.1.0 (Issue #1485 O2, ADR-0187): ADDS `listLeadIdsLinkedToContact`
+    // (read-only, ids only); consumed by `crm_follow_up`'s contact-stop adapter.
+    crm_lead: "1.1.0",
+    // crm_follow_up_stop is provided by `crm_follow_up` (Issue #1485 O2,
+    // ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a producer
+    // that knows a channel account and an opaque contact tells follow-up the
+    // contact replied. The first producer is the omnichannel inbox, through an
+    // EVENT (it is a System module, ADR-0013), so no module consumes it
+    // directly yet. First assigned number.
+    crm_follow_up_stop: "1.0.0"
   });

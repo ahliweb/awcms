@@ -211,6 +211,12 @@ async function holdScope(
 }
 
 /** A conversation row with recognisable opaque fields, so a leak is detectable. */
+/**
+ * Either the pooled admin client or a transaction on it, so a helper can run
+ * inside one `begin` and its rows commit together.
+ */
+type SqlRunner = Bun.SQL | Bun.TransactionSQL;
+
 async function conversation(
   tenant: string,
   options: {
@@ -219,13 +225,14 @@ async function conversation(
     awaiting?: boolean;
     assignee?: string | null;
     due?: "past" | "future" | null;
-  } = {}
+  } = {},
+  db: SqlRunner = admin()
 ): Promise<string> {
   counter += 1;
   const awaiting = options.awaiting ?? false;
   const due = awaiting ? (options.due ?? null) : null;
   const assignee = options.assignee ?? null;
-  const rows = (await admin()`
+  const rows = (await db`
     INSERT INTO awcms_inbox_conversations
       (tenant_id, source_kind, source_ref, business_scope_type,
        business_scope_id, first_inbound_at, last_inbound_at, awaiting_since,
@@ -751,7 +758,11 @@ suite("realtime progress stream: inbox.status.progress (#1171)", () => {
     );
 
     await stream.waitFor((e) => e.event === "progress");
-    for (let i = 0; i < 4; i += 1) await conversation(tenantId);
+    // ONE transaction: the wake hint fires per row but is only delivered at
+    // COMMIT, so a tick can never see a partial set and split it across frames.
+    await admin().begin(async (tx) => {
+      for (let i = 0; i < 4; i += 1) await conversation(tenantId, {}, tx);
+    });
 
     const required = await stream.waitFor(
       (e) => e.event === "snapshot-required"

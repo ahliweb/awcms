@@ -55,6 +55,7 @@ import { grantRolePolicy } from "../../src/modules/identity-access/application/a
 import { enqueueAnnouncement } from "../../src/modules/email/application/announcement-directory";
 import { enqueueDirectAddressEmail } from "../../src/modules/email/application/direct-address-notification";
 import { hashIdentifierValue } from "../../src/modules/profile-identity/domain/identifier";
+import { emailRecipientHashesFor } from "../../src/modules/email/domain/email-recipient-hash";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as webhook } from "../../src/pages/api/v1/email/webhooks/mailketing/[token]";
@@ -64,6 +65,7 @@ import {
 } from "../../src/pages/api/v1/email/webhook-callbacks/index";
 import { POST as revokeCallback } from "../../src/pages/api/v1/email/webhook-callbacks/[id]/revoke";
 import { GET as listEvents } from "../../src/pages/api/v1/email/provider-events/index";
+import { DELETE as suppressionDelete } from "../../src/pages/api/v1/email/suppressions/[id]";
 import { POST as reviewEvent } from "../../src/pages/api/v1/email/provider-events/[id]/review";
 import { POST as announceRoute } from "../../src/pages/api/v1/email/announcements/index";
 import { POST as previewRoute } from "../../src/pages/api/v1/email/announcements/preview";
@@ -71,6 +73,7 @@ import {
   SECURITY_MAIL_GRANT,
   SecurityMailNotPermittedError
 } from "../../src/modules/email/application/security-mail-grant";
+import { EVENT_QUEUE_SCAN_LIMIT } from "../../src/modules/email/application/provider-event-directory";
 import { dispatchEmailQueue } from "../../src/modules/email/application/email-dispatch";
 import { purgeEmailQueue } from "../../src/modules/email/application/email-queue-purge";
 import {
@@ -490,7 +493,10 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     for (const name of [
       "EMAIL_WEBHOOK_ENABLED",
       "CHANNEL_ACCOUNTS_ENABLED",
-      "EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD"
+      "EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD",
+      "EMAIL_WEBHOOK_MODE",
+      "EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR",
+      "EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE"
     ]) {
       savedEnv[name] = process.env[name];
     }
@@ -512,6 +518,9 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     if (!handlerReady) return;
     process.env.EMAIL_WEBHOOK_ENABLED = "true";
     delete process.env.EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD;
+    delete process.env.EMAIL_WEBHOOK_MODE;
+    delete process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR;
+    delete process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE;
     await resetHandlerDatabase();
     resetRateLimitForTests();
     world = await bootstrap("mk1161-a");
@@ -1101,6 +1110,449 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
   });
 
   // ---------------------------------------------------------------------------
+  // Issue #1478 / K19.3: `restrictive-only`
+  // ---------------------------------------------------------------------------
+
+  const suppressions = async (tenantId: string) =>
+    (await admin()`
+      SELECT id, recipient_hash, reason, source, provider_event_id, created_by
+      FROM awcms_email_suppression_list WHERE tenant_id = ${tenantId}
+      ORDER BY created_at, id
+    `) as Record<string, any>[];
+
+  test("#1478: the mode is strict unless EXACTLY restrictive-only; `authenticated` and garbage stay strict", async () => {
+    if (!handlerReady) return;
+
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(world, "mk-s1");
+
+    for (const value of ["authenticated", "Restrictive-Only", "true", ""]) {
+      process.env.EMAIL_WEBHOOK_MODE = value;
+      await post(token, {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-s1"
+      });
+      expect(await suppressions(world.tenantId)).toHaveLength(0);
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.review_status).toBe("pending");
+  });
+
+  test("#1478: restrictive-only adds an audited, reversible suppression for a message-bound hard bounce and, behind its own flag, an unsubscribe, and nothing else", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const messageId = await sentMessage(world, "mk-r1");
+    const unsubMessage = await sentMessage(world, "mk-r2", OTHER_RECIPIENT);
+
+    const bounce = {
+      type: "bounce",
+      email: RECIPIENT,
+      reason: "550 5.1.1 user unknown",
+      date: vendorNow(),
+      message_id: "mk-r1"
+    };
+
+    expect((await post(token, bounce)).status).toBe(200);
+
+    // Owner decision 1 Dec 2026: WITHOUT the flag (unset, or anything but the
+    // exact string "true") an unsubscribe stays pending, as in `strict`.
+    for (const value of [undefined, "", "TRUE", "1", "yes", "false"]) {
+      if (value === undefined)
+        delete process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE;
+      else process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = value;
+
+      expect(
+        (
+          await post(token, {
+            type: "unsubscribe",
+            email: OTHER_RECIPIENT,
+            date: vendorNow()
+          })
+        ).status
+      ).toBe(200);
+    }
+
+    let held = await events(world.tenantId);
+
+    expect(held).toHaveLength(2);
+    expect(
+      held.find((row) => row.event_type === "unsubscribe")!.review_status
+    ).toBe("pending");
+    expect(await suppressions(world.tenantId)).toHaveLength(1);
+
+    // With the flag, a fresh recipient is auto-confirmed (the pending one for
+    // OTHER_RECIPIENT is a duplicate key and is left for an operator).
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    await sentMessage(world, "mk-r3", "reader.three@recipient.example");
+    expect(
+      (
+        await post(token, {
+          type: "unsubscribe",
+          email: "reader.three@recipient.example",
+          date: vendorNow()
+        })
+      ).status
+    ).toBe(200);
+    held = await events(world.tenantId);
+    expect(
+      held.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(2);
+
+    // Replay of the same bounce adds nothing.
+    expect((await post(token, bounce)).status).toBe(200);
+
+    const allRows = await events(world.tenantId);
+
+    // bounce + the flag-on unsubscribe confirmed; the flag-off one still pending.
+    expect(allRows).toHaveLength(3);
+    expect(
+      allRows.filter((row) => row.review_status === "pending")
+    ).toHaveLength(1);
+
+    const rows = allRows.filter((row) => row.review_status === "confirmed");
+
+    expect(rows).toHaveLength(2);
+
+    for (const row of rows) {
+      expect(row.review_status).toBe("confirmed");
+      expect(row.reviewed_by).toBeNull();
+      expect(row.suppression_id).not.toBeNull();
+    }
+
+    const list = await suppressions(world.tenantId);
+
+    expect(list).toHaveLength(2);
+    expect(list.map((entry) => entry.source)).toEqual([
+      "provider_report",
+      "provider_report"
+    ]);
+    expect(list.map((entry) => entry.reason).sort()).toEqual([
+      "bounced",
+      "unsubscribed"
+    ]);
+
+    // Nothing else moved: the message, the subscriber list, the other tenant.
+    const message = (await admin()`
+      SELECT status FROM awcms_email_messages WHERE id IN (${messageId}, ${unsubMessage})
+    `) as { status: string }[];
+    const subscribers = (await admin()`
+      SELECT count(*)::int AS n FROM awcms_newsletter_subscribers
+    `) as { n: number }[];
+
+    expect(message.every((row) => row.status === "sent")).toBe(true);
+    expect(subscribers[0]!.n).toBe(0);
+    expect(await suppressions(other.tenantId)).toHaveLength(0);
+
+    // Audited with ids only: never an address.
+    const audits = (await admin()`
+      SELECT action, severity, message, attributes FROM awcms_audit_events
+      WHERE tenant_id = ${world.tenantId}
+        AND action = 'email_provider_event.auto_confirmed'
+    `) as { severity: string; message: string; attributes: any }[];
+
+    expect(audits).toHaveLength(2);
+    expect(audits.every((row) => row.severity === "warning")).toBe(true);
+    expect(JSON.stringify(audits)).not.toContain("recipient.example");
+
+    // Security mail is never blocked by a provider report; transactional is.
+    const outcomes = await withTenantOrThrow(
+      getHandlerDatabaseClient(),
+      world.tenantId,
+      async (tx) => ({
+        transactional: await enqueueDirectAddressEmail(
+          tx,
+          world.tenantId,
+          "system.announcement",
+          RECIPIENT,
+          {},
+          "corr-1"
+        ),
+        security: await enqueueDirectAddressEmail(
+          tx,
+          world.tenantId,
+          "auth.password_reset",
+          RECIPIENT,
+          {},
+          "corr-2",
+          "en",
+          SECURITY_MAIL_GRANT
+        )
+      })
+    );
+
+    expect(outcomes.transactional.enqueued).toBe(false);
+    expect(outcomes.security.enqueued).toBe(true);
+
+    // Reversible: an operator deletes the suppression and mail flows again.
+    const removed = await authed(suppressionDelete, world, {
+      method: "DELETE",
+      path: `/api/v1/email/suppressions/${list[0]!.id}`,
+      params: { id: list[0]!.id }
+    });
+
+    expect(removed.status).toBe(200);
+    expect(await suppressions(world.tenantId)).toHaveLength(1);
+  });
+
+  test("#1478: restrictive-only never acts on an unbound event (stranger, foreign tenant, wrong recipient, unknown id)", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(other, "mk-x-foreign");
+    await sentMessage(world, "mk-x-own");
+
+    for (const payload of [
+      {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-x-foreign"
+      },
+      {
+        type: "bounce",
+        email: OTHER_RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "mk-x-own"
+      },
+      {
+        type: "bounce",
+        email: RECIPIENT,
+        reason: "550 5.1.1",
+        date: vendorNow(),
+        message_id: "never-issued"
+      },
+      {
+        type: "unsubscribe",
+        email: "stranger@recipient.example",
+        date: vendorNow()
+      },
+      {
+        type: "newsubscriber",
+        email: "new@recipient.example",
+        date: vendorNow()
+      },
+      {
+        type: "emailopen",
+        email: RECIPIENT,
+        message_id: "mk-x-own",
+        date: vendorNow()
+      }
+    ]) {
+      expect((await post(token, payload)).status).toBe(200);
+    }
+
+    expect(await suppressions(world.tenantId)).toHaveLength(0);
+    expect(await suppressions(other.tenantId)).toHaveLength(0);
+    expect(
+      (await events(world.tenantId)).every(
+        (row) => row.review_status === "informational"
+      )
+    ).toBe(true);
+  });
+
+  test("#1478: restrictive-only keeps a soft bounce pending until the threshold, on DISTINCT messages", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const soft = (id: string) => ({
+      type: "bounce",
+      email: RECIPIENT,
+      reason: "452 4.2.2 mailbox full",
+      date: vendorNow(),
+      message_id: id
+    });
+
+    for (const id of ["mk-t1", "mk-t2", "mk-t3"]) {
+      await sentMessage(world, id);
+    }
+
+    await post(token, soft("mk-t1"));
+    await post(token, soft("mk-t1"));
+    await post(token, soft("mk-t2"));
+
+    expect(await suppressions(world.tenantId)).toHaveLength(0);
+    expect(
+      (await events(world.tenantId)).every(
+        (row) => row.review_status === "pending"
+      )
+    ).toBe(true);
+
+    await post(token, soft("mk-t3"));
+
+    const list = await suppressions(world.tenantId);
+
+    expect(list).toHaveLength(1);
+    expect(list[0]!.reason).toBe("bounced");
+    expect(
+      (await events(world.tenantId)).filter(
+        (row) => row.review_status === "confirmed"
+      )
+    ).toHaveLength(1);
+  });
+
+  test("#1478: the hourly cap leaves further events pending for an operator", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "2";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = [0, 1, 2, 3].map((n) => `cap${n}@recipient.example`);
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-cap-${n}`, person);
+    }
+
+    for (const person of people) {
+      await post(token, {
+        type: "unsubscribe",
+        email: person,
+        date: vendorNow()
+      });
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(2);
+    expect(rows.filter((row) => row.review_status === "pending")).toHaveLength(
+      2
+    );
+    expect(await suppressions(world.tenantId)).toHaveLength(2);
+
+    // An operator can still decide the deferred ones.
+    const pending = rows.find((row) => row.review_status === "pending")!;
+    const decided = await authed(reviewEvent, world, {
+      method: "POST",
+      path: `/api/v1/email/provider-events/${pending.id}/review`,
+      params: { id: pending.id },
+      body: { decision: "confirm" }
+    });
+
+    expect(decided.status).toBe(200);
+    expect(await suppressions(world.tenantId)).toHaveLength(3);
+  });
+
+  test("#1478: an operator's confirmation never spends the automatic hourly quota", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "1";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = [0, 1, 2].map((n) => `quota${n}@recipient.example`);
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-quota-${n}`, person);
+    }
+
+    // Strict-style: one pending event, confirmed by an operator.
+    process.env.EMAIL_WEBHOOK_MODE = "strict";
+    await post(token, {
+      type: "unsubscribe",
+      email: people[0],
+      date: vendorNow()
+    });
+
+    const pending = (await events(world.tenantId)).find(
+      (row) => row.review_status === "pending"
+    )!;
+    const decided = await authed(reviewEvent, world, {
+      method: "POST",
+      path: `/api/v1/email/provider-events/${pending.id}/review`,
+      params: { id: pending.id },
+      body: { decision: "confirm" }
+    });
+
+    expect(decided.status).toBe(200);
+
+    // The operator's confirmation is reviewed_by NOT NULL: the quota of 1 is
+    // still whole, so exactly one automatic suppression lands, then the cap.
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+
+    for (const person of people.slice(1)) {
+      await post(token, {
+        type: "unsubscribe",
+        email: person,
+        date: vendorNow()
+      });
+    }
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter(
+        (row) => row.review_status === "confirmed" && row.reviewed_by === null
+      )
+    ).toHaveLength(1);
+    expect(rows.filter((row) => row.review_status === "pending")).toHaveLength(
+      1
+    );
+  });
+
+  test("#1478: parallel requests for one tenant cannot jointly pass the hourly cap", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    process.env.EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR = "3";
+    process.env.EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE = "true";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const people = Array.from(
+      { length: 8 },
+      (_, n) => `par${n}@recipient.example`
+    );
+
+    for (const [n, person] of people.entries()) {
+      await sentMessage(world, `mk-par-${n}`, person);
+    }
+
+    const responses = await Promise.all(
+      people.map((person) =>
+        post(token, { type: "unsubscribe", email: person, date: vendorNow() })
+      )
+    );
+
+    expect(responses.every((response) => response.status === 200)).toBe(true);
+
+    const rows = await events(world.tenantId);
+
+    expect(
+      rows.filter((row) => row.review_status === "confirmed")
+    ).toHaveLength(3);
+    expect(await suppressions(world.tenantId)).toHaveLength(3);
+  });
+
+  // ---------------------------------------------------------------------------
   // Audit of PR #1272
   // ---------------------------------------------------------------------------
 
@@ -1199,11 +1651,16 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
     expect((await enqueue("system.announcement"))?.recipientCount).toBe(1);
     expect((await enqueue("auth.password_reset"))?.recipientCount).toBe(1);
 
-    // Suppressed only now, after both rows are queued.
+    // Suppressed only now, after both rows are queued. Written the way the
+    // application writes it since ADR-0179 (the KEYED hash): the queued rows
+    // carry the keyed hash too, which is what the dispatcher's equality re-check
+    // compares. (A suppression written by hand under the unkeyed value would not
+    // be caught here; the application never writes one, and the cancel-on-suppress
+    // guard covers the old form: tests/integration/email-recipient-hash-keyed.)
     await admin()`
       INSERT INTO awcms_email_suppression_list
         (tenant_id, recipient_hash, recipient_masked, reason)
-      VALUES (${world.tenantId}, ${hashIdentifierValue(RECIPIENT)}, 'r***', 'unsubscribed')
+      VALUES (${world.tenantId}, ${emailRecipientHashesFor(world.tenantId, RECIPIENT)!.primary}, 'r***', 'unsubscribed')
     `;
 
     const result = await dispatchEmailQueue(
@@ -1578,5 +2035,550 @@ suite("Mailketing webhook quarantine (Issue #1161)", () => {
 
     expect(await pinPolicyExpression(sql, policy)).toBeNull();
     expect(await pinTriggerFunction(sql, deleteFloor)).toBeNull();
+  });
+  // -------------------------------------------------------------------------
+  // Issue #1663, ADR-0179 slice 2b: the recipient hash of an event is KEYED.
+  // -------------------------------------------------------------------------
+
+  /** A `sent` tenant-sender message carrying an explicit recipient hash, as an older release or ring key left it. */
+  async function sentMessageWithHash(
+    w: World,
+    providerMessageId: string,
+    recipient: string,
+    hash: string
+  ): Promise<string> {
+    const address = (await admin()`
+      SELECT external_id FROM awcms_channel_accounts WHERE id = ${w.senderId}
+    `) as { external_id: string }[];
+    const rows = (await admin()`
+      INSERT INTO awcms_email_messages
+        (tenant_id, category, template_key, to_address, to_address_hash,
+         to_address_masked, subject, status, provider_name, provider_message_id,
+         sent_at, sender_account_id, sender_selection, sender_address, purpose)
+      VALUES
+        (${w.tenantId}, 'system.announcement', 'system.announcement',
+         ${recipient}, ${hash}, 'r***@recipient.example', 'Hello', 'sent',
+         'mailketing-v2', ${providerMessageId}, now(), ${w.senderId},
+         'explicit', ${address[0]!.external_id}, 'transactional')
+      RETURNING id
+    `) as { id: string }[];
+
+    return rows[0]!.id;
+  }
+
+  const bounceBody = (messageId: string, email = RECIPIENT) => ({
+    type: "bounce",
+    email,
+    reason: "550 5.1.1 user unknown",
+    date: vendorNow(),
+    message_id: messageId
+  });
+
+  /** Writes a pending bounce event straight into the ledger under an explicit hash (the intake always writes the active key's). */
+  async function pendingEventWithHash(
+    w: World,
+    messageId: string,
+    hash: string
+  ): Promise<string> {
+    const subscription = (await admin()`
+      SELECT id FROM awcms_channel_webhook_subscriptions
+      WHERE tenant_id = ${w.tenantId} LIMIT 1
+    `) as { id: string }[];
+    const rows = (await admin()`
+      INSERT INTO awcms_email_provider_events
+        (tenant_id, subscription_id, esp_account_id, email_message_id,
+         event_type, correlation, provider_message_id, recipient_hash,
+         recipient_masked, bounce_class, status_code, provider_reported_at,
+         dedupe_key, review_status)
+      VALUES
+        (${w.tenantId}, ${subscription[0]!.id}, ${w.espAccountId}, ${messageId},
+         'bounce', 'provider_message_id', 'mk-direct', ${hash}, 'r***',
+         'hard', '5.1.1', now(),
+         ${crypto.randomUUID().replaceAll("-", "").repeat(2)}, 'pending')
+      RETURNING id
+    `) as { id: string }[];
+
+    return rows[0]!.id;
+  }
+
+  test("#1663: the event's recipient hash is the ACTIVE key's, and a message queued under the unkeyed value or an older key is still bound", async () => {
+    if (!handlerReady) return;
+
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+    const keyed = (address: string) =>
+      emailRecipientHashesFor(world.tenantId, address)!;
+
+    // One message under the unkeyed value (as before the ring), one under k1 ...
+    await sentMessageWithHash(
+      world,
+      "mk-legacy",
+      RECIPIENT,
+      hashIdentifierValue(RECIPIENT)
+    );
+    await sentMessageWithHash(
+      world,
+      "mk-k1",
+      OTHER_RECIPIENT,
+      keyed(OTHER_RECIPIENT).primary
+    );
+
+    // ... and the ring rotates to k2 (k1 kept).
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      expect((await post(token, bounceBody("mk-legacy"))).status).toBe(200);
+      expect(
+        (await post(token, bounceBody("mk-k1", OTHER_RECIPIENT))).status
+      ).toBe(200);
+
+      const rows = await events(world.tenantId);
+
+      expect(rows).toHaveLength(2);
+
+      for (const row of rows) {
+        expect(row.recipient_hash).toMatch(/^k2:[0-9a-f]{64}$/);
+      }
+
+      expect(rows.map((row) => row.recipient_hash).sort()).toEqual(
+        [keyed(RECIPIENT).primary, keyed(OTHER_RECIPIENT).primary].sort()
+      );
+      // Never the plain SHA-256 of the address.
+      expect(
+        rows.some(
+          (row) => row.recipient_hash === hashIdentifierValue(RECIPIENT)
+        )
+      ).toBe(false);
+
+      // k1 DROPPED from the ring: the message under k1 can no longer be bound
+      // (the control that proves the candidate list is what binds it).
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2}`;
+      await post(token, bounceBody("mk-k1", OTHER_RECIPIENT));
+      expect(await events(world.tenantId)).toHaveLength(2);
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
+  test("#1829 L-2: a click reported twice in one UTC day across a ring rotation is ONE row, and the second does not spend quota", async () => {
+    if (!handlerReady) return;
+
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessage(world, "mk-rot-click");
+
+    const start = sameUtcDayStart(5);
+    const click = (offset: number) => ({
+      type: "emailclick",
+      email: RECIPIENT,
+      link_clicked: "https://shop.example/p/1",
+      date: vendorNow(start + offset)
+    });
+
+    expect((await post(token, click(0))).status).toBe(200);
+    expect(
+      (await events(world.tenantId)).filter((r) => r.event_type === "click")
+    ).toHaveLength(1);
+
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      // Same person, same day, now under the active key k2: the dedupe key
+      // differs (it carries the active hash), the event is still the same.
+      expect((await post(token, click(1))).status).toBe(200);
+      expect(
+        (await events(world.tenantId)).filter((r) => r.event_type === "click")
+      ).toHaveLength(1);
+
+      // A different day is a different event, under the active key.
+      await post(token, {
+        type: "emailclick",
+        email: RECIPIENT,
+        link_clicked: "https://shop.example/p/1",
+        date: vendorNow(60, 2)
+      });
+      expect(
+        (await events(world.tenantId)).filter((r) => r.event_type === "click")
+      ).toHaveLength(2);
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
+  test("#1663: restrictive-only suppresses under the active key, UPGRADES an existing unkeyed entry instead of duplicating it, and cancels the address's queued mail", async () => {
+    if (!handlerReady) return;
+
+    process.env.EMAIL_WEBHOOK_MODE = "restrictive-only";
+    const token = tokenFromPath(
+      (await issue(world)).body.data.callbackPath as string
+    );
+
+    await sentMessageWithHash(
+      world,
+      "mk-up",
+      RECIPIENT,
+      hashIdentifierValue(RECIPIENT)
+    );
+    // An unkeyed operator suppression already exists for the address, and mail
+    // to it is queued under the unkeyed value.
+    const before = (await admin()`
+      INSERT INTO awcms_email_suppression_list
+        (tenant_id, recipient_hash, recipient_masked, reason)
+      VALUES (${world.tenantId}, ${hashIdentifierValue(RECIPIENT)}, 'r***', 'manual')
+      RETURNING id
+    `) as { id: string }[];
+    const queued = (await admin()`
+      INSERT INTO awcms_email_messages
+        (tenant_id, category, template_key, to_address, to_address_hash,
+         to_address_masked, subject, purpose)
+      VALUES (${world.tenantId}, 'system.announcement', 'system.announcement',
+              ${RECIPIENT}, ${hashIdentifierValue(RECIPIENT)}, 'r***', 'Hi',
+              'transactional')
+      RETURNING id
+    `) as { id: string }[];
+
+    expect((await post(token, bounceBody("mk-up"))).status).toBe(200);
+
+    const list = await suppressions(world.tenantId);
+
+    expect(list).toHaveLength(1);
+    expect(list[0]!.id).toBe(before[0]!.id);
+    expect(list[0]!.recipient_hash).toBe(
+      emailRecipientHashesFor(world.tenantId, RECIPIENT)!.primary
+    );
+    expect(list[0]!.reason).toBe("manual");
+
+    const message = (await admin()`
+      SELECT status FROM awcms_email_messages WHERE id = ${queued[0]!.id}
+    `) as { status: string }[];
+
+    expect(message[0]!.status).toBe("suppressed");
+  });
+
+  test("#1663: confirming an event whose hash is unkeyed and whose message is gone is refused (it would write a NEW unkeyed hash); with the message present, or a keyed hash, it is keyed", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const keyed = (address: string) =>
+      emailRecipientHashesFor(world.tenantId, address)!.primary;
+    const review = (id: string) =>
+      authed(reviewEvent, world, {
+        method: "POST",
+        path: `/api/v1/email/provider-events/${id}/review`,
+        params: { id },
+        body: { decision: "confirm" }
+      });
+
+    // (i) legacy event, message still present: the address comes from the message.
+    const present = await sentMessageWithHash(
+      world,
+      "mk-rev-1",
+      RECIPIENT,
+      hashIdentifierValue(RECIPIENT)
+    );
+    const eventPresent = await pendingEventWithHash(
+      world,
+      present,
+      hashIdentifierValue(RECIPIENT)
+    );
+    const confirmed = await review(eventPresent);
+
+    expect(confirmed.status).toBe(200);
+    expect(
+      (await suppressions(world.tenantId)).map((r) => r.recipient_hash)
+    ).toEqual([keyed(RECIPIENT)]);
+
+    // (ii) legacy event, message purged: refused, and nothing is written.
+    const gone = await sentMessageWithHash(
+      world,
+      "mk-rev-2",
+      OTHER_RECIPIENT,
+      hashIdentifierValue(OTHER_RECIPIENT)
+    );
+    const eventGone = await pendingEventWithHash(
+      world,
+      gone,
+      hashIdentifierValue(OTHER_RECIPIENT)
+    );
+
+    await admin()`DELETE FROM awcms_email_messages WHERE id = ${gone}`;
+
+    const refused = await review(eventGone);
+
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+    expect(await suppressions(world.tenantId)).toHaveLength(1);
+
+    const stillPending = (await admin()`
+      SELECT review_status FROM awcms_email_provider_events WHERE id = ${eventGone}
+    `) as { review_status: string }[];
+
+    expect(stillPending[0]!.review_status).toBe("pending");
+
+    // (iii) KEYED event (a key the ring holds), message purged: applied as keyed.
+    const third = "reader.three@recipient.example";
+    const keyedGone = await sentMessageWithHash(
+      world,
+      "mk-rev-3",
+      third,
+      keyed(third)
+    );
+    const eventKeyed = await pendingEventWithHash(
+      world,
+      keyedGone,
+      keyed(third)
+    );
+
+    await admin()`DELETE FROM awcms_email_messages WHERE id = ${keyedGone}`;
+
+    expect((await review(eventKeyed)).status).toBe(200);
+    expect(
+      (await suppressions(world.tenantId)).map((r) => r.recipient_hash).sort()
+    ).toEqual([keyed(RECIPIENT), keyed(third)].sort());
+
+    // (iv) keyed under an id the ring does NOT hold, message purged: refused
+    // (the row it would write could never match).
+    const fourth = "reader.four@recipient.example";
+    const orphanMessage = await sentMessageWithHash(
+      world,
+      "mk-rev-4",
+      fourth,
+      keyed(fourth)
+    );
+    const eventOrphan = await pendingEventWithHash(
+      world,
+      orphanMessage,
+      "k9:" + "b".repeat(64)
+    );
+
+    await admin()`DELETE FROM awcms_email_messages WHERE id = ${orphanMessage}`;
+
+    const orphan = await review(eventOrphan);
+
+    expect(orphan.status).toBe(409);
+    expect(orphan.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+    expect(await suppressions(world.tenantId)).toHaveLength(2);
+  });
+
+  test("#1663 audit M-1: after a rotation (ring k2,k1) an event keyed under the OLD key whose message is purged is refused, so no suppression lands under a form the queued mail does not carry; one under the ACTIVE key is applied", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const review = (id: string) =>
+      authed(reviewEvent, world, {
+        method: "POST",
+        path: `/api/v1/email/provider-events/${id}/review`,
+        params: { id },
+        body: { decision: "confirm" }
+      });
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+    const address = "rotated.reader@recipient.example";
+    // k1 as the ring held it before the rotation.
+    const underK1 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+
+    expect(underK1).toMatch(/^k1:/);
+
+    // The event was recorded under k1 and its message has since been purged.
+    const purged = await sentMessageWithHash(
+      world,
+      "mk-rot-1",
+      address,
+      underK1
+    );
+    const staleEvent = await pendingEventWithHash(world, purged, underK1);
+
+    await admin()`DELETE FROM awcms_email_messages WHERE id = ${purged}`;
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      const underK2 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+
+      expect(underK2).toMatch(/^k2:/);
+
+      // Mail to the same address queued AFTER the rotation carries the k2 form.
+      const queued = (await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        VALUES (${world.tenantId}, 'system.announcement', 'system.announcement',
+                ${address}, ${underK2}, 'r***', 'Hi', 'transactional')
+        RETURNING id
+      `) as { id: string }[];
+
+      const before = (await suppressions(world.tenantId)).length;
+      const refused = await review(staleEvent);
+
+      // Writing the k1 form alone would leave the k2 message to be sent to a
+      // suppressed address (the dispatcher compares stored hashes by equality).
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+      expect(await suppressions(world.tenantId)).toHaveLength(before);
+
+      const stillPending = (await admin()`
+        SELECT review_status FROM awcms_email_provider_events WHERE id = ${staleEvent}
+      `) as { review_status: string }[];
+
+      expect(stillPending[0]!.review_status).toBe("pending");
+
+      // The same event under the ACTIVE key (k2) is applied, as keyed.
+      const activeMessage = await sentMessageWithHash(
+        world,
+        "mk-rot-2",
+        address,
+        underK2
+      );
+      const activeEvent = await pendingEventWithHash(
+        world,
+        activeMessage,
+        underK2
+      );
+
+      await admin()`DELETE FROM awcms_email_messages WHERE id = ${activeMessage}`;
+
+      expect((await review(activeEvent)).status).toBe(200);
+      expect(
+        (await suppressions(world.tenantId)).some(
+          (row) => row.recipient_hash === underK2
+        )
+      ).toBe(true);
+
+      // The queued k2 message was cancelled by the guard.
+      const cancelled = (await admin()`
+        SELECT status FROM awcms_email_messages WHERE id = ${queued[0]!.id}
+      `) as { status: string }[];
+
+      expect(cancelled[0]!.status).toBe("suppressed");
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
+  test("#1829 M-1 residual: an event under the ACTIVE key (message purged) also cancels mail still queued under an OLDER form; a queue past the scan limit is refused", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const review = (id: string) =>
+      authed(reviewEvent, world, {
+        method: "POST",
+        path: `/api/v1/email/provider-events/${id}/review`,
+        params: { id },
+        body: { decision: "confirm" }
+      });
+    const savedRing = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const ringKey2 = randomBytes(32).toString("base64");
+    const address = "residual.reader@recipient.example";
+    const stranger = "residual.stranger@recipient.example";
+    const queueRow = async (to: string, hash: string) =>
+      (
+        (await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        VALUES (${world.tenantId}, 'system.announcement', 'system.announcement',
+                ${to}, ${hash}, 'r***', 'Hi', 'transactional')
+        RETURNING id
+      `) as { id: string }[]
+      )[0]!.id;
+    const statusOf = async (id: string) =>
+      (
+        (await admin()`SELECT status FROM awcms_email_messages WHERE id = ${id}`) as {
+          status: string;
+        }[]
+      )[0]!.status;
+    // Queued BEFORE the rotation: under k1, and under the legacy unkeyed value.
+    const underK1 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+    const k1Queued = await queueRow(address, underK1);
+    const legacyQueued = await queueRow(address, hashIdentifierValue(address));
+    const strangerQueued = await queueRow(
+      stranger,
+      emailRecipientHashesFor(world.tenantId, stranger)!.primary
+    );
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = `k2:${ringKey2},${savedRing}`;
+
+    try {
+      const underK2 = emailRecipientHashesFor(world.tenantId, address)!.primary;
+      const message = await sentMessageWithHash(
+        world,
+        "mk-res-1",
+        address,
+        underK2
+      );
+      const event = await pendingEventWithHash(world, message, underK2);
+
+      await admin()`DELETE FROM awcms_email_messages WHERE id = ${message}`;
+
+      // Past the scan limit the answer is a refusal, not a guess.
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        SELECT ${world.tenantId}, 'system.announcement', 'system.announcement',
+               'bulk' || g || '@recipient.example', 'k2:' || md5(g::text) || md5(g::text),
+               'b***', 'Hi', 'transactional'
+        FROM generate_series(1, ${EVENT_QUEUE_SCAN_LIMIT}) AS g
+      `;
+
+      const refused = await review(event);
+
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe("ADDRESS_UNAVAILABLE");
+      expect(await statusOf(k1Queued)).toBe("queued");
+
+      await admin()`
+        DELETE FROM awcms_email_messages
+        WHERE tenant_id = ${world.tenantId} AND to_address LIKE 'bulk%'
+      `;
+
+      expect((await review(event)).status).toBe(200);
+      expect(await statusOf(k1Queued)).toBe("suppressed");
+      expect(await statusOf(legacyQueued)).toBe("suppressed");
+      expect(await statusOf(strangerQueued)).toBe("queued");
+    } finally {
+      process.env.EMAIL_RECIPIENT_HASH_KEYS = savedRing;
+    }
+  });
+
+  test("#1663 (sql/840): the event's recipient hash admits the keyed and the unkeyed shapes and nothing else", async () => {
+    if (!handlerReady) return;
+
+    await issue(world);
+    const message = await sentMessage(world, "mk-chk");
+    const attempt = async (hash: string): Promise<string> => {
+      try {
+        await pendingEventWithHash(world, message, hash);
+
+        return "inserted";
+      } catch (error) {
+        return String((error as { errno?: unknown }).errno ?? "error");
+      }
+    };
+
+    expect(await attempt("k1:" + "a".repeat(64))).toBe("inserted");
+    expect(await attempt("a".repeat(64))).toBe("inserted");
+    expect(await attempt("abcdefgh:" + "c".repeat(64))).toBe("inserted");
+
+    // Not a key id, not 64 hex, an uppercase key id, a bare prefix, a sentinel.
+    for (const bad of [
+      "K1:" + "a".repeat(64),
+      "k1:" + "a".repeat(63),
+      "abcdefghi:" + "a".repeat(64),
+      "k1:",
+      "[erased]-1",
+      "x".repeat(64)
+    ]) {
+      expect(await attempt(bad)).toBe("23514");
+    }
   });
 });

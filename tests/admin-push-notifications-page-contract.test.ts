@@ -48,7 +48,7 @@ function guardTriplesFrom(source: string): Set<Triple> {
 }
 
 describe("the screen drives every permission the module declares", () => {
-  test("all three appear as guards on the page", async () => {
+  test("all but the ledgered progress read appear as guards on the page", async () => {
     // The module's whole permission set, driven from one console. A permission
     // that no screen reaches is the shape `admin:screen-coverage:check` exists
     // to surface, and this is the assertion that keeps it at zero here rather
@@ -57,6 +57,10 @@ describe("the screen drives every permission the module declares", () => {
     const guards = guardTriplesFrom(source);
 
     for (const permission of pushDeliveryModule.permissions ?? []) {
+      // The one ledgered key (Issue #1597, ADR-0178): the live progress topic
+      // has routes and no screen yet; it is on `NOT_YET_SCREENED`.
+      if (permission.activityCode === "progress") continue;
+
       expect(
         guards.has(
           `push_delivery.${permission.activityCode}.${permission.action}` as Triple
@@ -70,7 +74,10 @@ describe("the screen drives every permission the module declares", () => {
     // turns `admin:screen-coverage:check` red, which is what keeps its count
     // honest. These three were added when the endpoints landed and removed when
     // this page did.
+    // `push_delivery.progress.read` (Issue #1597, ADR-0178) is the one
+    // exception: the live progress topic has routes and no screen yet.
     for (const key of NOT_YET_SCREENED) {
+      if (key === "push_delivery.progress.read") continue;
       expect(key.startsWith("push_delivery.")).toBe(false);
     }
   });

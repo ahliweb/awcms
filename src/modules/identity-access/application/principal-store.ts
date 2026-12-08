@@ -198,23 +198,33 @@ export async function ensurePrincipalForEmail(
  * clears it (`clearPrincipalLockout`). That is the identity counter's behaviour
  * preserved exactly, and it differs from `mfa.ts` on purpose — the same
  * asymmetry that file already documents.
+ *
+ * ## A login lockout does NOT end live sessions (#1641, owner decision)
+ *
+ * Anyone who knows an address can lock it; ending the person's sessions on
+ * that would hand every stranger a remote sign-out. The lock blocks new
+ * logins only, and `countLoginFailure` (`lockout-containment.ts`) notifies the
+ * person instead. `lockedOut` reports whether THIS failure locked.
  */
 export async function recordPrincipalLoginFailure(
   tx: Bun.SQL,
   principalId: string,
   maxFailedAttempts: number,
-  lockoutCandidateAt: Date | null
-): Promise<void> {
-  await tx`
+  lockoutCandidateAt: Date
+): Promise<{ lockedOut: boolean }> {
+  // Kept compact on purpose: `identity:principal-access:check` reads a bounded
+  // window after the table name and must find the `WHERE id =` key inside it.
+  const rows = (await tx`
     UPDATE awcms_principals
     SET failed_login_count = failed_login_count + 1,
-        locked_until =
-          CASE WHEN failed_login_count + 1 >= ${maxFailedAttempts}
-               THEN ${lockoutCandidateAt}
-               ELSE locked_until END,
+        locked_until = CASE WHEN failed_login_count + 1 >= ${maxFailedAttempts}
+          THEN ${lockoutCandidateAt} ELSE locked_until END,
         updated_at = now()
     WHERE id = ${principalId}
-  `;
+    RETURNING failed_login_count >= ${maxFailedAttempts} AS locked_out
+  `) as { locked_out: boolean }[];
+
+  return { lockedOut: rows[0]?.locked_out === true };
 }
 
 /**
@@ -296,6 +306,31 @@ export async function setPrincipalCredential(
         failed_login_count = 0,
         locked_until = NULL,
         credential_epoch = credential_epoch + 1,
+        updated_at = now()
+    WHERE id = ${principalId}
+  `;
+}
+
+/**
+ * Ends every session of the person in every tenant WITHOUT changing the
+ * credential (#1644, S6 of #1531): the epoch is what every session reader in
+ * every tenant compares against (sql/144), so advancing it alone is the
+ * principal-wide "sign me out everywhere". The caller re-stamps the one
+ * session that asked (`restampOwnSessionAfterCredentialChange`).
+ *
+ * It also clears a pending tenant-selection token (ADR-0088): a tenantless
+ * login that already passed the password could otherwise redeem it AFTER this
+ * call and mint a fresh session the containment never saw.
+ */
+export async function advancePrincipalCredentialEpoch(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<void> {
+  await tx`
+    UPDATE awcms_principals
+    SET credential_epoch = credential_epoch + 1,
+        selection_token_hash = NULL,
+        selection_token_expires_at = NULL,
         updated_at = now()
     WHERE id = ${principalId}
   `;

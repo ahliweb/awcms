@@ -322,7 +322,7 @@ const queueColumns = canRetryQueue ? 7 : 6;
         {t("Nodes")}
         <span class="count-pill">{nodes.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Deactivating a node stops it syncing. Its queued objects and past conflicts are kept \u2014 deactivation is not deletion."
         )}
@@ -449,7 +449,9 @@ const queueColumns = canRetryQueue ? 7 : 6;
             </option>
           ))}
         </select>
-        <button type="submit">{t("Apply")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply")}
+        </button>
       </form>
 
       <div
@@ -591,7 +593,9 @@ const queueColumns = canRetryQueue ? 7 : 6;
             </option>
           ))}
         </select>
-        <button type="submit">{t("Apply")}</button>
+        <button class="btn-secondary" type="submit">
+          {t("Apply")}
+        </button>
       </form>
 
       <div

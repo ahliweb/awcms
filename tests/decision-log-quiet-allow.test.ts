@@ -1,6 +1,7 @@
 /**
  * Who may pass `recordDecision: false` to `authorizeInTransaction` (#1363
- * audit, Low). It skips a repeated ALLOW row, so only the progress-SSE scope
+ * audit, Low). It skips a repeated ALLOW row, so only the scope probes (the
+ * progress-SSE streams, and the crm_leads covered-scope list, Issue #1820)
  * probes may use it. A new file that needs it must be added here on purpose,
  * with a reason, rather than by accident.
  */
@@ -10,7 +11,8 @@ import { join } from "node:path";
 
 const ALLOWED = new Set([
   "src/modules/omnichannel-inbox/application/inbox-status-progress.ts",
-  "src/modules/channel-accounts/application/channel-accounts-route-support.ts"
+  "src/modules/channel-accounts/application/channel-accounts-route-support.ts",
+  "src/modules/crm-leads/application/lead-scope.ts"
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

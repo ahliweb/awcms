@@ -174,7 +174,7 @@ function formatTimestamp(value: string | null): string {
           {t("Orchestration tree")}
           <span class="count-pill">{trees.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "A snapshot older than its liveness window is shown as stale/unknown, never as live."
           )}
@@ -279,7 +279,7 @@ function formatTimestamp(value: string | null): string {
           {t("Activity stream")}
           <span class="count-pill">{events.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Subagent lifecycle events, newest first. Refreshes periodically without reloading the page."
           )}
@@ -450,7 +450,8 @@ function formatTimestamp(value: string | null): string {
     if (!activityList || document.hidden) return;
     try {
       const response = await fetch("/api/v1/omes/hermes-orchestration/events", {
-        headers: { accept: "application/json" }
+        // #1642: automatic poll, not the person's activity.
+        headers: { accept: "application/json", "x-awcms-background": "1" }
       });
       if (!response.ok) {
         connectivity.show(

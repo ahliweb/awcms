@@ -1,9 +1,21 @@
+import {
+  identifierHashCandidates,
+  identifierWriteLockName,
+  protectIdentifierValue,
+  type IdentifierRings,
+  type ProtectedIdentifierColumns
+} from "../../../lib/security/identifier-protection";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../domain/identifier";
+import {
+  isProtectedProfileIdentifierType,
+  profileIdentifierPurpose,
+  resolveProfileIdentifierRings
+} from "../domain/identifier-protection";
 import type {
   AddIdentifierInput,
   ResolveProfileQuery
@@ -12,6 +24,7 @@ import {
   toPartyMaskedAdminDTO,
   type PartyMaskedAdminDTO
 } from "../domain/projection";
+import type { IdentifierType } from "../domain/identifier";
 import { fetchPartyById } from "./party-directory";
 
 export type ProfileIdentifierMaskedDTO = {
@@ -60,7 +73,53 @@ export class DuplicateIdentifierError extends Error {
   }
 }
 
+/**
+ * ADR-0182 (Issue #1704): a protected identifier (`national_id`, `tax_id`) was
+ * written on a deployment whose profile_identity key rings are missing,
+ * malformed or overlapping. The write is REFUSED: there is no plaintext
+ * fallback, because a NIK stored as plaintext "until the keys arrive" is the
+ * exposure this change removes. The message is fixed and names no ring, key or
+ * type, so the answer is the same for every cause.
+ */
+export class IdentifierProtectionUnconfiguredError extends Error {
+  constructor() {
+    super("Identifier protection keys are not configured on this deployment.");
+    this.name = "IdentifierProtectionUnconfiguredError";
+  }
+}
+
 const POSTGRES_UNIQUE_VIOLATION = "23505";
+
+/**
+ * Whether a LIVE identifier of this tenant and type already holds the value, in
+ * EITHER form (ADR-0182 section 8, release N): the legacy unkeyed hash, or any
+ * keyed hash a ring key could have written. One statement, equality only.
+ *
+ * Both forms because the two unique indexes cannot see each other: a row
+ * written before release N (legacy hash only), or under a ring key that has
+ * since rotated out of first place, collides with a new keyed insert on
+ * neither. Exported so a test can prove each form on its own.
+ */
+export async function liveProfileIdentifierExists(
+  tx: Bun.SQL,
+  tenantId: string,
+  identifierType: IdentifierType,
+  legacyHash: string,
+  keyedCandidates: readonly string[]
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1 AS present FROM awcms_profile_identifiers
+    WHERE tenant_id = ${tenantId} AND identifier_type = ${identifierType}
+      AND deleted_at IS NULL
+      AND (
+        value_hash = ${legacyHash}
+        OR value_hash_keyed = ANY(${tx.array([...keyedCandidates], "text")})
+      )
+    LIMIT 1
+  `) as { present: number }[];
+
+  return rows.length > 0;
+}
 
 export async function addIdentifierToProfile(
   tx: Bun.TransactionSQL,
@@ -68,8 +127,23 @@ export async function addIdentifierToProfile(
   actorTenantUserId: string,
   profileId: string,
   input: AddIdentifierInput,
-  correlationId?: string
+  correlationId?: string,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<ProfileIdentifierMaskedDTO | null> {
+  // The rings are resolved BEFORE any read, so a deployment without them answers
+  // the same refusal whether or not the profile exists (no existence oracle) and
+  // no work that would touch the value happens first. Only a protected type
+  // needs them: email, phone and WhatsApp identifiers never do.
+  let rings: IdentifierRings | null = null;
+
+  if (isProtectedProfileIdentifierType(input.identifierType)) {
+    const resolved = resolveProfileIdentifierRings(env);
+
+    if (!resolved.ok) throw new IdentifierProtectionUnconfiguredError();
+
+    rings = resolved.rings;
+  }
+
   const profile = await fetchPartyById(tx, tenantId, profileId);
   if (!profile) return null;
 
@@ -83,16 +157,52 @@ export async function addIdentifierToProfile(
     input.identifierType
   );
 
+  // The row id is chosen HERE, before the insert: the ciphertext is bound to
+  // it (AAD), so it must be known at encryption time.
+  const rowId = crypto.randomUUID();
+  let protection: ProtectedIdentifierColumns | null = null;
+
+  if (rings) {
+    const purpose = profileIdentifierPurpose(input.identifierType);
+
+    protection = protectIdentifierValue(
+      normalizedValue,
+      { purpose, tenantId, rowId },
+      rings
+    );
+
+    // A per-tenant lock, then the duplicate check in both hash forms: the two
+    // unique indexes do not see each other (ADR-0182 section 8), so without the
+    // lock two writers could both pass the check. Released at COMMIT/ROLLBACK.
+    await tx`
+      SELECT pg_advisory_xact_lock(hashtextextended(${identifierWriteLockName("profile_identity", tenantId)}, 0))
+    `;
+
+    if (
+      await liveProfileIdentifierExists(
+        tx,
+        tenantId,
+        input.identifierType,
+        valueHash,
+        identifierHashCandidates(normalizedValue, { purpose, tenantId }, rings)
+      )
+    ) {
+      throw new DuplicateIdentifierError();
+    }
+  }
+
   let rows: IdentifierRow[];
 
   try {
     rows = (await tx.savepoint(
       (sp) => sp`
       INSERT INTO awcms_profile_identifiers
-        (tenant_id, profile_id, identifier_type, normalized_value, value_hash, masked_value, is_primary)
+        (id, tenant_id, profile_id, identifier_type, normalized_value, value_hash, masked_value, is_primary,
+         value_encrypted, value_hash_keyed)
       VALUES (
-        ${tenantId}, ${profileId}, ${input.identifierType}, ${normalizedValue}, ${valueHash},
-        ${maskedValue}, ${input.isPrimary}
+        ${rowId}, ${tenantId}, ${profileId}, ${input.identifierType}, ${normalizedValue}, ${valueHash},
+        ${maskedValue}, ${input.isPrimary},
+        ${protection?.valueEncrypted ?? null}, ${protection?.valueHashKeyed ?? null}
       )
       RETURNING id, profile_id, identifier_type, masked_value, is_primary, verification_status
     `

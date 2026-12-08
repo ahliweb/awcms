@@ -99,6 +99,30 @@ about the rest — a complete report that is not complete is a worse failure tha
 having no report at all, because it is signed. The gate lands first so that
 completeness becomes a forced property, not a claimed one.
 
+## Amendment — the export returns whole rows only where the row IS the person's (Issue #1845, 2026-12-08)
+
+Decision 1 said the export reads "every table that names the person". It did
+so through EVERY subject column, including the actor stamps (`created_by`,
+`invited_by_tenant_user_id`, `reviewed_by_tenant_user_id`), so the export of a
+staff member carried the name and address of the colleague they had invited,
+the applicant whose registration they reviewed and the supplier profile they
+created: third parties' data, disclosed to somebody with no claim on it.
+
+Since module contract 4.23.0 the column `kind` (4.22.0, introduced for the
+erasure) governs the export as well. A row matched through a `subject` column is
+exported whole, exactly as before. A row matched ONLY through `actor` columns
+is returned as metadata in `actorStampedRows`: its id, the matched stamp, its
+timestamps and the descriptor's allow-listed `actorRowColumns`. An allow-list
+rather than a longer `redactedColumns`, because `redactedColumns` is global to
+the table and would also hide an invitee's own address from the invitee, and
+because the leak was a block-list that named one column. An unclassified column
+is read as `actor` (fail-closed), and `subject-data:registry:check` refuses an
+exportable descriptor with an unclassified column. Recorded as a decision
+rather than a default: tables that log the person's OWN conduct (their audit
+events, decisions, read windows) classify their actor column `subject`, because
+the record of what one did is the person's to see; tables where they only
+administered somebody else's row classify it `actor`.
+
 ## Rejected
 
 - **One endpoint that knows everything.** A hand-written table list that drifts

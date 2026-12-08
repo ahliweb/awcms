@@ -130,7 +130,11 @@ export const E2E_STATIC_ENV: Readonly<Record<string, string>> = {
   CRM_LEADS_ENABLED: "true",
   CRM_FOLLOW_UP_ENABLED: "true",
   OMNICHANNEL_INBOX_ENABLED: "true",
-  E2E_CRM: "1"
+  E2E_CRM: "1",
+  // Issue #1634: the social_publishing screens are off by default;
+  // `auth.setup.ts` seeds one inert publication when `E2E_SOCIAL_PUBLISHING=1`.
+  SOCIAL_PUBLISHING_ENABLED: "true",
+  E2E_SOCIAL_PUBLISHING: "1"
 };
 
 /** The one neutral channel account the workflow seeds by `psql` (Issue #1154). */
@@ -920,7 +924,7 @@ const ASSEMBLE_DATABASE_URL_STEP: NativeStep = {
   kind: "native",
   step: "Assemble DATABASE_URL for this job's Postgres",
   adapted:
-    "CI starts a postgres:18.6 service container and exports DATABASE_URL through $GITHUB_ENV; locally the runner creates a uniquely named throwaway database on the admin server, points DATABASE_URL (and the setup/worker URLs) at it, and drops it when the job ends",
+    "CI starts a postgres:18.7 service container and exports DATABASE_URL through $GITHUB_ENV; locally the runner creates a uniquely named throwaway database on the admin server, points DATABASE_URL (and the setup/worker URLs) at it, and drops it when the job ends",
   async run(run) {
     const adminUrl = run.facts.adminUrl;
     if (!adminUrl)
@@ -1217,6 +1221,21 @@ const e2eServerStep: NativeStep = {
         crypto.getRandomValues(new Uint8Array(32))
       ).toString("base64")}`,
       CRM_LEADS_HASH_KEYS: `h1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      // ADR-0182 (Issue #1704): four DISTINCT identifier-protection keys, also
+      // run-time only. The procurement write spec adds a supplier identifier,
+      // which is refused (503) without them.
+      PROFILE_IDENTIFIER_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROFILE_IDENTIFIER_HASH_KEYS: `h1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS: `k1:${Buffer.from(
+        crypto.getRandomValues(new Uint8Array(32))
+      ).toString("base64")}`,
+      PROCUREMENT_IDENTIFIER_HASH_KEYS: `h1:${Buffer.from(
         crypto.getRandomValues(new Uint8Array(32))
       ).toString("base64")}`
     };
@@ -1551,14 +1570,16 @@ echo "OK: tidak ada berkas .env yang ter-track."`
       {
         kind: "shell",
         step: "Run DB-gated integration tests (legacy ad-hoc suite)",
-        run: `bun test tests/audit-log-purge.test.ts tests/family-conformance-db.test.ts tests/keyset-pagination-precision-postgres.test.ts tests/mfa-integration.test.ts tests/mfa-login-e2e.test.ts tests/office-directory-postgres.test.ts tests/partner-delegated-access-e2e.test.ts tests/oidc-integration.test.ts tests/openapi-office-response-schema-postgres.test.ts tests/reporting-projection-rebuild-lock.test.ts tests/security-readiness-failclosed.test.ts tests/security-readiness-email-senders-verify.test.ts tests/security-readiness-rls.test.ts tests/security-readiness-worker-setup-grants.test.ts tests/security-readiness-channel-accounts-access.test.ts tests/security-readiness-channel-accounts-claim.test.ts tests/security-readiness-telegram-engagement-dispatch.test.ts tests/security-readiness-payroll-catalog-audit-role.test.ts tests/security-readiness-schema-create-and-tenant-policy.test.ts tests/security-readiness-view-rls-bypass.test.ts tests/security-readiness-worker-credential-columns.test.ts tests/sync-hmac-versioned.test.ts tests/tenant-selection-e2e.test.ts tests/turnstile-login-e2e.test.ts tests/workflow-approval-concurrency.test.ts`
+        run: `bun test tests/audit-log-purge.test.ts tests/family-conformance-db.test.ts tests/keyset-pagination-precision-postgres.test.ts tests/mfa-integration.test.ts tests/mfa-login-e2e.test.ts tests/office-directory-postgres.test.ts tests/partner-delegated-access-e2e.test.ts tests/oidc-integration.test.ts tests/openapi-office-response-schema-postgres.test.ts tests/reporting-projection-rebuild-lock.test.ts tests/security-readiness-failclosed.test.ts tests/security-readiness-email-senders-verify.test.ts tests/security-readiness-email-test-recipients.test.ts tests/security-readiness-rls.test.ts tests/security-readiness-worker-setup-grants.test.ts tests/security-readiness-channel-accounts-access.test.ts tests/security-readiness-channel-accounts-claim.test.ts tests/security-readiness-crm-follow-up-stamp.test.ts tests/security-readiness-telegram-engagement-dispatch.test.ts tests/security-readiness-payroll-catalog-audit-role.test.ts tests/security-readiness-schema-create-and-tenant-policy.test.ts tests/security-readiness-view-rls-bypass.test.ts tests/security-readiness-trigger-pins.test.ts tests/security-readiness-worker-credential-columns.test.ts tests/sync-hmac-versioned.test.ts tests/tenant-selection-e2e.test.ts tests/turnstile-login-e2e.test.ts tests/workflow-approval-concurrency.test.ts`
       }
     ],
     omitted: {
       "actions/checkout": GITHUB_ACTION_OMISSIONS["actions/checkout"],
       "Setup Bun": GITHUB_ACTION_OMISSIONS["Setup Bun"],
       "Cache Bun install cache":
-        GITHUB_ACTION_OMISSIONS["Cache Bun install cache"]
+        GITHUB_ACTION_OMISSIONS["Cache Bun install cache"],
+      "Real-Redis rate-limit suites (ACL-restricted Redis, shard 1 only)":
+        "starts a throwaway ACL-restricted Redis container on the runner and runs the real-Redis suite with REQUIRE_REDIS_TEST=1 (Issue #1540); ci:local does not provision containers beyond the database — run the suite by hand against a local Redis (docs/awcms/redis-readiness.md)"
     }
   },
   {

@@ -142,16 +142,19 @@ server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
 ```
 media-library/
-  module.ts                                  # descriptor: system, provides media_library, 11 permissions, reconcile job
+  module.ts                                  # descriptor: system, provides media_library, 12 permissions, reconcile job
   domain/
-    media-permissions.ts                     # MEDIA_PERMISSIONS (9) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
+    media-permissions.ts                     # MEDIA_PERMISSIONS (10) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
     media-r2-config.ts                        # NEWS_MEDIA_R2_* config (names kept), separation-from-sync-storage checks
     managed-media-readiness.ts               # evaluateManagedMediaReadiness (media half of preset readiness)
     media-mime-sniffer.ts | media-svg-safety.ts | media-object-key.ts | media-finalize-decision.ts
     media-upload-session-validation.ts | media-reconciliation-categorization.ts
+    media-registry-retention.ts              # MEDIA_REGISTRY_RETENTION_DAYS (180), the purge batch limit
   application/
     media-object-directory.ts                # registry data layer (internal symbols kept: fetchNewsMediaObjectById, ...)
     media-finalize-upload-session.ts | media-r2-verification.ts | media-reconciliation.ts
+    media-registry-purge.ts                  # purgeMediaRegistryForAllTenants (Issue #1819, step of news-media:reconcile)
+    media-registry-tombstones.ts             # isObjectKeyPurgedWithinGrace: the R2 step's 30-day question
     media-library-port-adapter.ts            # mediaLibraryPortAdapter (imports ONLY media_library)
     media-library-tenant-state.ts            # markManagedMediaEnforced (only writer) + isManagedMediaEnforcedForTenant
     enable-managed-media-enforcement.ts      # sanctioned enforcement-enable entry point (readiness-gated + audited)
@@ -161,12 +164,18 @@ media-library/
 
 ## Migrations
 
-| Migration | What                                                                                                                                     |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing) |
-| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                |
-| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                        |
-| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                             |
+| Migration | What                                                                                                                                                                                                                                    |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                                                |
+| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                                               |
+| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                                       |
+| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                                            |
+| `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window)                        |
+| `890`     | `visibility` class, `public_url` nullable and bound to the class by one CHECK, partial private index (Issue #1745, ADR-0186). BYTE-IDENTICAL to the downstream `880` (sha256 `d45f7131...7116`)                                         |
+| `891`     | `media_library.media.download` permission catalog row (tenant scope, no backfill, like `sql/152`). BYTE-IDENTICAL to the downstream `881` (sha256 `94a2dafa...45fb`)                                                                    |
+| `892`     | `visibility` set-once trigger (every role), `CHECK (visibility = 'public' OR status <> 'attached')`, `891`'s catalogue description resynced to ADR-0186. PREREQUISITE for a downstream database: no row may be `private` AND `attached` |
+| `893`     | The social dispatch re-check (`awcms_social_source_media_state`, `sql/386`) answers `MEDIA_UNAVAILABLE` for a non-public object; `GRANT SELECT (visibility)` to its owner                                                               |
+| `920`     | The worker's status guard also binds the AGE of the upload session: only a row more than one hour old may be failed (Issue #1841)                                                                                                       |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -201,6 +210,106 @@ here would mean two processes with different ideas of what is safe to remove.
 Accepted, stated cost: a window where the R2 object outlives its registry row,
 closed by the next reconciliation tick, which sees a key with no row and treats
 it as an orphan-in-R2.
+
+**Retention: the row follows its object, except 180 days after a soft delete (Issues #1691 and #1819, owner decisions of 6 and 7 Dec 2026).**
+`awcms_news_media_objects`, copyright metadata included (`credit_line`,
+`source_name`, `rights_notes`, `original_filename`), has no clock of its own
+while its object lives: a row that was never deleted is never purged by age. A
+row leaves in exactly three ways: `news-media:reconcile` hard-deletes an upload
+that never completed (`failed`) once past its TTL; an administrator purges ONE
+soft-deleted object (`media.purge`, refused while an ad placement holds it); and
+**the retention purge** (Issue #1819) hard-deletes a row that was soft-deleted
+(`media.delete`) more than **180 days** ago, on the database clock, and that
+nothing references any more. A `generic` age purge would delete live, attached
+media, so the descriptor (`media_library.news_media_objects`, `delegated`) points
+at `purgeMediaRegistryForAllTenants`, a step of `news-media:reconcile`.
+
+- **Where it runs.** The first step of `news-media:reconcile`, before the R2
+  reconciliation, and independent of `NEWS_MEDIA_R2_ENABLED` (it is a pure
+  database step). One cutoff (`now() - 180 days`, database clock) is taken per
+  tenant and shared by the document scan and every delete pass, so a row that
+  crosses 180 days while the scan runs is not deletable by a later pass (it was
+  never scanned). Bounded passes per tenant (200 rows, oldest `deleted_at`
+  first); the batch is selected in SQL from the rows that WILL be deleted, so a
+  referenced row never takes a slot and nothing starves. A backlog past the pass
+  bound ends the job `partial`; the next run continues. The step has its own
+  time budget (5 minutes) and per-statement timeouts (scan 120 s, pass 30 s): a
+  spent budget ends the step `partial` and the R2 reconciliation still runs. The
+  document scan runs only for a tenant that has an eligible row no uuid column
+  references, once per run (a tenant whose only eligible rows are held back by a
+  document is scanned again the next night: that cost is bounded by the
+  timeouts, not removed). `--dry-run` gives the exact count, honours a legal
+  hold, and reports under its own telemetry keys (`registryWouldPurge`).
+- **"Referenced" has one definition**, in two database functions (`sql/870`):
+  `awcms_media_object_has_column_reference` (uuid columns: ad placements, blog
+  posts and pages, institution logos, seo settings, site profile, social
+  publications, ANY state) and `awcms_media_registry_document_referenced_ids`
+  (a media id mentioned inside a jsonb document: blog post and page bodies,
+  homepage sections, blog settings, theme config versions, any state, whatever
+  the key; and a legacy `awcms_blog_ads` row whose `image_url` is the row's
+  `public_url`). A reference holds the row back indefinitely: that is the
+  fail-closed answer. The partial indexes of `sql/870` on the reference columns
+  make each candidate an index probe. `tests/media-registry-reference-catalogue.test.ts` fails when a
+  migration adds a media-looking uuid column the function does not read. **Not
+  consulted, deliberately:** post revisions (history, unbounded in size: restoring
+  an old revision that points at a purged id is refused at write time in managed
+  mode, `422 NEWS_MEDIA_REFERENCE_INVALID`, exactly as it already is for any
+  soft-deleted object, so nothing silently breaks) and live theme preview
+  sessions (short-lived). A legacy advertisement that references an object by
+  anything other than its exact `public_url` is not matched. The document
+  function names `awcms_blog_ads`: the migration that retires that table must
+  replace the function in the same file.
+- **The bytes** are not touched here (ADR-0006), and they are not left to the
+  orphan-in-R2 rule alone: that rule ages an object by its own `lastModified`,
+  and an object whose row has just been purged is older than any grace, so the
+  R2 step of the same run would delete it at once. The purge therefore writes a
+  **tombstone** (`awcms_news_media_purge_tombstones`: the object key and the
+  purge instant) in the SAME statement that deletes the row, and the R2 step
+  refuses to delete a key purged less than **30 days** ago
+  (`MEDIA_PURGED_BYTES_GRACE_DAYS`, database clock). After that the existing
+  orphan-in-R2 rule deletes it. The same job sweeps tombstones older than 30
+  days (descriptor `media_library.news_media_purge_tombstones`, delegated). A
+  database backup restored within 30 days of the purge finds its objects; one
+  restored later brings the row back without the bytes, which is the stated cost
+  of purging. The manual `media.purge` of one object does not write a tombstone
+  (unchanged: its bytes follow by the orphan rule).
+- **Legal hold.** An active hold on `media_library.news_media_objects`, or a
+  tenant-wide one, skips that tenant (a dry run included; a hold on
+  `media_library.news_media_purge_tombstones` stops the tombstone sweep) (`LegalHoldGuardPort`). A tenant whose purge
+  throws is counted and named; the others still run.
+- **The floor is in the database, not only in the job** (`sql/870`, pinned and
+  probed by `security:readiness`). `awcms_worker` may delete a row only if it is
+  soft-deleted for 180 days and no uuid column references it (a RESTRICTIVE
+  policy on `deleted_at`), or if it is a `failed`, not-soft-deleted upload. Its
+  UPDATE is narrowed to `status` and `updated_at`, so it cannot move
+  `deleted_at`, and a guard trigger lets `status` go only from
+  `pending_upload`/`uploaded` to `failed` on a row created MORE THAN ONE HOUR ago
+  (`sql/920`, Issue #1841: the longest a presigned upload can be in flight), so a
+  live object or a running upload session cannot be turned into the second case.
+  The job's `NEWS_MEDIA_R2_PENDING_TTL_MINUTES` is therefore read as at least 65
+  minutes (`effectivePendingTtlMinutes`: the hour plus five minutes of clock skew). The tombstone table has its own floor: the worker may delete a
+  tombstone only 30 days after `purged_at`, may insert only the key and the
+  tenant (it cannot date one), and cannot update. The jsonb check is the job's alone: a per-row scan of every
+  post body would make a floored DELETE unusable. The administrator's `media.purge`
+  and `awcms_app` are not bound by the floor.
+- **No legal hold at the database floor (Issue #1841, LOW-9, noted only).** The
+  floor knows ages and references, not holds: a hold is honoured by the job
+  (`LegalHoldGuardPort`), not by the DELETE policy of `awcms_worker`. This is
+  consistent with the sibling floors (`sql/610`); a compromised worker is bounded
+  by the floor, not by a hold.
+- **"Referenced" is checked from two sides** (Issue #1841): the name heuristic of
+  `tests/media-registry-reference-catalogue.test.ts` (widened to `image`, `logo`,
+  `hero`, `attachment`, ...) and `tests/media-reference-callers-gate.test.ts`,
+  which finds every file calling `isMediaReferenceSafe`/`resolveMediaReferences`
+  and demands it names where it keeps the id, in a place the purge functions read.
+- **Open decisions.** The window is fixed at 180 days (a constant, not a setting:
+  shortening it needs a migration, lengthening it is a different decision). A row
+  whose object is still used by content for good is kept for good. The
+  `data_lifecycle` dry-run planner counts by `deleted_at` only and so over-counts
+  rows a reference holds back.
+
+`tests/media-objects-retention.test.ts` fails if a fourth `DELETE` on the table
+appears or the TTL and manual paths gain an age-only predicate.
 
 `awcms_news_portal_ad_placements.media_object_id` is a hard NOT NULL FK here, so
 purging a still-referenced object answers `409 MEDIA_OBJECT_REFERENCED`. That
@@ -500,3 +609,132 @@ one that only fixed a typo in a credit line, would require
 `media.adjudicate_rights` too. The rights-verification `<select>` itself is
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
+
+## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1 and S2
+
+The registry has two classes of object, chosen when the row is created and
+**never changed** (the `sql/892` trigger refuses any change of `visibility`, for
+every role): `public` (served at `publicUrl`) and `private` (no URL of any kind
+in the row; bytes will live in a separate private bucket, slice S3).
+
+What S1 ships, and what it does not:
+
+- **Shipped:** `sql/890`-`892`; `visibility` on `NewsMediaObjectView`; `publicUrl`
+  is now `string | null`, so every consumer that reads it from the registry row
+  is a compile-time decision; `isNewsMediaObjectSafeForPublicReference` takes the
+  row's `{ status, visibility }` and is true only for a **public** object in a
+  safe status. The port (`resolveMediaReferences`), `isMediaReferenceSafe`, the
+  ad-placement and homepage-section write gates, the ad render query and the
+  legacy ad ingest all go through it, so a private object is never a public
+  reference. `GET /api/v1/media/objects/list` reports `visibility` and a nullable
+  `publicUrl`; the frozen public resolver contract does not change (a private
+  object never reaches it). `security:readiness` pins the column, the three
+  CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
+- **Not yet:** upload sessions with `visibility`, reconcile and purge across two
+  buckets (S3), the `/admin/media` badge and download action (S4). No code path
+  creates a private row yet; `createPendingNewsMediaObject` still writes public
+  rows, so S2's endpoint has nothing to mint for until S3 lands (its tests seed
+  private rows directly).
+
+### Slice S2 — the download link
+
+`POST /api/v1/media/objects/{id}/download-url` (`src/pages/api/v1/media/objects/
+[id]/download-url.ts`) mints a short-lived presigned GET for a **private** object
+under `media_library.media.download` (the tenth `media.*` key; HIGH-RISK; no
+machine credential can perform it, because `download` is in neither of the two
+sets a machine may act within). Body `{ "ttlSeconds"?: integer }`; response
+`{ url, expiresAt, ttlSeconds }` with `Cache-Control: no-store`. The response is
+a **bearer link**: whoever holds `url` can read the object until it lapses, and
+it cannot be revoked.
+
+- **Order.** Authorize (`defineTenantRoute`, default deny) → two rate limits →
+  readiness → eligibility lookup → audit row in the SAME transaction → commit →
+  **only then** sign (`presignDownloadUrl`, a local HMAC). So a link with no audit
+  row cannot exist; an audit row whose link was never delivered can (over-audit
+  by design). The handler never signs: it hands a plan to the wrapper through a
+  `WeakMap` keyed by its own placeholder response.
+- **TTL.** `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 300) under the
+  ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 900). A
+  request above the ceiling is lowered to it and flagged `clamped` in the audit
+  row; absent, zero, negative, fractional or non-numeric takes the default.
+  Neither is an error, so the response states the TTL really granted.
+  900 s is also an ABSOLUTE ceiling in code
+  (`NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS`): the environment
+  variable can only lower it (effective ceiling `min(env, 900)`); `config:validate`
+  refuses a value above 900 and `security:readiness` reports it (critical).
+  `isPresignedDownloadTtlTooLong` is a warning when the default is above the
+  effective ceiling (the endpoint holds it under regardless).
+- **Rate limits** (owner decision 3): 30 a minute per principal and tenant, 10 a
+  minute per object, through `checkSharedRateLimit`. They run after authorization
+  (the principal is only known then, so no key is a value the caller chose) and
+  before the lookup (a 429 is identical for a real and an absent id). When Redis
+  is configured but unreachable the limiter counts in-process
+  (`onBackendError: "local"`) instead of failing open (audit MEDIUM-2); per
+  instance, so up to N times the limit with N replicas until Redis returns. Every
+  other caller keeps the fail-open default. The per-object bucket is shared by every principal of the tenant, so one holder can use up an object's 10 a minute for the others for the rest of that minute; that is owner decision 3, recorded here (audit LOW-2), not changed.
+- **One answer for "no".** Missing, another tenant's, soft-deleted, a private
+  object not yet `verified`, and a private row recorded against a bucket other
+  than the configured one all answer the same 404 with the same body. A PUBLIC
+  object that is `verified` or `attached` answers 409 `MEDIA_NOT_PRIVATE` (a public
+  object in any other status is the same 404). A caller without `media.download` gets
+  the ordinary 403 before any object is looked at, so the denial is the same for
+  an existing and a missing id.
+- **The private bucket (fail closed).** `NEWS_MEDIA_R2_PRIVATE_BUCKET`,
+  `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` and `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY`
+  (plus the shared `NEWS_MEDIA_R2_ACCOUNT_ID`), with the media R2 block enabled.
+  `evaluatePrivateMediaReadiness` refuses (the endpoint answers 503
+  `MEDIA_PRIVATE_UNAVAILABLE` for every id, never a link, never a fall back to the
+  public bucket) when any is missing, when the private bucket equals the public
+  bucket or `sync-storage`'s `R2_BUCKET`, or when the private key pair equals the
+  public pair or `sync-storage`'s. The credentials are read only by
+  `resolveNewsMediaR2PrivateConfig` (`media-r2-config.ts`) and compared only by
+  `private-media-readiness.ts`; no job imports either path, and the job-env
+  allow-list holds the key pair web-only (`READER_FILE_EXCUSES`). The bucket NAME
+  is a plain setting (`media-r2-public-config.ts`), so the bucket comparison can
+  live in `media-r2-separation.ts` without handing a job a secret.
+- **What is signed.** `method: GET` against the private bucket, the stored MIME
+  type as `response-content-type`, and `response-content-disposition: attachment`
+  fixed by the server; both are part of the signature.
+- **What is never stored.** The URL, its signature, the object key, the bucket and
+  the filename never reach the audit row, a log line or the idempotency store.
+  The endpoint takes no `Idempotency-Key`: a replay mints a new link and writes a
+  new audit row (`media.download_url.minted`: object id, granted TTL, `clamped`,
+  `actorKind`).
+- **`security:readiness`.** `checkPrivateMediaConfigCoherent` passes when no
+  private variable is set (private media simply unavailable) and fails on the
+  half-way states: partly configured, a shared bucket, a shared key pair
+  (`critical`), a download TTL default above the ceiling (`warning`).
+
+**Metadata of private objects (accepted, ADR-0186 Context).**
+`GET /api/v1/media/objects/list` (gate `media.read`) lists private objects too and
+returns their `objectKey`, `originalFilename`, `checksumSha256`, `altText` and
+`caption`, never a URL or bytes. A `media.read` holder is therefore not shut out of
+a private object's metadata. This is the bar ADR-0186 accepted; it is recorded
+here, not changed, for the S2 security audit.
+
+**Operator steps (the readiness check cannot see these).**
+
+1. Create a separate R2 bucket with **no public domain, no r2.dev address and no
+   Cloudflare cache rule** in front of it.
+2. Create an R2 API token scoped to that bucket alone (Object Read for this slice;
+   S3 will need write and delete) and put its key pair in the two
+   `NEWS_MEDIA_R2_PRIVATE_*` variables of the web process only.
+3. Run `bun run security:readiness` and confirm `private media (ADR-0186)
+configuration is coherent` passes.
+
+**Open decisions (fail-closed choices made, not asked).** `ttlSeconds` is
+returned beside `url` and `expiresAt` (the ADR's outline lists two fields; its
+prose says the response states the granted TTL). A private row recorded against a
+bucket other than the configured private bucket is refused with the uniform 404
+rather than signed.
+
+**Byte-identity (verified).** `sql/890` and `sql/891` are byte-for-byte copies
+of the downstream files (only the file names differ): `cmp` clean, sha256
+`d45f7131712ca7cdd137e8bcc8d42fb68bf097453120d3aa2858426cdfda7116` and
+`94a2dafac7a36d936e79d8b5e86b23394026454d9252b95a0c0130f235b245fb`, pinned by
+`tests/media-private-visibility.test.ts` because the migration runner compares
+checksums (a renamed ledger row with a different file is `Checksum mismatch`).
+Corrections go in `892` or later, never in place. The downstream files also
+create `idx_awcms_news_media_objects_tenant_private`; `security:readiness` pins
+it. The social re-check (`sql/893`) now refuses a non-public object, so it is
+defence in depth behind the port.

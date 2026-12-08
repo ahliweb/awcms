@@ -415,7 +415,7 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
           {t("Restore requests")}
           <span class="count-pill">{restoreRequests.length}</span>
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Every restore is always destructive and requires an approved workflow decision before the OMES pull worker will ever act on it."
           )}

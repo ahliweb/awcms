@@ -289,7 +289,7 @@ const hasTenantWideHold = holds.some(
         {t("Lifecycle registry")}
         <span class="count-pill">{registryRows.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t("Declared by each owning module in its own")}
         <code>{t("module.ts")}</code>
         {t(", or \u2014 for a table owned by")}
@@ -373,7 +373,7 @@ const hasTenantWideHold = holds.some(
   {canPlan && (
     <section class="admin-section fade-in-up" id="data-lifecycle-plan">
       <h2 class="admin-section-title">{t("Dry-run plan")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Counts what a purge WOULD do for one tenant-scoped table, right now. Read-only by construction: it writes nothing, not even a run record, and an active legal hold is applied before anything is reported purgeable."
         )}
@@ -472,7 +472,7 @@ const hasTenantWideHold = holds.some(
   {canCreateHold && (
     <section class="admin-section fade-in-up" id="data-lifecycle-create-hold">
       <h2 class="admin-section-title">{t("Place a legal hold")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "A hold overrides ordinary retention and purge and cannot be bypassed by tenant policy. Leave the table unset for a tenant-wide hold that covers every registered table. Both the reason and the authority reference are recorded as the evidence that later justifies withholding this data."
         )}
@@ -661,7 +661,7 @@ const hasTenantWideHold = holds.some(
         {t("Run history")}
         <span class="count-pill">{runs.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Aggregate counts only \u2014 what the scheduled job planned, archived or purged, and when. This history is itself retention evidence."
         )}

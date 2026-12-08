@@ -19,9 +19,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   collectSubjectDescribedTables,
+  collectNoSubjectData,
   collectTables,
   findSubjectCoverageProblems,
-  NO_SUBJECT_DATA,
   TABLES_PREDATING_THE_SUBJECT_RULE
 } from "../scripts/subject-data-coverage-check";
 import { listModules } from "../src/modules";
@@ -46,7 +46,7 @@ describe("the gate is satisfied, and not vacuously", () => {
       findSubjectCoverageProblems({
         tables,
         described: collectSubjectDescribedTables(),
-        noSubjectData: NO_SUBJECT_DATA,
+        noSubjectData: collectNoSubjectData(tables).entries,
         ledger: TABLES_PREDATING_THE_SUBJECT_RULE
       })
     ).toEqual([]);
@@ -427,6 +427,26 @@ describe("the contract version records the addition", () => {
     // one-hop path to the subject through a parent row. Optional, so MINOR.
     // 4.7.0 (ADR-0164) adds `emailTemplateCategories` and `whatsappTemplates`;
     // likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.9.0");
+    // 4.10.0 (Issue #1524) adds `ModulePublicFormChallengeProvider.sharedBurnLedger`;
+    // likewise nothing here.
+    // 4.11.0 (Issue #1461) adds `clientAssetAllowance`; likewise nothing here.
+    // 4.12.0 (Issue #1462) adds `ModuleNavigationEntry.label`; likewise nothing here.
+    // 4.13.0 (Issue #1463) adds `ModuleDescriptor.screensPending`; likewise nothing here.
+    // 4.14.0 (Issue #1465) adds `ModuleDescriptor.registerAfter`; likewise nothing here.
+    // 4.15.0 (Issue #1466) adds `ModuleDescriptor.environment`; likewise nothing here.
+    // 4.16.0 (Issue #1467) adds `ModuleDescriptor.exemptions`; likewise nothing here.
+    // 4.17.0 (Issue #1469) adds `ModuleDescriptor.harnessHooks`; likewise nothing here.
+    // 4.18.0 (Issue #1470) adds `ModuleDescriptor.migrationSettings`; likewise nothing here.
+    // 4.19.0 (Issue #1471) adds `ModuleDescriptor.expectedPrivileges`; likewise nothing here.
+    // 4.20.0 (Issue #1779) adds `ModuleNavigationEntry.sectionLabelKey`, `sectionLabel` and `sectionScope`; likewise nothing here.
+    // 4.21.0 (Issue #1782) adds `ModuleDescriptor.topbarIndicators`; likewise nothing here.
+    // 4.22.0 (Issue #1834) adds `SubjectDataColumn.kind`: the registry gate now
+    // requires a descriptor that writes to classify its columns.
+    // 4.23.0 (Issue #1845) adds `SubjectDataDescriptor.actorRowColumns` and gives
+    // `kind` an EXPORT meaning: an actor-only row is exported as metadata, and the
+    // registry gate requires an exportable descriptor to classify its columns.
+    // 4.24.0 (Issue #1485 O2) adds the required `DomainEventForHandler.eventSequence`;
+    // nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.24.0");
   });
 });

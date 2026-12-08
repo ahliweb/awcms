@@ -1,6 +1,7 @@
 import { defineModule } from "../_shared/module-contract";
 import { DATA_LIFECYCLE_PERMISSIONS } from "./domain/data-lifecycle-permissions";
 import { SUBJECT_ERASURE_MAKER_CHECKER_RULE } from "./domain/subject-request-permissions";
+import { PLATFORM_SECTION_DATA } from "../_shared/platform-sidebar-sections";
 
 /**
  * `data_lifecycle` (ported from awcms-micro Issue #745, ADR-0037). `type:
@@ -46,6 +47,8 @@ export const dataLifecycleModule = defineModule({
     {
       labelKey: "admin.layout.nav_data_lifecycle",
       path: "/admin/data-lifecycle",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       order: 72,
       requiredPermission: "data_lifecycle.registry.read"
     },
@@ -54,8 +57,10 @@ export const dataLifecycleModule = defineModule({
     // are different jobs done by different people, and an operator who tunes
     // purge windows has no business holding the export authority.
     {
-      labelKey: "admin.layout.nav_subject_requests",
+      labelKey: "admin.layout.nav_subject_requests_platform",
       path: "/admin/subject-requests",
+      sectionLabelKey: PLATFORM_SECTION_DATA,
+      sectionScope: "shared",
       order: 73,
       requiredPermission: "data_lifecycle.subject_request.read"
     }
@@ -133,6 +138,38 @@ export const dataLifecycleModule = defineModule({
       environmentNotes:
         "Database plus local filesystem operation by default (local/offline archive adapter) — no external network dependency unless a future external object-storage adapter is configured.",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run data-lifecycle:retention-anonymization:propose",
+      schedule: {
+        mode: "cron",
+        expression: "45 3 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Opens a pending_approval erasure request (origin retention_sweep, scope account_class) for each account inactive for more than 90 days, the 'Identitas & akun' class of epic #1397 (Issue #1834). ERASES NOTHING: a human checker decides each request through the ordinary ADR-0094 decide endpoint, which re-checks that the account is still due.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, after the archive-purge pass. Run with --dry-run first to see how many accounts are due per tenant.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_propose_retention_anonymizations (sql/881), a narrow SECURITY DEFINER function: awcms_worker holds EXECUTE on it, no UPDATE on awcms_tenant_users, awcms_identities or awcms_profiles and no INSERT on awcms_subject_requests, so the job cannot anonymise, reactivate or edit anybody and cannot read the deactivation clock; it can only open pending requests for accounts that are due. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run data-lifecycle:retained-profile-anonymization:run",
+      schedule: {
+        mode: "cron",
+        expression: "50 3 * * *",
+        backlog: "review-before-first-run",
+        backlogNote:
+          "The clock is deleted_at, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before the release is due on the first pass and is overwritten at once and irreversibly. Owner decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
+      },
+      purpose:
+        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, after the account-proposal pass. Run with --dry-run first to see how many rows are due per tenant.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_anonymize_retained_profiles (sql/940), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_profile_anonymizer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (rows soft-deleted for 90 days only, the erasure sentinel as the only value it can write, no UPDATE on deleted_at). Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+      safeInOfflineLan: true
     }
   ],
   /**
@@ -151,9 +188,9 @@ export const dataLifecycleModule = defineModule({
       tableName: "awcms_data_lifecycle_legal_holds",
       ownerModuleKey: "data_lifecycle",
       subjectColumns: [
-        { column: "requested_by", references: "tenant_user" },
-        { column: "approved_by", references: "tenant_user" },
-        { column: "released_by", references: "tenant_user" }
+        { column: "requested_by", references: "tenant_user", kind: "actor" },
+        { column: "approved_by", references: "tenant_user", kind: "actor" },
+        { column: "released_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // NOT `severed_with_subject_row`, and the difference is deliberate: this
@@ -194,9 +231,13 @@ export const dataLifecycleModule = defineModule({
       // of the table: it records what was done ABOUT a person, BY a person,
       // and decided BY somebody else again.
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" },
-        { column: "requested_by", references: "tenant_user" },
-        { column: "decided_by", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "requested_by", references: "tenant_user", kind: "actor" },
+        { column: "decided_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       // The one answer that would be self-defeating any other way: this table

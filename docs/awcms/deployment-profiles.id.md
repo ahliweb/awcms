@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:bcdca5efac8e1270f341ce5141574610967db942006c9ba5b15d7e6fdbe76425 -->
+<!-- i18n-source-hash: sha256:09594e5857bba4c87d39d560f8fc9ffe35321a8cd3539df7cb3f13dd1c5eab63 -->
 
 # Deployment Profiles
 
@@ -67,7 +67,7 @@ Sama seperti di atas, minus langkah nginx — klien LAN mengakses aplikasi langs
 
 ### production / offline-LAN — container (docker-compose.yml)
 
-`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.3.14` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.6`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
+`docker-compose.yml` di root repo (direncanakan) akan menjalankan stack LAN-first default: `app` (image `oven/bun:1.4.5` pinned, bukan `node`, sesuai standar Bun-only) dan `db` (`postgres:18.7`). PgBouncer tersedia sebagai service opsional `pgbouncer`, digerbangi Compose `profiles` sehingga tidak pernah otomatis aktif:
 
 ```bash
 cp .env.example .env
@@ -99,14 +99,14 @@ Jalur ini adalah tiga concern terpisah, bukan satu langkah "CI-push" (repo ini d
 
 Perbedaan kunci vs `docker-compose.yml`'s `app` service:
 
-| Aspek       | `docker-compose.yml` (`app`)                                | `docker-compose.prod.yml` (`app`) / `Dockerfile.production`                                       |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Sumber kode | Bind-mount repo langsung (`volumes: - .:/app`)              | `COPY` ke dalam image saat build — immutable setelah dibuat                                       |
-| Build       | Saat container start (`bun install && bun run build`)       | Saat `docker build` (multi-stage) — start container jadi instan                                   |
-| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | User bawaan image `oven/bun:1.3.14`, `bun` (non-root, uid 1000)                                   |
-| Filesystem  | Writable (bind mount + install/build di dalamnya)           | `read_only: true` + `tmpfs: [/tmp]`                                                               |
-| Migration   | Service `migrate` terpisah dalam compose yang sama          | Tidak disertakan — jalankan `bun run db:migrate` terpisah                                         |
-| Cocok untuk | LAN-first satu server, operator `git pull` in-place         | Artefak rilis berbasis registry + deployment sisi-server, orkestrator container (Coolify/k8s/ECS) |
+| Aspek       | `docker-compose.yml` (`app`)                                | `docker-compose.prod.yml` (`app`) / `Dockerfile.production`                                          |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Sumber kode | Bind-mount repo langsung (`volumes: - .:/app`)              | `COPY` ke dalam image saat build — immutable setelah dibuat                                          |
+| Build       | Saat container start (`bun install && bun run build`)       | Saat `docker build` (multi-stage) — start container jadi instan                                      |
+| User        | Host user (`APP_UID`/`APP_GID`) — perlu bind-mount writable | `USER 1000:1000` numerik (runtime distroless tidak punya user bernama `bun`; uid sama — Issue #1785) |
+| Filesystem  | Writable (bind mount + install/build di dalamnya)           | `read_only: true` + `tmpfs: [/tmp]`                                                                  |
+| Migration   | Service `migrate` terpisah dalam compose yang sama          | Tidak disertakan — jalankan `bun run db:migrate` terpisah                                            |
+| Cocok untuk | LAN-first satu server, operator `git pull` in-place         | Artefak rilis berbasis registry + deployment sisi-server, orkestrator container (Coolify/k8s/ECS)    |
 
 Dua cara menjalankan image ini (rencana) — pilih salah satu:
 
@@ -195,7 +195,9 @@ Prinsip konfigurasi wajib: "Konfigurasi tervalidasi saat boot; nilai wajib yang 
 - Kondisional: bila sync/integrasi eksternal (`AWCMS_SYNC_ENABLED=true`), maka `AWCMS_SYNC_HMAC_SECRET` wajib diisi dan bukan placeholder `.env.example` (`change-me`).
 - Kondisional: bila storage objek eksternal (`R2_ENABLED=true`), maka kredensial R2 terkait wajib diisi.
 - Tidak pernah mencetak nilai secret asli — hanya nama variabel yang hilang/tidak valid. Exit code bukan nol bila ada kegagalan.
-- Kondisional (multi-instance, #1285): `APP_INSTANCE_COUNT` (bilangan bulat >= 1, default 1) menyatakan jumlah instance app yang melayani deployment. Di atas 1, `REDIS_ENABLED=true` dan `REDIS_URL` wajib, bila tidak `config:validate` gagal: tanpa Redis bersama tiap instance menghitung jendela rate limit sendiri dan setiap batas dikalikan jumlah instance (ADR-0066). Repo ini tidak menyediakan Redis. Bila preflight dilewati dan limiter tetap berjalan per-proses dengan jumlah di atas 1, ia mencatat `security.rate_limit.multi_instance_without_redis` pada level `error` sekali per proses; ia tidak pernah beralih diam-diam. Redis terkonfigurasi yang tak terjangkau tetap **mengizinkan** (fail-open, ADR-0066 — tidak berubah); penguncian per-identitas di PostgreSQL tidak terpengaruh.
+- Kondisional (multi-instance, #1285, #1503): `APP_INSTANCE_COUNT` (bilangan bulat >= 1, default 1) menyatakan jumlah replika app yang melayani deployment, dan **jumlah instance efektif adalah `APP_INSTANCE_COUNT` x `APP_PROCESS_COUNT`** (ADR-0172 Keputusan 3.2; `APP_INSTANCE_COUNT` tetap berarti replika, sehingga satu replika dengan dua proses dihitung dua). Di atas 1, `REDIS_ENABLED=true` dan `REDIS_URL` wajib, bila tidak `config:validate` gagal: tanpa Redis bersama tiap instance menghitung jendela rate limit sendiri dan setiap batas dikalikan jumlah instance (ADR-0066). Repo ini tidak menyediakan Redis. Bila preflight dilewati dan limiter tetap berjalan per-proses dengan jumlah di atas 1, ia mencatat `security.rate_limit.multi_instance_without_redis` pada level `error` sekali per proses; ia tidak pernah beralih diam-diam. Redis terkonfigurasi yang tak terjangkau tetap **mengizinkan** (fail-open, ADR-0066 — tidak berubah); penguncian per-identitas di PostgreSQL tidak terpengaruh.
+- `APP_PROCESS_COUNT` (bilangan bulat positif, bawaan 1, tidak pernah di atas jumlah vCPU node; #1502, ADR-0172): berapa proses aplikasi yang dijalankan image di balik satu port (`node:cluster`, bagian runtime Bun). Pada 1 tidak ada yang berubah dan supervisor tidak dimuat. Nilai tak sah ditolak oleh `config:validate` dan oleh boot. **Jangan set di atas 1 pada profil mana pun dulu**: ADR-0172 Keputusan 3 menggerbanginya pada issue rate limit (instance efektif = replika x proses), anggaran koneksi, shutdown anggun, dan observabilitas serta baseline mirip-produksi (#1281). Profil offline-LAN tetap 1 kecuali Redis lokal disediakan. Job dan cron tetap container terpisah.
+- Shutdown dan restart worker yang disupervisi (#1505, ADR-0172 Keputusan 3.4; hanya berlaku di atas 1 proses): pada `SIGTERM` primary berhenti me-restart dan meneruskan sinyal; tiap worker berhenti menerima, menyelesaikan request yang sedang berjalan, menutup pool database lalu keluar 0, atau dihancurkan pada `APP_SHUTDOWN_TIMEOUT_MS` (bawaan 30000, batas 1000 sampai 120000) dan keluar 1. Primary keluar 0 hanya bila setiap worker pergi dengan bersih, selain itu 1, dan men-`SIGKILL` sisa 5 dtk setelah batas itu. Worker yang mati di-restart setelah back-off eksponensial (500 ms berlipat sampai 10 dtk); lebih dari 5 kematian dalam 60 dtk menghabiskan anggaran dan primary keluar non-nol agar healthcheck container dan orkestrator tahu. Set masa tenggang henti orkestrator di atas `APP_SHUTDOWN_TIMEOUT_MS` ditambah 5 dtk.
 
 `bun run production:preflight` (direncanakan) menjalankan `config:validate` sebagai tahap pertama, sebelum `db:migrate` — konfigurasi harus valid sebelum ada percobaan koneksi/migrasi apa pun.
 

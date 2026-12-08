@@ -137,6 +137,42 @@ with a conservative default that reproduces a single-instance offline/LAN
 topology — the underlying `capacity-config.ts` validator passes with zero
 of them set (`bun run database:capacity:check` passes on a clean checkout).
 
+## Processes per instance (`APP_PROCESS_COUNT`, ADR-0172 Decision 3.3)
+
+One `app` instance may run several application processes behind one port
+(`APP_PROCESS_COUNT`, Issue #1502). Every process opens its OWN pools and has its
+OWN work-class gates, so the node-wide numbers are products:
+
+```text
+app connections      = instances x APP_PROCESS_COUNT x pool_max      (per client kind)
+interactive slots    = instances x APP_PROCESS_COUNT x 8             (the gate size stays per process)
+```
+
+`bun run database:capacity:check` reads `APP_PROCESS_COUNT` from the same
+environment as the application and prints the product it computed, per class, as
+`instances x processes x pool_max = connections` (for example `app 1x2x20=40`)
+under a one-line formula legend, so an operator can reproduce it by hand. Only
+the `app` class is multiplied: `worker` scripts and the one-time `setup` call are
+separate processes counted by their own instance counts. A malformed
+`APP_PROCESS_COUNT` is a failing finding (`app_process_count_invalid`), never read
+as 1, because reading it as 1 would under-count the very thing being checked. The
+check does not cap the count by the local machine's vCPUs (it often runs on a
+workstation or CI runner); the vCPU cap is enforced on the node by `config:validate`
+and the boot.
+
+**Decision on the per-process `DATABASE_POOL_MAX` default: keep 20.** Basis:
+(1) changing it would silently alter every single-process deployment, which this
+issue must not do; (2) the work-class gates are per process and non-tunable, and
+PR #1472 measured that a larger gate or pool only queues load at the same CPU
+ceiling (p50 1 s at 800 views/s, LOCAL), so a smaller per-process pool is not a
+performance regression for the request path; (3) the node-wide budget is now
+checked as a product and fails closed, so a deployment that sets
+`APP_PROCESS_COUNT` above 1 must lower `DATABASE_POOL_MAX` until the product fits.
+With the defaults (pool 20, worker 20, setup 20, approved 100, reserved 5) N = 2
+fits (`2x20 + 20 + 20 = 80 <= 95`) and N = 3 does not (`100 > 95`). Revisit this
+decision once the measurement of #1508 and a production-like baseline (#1281)
+exist.
+
 ## Worked example — sizing for a 4-instance scale-out
 
 Deployment: 4 `app` instances behind a load balancer, 1 dedicated worker
@@ -367,8 +403,23 @@ so read the shape, not the absolute numbers.
   from 2.1% 5xx (p50 27.8 ms) to 0% (p50 3.3 ms); 450 views/s from 36% to 11% 5xx.
 - **A refused public view is now `503` + `Retry-After`**, not `500`, on the blog
   routes and `/search`.
-- **Still open**: per-view CPU (route matching, the 307 hop, two transactions
-  per view) and running more than one process per node. ADR-0161's 2,000 rps per
+- **Two transactions per view: merged (Issue #1632).** The five HTML view routes
+  (`/blog/{tenant}`, post, category, tag, static page) used to do an autocommit
+  `awcms_tenants` lookup on its own pool checkout, outside the work-class gate and
+  the circuit breaker, and then a second `withTenantOrThrow` transaction.
+  `withTenantByCodeOrThrow` now makes the lookup the first statement of the one
+  transaction and binds `app.current_tenant_id` in that same statement, so the
+  context `fn` runs under is identical. Unknown and inactive tenants stay one
+  generic 404. The effect is measured with the harness, not here: see
+  `docs/awcms/load-testing.md` "Comparing two runs".
+- **The locale 307 is by design, not removed.** It happens only for a BARE
+  locale-prefixed-surface URL (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...);
+  our own in-page links, canonical, hreflang, sitemap and feeds already name the
+  prefixed URL, so normal navigation does not pay it. Removing the hop for bare
+  URLs means serving them directly, which is a decision about ADR-0098 (cache key
+  carries the locale in the path), not a performance tweak; it is left to the owner.
+- **Still open**: per-view CPU (route matching, the 307 hop for bare URLs) and
+  running more than one process per node. ADR-0161's 2,000 rps per
   2-vCPU node is not reachable uncached with one thread; it needs the edge cache
   or a second process, which is an architecture decision and is not made here.
 

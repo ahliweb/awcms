@@ -616,7 +616,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                 {t("Set a low-stock threshold")}
               </h3>
               <form id="threshold-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "A balance at or below its threshold is flagged and published as a low-stock signal. Leave the threshold empty to remove it."
                   )}
@@ -695,7 +695,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
           {data.canReconcile && (
             <section aria-labelledby="inventory-reconcile-heading">
               <h3 id="inventory-reconcile-heading">{t("Reconciliation")}</h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Read-only proof that every stored balance equals the sum of its movements. It changes nothing."
                 )}
@@ -785,7 +785,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
             <section aria-labelledby="inventory-rebuild-heading">
               <h3 id="inventory-rebuild-heading">{t("Rebuild balances")}</h3>
               <form id="rebuild-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Repairs drifted balances from the movement ledger: each stored balance is reset to the sum of its movements. It never accepts a quantity, so it cannot assert a balance. Run the reconciliation first; the repair is audited."
                   )}
@@ -952,7 +952,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                         {OPERATION_LABEL[movement.operation] ??
                           movement.operation}
                         {movement.reversesMovementId && (
-                          <span class="page-description">
+                          <span class="admin-card-hint">
                             {" "}
                             {t("(reverses {id})", {
                               id: movement.reversesMovementId.slice(0, 8)
@@ -975,7 +975,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                       <td data-label={t("Reason")}>
                         {movement.reasonCode ?? "—"}
                         {movement.note && (
-                          <span class="page-description"> {movement.note}</span>
+                          <span class="admin-card-hint"> {movement.note}</span>
                         )}
                       </td>
                       {data.canAdjust && (
@@ -1039,7 +1039,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
             <section aria-labelledby="inventory-adjust-heading">
               <h3 id="inventory-adjust-heading">{t("Post an adjustment")}</h3>
               <form id="adjust-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "An adjustment changes stock without a business document behind it, so its reason is the audit trail. Use a negative quantity to remove stock."
                   )}
@@ -1140,7 +1140,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
             <section aria-labelledby="inventory-transfer-heading">
               <h3 id="inventory-transfer-heading">{t("Transfer stock")}</h3>
               <form id="transfer-form" class="admin-create-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Moves stock between two locations as a balanced pair: one movement out and one in, posted together or not at all."
                   )}
@@ -1268,7 +1268,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
               <h3 id="inventory-policy-heading">
                 {t("Tenant default negative-stock policy")}
               </h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Whether stock may silently go below zero. A location can override this; one that does not follows the default below."
                 )}
@@ -1319,6 +1319,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                 <label for="location-code">
                   {t("Code")}
                   <input
+                    aria-describedby="location-code-hint"
                     id="location-code"
                     name="code"
                     type="text"
@@ -1327,7 +1328,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                     pattern="[a-z0-9][a-z0-9_.\-]*"
                   />
                 </label>
-                <p class="page-description">
+                <p id="location-code-hint" class="admin-field-hint">
                   {t(
                     "Lower-case letters, digits, dots, underscores and hyphens. The code is unique per tenant and cannot be changed."
                   )}

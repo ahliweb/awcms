@@ -1,8 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { getDatabaseClient } from "../../../lib/database/client";
-import { withTenantOrThrow } from "../../../lib/database/tenant-context";
-import { resolvePublicTenantByCode } from "../../../lib/tenant/public-tenant-resolver";
+import { withTenantByCodeOrThrow } from "../../../lib/database/tenant-context";
 import { escapeHtml } from "../../../lib/html/escape";
 import { resolveRequestOrigin } from "../../../lib/http/site-origin";
 import { DEFAULT_LOCALE } from "../../../lib/i18n/locales";
@@ -61,73 +60,77 @@ export const GET: APIRoute = async ({ locals, params, request, url }) => {
 
   try {
     const sql = getDatabaseClient();
-    const tenant = await resolvePublicTenantByCode(sql, tenantCode);
-
-    if (!tenant) {
-      return notFoundHtmlResponse();
-    }
-
     const page = parsePageParam(url.searchParams.get("page"));
 
-    return await withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
-      if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
-        return notFoundHtmlResponse();
-      }
+    // Issue #1632 — tenant lookup and tenant transaction are ONE transaction
+    // (was: an autocommit lookup, then a second `withTenantOrThrow`). An
+    // unknown or inactive tenant is the same generic 404 as before.
+    const outcome = await withTenantByCodeOrThrow(
+      sql,
+      tenantCode,
+      async (tx, tenant) => {
+        if (!(await isLegacyTenantRouteEnabled(tx, tenant.tenantId))) {
+          return notFoundHtmlResponse();
+        }
 
-      const settings = await fetchPublicBlogSettings(tx, tenant.tenantId);
+        const settings = await fetchPublicBlogSettings(tx, tenant.tenantId);
 
-      // Issue #594 — the editorial composition, if the tenant has one. Only on
-      // page 1: pages 2..n are the chronological archive, and repeating a
-      // curated front page above every one of them would make the same articles
-      // appear on every page of the archive.
-      const composed =
-        page === 1
-          ? await composeHomepage(tx, tenant.tenantId, mediaLibraryPortAdapter)
-          : null;
+        // Issue #594 — the editorial composition, if the tenant has one. Only on
+        // page 1: pages 2..n are the chronological archive, and repeating a
+        // curated front page above every one of them would make the same articles
+        // appear on every page of the archive.
+        const composed =
+          page === 1
+            ? await composeHomepage(
+                tx,
+                tenant.tenantId,
+                mediaLibraryPortAdapter
+              )
+            : null;
 
-      const result = await listPublicBlogPosts(tx, tenant.tenantId, {
-        page,
-        pageSize: settings.postsPerPage
-      });
+        const result = await listPublicBlogPosts(tx, tenant.tenantId, {
+          page,
+          pageSize: settings.postsPerPage
+        });
 
-      // Issue #594 — four slots on the index. `target: null` means global ads
-      // only, which is the whole inventory a listing page can carry: a scoped
-      // placement names one article, page or widget, and this page is none of
-      // them.
-      const ads = await composeAdSlots(
-        tx,
-        tenant.tenantId,
-        [
-          "header_banner",
-          "below_headline",
-          "homepage_middle",
-          "homepage_bottom"
-        ],
-        { placeholderLabel: AD_SLOT_AVAILABLE_LABEL }
-      );
+        // Issue #594 — four slots on the index. `target: null` means global ads
+        // only, which is the whole inventory a listing page can carry: a scoped
+        // placement names one article, page or widget, and this page is none of
+        // them.
+        const ads = await composeAdSlots(
+          tx,
+          tenant.tenantId,
+          [
+            "header_banner",
+            "below_headline",
+            "homepage_middle",
+            "homepage_bottom"
+          ],
+          { placeholderLabel: AD_SLOT_AVAILABLE_LABEL }
+        );
 
-      // ADR-0098 — every in-page link is built from the PREFIXED base path, so
-      // a reader who arrived on `/id/…` stays there. Building them from
-      // `/blog/{code}` instead would drop each reader back onto the bare alias
-      // on their very next click, and the `307` would then re-derive a locale
-      // from their cookie — correct by luck, and wrong the moment the cookie
-      // disagrees with the URL they were reading.
-      const urls = buildLocalisedPublicUrls(
-        resolveRequestOrigin(url, request),
-        `/blog/${tenantCode}`,
-        locals.locale,
-        coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
-      );
+        // ADR-0098 — every in-page link is built from the PREFIXED base path, so
+        // a reader who arrived on `/id/…` stays there. Building them from
+        // `/blog/{code}` instead would drop each reader back onto the bare alias
+        // on their very next click, and the `307` would then re-derive a locale
+        // from their cookie — correct by luck, and wrong the moment the cookie
+        // disagrees with the URL they were reading.
+        const urls = buildLocalisedPublicUrls(
+          resolveRequestOrigin(url, request),
+          `/blog/${tenantCode}`,
+          locals.locale,
+          coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE
+        );
 
-      // An empty string here means one of two things and the answer is the same
-      // for both: the tenant has composed nothing, or everything it composed
-      // resolved to nothing. Either way the chronological listing below is what
-      // a reader gets, so a front page can never come out blank.
-      const composedHtml = composed
-        ? renderComposedHomepageHtml(urls.basePath, composed)
-        : "";
+        // An empty string here means one of two things and the answer is the same
+        // for both: the tenant has composed nothing, or everything it composed
+        // resolved to nothing. Either way the chronological listing below is what
+        // a reader gets, so a front page can never come out blank.
+        const composedHtml = composed
+          ? renderComposedHomepageHtml(urls.basePath, composed)
+          : "";
 
-      const bodyHtml = `${ads.get("header_banner") ?? ""}
+        const bodyHtml = `${ads.get("header_banner") ?? ""}
 <h1>${escapeHtml(tenant.tenantName)} Blog</h1>
 ${ads.get("below_headline") ?? ""}
 ${composedHtml}
@@ -136,35 +139,38 @@ ${ads.get("homepage_middle") ?? ""}
 ${renderPaginationNavHtml(page, result.hasNextPage, urls.basePath)}
 ${ads.get("homepage_bottom") ?? ""}`;
 
-      const html = renderPublicPageShell({
-        title: settings.seoDefaultTitle ?? `${tenant.tenantName} Blog`,
-        description:
-          settings.seoDefaultDescription ??
-          `Latest posts from ${tenant.tenantName}.`,
-        canonicalUrl: urls.canonicalUrl,
-        hreflangAlternates: urls.hreflangAlternates,
-        bodyHtml,
-        locale: tenant.defaultLocale,
-        variant: "list"
-      });
+        const html = renderPublicPageShell({
+          title: settings.seoDefaultTitle ?? `${tenant.tenantName} Blog`,
+          description:
+            settings.seoDefaultDescription ??
+            `Latest posts from ${tenant.tenantName}.`,
+          canonicalUrl: urls.canonicalUrl,
+          hreflangAlternates: urls.hreflangAlternates,
+          bodyHtml,
+          locale: tenant.defaultLocale,
+          variant: "list"
+        });
 
-      // Finding B3 — publish the tenant this response belongs to, so middleware
-      // does not repeat the `awcms_tenants` lookup this route already made on
-      // every cache MISS. `discovery-route.ts:145` is the working precedent.
-      //
-      // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
-      // 404 is a cacheable status, so publishing before the missing-resource
-      // branch would annotate that 404 differently from the unknown-tenant one
-      // and answer "is this tenant code live?" from a single request. Every
-      // `return notFound…` above is therefore left unpublished, and this sits
-      // immediately before the only response that serves the resource.
-      publishEdgeCacheTenant(locals, tenant.tenantId);
+        // Finding B3 — publish the tenant this response belongs to, so middleware
+        // does not repeat the `awcms_tenants` lookup this route already made on
+        // every cache MISS. `discovery-route.ts:145` is the working precedent.
+        //
+        // HERE and not earlier, which is the rule `publish-tenant.ts` states: a
+        // 404 is a cacheable status, so publishing before the missing-resource
+        // branch would annotate that 404 differently from the unknown-tenant one
+        // and answer "is this tenant code live?" from a single request. Every
+        // `return notFound…` above is therefore left unpublished, and this sits
+        // immediately before the only response that serves the resource.
+        publishEdgeCacheTenant(locals, tenant.tenantId);
 
-      return new Response(html, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8" }
-      });
-    });
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" }
+        });
+      }
+    );
+
+    return outcome.status === "ok" ? outcome.value : notFoundHtmlResponse();
   } catch (error) {
     log(
       readDatabaseBusyRetryAfter(error) === null ? "error" : "warning",

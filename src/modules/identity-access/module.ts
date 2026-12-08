@@ -1,6 +1,7 @@
 import { defineModule } from "../_shared/module-contract";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { turnstileChallengeProvider } from "./infrastructure/turnstile-challenge-provider";
+import { PLATFORM_SECTION_ACCESS } from "../_shared/platform-sidebar-sections";
 
 export const identityAccessModule = defineModule({
   key: "identity_access",
@@ -120,18 +121,24 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_users",
       path: "/admin/users",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 20,
       requiredPermission: "identity_access.access_control.read"
     },
     {
       labelKey: "admin.layout.nav_roles",
       path: "/admin/roles",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 21,
       requiredPermission: "identity_access.access_control.read"
     },
     {
       labelKey: "admin.layout.nav_abac_policies",
       path: "/admin/abac-policies",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 22,
       requiredPermission: "identity_access.access_control.read"
     },
@@ -144,6 +151,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_access_policies",
       path: "/admin/access-policies",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 23,
       requiredPermission: "identity_access.abac_policies.read"
     },
@@ -153,6 +162,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_user_groups",
       path: "/admin/user-groups",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       // 25, not 24: `nav_security` already holds 24, and two entries with the
       // same order leave the sidebar's sequence to whatever the sort happened
       // to do that build.
@@ -167,6 +178,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_registrations",
       path: "/admin/registrations",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       // 44, not 23: `nav_access_policies` holds 23, and 20–43 are all taken
       // across modules; two entries with the same order leave the sidebar's
       // sequence to whatever the sort happened to do that build.
@@ -179,6 +192,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_security",
       path: "/admin/security",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 24,
       requiredPermission: "identity_access.sso_policy.read"
     },
@@ -189,6 +204,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_partners",
       path: "/admin/partners",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 26,
       requiredPermission: "identity_access.partner_access.read"
     },
@@ -200,6 +217,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_machine_credentials",
       path: "/admin/machine-credentials",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 27,
       requiredPermission: "identity_access.machine_credentials.read"
     },
@@ -211,6 +230,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_invitations",
       path: "/admin/invitations",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 28,
       requiredPermission: "identity_access.invitations.read"
     },
@@ -224,6 +245,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_business_scope",
       path: "/admin/business-scope",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 29,
       requiredPermission: "identity_access.business_scope_assignments.read"
     },
@@ -237,6 +260,8 @@ export const identityAccessModule = defineModule({
     {
       labelKey: "admin.layout.nav_partner_registry",
       path: "/admin/partner-registry",
+      sectionLabelKey: PLATFORM_SECTION_ACCESS,
+      sectionScope: "shared",
       order: 35,
       requiredPermission: "identity_access.partner_registry.read"
     }
@@ -722,7 +747,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.tenant_users",
       tableName: "awcms_tenant_users",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       // NOT `hard_delete`, and this is the row that makes the default the
       // default: this id is the foreign key target of audit events, decision
@@ -749,7 +776,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identities",
       tableName: "awcms_identities",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "id", references: "identity" }],
+      subjectColumns: [
+        { column: "id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
@@ -781,7 +810,9 @@ export const identityAccessModule = defineModule({
       // descriptor's two `references` values exist for. A planner that assumed
       // tenant-user everywhere would bind the wrong value here and return
       // nothing, silently.
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // Nothing references a session as evidence — the audit trail records what
       // was DONE, not which cookie carried it — and a live session is exactly
@@ -807,7 +838,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.external_identities",
       tableName: "awcms_external_identities",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // The row's entire content is "this person at that IdP is this person
       // here". Nothing cites it as evidence — the audit trail records the
@@ -822,7 +855,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.abac_decision_logs",
       tableName: "awcms_abac_decision_logs",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "tenant_user_id", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "tenant_user_id", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
@@ -836,10 +871,26 @@ export const identityAccessModule = defineModule({
       // `tenant_user_id` would answer nothing for a compliance officer who
       // never held an assignment and only ever approved other people's.
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "granted_by_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "granted_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -851,7 +902,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_business_scope_assignment_events",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -863,9 +918,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_delegated_access_grants",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "granted_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "granted_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -877,7 +944,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_sod_conflict_evaluations",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -889,9 +960,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_sod_conflict_exceptions",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "subject_tenant_user_id", references: "tenant_user" },
-        { column: "requested_by_tenant_user_id", references: "tenant_user" },
-        { column: "approved_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "requested_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "approved_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -903,8 +986,16 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_user_group_members",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "added_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "added_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -928,9 +1019,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_machine_credentials",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "created_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "created_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // ADR-0092. The one table here whose erasure is an ACT rather than a
@@ -949,9 +1052,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_invitations",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "accepted_tenant_user_id", references: "tenant_user" },
-        { column: "invited_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "accepted_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "invited_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // `login_identifier` and `display_name` are the invitee's own contact
@@ -959,6 +1074,7 @@ export const identityAccessModule = defineModule({
       // identity does NOT reach them, which is exactly why this is the answer
       // and `severed_with_subject_row` would be a lie.
       erasure: "anonymize",
+      actorRowColumns: ["status"],
       rationale:
         "How this person came to be in the tenant, and the invitations they sent or revoked. Note the honest limit of a per-tenant answer: an invitation that was never accepted names an email address belonging to somebody who never became a tenant user, and ADR-0094 gives them no subject request to make here.",
       redactedColumns: ["token_hash"],
@@ -974,13 +1090,22 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_registration_requests",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "created_identity_id", references: "identity" },
-        { column: "reviewed_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "created_identity_id",
+          references: "identity",
+          kind: "subject"
+        },
+        {
+          column: "reviewed_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       // Same reason as invitations: `login_identifier`/`display_name` are a
       // copy taken before the identity existed.
       erasure: "anonymize",
+      actorRowColumns: ["status"],
       rationale:
         "The self-registration request this person's account was created from, and the requests they reviewed. Carries the name and address they supplied themselves, which no other table holds in that original form.",
       // "Carries the name and address they supplied themselves" — and until
@@ -992,7 +1117,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.mfa_challenges",
       tableName: "awcms_mfa_challenges",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       // A challenge is a few minutes of protocol state, superseded on the next
       // attempt. There is nothing in it a subject could act on, and handing
       // back live challenge material would be a credential-disclosure channel
@@ -1004,10 +1131,32 @@ export const identityAccessModule = defineModule({
       redactedColumns: ["challenge_token_hash"]
     },
     {
+      key: "identity_access.passkey_challenges",
+      tableName: "awcms_passkey_challenges",
+      ownerModuleKey: "identity_access",
+      // The tenant identity, not the principal: a tenant-scoped descriptor may
+      // not name the global principal (ADR-0094 Decision 1), which is why
+      // `sql/472` binds a challenge to the identity in the first place.
+      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      exportable: false,
+      // NOT `hard_delete`, although nothing cites a challenge as evidence:
+      // `sql/472` withholds DELETE from `awcms_app` on purpose, so the process
+      // that issues and consumes challenges can never remove a consumed one
+      // (the record that keeps an insert-on-consume design replay-safe, A9).
+      // Retention (`awcms_worker`) deletes it within a day of expiry anyway;
+      // until then the identity it names is the anonymised one.
+      erasure: "severed_with_subject_row",
+      rationale:
+        "ADR-0168 S2b. One passkey ceremony attempt, valid for at most fifteen minutes and purged a day after it expires. Not exported for the reason an MFA challenge is not: it says nothing about the person that outlives the ceremony, and its digest is challenge material. Severed rather than deleted because the runtime holds no DELETE on it by design; the row names only the identity, which the erasure anonymises, and retention removes it within a day.",
+      redactedColumns: ["challenge_hash"]
+    },
+    {
       key: "identity_access.oidc_auth_requests",
       tableName: "awcms_oidc_auth_requests",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1018,7 +1167,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.session_handoff_codes",
       tableName: "awcms_session_handoff_codes",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1029,7 +1180,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.password_reset_tokens",
       tableName: "awcms_password_reset_tokens",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: false,
       erasure: "hard_delete",
       rationale:
@@ -1055,7 +1208,7 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_tenant_auth_policies",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "updated_by", references: "tenant_user" },
+        { column: "updated_by", references: "tenant_user", kind: "actor" },
         // The reason `jsonb_array_contains` exists. This column is a jsonb
         // LIST of the identities exempt from SSO, and holding a break-glass
         // exemption is a fact about a person that appears nowhere else. Named
@@ -1064,7 +1217,8 @@ export const identityAccessModule = defineModule({
         {
           column: "break_glass_identity_ids",
           references: "identity",
-          match: "jsonb_array_contains"
+          match: "jsonb_array_contains",
+          kind: "subject"
         }
       ],
       exportable: true,
@@ -1122,8 +1276,12 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_assignments",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "assigned_by", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "assigned_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1140,9 +1298,21 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_policies",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "granted_by_tenant_user_id", references: "tenant_user" },
-        { column: "revoked_by_tenant_user_id", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        {
+          column: "granted_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        {
+          column: "revoked_by_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1154,7 +1324,11 @@ export const identityAccessModule = defineModule({
       tableName: "awcms_access_policy_events",
       ownerModuleKey: "identity_access",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       erasure: "severed_with_subject_row",
@@ -1178,7 +1352,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identity_mfa_factors",
       tableName: "awcms_identity_mfa_factors",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       // NOT `hard_delete`, and the correction is worth the comment: ADR-0087 /
       // `sql/114` RETIRED this table to read-only history and revoked
@@ -1200,7 +1376,9 @@ export const identityAccessModule = defineModule({
       key: "identity_access.identity_mfa_recovery_codes",
       tableName: "awcms_identity_mfa_recovery_codes",
       ownerModuleKey: "identity_access",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       // How many codes are left is useful; the codes are bearer credentials,
       // and an export that carried them would be a privacy right handing out a
       // way past the second factor it belongs to.
@@ -1266,6 +1444,19 @@ export const identityAccessModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "ADR-0095 — the human's UI locale and colour theme. Personal data (it is a statement about a person), and global for the reason ADR-0095 §\"Keputusan 1\" gives: the language someone reads is a property of them, not of one membership, and ADR-0088's tenant-selection screen renders before any tenant exists to scope it to. Held back from a per-tenant answer on the same boundary as the three rows above — a tenant that could erase this would silently change how the same human reads every OTHER tenant's admin, and one that could export it would be handing over a choice the person made to the platform rather than to them. The row is not, however, a secret: it holds no hash, token or address, so nothing here is redacted, and a platform-level request could answer it in full whenever ADR-0094's deliberate omission of one is revisited."
+    },
+
+    {
+      key: "identity_access.principal_passkeys",
+      tableName: "awcms_principal_passkeys",
+      ownerModuleKey: "identity_access",
+      tenantColumn: null,
+      subjectColumns: [{ column: "principal_id", references: "principal" }],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "ADR-0168 S2b — passkeys belong to the global principal, like the MFA factors above, and for the same reason sit outside a per-tenant answer: a tenant that could delete them could lock a person out of every other tenant, and a revoked row is kept so its credential id can never be attached to anyone again. The label a person typed is personal data; the public key is not a secret but never leaves the store. What an erasure may keep (only a credential-id digest, K16 Low) needs the platform-level request ADR-0094 deliberately does not create.",
+      redactedColumns: ["credential_id", "public_key"]
     },
 
     // ---- Reaching nobody ---------------------------------------------------
@@ -1354,7 +1545,120 @@ export const identityAccessModule = defineModule({
       redactedColumns: ["secret_hash"]
     }
   ],
+  /**
+   * Issue #1687, epic #1397: the retention answer for the tables that are NOT
+   * purged by age. Owner decision of 6 December 2026 (comment on #1397, classes
+   * "Identitas & akun" and "Bukti tata kelola"). A reasoned refusal is the
+   * mechanism `data-lifecycle.md` (section "Legacy tables without a descriptor")
+   * names for a table whose lifecycle is the lifecycle of a person or of an
+   * authored decision, not an age. Each reason states the class, the basis,
+   * and what is and is NOT automated, so nothing here reads as a promise the
+   * code does not keep.
+   *
+   * Deliberately NOT here: `awcms_tenant_auth_policies` (no class in the
+   * owner's table). The four "Kredensial sementara" tables (`awcms_sessions`,
+   * `awcms_mfa_challenges`, `awcms_session_handoff_codes`,
+   * `awcms_oidc_auth_requests`: delete 30 days after expiry) are NOT here
+   * either, because they have a purge path now (Issue #1833, `sql/860`) and so
+   * carry `generic` descriptors in `dataLifecycle` below instead.
+   */
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_identities",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per login identifier per tenant (unique index) and created only by an invitation, a self-registration, an SSO first sign-in or a bootstrap, never by a sign-in itself: the ceiling is the number of accounts, not traffic. Basis: operational and contractual, the account exists as long as the person uses it. Policy: kept while the account is active; after the account is deactivated (status inactive, there is no deleted_at) the row is anonymised 90 days later through ADR-0094 (login_identifier and password_hash overwritten, the id kept because audit events and decision logs point at it). Automation since Issue #1834: the clock is awcms_tenant_users.deactivated_at (sql/880, stamped by a trigger from status, so no statement can back-date or reset it; rows already inactive at that release started counting at the migration), and the scheduled data-lifecycle:retention-anonymization:propose job (sql/881) opens a pending_approval erasure request for each account due, never for an active account, the last administrator, an account under a legal hold that reaches the class, or a person already erased. The job ERASES NOTHING: a human checker approves through the ordinary decide endpoint, which re-checks that the account is still due and executes only the identity_access and profile_identity descriptors. The owner decided on 2026-12-07 NOT to waive the checker (ADR-0184): approval is ONE human, because a sweep proposal has no maker."
+      },
+      {
+        table: "awcms_tenant_users",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). At most one row per (tenant, identity) by unique index, so bounded by awcms_identities and never by traffic. Basis: operational, this id is the membership every audit event, decision log, assignment and workflow record joins on, so it is the row that must outlive the person's activity. Policy: kept while the account is active, anonymised 90 days after deactivation (ADR-0094): public_byline_name is overwritten, the id is never rewritten. The deactivation clock is this table's own deactivated_at (sql/880) and the proposal and checker approval are the same as for awcms_identities (Issue #1834): a scheduled job proposes, a human approves."
+      },
+      {
+        table: "awcms_external_identities",
+        reason:
+          "Issue #1687, class 'Identitas & akun' (owner decision 2026-12-06). One row per (tenant, provider, identity) and one per (tenant, provider, issuer, subject) by unique indexes, so bounded by identities times configured providers, written only by an SSO first sign-in or an explicit link. Basis: operational, the row is what lets a returning person sign in through the same provider. Policy: kept while the linked account is active and removed with it; an explicit unlink DELETEs the row (unlinkProviderAccount in tenant-sso.ts), and the approved 90-day anonymisation of the account (Issue #1834, same proposal and checker approval as awcms_identities) hard-deletes the account's rows through the ADR-0094 erasure."
+      },
+      {
+        table: "awcms_sod_conflict_exceptions",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. A row is one authored request and decision (justification, requester, approver, validity window), written only through the permissioned and audited exception service; the status moves pending, approved, rejected, expired or revoked and the row is never deleted (the worker role has no DELETE on it, sql/029). Basis: it records why a separation-of-duties conflict was allowed, evidence that must survive the person. Growth is human-authored and has no time ceiling, deliberately; the exception is the owner's, revisit if a tenant authors exceptions at volume."
+      },
+      {
+        table: "awcms_sod_conflict_evaluations",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. Append-only decision log, never UPDATE or DELETE (sql/029 header), written by the request-path chokepoint at two triggers: an assignment being created and a high-risk decision. The base ships zero SoD rules so it is empty until a tenant authors one; once it does, growth follows assignment changes and high-risk decisions and has NO time ceiling, which this entry states instead of hiding. Basis: the proof that a conflict check ran and what it decided, including a denial. The owner chose retention as audit evidence over an age cut; if volume proves it wrong the fix is a retention descriptor with a reviewed window, not silent deletion."
+      },
+      {
+        table: "awcms_business_scope_assignments",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): audit-retention evidence with NO age-based purge. One row per grant of a role within one business scope to one person, written only by an authorised administrator (grantor, optional approver, effective dates, reason); the status moves active, expired or revoked and the row is kept, because who held access over which scope and who granted or revoked it is the evidence. The expiry job only transitions status and never deletes. Growth follows administrator actions, not traffic, and has no time ceiling by decision; the grantor, approver and revoker stamps resolve to nobody once the person's awcms_tenant_users row is anonymised (severed_with_subject_row); the free-text reasons are not rewritten."
+      },
+      {
+        table: "awcms_machine_credentials",
+        reason:
+          "Issue #1687, class 'Bukti tata kelola' (owner decision 2026-12-06): a revoked or expired credential is kept as audit evidence with NO age-based purge. One row per credential an administrator issues to a service account (hash only, the plaintext is shown once), so growth follows administrator actions and every credential has a hard expires_at in the row. Basis: who could authenticate as which service account, with which permission keys and from which networks, and when it was revoked, is what an incident investigation needs after the credential is dead. A revoked row holds no usable secret; token_hash is a one-way hash of a token that is rejected once revoked or expired. A subject erasure only flips revoked_at; no code deletes a row, and the owner decision means none will by age."
+      }
+    ]
+  },
   dataLifecycle: [
+    /**
+     * `awcms_public_form_challenge_burns` (sql/470) — Issue #1524, the shared
+     * single-use ledger of the public-form challenge seam. GLOBAL (no tenant,
+     * no RLS: it holds only a hash of a single-use token) and DELEGATED: the
+     * sweep is not a cron job but the seam's own bounded sweep, run after every
+     * successful claim (`sweepExpiredPublicFormChallengeBurns`), so the table
+     * stays within its live window plus one batch even on a deployment that
+     * schedules nothing. The generic engine skips global-scope descriptors, and
+     * it would delete by age alone, which is not what this table needs anyway.
+     */
+    {
+      key: "identity_access.public_form_challenge_burns",
+      tableName: "awcms_public_form_challenge_burns",
+      ownerModuleKey: "identity_access",
+      scope: "global",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 7,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "At most one row per presented challenge token on a provider that opts into the ledger, deleted by the seam's own sweep minutes after it expires (15 minutes): the live set is a quarter-hour of rate-limited pre-session traffic, nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A burned token is a one-way hash of a single-use value that expires in minutes. There is nothing to recover from it and nothing worth a second, longer-lived copy."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "No status to transition to and nothing to anonymize: the row is a hash and two instants. A database trigger refuses to delete a row before its expiry, so the sweep can only remove burns that no longer protect anything."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["expires_at"],
+          purpose:
+            "awcms_public_form_challenge_burns_expires_idx (sql/470) — the sweep's own path (WHERE expires_at <= now() ORDER BY expires_at LIMIT n), so it reads only the expired prefix."
+        }
+      ],
+      batchLimit: 50,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists. A restore can bring back burns that are past their expiry: the next claim's sweep removes them. A restored live burn keeps refusing its token, which is the safe direction.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef:
+          "src/lib/security/public-form-challenge-ledger.ts#sweepExpiredPublicFormChallengeBurns",
+        description:
+          "Deletes burns past their expiry, oldest first, in batches of 50, after every successful claim. No scheduled job: the sweep runs on the request path that grows the table, and a sweep failure is logged at warning, never silent."
+      }
+    },
     {
       key: "identity_access.password_reset_tokens",
       tableName: "awcms_password_reset_tokens",
@@ -1394,6 +1698,57 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring an old backup can revive tokens that were already expired at backup time — they stay unusable, because expiry is evaluated against the clock, not against a flag.",
+      executionMode: "generic"
+    },
+    /**
+     * `awcms_passkey_challenges` (sql/472, ADR-0168 S2b, A9). `generic` on
+     * `expires_at`: a challenge has no status worth keeping once its window has
+     * closed. The one-day FLOOR is a security property, not a convenience: it
+     * is far above the fifteen-minute TTL ceiling `sql/472` enforces at INSERT,
+     * so a digest always outlives the window in which it could be presented —
+     * which is what keeps an insert-on-consume design (A9) replay-safe. The
+     * floor rests on `expires_at`, which the guard trigger makes immutable
+     * after INSERT, and the purging role can write nothing but DELETE.
+     */
+    {
+      key: "identity_access.passkey_challenges",
+      tableName: "awcms_passkey_challenges",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 1,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per passkey ceremony a signed-in person starts — bounded by people and their gestures, purged within a day — nowhere near the volume profile partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A spent or expired challenge digest is not a business record, and the raw challenge was never stored. The ceremony's outcome is an audit event; archiving the digest would preserve challenge material for nobody."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change a challenge has, and there is nothing to anonymize: the only identifying column is the identity FK the identity tables hold anyway."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_passkey_challenges_tenant_expires_idx (sql/472) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ?), the `expires_at` index ADR-0168 A9 asks for."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive challenges that had not expired at backup time — harmless: the guard trigger refuses to consume one whose `expires_at` has passed, against the database clock.",
       executionMode: "generic"
     },
     /**
@@ -1635,6 +1990,191 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring a backup older than the retention window revives rows already purged — harmless for authorization (nothing reads this table to decide anything), but it will make `reporting`'s access-audit projection rebuildable further back than the live database allows, so the two can legitimately disagree after a restore.",
+      executionMode: "generic"
+    },
+    /**
+     * The four "Kredensial sementara" tables (Issue #1833, sql/860; epic #1397,
+     * owner decision of 6 December 2026: delete 30 days AFTER EXPIRY). All four
+     * are `generic` on `expires_at`: NOT NULL, set once at INSERT, never updated
+     * by any code path and not writable by the purging role. The 30-day floor is
+     * the owner's rule, not a convenience: `retentionMinDays` and
+     * `defaultRetentionDays` are both 30, and the engine's cutoff is
+     * `defaultRetentionDays`; `sql/860` ALSO binds `awcms_worker` to the same 30
+     * days with a RESTRICTIVE DELETE policy per table (pinned and probed by
+     * `security:readiness`), so a row that has not been expired for 30 days
+     * cannot be removed by that role whatever it asks.
+     *
+     * A session revoked before it expired is purged 30 days after `expires_at`,
+     * not after `revoked_at` (see sql/860): later, never earlier, and by at most
+     * the session lifetime. Consumption does the same for a challenge, a handoff
+     * code and an OIDC request: only expiry starts the clock.
+     *
+     * Nothing references these rows by foreign key, and the descriptors declare
+     * no legal hold: they hold no business record, only the one-way hash (or, for
+     * OIDC, the in-flight state) of a credential that was dead 30 days ago.
+     */
+    {
+      key: "identity_access.sessions",
+      tableName: "awcms_sessions",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per sign-in, bounded by people and the session lifetime (120 minutes by default) and purged 30 days after it expires — a volume profile nowhere near what partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A dead session is not a business record: the sign-in and its outcome are audit events, and the row holds only a one-way token hash plus a keyed IP pseudonym and a coarse browser label. Archiving it would keep those past the window this retention exists to close."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "There is no status to transition to and nothing to anonymize that the retention does not already remove: `revoked_at` records an early end and the row is dead either way. Nothing references a session by foreign key, so the delete cannot orphan or cascade."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_sessions_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back sessions that had not yet expired at backup time — they stay valid only for what their own expires_at and revoked_at allow, exactly as before the backup.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.mfa_challenges",
+      tableName: "awcms_mfa_challenges",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per MFA login or enrollment attempt, bounded by people signing in and purged 30 days after it expires — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A spent or expired challenge is a few minutes of protocol state holding a one-way token hash. The outcome is an audit event; archiving the row would preserve challenge material for nobody."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change a challenge has and there is nothing to anonymize: the only identifying column is the identity foreign key the identity tables hold anyway. Nothing references a challenge by foreign key."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_mfa_challenges_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back challenges that had not expired at backup time — they stay usable only within their own short expires_at, and a consumed one stays consumed.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.session_handoff_codes",
+      tableName: "awcms_session_handoff_codes",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per BFF login handoff, bounded by people signing in through a registered client and purged 30 days after its (at most one minute) lifetime — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A redeemed or expired handoff code is a one-way hash of a single-use value that lived at most a minute. The session it produced is its own row and audit trail; archiving the code preserves nothing recoverable."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`redeemed_at` already records the one state change and there is nothing to anonymize beyond the identity foreign key the identity tables hold anyway. `issued_by_session_id` is a soft reference, so the delete cannot be blocked by, and does not cascade to, a session."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_session_handoff_codes_expiry_idx (sql/088) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back codes that had not expired at backup time — they stay usable only within their own one-minute expires_at, and a redeemed one stays redeemed.",
+      executionMode: "generic"
+    },
+    {
+      key: "identity_access.oidc_auth_requests",
+      tableName: "awcms_oidc_auth_requests",
+      ownerModuleKey: "identity_access",
+      scope: "tenant",
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 30,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per OIDC sign-in or account-link attempt, bounded by people using single sign-on and purged 30 days after it expires — nowhere near the volume partitioning exists for."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "An expired authorization request holds the in-flight PKCE verifier, nonce and state hash of a redirect that was abandoned or completed long ago. There is nothing to recover from it and archiving it would keep secret material past its use."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "`consumed_at` already records the one state change and there is nothing to anonymize: the identity foreign key (set only for an account link) is held by the identity tables anyway. Nothing references a request by foreign key."
+      },
+      legalHold: {
+        applicable: false,
+        precedence: "not_applicable"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_oidc_auth_requests_tenant_expires_idx (sql/860) — the engine's own cursor path (WHERE tenant_id = ? AND expires_at < ? ORDER BY expires_at), so a pass reads only the expired prefix."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back requests that had not expired at backup time — they stay usable only within their own expires_at, and a consumed one stays consumed.",
       executionMode: "generic"
     }
   ]

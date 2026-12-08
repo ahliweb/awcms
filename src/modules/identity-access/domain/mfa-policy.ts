@@ -142,9 +142,10 @@ export type StepUpMethod = "totp" | "recovery_code" | "passkey";
  * others carry nothing more, so the shape mirrors the `sql/443` biconditional
  * (`stepped_up_passkey_id` NOT NULL exactly when the method is `passkey`).
  *
- * The `passkey` arm exists for the type to match the column, but nothing can
- * produce one yet: the credential table does not exist in this slice and
- * `awcms_sessions_passkey_step_up_unavailable` refuses the value at INSERT.
+ * The `passkey` arm exists for the type to match the column, but nothing
+ * produces one yet (S4). Since `sql/472` the database accepts it only when
+ * `passkeyId` names an existing credential (FK) of the session's own principal
+ * (`awcms_session_passkey_owner_guard`).
  */
 export type StepUpProof =
   | { method: "totp" | "recovery_code" }

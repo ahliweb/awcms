@@ -128,7 +128,10 @@ export const PUT = defineTenantRoute<Prepared>({
             cipherVersion: result.version,
             // An unofficial-provider device goes back to `pending` and must be
             // attested again (Issue #1142, audit M2).
-            accountDemoted: result.demoted
+            accountDemoted: result.demoted,
+            // Issue #1712: a replaced bot token withdraws the bot's "may
+            // publish" marker; a person must authorise the bot again.
+            publishMarkerCleared: result.publishAuthorizationCleared
           }
         });
 

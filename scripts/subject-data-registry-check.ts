@@ -51,6 +51,21 @@ const SEVERANCE_ANCHOR_TABLE = "awcms_identities";
  */
 const STATUS_TRANSITION_COLUMN = "revoked_at";
 
+/**
+ * What an `actorRowColumns` entry may be named (Issue #1845). An actor-only row
+ * is somebody else's, so the only columns it may carry are KIND or CATEGORY
+ * columns (`profile_type`, `status`, `event_version`, `producer_module`) and
+ * the one reference to a thing, `aggregate_id`. A name-based rule on purpose:
+ * the gate cannot know what a free-text column holds, but it can refuse every
+ * column that is not named like a category, and it refuses the usual personal
+ * names outright even when they are dressed as one (`reason_type` is fine,
+ * `contact_name_type` is not).
+ */
+export const ACTOR_ROW_COLUMN_ALLOWED =
+  /(?:^|_)(?:type|status|version|kind|category|module)$|^aggregate_id$/;
+export const ACTOR_ROW_COLUMN_PERSONAL =
+  /name|email|login|identifier|phone|address|note|reason|comment|body|title|message|token|hash|secret|password|text|description|label/;
+
 export type TableColumns = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** `"<table>.<column>"` -> the table its foreign key points at. */
@@ -173,6 +188,13 @@ export function parseTableColumns(
 
   return columns;
 }
+
+/** The erasure modes that WRITE to a row (as opposed to severing or retaining it). */
+export const ERASURE_WRITE_MODES: readonly string[] = [
+  "anonymize",
+  "hard_delete",
+  "status_transition_then_purge"
+];
 
 /** The runtime role every erasure statement executes as. */
 const APP_ROLE = "awcms_app";
@@ -608,6 +630,92 @@ export function findSubjectRegistryProblems(
           "sambil membiarkan datanya utuh. Bila memang tidak ada yang perlu ditulis di sini, " +
           "jawabannya `severed_with_subject_row`, bukan `anonymize`."
       );
+    }
+
+    // Issue #1834 (contract 4.22.0): a descriptor that WRITES must say which of
+    // its columns make a row the PERSON's and which merely stamp them. The
+    // executor used to OR every column, so erasing the person who last edited a
+    // supplier overwrote the SUPPLIER's name, and erasing whoever invited a
+    // colleague destroyed the colleague's login and token. An unclassified
+    // column on a writing descriptor is therefore a failure (it would widen the
+    // erasure silently), and so is a writing descriptor with no subject column
+    // (nothing it may write through). A `via` descriptor never writes.
+    if (
+      ERASURE_WRITE_MODES.includes(descriptor.erasure) &&
+      !descriptor.subjectVia
+    ) {
+      const unclassified = descriptor.subjectColumns.filter(
+        (column) => column.kind === undefined
+      );
+
+      if (unclassified.length > 0) {
+        report(
+          `\`${key}\` menjawab \`erasure: "${descriptor.erasure}"\` (MENULIS) tetapi kolom ` +
+            `${unclassified.map((column) => `\`${column.column}\``).join(", ")} tidak ` +
+            'diklasifikasikan. Beri `kind: "subject"` (baris ITU subjeknya) atau ' +
+            '`kind: "actor"` (hanya stempel: baris milik orang lain, tidak boleh ditulis).'
+        );
+      } else if (
+        !descriptor.subjectColumns.some((column) => column.kind === "subject")
+      ) {
+        report(
+          `\`${key}\` menjawab \`erasure: "${descriptor.erasure}"\` tetapi semua kolom subjeknya ` +
+            "bertanda `actor`, jadi tidak ada kolom yang boleh dipakai eksekutor untuk menulis. " +
+            "Baris yang hanya DISTEMPEL seseorang bukan miliknya; jawabannya `severed_with_subject_row`."
+        );
+      }
+    }
+
+    // Issue #1845 (contract 4.23.0): the EXPORT honours `kind` as well. A row
+    // matching only through `actor` columns is returned as metadata, never
+    // whole, so an exportable descriptor must say which of its columns are the
+    // person's and which merely stamp them. (The executor also treats an
+    // unclassified column as `actor`, so this gate is what keeps a forgotten
+    // classification from silently shrinking a person's own data.) A `via`
+    // descriptor reaches the person through its parent and has no column of
+    // its own to classify.
+    if (descriptor.exportable && !descriptor.subjectVia) {
+      const unclassified = descriptor.subjectColumns.filter(
+        (column) => column.kind === undefined
+      );
+
+      if (unclassified.length > 0) {
+        report(
+          `\`${key}\` \`exportable: true\` tetapi kolom ` +
+            `${unclassified.map((column) => `\`${column.column}\``).join(", ")} tidak ` +
+            'diklasifikasikan. Beri `kind: "subject"` (baris ITU tentang subjek atau catatan ' +
+            'perbuatannya sendiri) atau `kind: "actor"` (hanya stempel: baris milik orang lain, ' +
+            "diekspor sebagai metadata saja, Issue #1845)."
+        );
+      }
+    }
+
+    for (const extra of descriptor.actorRowColumns ?? []) {
+      if (!columns.has(extra)) {
+        report(
+          `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang tidak ada di ` +
+            `\`${descriptor.tableName}\`. Kolom yang salah nama tidak membuka apa pun, ` +
+            "dan tampak persis seperti daftar yang bekerja."
+        );
+      }
+
+      if (
+        !ACTOR_ROW_COLUMN_ALLOWED.test(extra) ||
+        ACTOR_ROW_COLUMN_PERSONAL.test(extra)
+      ) {
+        report(
+          `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang bukan kolom jenis/kategori ` +
+            "(`*_type`, `*_status`, `*_version`, `*_kind`, `*_category`, `*_module`, `aggregate_id`) atau " +
+            "bernama data pribadi/teks bebas. Baris aktor adalah milik orang lain: hanya jenisnya yang boleh keluar."
+        );
+      }
+
+      if ((descriptor.redactedColumns ?? []).includes(extra)) {
+        report(
+          `\`${key}\` menamai \`${extra}\` di \`actorRowColumns\` DAN \`redactedColumns\`. ` +
+            "Kolom yang diredaksi tidak boleh diekspor untuk baris mana pun."
+        );
+      }
     }
 
     // The three-way `tenantColumn` contract, each branch proved against `sql/`

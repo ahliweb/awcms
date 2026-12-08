@@ -41,6 +41,7 @@ import AdminLayout from "../../layouts/AdminLayout.astro";
 import DataEmptyState from "../../components/admin/DataEmptyState.astro";
 import DataListToolbar from "../../components/admin/DataListToolbar.astro";
 import KeysetPager from "../../components/admin/KeysetPager.astro";
+import RowActions from "../../components/RowActions.astro";
 import SortableHeader from "../../components/admin/SortableHeader.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -386,6 +387,9 @@ const summary = filtered
                                 <button
                                   type="button"
                                   class="link-button js-unassign-role"
+                                  data-confirm={t(
+                                    "Remove this role from the user? They lose its permissions at their next request."
+                                  )}
                                   data-user-id={user.id}
                                   data-role-id={roleIdByCode.get(code)}
                                   aria-label={t("Remove role {code}", { code })}
@@ -400,53 +404,71 @@ const summary = filtered
                     </td>
                     {showActions && (
                       <td data-label={t("Actions")} class="stacked-block">
-                        <div class="row-actions">
-                          {canConfigure && (
-                            <button
-                              type="button"
-                              class="module-toggle js-user-status"
-                              data-user-id={user.id}
-                              data-next-status={
-                                user.status === "active" ? "inactive" : "active"
-                              }
-                            >
-                              {user.status === "active"
-                                ? "Deactivate"
-                                : "Activate"}
-                            </button>
-                          )}
-                          {canAssign && roles.length > 0 && (
-                            <span class="assign-role-control">
-                              <label
-                                class="visually-hidden"
-                                for={`assign-role-${user.id}`}
-                              >
-                                {t("Role to assign")}
-                              </label>
-                              <select
-                                id={`assign-role-${user.id}`}
-                                class="js-assign-role-select"
-                              >
-                                {roles.map((role) => (
-                                  <option value={role.id}>
-                                    {role.roleCode}
-                                  </option>
-                                ))}
-                              </select>
+                        <RowActions
+                          menuId={`user-menu-${user.id}`}
+                          label={t("More actions for {name}", {
+                            name: user.loginIdentifierMasked
+                          })}
+                          menu={canReadSessions || canRevokeSessions}
+                        >
+                          <Fragment slot="primary">
+                            {canConfigure && (
                               <button
                                 type="button"
-                                class="module-toggle js-assign-role"
+                                class="btn-secondary admin-row-primary js-user-status"
+                                data-confirm={
+                                  user.status === "active"
+                                    ? t(
+                                        "Deactivate this user? They can no longer sign in until you activate them again."
+                                      )
+                                    : undefined
+                                }
                                 data-user-id={user.id}
-                                data-select-id={`assign-role-${user.id}`}
+                                data-next-status={
+                                  user.status === "active"
+                                    ? "inactive"
+                                    : "active"
+                                }
                               >
-                                {t("Assign")}
+                                {user.status === "active"
+                                  ? "Deactivate"
+                                  : "Activate"}
                               </button>
-                            </span>
-                          )}
+                            )}
+                            {canAssign && roles.length > 0 && (
+                              <span class="assign-role-control">
+                                <label
+                                  class="visually-hidden"
+                                  for={`assign-role-${user.id}`}
+                                >
+                                  {t("Role to assign")}
+                                </label>
+                                <select
+                                  id={`assign-role-${user.id}`}
+                                  class="js-assign-role-select"
+                                >
+                                  {roles.map((role) => (
+                                    <option value={role.id}>
+                                      {role.roleCode}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  class="btn-secondary admin-row-primary js-assign-role"
+                                  data-user-id={user.id}
+                                  data-select-id={`assign-role-${user.id}`}
+                                >
+                                  {t("Assign")}
+                                </button>
+                              </span>
+                            )}
+                          </Fragment>
                           {canReadSessions && (
                             <button
                               type="button"
-                              class="module-toggle js-user-sessions"
+                              role="menuitem"
+                              class="admin-row-menu-item js-user-sessions"
                               data-user-id={user.id}
                               aria-expanded="false"
                               aria-controls={`sessions-${user.id}`}
@@ -457,13 +479,17 @@ const summary = filtered
                           {canRevokeSessions && (
                             <button
                               type="button"
-                              class="module-toggle js-user-sessions-revoke"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger js-user-sessions-revoke"
+                              data-confirm={t(
+                                "Sign this user out everywhere? Every live session ends and they must sign in again."
+                              )}
                               data-user-id={user.id}
                             >
                               {t("Sign out everywhere")}
                             </button>
                           )}
-                        </div>
+                        </RowActions>
                       </td>
                     )}
                   </tr>
@@ -519,11 +545,15 @@ const summary = filtered
   // be blocked. See admin-form-client.ts. Handlers are attached via event
   // delegation so they bind whether or not any given control rendered.
   import {
+    confirmButtonAction,
     messageBox,
     mutateAndReload,
     onAction,
     sendJson
   } from "../../lib/ui/admin-form-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const actionError = messageBox("users-action-error");
 
@@ -641,6 +671,7 @@ const summary = filtered
   onAction(".js-user-sessions-revoke", async (button) => {
     const userId = button.dataset.userId;
     if (!userId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     await mutateAndReload(
       button,
@@ -654,6 +685,8 @@ const summary = filtered
     const userId = button.dataset.userId;
     const nextStatus = button.dataset.nextStatus;
     if (!userId || !nextStatus) return;
+    if (nextStatus === "inactive" && !(await confirmButtonAction(button)))
+      return;
 
     await mutateAndReload(
       button,
@@ -690,6 +723,7 @@ const summary = filtered
     const userId = button.dataset.userId;
     const roleId = button.dataset.roleId;
     if (!userId || !roleId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     await mutateAndReload(
       button,

@@ -18,6 +18,7 @@ import {
   CAPABILITIES_ACTIVITY_CODE,
   CHANNEL_ACCOUNTS_MODULE_KEY,
   CREDENTIALS_ACTIVITY_CODE,
+  PUBLISH_AUTHORIZATIONS_ACTIVITY_CODE,
   RISK_ACKNOWLEDGEMENTS_ACTIVITY_CODE,
   WEBHOOKS_ACTIVITY_CODE
 } from "./domain/channel-accounts-constants";
@@ -128,6 +129,12 @@ export const channelAccountsModule = defineModule({
       action: "configure",
       description:
         "Create or rotate the signed webhook subscription of a Meta WhatsApp number (app secret stored write-only, callback token shown once; high-risk, audited at warning)"
+    },
+    {
+      activityCode: PUBLISH_AUTHORIZATIONS_ACTIVITY_CODE,
+      action: "configure",
+      description:
+        "Authorise (or withdraw the authorisation of) a connected Telegram bot to let its publishing channels borrow its token; the social publishing dispatcher can decrypt only the token of a bot that carries this marker (high-risk, step-up, audited at warning)"
     },
     // PLATFORM-scoped (ADR-0053, ADR-0170 option C): releasing a claim ends
     // ANOTHER tenant's account, so it is excluded from the catalogue every
@@ -244,8 +251,12 @@ export const channelAccountsModule = defineModule({
       tableName: "awcms_channel_account_assignments",
       ownerModuleKey: CHANNEL_ACCOUNTS_MODULE_KEY,
       subjectColumns: [
-        { column: "tenant_user_id", references: "tenant_user" },
-        { column: "created_by", references: "tenant_user" }
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        },
+        { column: "created_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "hard_delete",

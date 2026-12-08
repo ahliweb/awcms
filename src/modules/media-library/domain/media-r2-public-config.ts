@@ -62,6 +62,23 @@ export const NEWS_MEDIA_R2_KNOWN_MIME_TYPES = [
 export const NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS = 3600;
 
 /**
+ * Floor for the age at which the reconciliation fails a never-finalized upload
+ * session (Issue #1841). The database refuses (`sql/920`, the `awcms_worker`
+ * status guard) to let that role fail a row younger than one hour, which is the
+ * longest a presigned upload can be in flight
+ * (`NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS`); the extra five minutes
+ * absorb the clock skew between the job (which computes its cutoff) and the
+ * database (whose `now()` the guard reads). A smaller operator value is raised
+ * to this one by `effectivePendingTtlMinutes`.
+ */
+export const NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES = 65;
+
+/** The pending TTL the reconciliation really uses: never below the database floor. */
+export function effectivePendingTtlMinutes(configured: number): number {
+  return Math.max(configured, NEWS_MEDIA_R2_MIN_PENDING_TTL_MINUTES);
+}
+
+/**
  * Floor for `NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS` (Issue #690,
  * `r2-backup-lifecycle.md` §3: "Masa tenggang minimum 30 hari sebelum hapus
  * fisik, dapat dikonfigurasi operator"). Unlike
@@ -91,9 +108,39 @@ export const NEWS_MEDIA_R2_MIN_ORPHAN_GRACE_DAYS = 30;
  */
 export const NEWS_MEDIA_R2_DEFAULT_MAX_UPLOAD_BYTES = 2_097_152;
 
+/**
+ * Default lifetime of a presigned GET minted for a PRIVATE media object
+ * (ADR-0186 section 6, owner decision 1): five minutes, enough to start a
+ * download and too short to be useful to a leaked link.
+ */
+export const NEWS_MEDIA_R2_DEFAULT_PRESIGNED_DOWNLOAD_TTL_SECONDS = 300;
+
+/**
+ * Default CEILING of that lifetime (ADR-0186 section 6, owner decision 1):
+ * fifteen minutes. A request above the ceiling is lowered to it, never refused.
+ * `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` moves it per deployment;
+ * the clamp (`boundPresignedDownloadTtlSeconds`, `media-r2-config.ts`) is what
+ * makes it a ceiling rather than a suggestion.
+ */
+export const NEWS_MEDIA_R2_DEFAULT_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS = 900;
+
+/**
+ * ABSOLUTE ceiling of a presigned download link, in code (ADR-0186 section 6,
+ * owner decision 1: "batas atas 900 dtk"). `NEWS_MEDIA_R2_MAX_PRESIGNED_
+ * DOWNLOAD_TTL_SECONDS` may only LOWER the ceiling: the effective ceiling is
+ * `min(env, this)`. Without this, one environment variable could mint seven-day
+ * bearer links that cannot be revoked and readiness would still pass.
+ * `checkPrivateMediaConfigCoherent` reports an env value above it.
+ */
+export const NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS = 900;
+
 export const NEWS_MEDIA_R2_DEFAULTS = {
   enabled: false,
   presignedUploadTtlSeconds: 300,
+  presignedDownloadTtlSeconds:
+    NEWS_MEDIA_R2_DEFAULT_PRESIGNED_DOWNLOAD_TTL_SECONDS,
+  maxPresignedDownloadTtlSeconds:
+    NEWS_MEDIA_R2_DEFAULT_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS,
   maxUploadBytes: NEWS_MEDIA_R2_DEFAULT_MAX_UPLOAD_BYTES,
   allowedMimeTypes: [...NEWS_MEDIA_R2_DEFAULT_ALLOWED_MIME_TYPES] as string[],
   pendingTtlMinutes: 60,
@@ -106,6 +153,18 @@ export type NewsMediaR2PublicConfig = {
   bucket: string;
   publicBaseUrl: string;
   presignedUploadTtlSeconds: number;
+  /**
+   * ADR-0186: the PRIVATE bucket's NAME (never a credential), recorded on a
+   * private object's row as `bucket_name`. Empty when unset: private media is
+   * then unavailable (fails closed). It lives here, not beside the credentials,
+   * because a job that compares bucket names (`media-r2-separation.ts`) must be
+   * able to read a name without being handed a secret.
+   */
+  privateBucket: string;
+  /** ADR-0186 section 6: default lifetime of a presigned GET (a number, not a secret). */
+  presignedDownloadTtlSeconds: number;
+  /** ADR-0186 section 6: EFFECTIVE ceiling, `min(env, hard max 900)`; a request above it is lowered to it. */
+  maxPresignedDownloadTtlSeconds: number;
   maxUploadBytes: number;
   allowedMimeTypes: string[];
   pendingTtlMinutes: number;
@@ -163,9 +222,18 @@ export function resolveNewsMediaR2PublicConfig(
     accountId: env.NEWS_MEDIA_R2_ACCOUNT_ID ?? "",
     bucket: env.NEWS_MEDIA_R2_BUCKET ?? "",
     publicBaseUrl: env.NEWS_MEDIA_R2_PUBLIC_BASE_URL ?? "",
+    privateBucket: env.NEWS_MEDIA_R2_PRIVATE_BUCKET ?? "",
     presignedUploadTtlSeconds:
       parsePositiveInt(env.NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS) ??
       NEWS_MEDIA_R2_DEFAULTS.presignedUploadTtlSeconds,
+    presignedDownloadTtlSeconds:
+      parsePositiveInt(env.NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS) ??
+      NEWS_MEDIA_R2_DEFAULTS.presignedDownloadTtlSeconds,
+    maxPresignedDownloadTtlSeconds: Math.min(
+      parsePositiveInt(env.NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS) ??
+        NEWS_MEDIA_R2_DEFAULTS.maxPresignedDownloadTtlSeconds,
+      NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS
+    ),
     maxUploadBytes:
       parsePositiveInt(env.NEWS_MEDIA_R2_MAX_UPLOAD_BYTES) ??
       NEWS_MEDIA_R2_DEFAULTS.maxUploadBytes,

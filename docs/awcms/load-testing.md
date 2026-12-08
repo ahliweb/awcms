@@ -167,8 +167,27 @@ latency comes from k6 only.
 | Spike 10x in 60 s, 5xx at most 1%                            | `spike` profile: thresholds pass and the 5xx rate stays within bound                                             |
 | Hit ratio 99% or more                                        | CDN analytics during a CDN run; not measurable in the ephemeral setup                                            |
 
+Per the ADR-0161 amendment of 2026-12-01 (Issue #1509), the first row is proven as origin rps per 2-vCPU node with the edge cache engaged at a stated hit ratio (99% or more for public pages). An uncached run is recorded as the worst-case ceiling, not as a pass or fail of that row.
+
 Record, for each value, whether it holds or needs revising, with the date, the
 hardware of the app host and the generators, and the run id.
+
+### Comparing two runs
+
+`loadtest:merge` writes `merged.json` (the structured result: mean rps, p50/p90/p95/p99
+worst-generator latency, 5xx rate, dropped ratio, accepted flag). To compare two
+runs, for example before and after a change:
+
+```bash
+bun run loadtest:compare -- --before lt-before1 --after lt-after1
+```
+
+It prints the delta of each metric with a verdict (`better`, `worse`, or `same`
+within a 5% noise band). The runs are reported **not directly comparable**
+(exit code 1, table still printed) when the scenario, profile, target rate or
+generator count differ, or when either run was not accepted: a rejected run is
+not a baseline. Percentiles compare the worst generator, the conservative bound.
+Compare only runs from the same environment and hardware.
 
 ## Limits of the ephemeral environment
 

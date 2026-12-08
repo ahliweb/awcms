@@ -1,3 +1,4 @@
+// @e2e-wave: write
 /**
  * `/admin/inventory` and `/admin/tax` — the write half (Issue #894).
  *

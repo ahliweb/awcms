@@ -572,6 +572,92 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/media/objects/{id}/download-url:
+    post:
+      operationId: mediaObjectDownloadUrl
+      tags:
+        - News Media
+      summary: Mint a short-lived download link for a PRIVATE media object.
+      description: |
+        Gated on `media_library.media.download` (ADR-0186), NOT on `media.read`: `read` is the metadata bar and can be held by a machine credential, whereas this mints a link that serves private bytes. The action is high-risk and no machine credential can perform it. The response is a **bearer link** — whoever holds `url` can read the object until `expiresAt`, and it cannot be revoked.
+
+        Body (optional): `{ "ttlSeconds"?: integer }`. A positive integer is honoured up to the deployment ceiling (default 900 s, and never above 900 s whatever the configuration) and LOWERED to it above that; absent, zero, negative or fractional takes the deployment default (300 s). Neither is an error, so the response states the TTL actually granted in `ttlSeconds`.
+
+        The link is signed against the **private bucket** with `response-content-disposition: attachment` and the stored `response-content-type`, both covered by the signature; a holder cannot ask for inline rendering. The response carries `Cache-Control: no-store`.
+
+        **No `Idempotency-Key`.** The call changes no resource state, and a replay mints a NEW short-lived link and a NEW audit row by design; nothing is stored for replay, so a client must not expect replay semantics. The URL is never written to a log, an audit row or the idempotency store. Each mint writes one `media.download_url.minted` audit row (object id, granted TTL, whether the request was clamped, person or machine) BEFORE the link is signed.
+
+        An id that does not exist, belongs to another tenant, is soft-deleted, or is a private object not yet `verified` all answer the same 404, with the same body. A **public** object that is `verified` or `attached` answers 409 `MEDIA_NOT_PRIVATE` (the caller already holds its `publicUrl`); a public object in any other status answers the same 404. A deployment without a configured and separate private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` whatever the id; it never falls back to the public bucket.
+
+        Rate limited (429, `Retry-After`) at 30 requests a minute per principal and tenant and 10 a minute per object, counted after authorization and before the lookup, so a refusal does not tell an existing id from a missing one.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MediaDownloadUrlRequest"
+      responses:
+        "200":
+          description: "A presigned GET for the object's bytes. The response carries `Cache-Control: no-store`."
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    $ref: "#/components/schemas/MediaDownloadUrl"
+              example:
+                success: true
+                data:
+                  url: "https://example-account.r2.cloudflarestorage.com/private-bucket/news-media/00000000-0000-4000-8000-000000000000/2026/12/00000000-0000-4000-8000-000000000001.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=300&X-Amz-Signature=example"
+                  expiresAt: "2026-12-08T01:05:00.000Z"
+                  ttlSeconds: 300
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The object is PUBLIC (`MEDIA_NOT_PRIVATE`); use its `publicUrl`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          description: The link could not be signed after the audit row was committed (`PROVIDER_ERROR`). Retry; the failed attempt stays audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Private media is not available on this deployment (`MEDIA_PRIVATE_UNAVAILABLE`) — no separate private bucket and key pair is configured, or the media R2 block is off. The same answer for every id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/media/enforcement:
     get:
       tags:
@@ -647,6 +733,14 @@ components:
           type: string
         publicUrl:
           type: string
+          nullable: true
+          description: The object's permanent public URL, or `null` for a `private` object (ADR-0186) — a private object has no URL of any kind in the registry, only a bounded presigned link minted under `media_library.media.download`.
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: ADR-0186. Chosen when the object is created and never changed. A `private` object is never `attached`, never resolved by `GET /api/v1/media/objects`, and never usable as a reference from public content.
         originalFilename:
           type: string
           nullable: true
@@ -780,6 +874,28 @@ components:
           minLength: 1
           maxLength: 500
           description: Why the object is being removed. Trimmed before length-checking, so a whitespace-only value fails as "required". Written to the audit row, which outlives the object it describes — hence the bound.
+    MediaDownloadUrlRequest:
+      type: object
+      description: Every field is optional; an empty body is valid.
+      properties:
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          description: Requested lifetime in seconds. Lowered to the deployment ceiling (default 900) when above it; a missing, zero, negative or non-integer value takes the deployment default (300). Never refused.
+    MediaDownloadUrl:
+      type: object
+      required: [url, expiresAt, ttlSeconds]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: "A BEARER link to the object's bytes (a presigned GET against the private bucket, served as an attachment). Treat it as a credential: do not log, store or share it; it cannot be revoked and lapses at `expiresAt`."
+        expiresAt:
+          type: string
+          format: date-time
+        ttlSeconds:
+          type: integer
+          description: The lifetime actually granted, after the ceiling was applied.
     MediaObjectLifecycleResult:
       type: object
       description: Result of a terminal lifecycle action. `status` here is the ACTION's outcome, not the object's `status` column.
@@ -940,6 +1056,14 @@ components:
         publicUrl:
           type: string
           format: uri
+          nullable: true
+          description: The permanent public URL, or `null` for a `private` object (ADR-0186). Upload sessions create `public` objects only until a later slice.
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: ADR-0186. Set at creation, never changed.
         mimeType:
           type: string
         sizeBytes:

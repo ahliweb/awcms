@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+security(omes_control): `POST /api/v1/omes/servers/{id}/enrollment-challenges` is now refused (409 `SERVER_NOT_ELIGIBLE`) for a server that already has an `enrolled` worker, not only for a server whose status is not `offline` (audit of #1765, Issue #1771, L-3): an enrolled worker that had not yet sent a heartbeat left the server `offline`, so a manager could mint a second worker identity (with the legacy scheme) beside it. Revoke the live enrollment first; a `revoked` row does not block. Every refusal reason now answers with ONE identical body (the server state is no longer echoed in the message). A non-default `signatureScheme` is audited at `critical` (default stays `warning`) with `attributes.nonDefaultScheme` (L-1). New integration test drives the real route (403 before 400 with one identical body, 409 on a different scheme under the same Idempotency-Key, redacted replay, no raw challenge in the idempotency, audit or enrollment rows). No migration; the OpenAPI 409 description and the omes-control README (en/id) are updated.

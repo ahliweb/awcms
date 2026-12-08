@@ -17,6 +17,19 @@ export const MERGES_ACTIVITY_CODE = "merges";
 export const PIPELINES_ACTIVITY_CODE = "pipelines";
 export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
+export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
+export const NOTES_ACTIVITY_CODE = "notes";
+export const MILESTONES_ACTIVITY_CODE = "milestones";
+export const EXTENSIONS_ACTIVITY_CODE = "extensions";
+
+/**
+ * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
+ * owner (Issue #1672): the right to work a lead. A read-only person is never
+ * offered. A person confined to a business scope is offered a lead only when
+ * their started assignment covers the scope of the lead's PIPELINE (ADR-0181);
+ * a lead of a tenant-wide pipeline is never offered to a confined person.
+ */
+export const OWNER_ELIGIBILITY_PERMISSION_KEY = `${CRM_LEADS_MODULE_KEY}.${LEADS_ACTIVITY_CODE}.update`;
 
 /**
  * The route guards. ADR-0153's working permission names map onto the shared,
@@ -49,6 +62,16 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "delete" as const
   },
+  /**
+   * Anonymising erasure (Issue #1868, ADR-0141): irreversible, so it is its own
+   * permission, separate from the reversible soft delete, and it requires an
+   * ENROLLED MFA factor (`requiresMfaEnrolment` on the descriptor).
+   */
+  anonymizeLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "anonymize" as const
+  },
   restoreLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: LEADS_ACTIVITY_CODE,
@@ -78,6 +101,46 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: MANUAL_CONVERSIONS_ACTIVITY_CODE,
     action: "create" as const
+  },
+  readContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  revokeContactLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "revoke" as const
+  },
+  configureMilestones: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: MILESTONES_ACTIVITY_CODE,
+    action: "configure" as const
+  },
+  configureExtensions: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: EXTENSIONS_ACTIVITY_CODE,
+    action: "configure" as const
+  },
+  readNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  deleteNotes: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "delete" as const
   }
 } as const;
 
@@ -183,6 +246,73 @@ export const MAX_TRANSITIONS_PER_REVISION = 400;
 export const MAX_CONTACT_POINTS_PER_REQUEST = 10;
 export const MAX_REASON_LENGTH = 500;
 export const MAX_NOTE_LENGTH = 1000;
+/** The tenant's catalogue of milestone types (Issue #1680): authored by a holder of `milestones.configure`, so a ceiling per tenant. */
+export const MAX_MILESTONE_TYPES_PER_TENANT = 200;
+/** Milestones recorded on one lead (Issue #1680): each a deliberate act, counted under the lead's row lock. */
+export const MAX_MILESTONES_PER_LEAD = 100;
+export const MILESTONE_TYPE_STATUSES = ["active", "archived"] as const;
+export type MilestoneTypeStatus = (typeof MILESTONE_TYPE_STATUSES)[number];
+/**
+ * Typed extensions (Issue #1679, ADR-0153 section 3, O9). NON-PII only in v1.
+ * The types are the ADR's closed list MINUS `text` (owner decision 2026-12-07,
+ * audit M2): a free-text value is whatever the staff type, so it cannot be
+ * proven non-PII; free text stays in the lead's notes. Adding a text type back
+ * is an O9 decision (ADR-0153), not a code change. The bounds are repeated as
+ * CHECKs in `sql/810` and `sql/822`.
+ */
+export const EXTENSION_FIELD_TYPES = [
+  "number",
+  "date",
+  "boolean",
+  "enum"
+] as const;
+export type ExtensionFieldType = (typeof EXTENSION_FIELD_TYPES)[number];
+export const EXTENSION_FIELD_STATUSES = ["active", "archived"] as const;
+export type ExtensionFieldStatus = (typeof EXTENSION_FIELD_STATUSES)[number];
+/** Declarations per tenant: authored by a holder of `extensions.configure`, so a ceiling. */
+export const MAX_EXTENSION_FIELDS_PER_TENANT = 50;
+export const MAX_EXTENSION_ENUM_VALUES = 20;
+/** Values set in one request. */
+export const MAX_EXTENSION_VALUES_PER_REQUEST = 50;
+/** The earliest day a `date` extension and a milestone's `occurredAt` may name: a year PostgreSQL cannot store would be a 500, and a business fact older than this is a typo. */
+export const EARLIEST_BUSINESS_DATE = "1900-01-01";
+/** The most a number's magnitude may be (`sql/810` CHECK). */
+export const MAX_EXTENSION_NUMBER = 1_000_000_000_000;
+/**
+ * Words of a field KEY that mark personal data (national or tax identifier,
+ * contact detail, birth date, address, pay, bank). A declaration whose key
+ * contains one is refused as a PII extension (fail-closed, O9). This is a
+ * heuristic that catches the careless declaration; it is NOT a classifier, and
+ * the explicit `pii` flag (which must be `false`) remains the declaration.
+ */
+export const PII_KEY_TOKENS: readonly string[] = [
+  "nik",
+  "ktp",
+  "npwp",
+  "nid",
+  "ssn",
+  "passport",
+  "paspor",
+  "dob",
+  "birth",
+  "birthdate",
+  "birthday",
+  "lahir",
+  "email",
+  "phone",
+  "telepon",
+  "whatsapp",
+  "address",
+  "alamat",
+  "salary",
+  "gaji",
+  "iban",
+  "rekening"
+];
+/** A staff note on a lead (Issue #1677): free text, so bounded; `sql/790` repeats the limit as a CHECK. */
+export const MAX_LEAD_NOTE_LENGTH = 2000;
+/** Live notes per lead (Issue #1677): the bound of the list, enforced under the lead's row lock. */
+export const MAX_LIVE_NOTES_PER_LEAD = 200;
 export const MAX_DISPLAY_NAME_LENGTH = 120;
 export const CRM_LEADS_BODY_LIMIT_BYTES = 32 * 1024;
 export const MAX_CANDIDATES = 50;
@@ -225,4 +355,27 @@ export function isCrmLeadsEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
   return env.CRM_LEADS_ENABLED === "true";
+}
+
+/**
+ * The resource type the chokepoint sees for a lead (ADR-0181 section 3), so an
+ * ABAC policy can tell a lead's scope question from any other module's.
+ */
+export const CRM_LEAD_RESOURCE_TYPE = "crm_lead";
+
+/**
+ * The rollback switch of ADR-0181 (Owner decision 1): `CRM_LEADS_SCOPE_ENFORCED`,
+ * default ON. Read BEFORE any query, so OFF costs nothing at all.
+ *
+ * OFF is FAIL-OPEN BY NATURE: every caller is then treated as tenant-wide, which
+ * is exactly today's behaviour before ADR-0181. That is why it exists for ONE
+ * release and is then deleted, why `security:readiness` reports it while it is
+ * OFF, and why the process warns at start (`warnIfCrmLeadsScopeNotEnforced`).
+ * Only the exact string `false` turns it off: a typo keeps the confinement on
+ * (and `config:validate` rejects a non-boolean value outright).
+ */
+export function isCrmLeadsScopeEnforced(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.CRM_LEADS_SCOPE_ENFORCED !== "false";
 }

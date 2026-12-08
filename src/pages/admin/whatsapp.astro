@@ -285,7 +285,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
             )}
           </p>
         )}
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Provider:")} <strong>{provider ?? "—"}</strong>
         </p>
 
@@ -299,7 +299,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
             </div>
           ))}
         </div>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Oldest still waiting:")}{" "}
           <strong>{formatTimestamp(summary?.oldestPendingAt ?? null)}</strong>
         </p>
@@ -406,7 +406,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
           </table>
         </div>
         {data.hasMoreMessages && (
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Newest 50 shown; older messages are removed by retention, not browsed."
             )}
@@ -489,7 +489,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
             {t("Marketing consent")}
             <span class="count-pill">{consents.length}</span>
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A marketing message is sent only to a recipient with a recorded opt-in. Being in a segment, list or campaign audience never counts as consent."
             )}
@@ -520,7 +520,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
               {data.canRestoreConsent && (
                 <fieldset id="whatsapp-reinstate-fieldset">
                   <legend>{t("Reverse a recorded opt-out")}</legend>
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Only when this person opted out and has since given new, documented consent. The opt-out stays on the record."
                     )}
@@ -544,7 +544,11 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
                   />
                 </fieldset>
               )}
-              <button id="whatsapp-consent-submit" type="submit">
+              <button
+                class="btn-primary"
+                id="whatsapp-consent-submit"
+                type="submit"
+              >
                 {t("Record opt-in")}
               </button>
             </form>
@@ -642,7 +646,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
             {t("Suppressed numbers")}
             <span class="count-pill">{suppressions.length}</span>
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "The list shows masked numbers only, so it cannot be searched. Submitting a number that is already suppressed does not add a second entry — it tells you it is already there."
             )}
@@ -670,7 +674,11 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
                   {SUPPRESSION_REASON_LABEL.stop_reply}
                 </option>
               </select>
-              <button id="whatsapp-suppression-submit" type="submit">
+              <button
+                class="btn-primary"
+                id="whatsapp-suppression-submit"
+                type="submit"
+              >
                 {t("Suppress number")}
               </button>
             </form>
@@ -720,6 +728,9 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
                         <button
                           type="button"
                           class="btn btn-secondary js-whatsapp-unsuppress"
+                          data-confirm={t(
+                            "Allow WhatsApp messages to this number again? Delivery to it was stopped on purpose."
+                          )}
                           data-suppression-id={entry.id}
                         >
                           {t("Allow again")}
@@ -731,7 +742,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
               </tbody>
             </table>
           </div>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A number removed here can receive messages from the next send onwards; messages already cancelled are not resent."
             )}
@@ -749,7 +760,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
             {t("Registered templates")}
             <span class="count-pill">{templates.length}</span>
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Modules register their templates in code. Each has exactly one purpose, and a variable that is not on its list is dropped before sending."
             )}
@@ -804,6 +815,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it.
   import {
+    confirmButtonAction,
     field,
     lockElement,
     messageBox,
@@ -849,6 +861,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
   onAction(".js-whatsapp-unsuppress", async (button) => {
     const suppressionId = button.dataset.suppressionId;
     if (!suppressionId) return;
+    if (!(await confirmButtonAction(button))) return;
 
     noticeBox.clear();
     await mutateAndReload(

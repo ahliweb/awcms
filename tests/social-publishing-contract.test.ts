@@ -65,7 +65,7 @@ const TABLES = [
 ];
 
 describe("the descriptor", () => {
-  test("is a registered, experimental, system module with no navigation entry", () => {
+  test("is a registered, experimental, system module whose navigation entries are exactly its three screens", () => {
     const registered = listModules().find(
       (module) => module.key === SOCIAL_PUBLISHING_MODULE_KEY
     );
@@ -73,8 +73,14 @@ describe("the descriptor", () => {
     expect(registered).toBeDefined();
     expect(registered!.type).toBe("system");
     expect(registered!.status).toBe("experimental");
-    // A navigation entry without a page is a permanent 404.
-    expect(registered!.navigation ?? []).toEqual([]);
+    // Stays experimental after the operator screens landed (#1634); a
+    // navigation entry without a page is a permanent 404, so each entry here is
+    // a page that exists (admin-navigation-registry.test.ts pins that).
+    expect((registered!.navigation ?? []).map((entry) => entry.path)).toEqual([
+      "/admin/social-publishing",
+      "/admin/social-publishing/rules",
+      "/admin/social-publishing/new"
+    ]);
     expect(registered!.capabilities?.provides).toEqual(["social_publishing"]);
   });
 
@@ -127,11 +133,19 @@ describe("the descriptor", () => {
     }
   });
 
-  test("the non-core module declares the dispatcher and the retention purge jobs", () => {
+  test("the non-core module declares the dispatcher, the token exchange and refresh (ADR-0174 S2, S3) and the retention purge jobs", () => {
     expect(socialPublishingModule.jobs?.map((job) => job.command)).toEqual([
       "bun run social-publishing:dispatch",
+      "bun run social-publishing:token-exchange",
+      "bun run social-publishing:token-refresh",
       "bun run social-publishing:retention:purge"
     ]);
+    expect(read("package.json")).toContain(
+      '"social-publishing:token-refresh": "bun scripts/social-publishing-token-refresh.ts"'
+    );
+    expect(read("package.json")).toContain(
+      '"social-publishing:token-exchange": "bun scripts/social-publishing-token-exchange.ts"'
+    );
     expect(read("package.json")).toContain(
       '"social-publishing:dispatch": "bun scripts/social-publishing-dispatch.ts"'
     );
@@ -553,13 +567,13 @@ describe("the composition roots", () => {
 });
 
 describe("the contract versions", () => {
-  test("channel_account is 1.4.0 (Issue #1160 added the email ports at 1.2.0, Issue #1146 the publisher health port at 1.3.0, Issue #1143 the webhook verifier port at 1.4.0) and social_publishing is 1.0.0, in the registry and in the family manifest", () => {
-    expect(CAPABILITY_CONTRACT_VERSIONS.channel_account).toBe("1.4.0");
+  test("channel_account is 1.5.0 (Issue #1160 added the email ports at 1.2.0, Issue #1146 the publisher health port at 1.3.0, Issue #1143 the webhook verifier port at 1.4.0, Issue #1157 the publisher verification ports at 1.5.0) and social_publishing is 1.0.0, in the registry and in the family manifest", () => {
+    expect(CAPABILITY_CONTRACT_VERSIONS.channel_account).toBe("1.5.0");
     expect(CAPABILITY_CONTRACT_VERSIONS.social_publishing).toBe("1.0.0");
 
     const manifest = read("awcms-family-compatibility.yaml");
 
-    expect(manifest).toContain('channel_account: "1.4.0"');
+    expect(manifest).toContain('channel_account: "1.5.0"');
     expect(manifest).toContain('social_publishing: "1.0.0"');
   });
 

@@ -121,6 +121,33 @@ instead of trailing it.
   single reviewed exception (`MODULE_LESS_FRAGMENTS`), since it belongs to no
   module by design.
 
+## Session-free body endpoints (`api:session-free:check`, Issue #1468)
+
+An operation that takes a body without a session is reachable only if the
+middleware's `SESSION_FREE_BODY_ENDPOINTS` exempts it. Part of that list is now
+DERIVED from the fragments: an operation carries `security: []` **and**
+`x-awcms-session-free: "<reason>"`, and `bun run api:session-free:generate` writes
+`src/lib/security/session-free-derived.generated.ts` (the middleware cannot read
+YAML at runtime). `api:session-free:check` (in `bun run check`) fails when that
+file is not exactly what the fragments produce. Central ceiling, in
+`scripts/lib/session-free-derive.ts` (hardened after the independent security
+audit): the marker is required (a bare `security: []` derives nothing, and the
+marker on a method with no body is a problem); the operationId must be on the
+central `ALLOWED_PUBLIC_OPERATIONS` AND in the central
+`SESSION_FREE_APPROVED_OPERATIONS`, which binds it to the exact `METHOD /api/v1/path`;
+only fragments on the `SESSION_FREE_FRAGMENTS` allow-list can derive; the FIRST
+path segment must be a literal on the `SESSION_FREE_NAMESPACES` allow-list (a
+`{param}` can never be the namespace), the rest literal or single `{param}`
+segments, with the forbidden prefixes kept as a second layer; the pattern must
+have its OWN route and must not overlap ANY other route template (so a `{param}`
+cannot swallow a sensitive neighbour); and the entry must be unique and not repeat
+a central one. The non-public entries (HMAC, machine credential, enrolment token, retired) and
+the authentication, setup, sync and OMES entries stay on the central list in
+`api-body-auth-boundary.ts`. The `api:spec:check` parity rule is unchanged and
+reads the merged list. Moved: comments (5), newsletter (3), analytics collect,
+website-engagement submissions and the telegram, telegram-engagement, email and
+whatsapp webhooks; the effective set is byte-identical to before.
+
 ## Derived-application fragments
 
 A derived (downstream ERP) repository contributes its own module fragments

@@ -51,6 +51,7 @@
  * transaction connection leak it.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -389,7 +390,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
           <h2 id="business-scope-inbox-heading">
             {t("Waiting for a decision ({count})", { count: pending.length })}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "An exception lets one person hold both halves of a conflict for a bounded window. Approving is the whole point of the checker half of this flow \u2014 and the person who asked for it, and the person it is for, are both refused."
             )}
@@ -449,34 +450,43 @@ const decidedColumns = canRevokeException ? 7 : 6;
                         {day(exception.effectiveTo)}
                       </td>
                       <td data-label={t("Decision")}>
-                        <div class="row-actions">
-                          {callerMayApprove(exception) && (
-                            <button
-                              type="button"
-                              class="module-toggle js-approve-exception"
-                              data-exception-id={exception.id}
-                            >
-                              {t("Approve")}
-                            </button>
-                          )}
-                          {canApproveException &&
-                            !callerMayApprove(exception) && (
-                              <span class="cell-muted">
-                                {t(
-                                  "You filed this or it is about you \u2014 a different checker must decide it."
-                                )}
-                              </span>
+                        <RowActions
+                          menuId={`exception-menu-${exception.id}`}
+                          label={t("More actions for {name}", {
+                            name: exception.requestedByTenantUserId
+                          })}
+                          menu={canRejectException}
+                        >
+                          <Fragment slot="primary">
+                            {callerMayApprove(exception) && (
+                              <button
+                                type="button"
+                                class="btn-secondary admin-row-primary js-approve-exception"
+                                data-exception-id={exception.id}
+                              >
+                                {t("Approve")}
+                              </button>
                             )}
+                            {canApproveException &&
+                              !callerMayApprove(exception) && (
+                                <span class="cell-muted">
+                                  {t(
+                                    "You filed this or it is about you \u2014 a different checker must decide it."
+                                  )}
+                                </span>
+                              )}
+                          </Fragment>
                           {canRejectException && (
                             <button
                               type="button"
-                              class="btn-inline js-reject-exception"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger js-reject-exception"
                               data-exception-id={exception.id}
                             >
                               {t("Reject")}
                             </button>
                           )}
-                        </div>
+                        </RowActions>
                       </td>
                     </tr>
                   ))}
@@ -603,7 +613,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
             <>
               <h3>{t("Assign a scope")}</h3>
               <form id="assign-scope-form" class="admin-form">
-                <p class="page-description">
+                <p class="admin-card-hint">
                   {t(
                     "Ids, not pickers: a selectable list of every tenant user is a directory this module gates separately, and"
                   )}
@@ -635,6 +645,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
 
                 <label for="assign-scope-type">{t("Scope type")}</label>
                 <input
+                  aria-describedby="assign-scope-type-hint"
                   id="assign-scope-type"
                   name="scopeType"
                   type="text"
@@ -642,7 +653,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                   autocomplete="off"
                   placeholder="office"
                 />
-                <p class="page-description">
+                <p id="assign-scope-type-hint" class="admin-field-hint">
                   {t(
                     "Only a scope type some module can RESOLVE is accepted \u2014 this base resolves"
                   )}
@@ -674,7 +685,11 @@ const decidedColumns = canRevokeException ? 7 : 6;
                   maxlength="500"
                 />
 
-                <button id="assign-scope-submit" type="submit">
+                <button
+                  class="btn-primary"
+                  id="assign-scope-submit"
+                  type="submit"
+                >
                   {t("Assign scope")}
                 </button>
               </form>
@@ -785,7 +800,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
 
           {canCreateException &&
             (EXCEPTABLE_RULES.length === 0 ? (
-              <p class="page-description" id="business-scope-no-rules">
+              <p class="admin-card-hint" id="business-scope-no-rules">
                 {t(
                   "No installed module declares a segregation-of-duties rule that allows exceptions, so there is nothing here to except. Rules arrive with the module that owns them."
                 )}
@@ -794,7 +809,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
               <>
                 <h3>{t("Request an exception")}</h3>
                 <form id="request-exception-form" class="admin-form">
-                  <p class="page-description">
+                  <p class="admin-card-hint">
                     {t(
                       "Filing one grants nothing: it is `pending` until a DIFFERENT person approves it, and it expires on its own."
                     )}
@@ -815,7 +830,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                   </select>
                   <div id="request-exception-rule-notes">
                     {EXCEPTABLE_RULES.map((rule) => (
-                      <p class="page-description">
+                      <p class="admin-card-hint">
                         <span class="cell-code">{rule.ruleKey}</span> —{" "}
                         {rule.description} Exceptions run at most{" "}
                         {rule.exceptionPolicy.maxDurationDays} days, and are
@@ -864,12 +879,13 @@ const decidedColumns = canRevokeException ? 7 : 6;
                     {t("Effective until")}
                   </label>
                   <input
+                    aria-describedby="request-exception-until-hint"
                     id="request-exception-until"
                     name="effectiveTo"
                     type="date"
                     required
                   />
-                  <p class="page-description">
+                  <p id="request-exception-until-hint" class="admin-field-hint">
                     {t(
                       "Every exception is time-bounded \u2014 there is no indefinite override. The ceiling comes from the rule itself and the field above narrows to it as you choose one."
                     )}
@@ -885,7 +901,11 @@ const decidedColumns = canRevokeException ? 7 : 6;
                     required
                   />
 
-                  <button id="request-exception-submit" type="submit">
+                  <button
+                    class="btn-primary"
+                    id="request-exception-submit"
+                    type="submit"
+                  >
                     {t("File the request")}
                   </button>
                 </form>
@@ -900,7 +920,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
           aria-labelledby="business-scope-conflicts-heading"
         >
           <h2 id="business-scope-conflicts-heading">{t("Conflict history")}</h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Every time a rule was evaluated \u2014 at assignment time and at every high-risk decision \u2014 and what it decided. Read-only: this is the evidence, not a control."
             )}
@@ -1010,6 +1030,9 @@ const decidedColumns = canRevokeException ? 7 : 6;
     sendJson
   } from "../../lib/ui/admin-form-client";
   import { initReasonPanel } from "../../lib/ui/reason-panel-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const actionError = messageBox("business-scope-action-error");
 

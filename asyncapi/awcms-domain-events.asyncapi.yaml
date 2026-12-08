@@ -1004,6 +1004,24 @@ channels:
       A lead ENTERED a lost or disqualified stage. Producer:
       `lead-events.ts`'s `appendLeadTransition`. Payload `CrmLeadLost`; a
       stop signal for follow-up cadences (#1165).
+  awcms.omnichannel_inbox.conversation.contact_replied:
+    address: awcms.omnichannel_inbox.conversation.contact_replied
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      A verified INBOUND from a contact was applied to a conversation of the
+      omnichannel inbox projection (ADR-0187 section 2, Issue #1485 O2).
+      Producer (slice S2): the inbox projector, when it applies a verified
+      inbound for the FIRST time; never on a rebuild or a replay, and never for a
+      staff response, an outbound echo or a notice. Payload
+      `OmnichannelInboxContactReplied`: ids only, never a body, a name, a
+      Telegram id or a contact value. The aggregate is the conversation, so one
+      conversation's events keep their order. Consumer: `crm_follow_up`
+      (`crm_follow_up.contact_signals`), which resolves the contact to the leads
+      actively linked to it and stops their staff cadence; the inbox itself
+      learns no lead (it is a System module, ADR-0013). Where no consumer is
+      active the event costs one outbox row.
 operations:
   publishDomainEventRuntimeSampleRecorded:
     action: send
@@ -1521,6 +1539,12 @@ operations:
       $ref: "#/channels/awcms.crm_leads.lead.lost"
     messages:
       - $ref: "#/channels/awcms.crm_leads.lead.lost/messages/DomainEvent"
+  publishOmnichannelInboxContactReplied:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.omnichannel_inbox.conversation.contact_replied"
+    messages:
+      - $ref: "#/channels/awcms.omnichannel_inbox.conversation.contact_replied/messages/DomainEvent"
 components:
   messages:
     DomainEvent:
@@ -2050,3 +2074,36 @@ components:
         toStageKey: { type: string }
         toCategory: { type: string, enum: [lost, disqualified] }
         occurredAt: { type: string, format: date-time }
+    OmnichannelInboxContactReplied:
+      type: object
+      description: >-
+        The `payload` of `awcms.omnichannel_inbox.conversation.contact_replied`,
+        eventVersion 1.0, contractVersion 1. Ids only: `contactRef` is the
+        opaque reference the source event already carries (the account-scoped
+        Telegram contact id or the website submission id), never a Telegram id,
+        a name, an address or a message.
+      required:
+        [
+          contractVersion,
+          sourceKind,
+          channelAccountId,
+          contactRef,
+          sourceEventId,
+          inboundAt,
+          privacyClass
+        ]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [pseudonymous] }
+        sourceKind: { type: string, enum: [telegram, website] }
+        channelAccountId: { type: string, format: uuid }
+        contactRef:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        sourceEventId:
+          type: string
+          format: uuid
+          description: >-
+            The inbound envelope event this was derived from. The consumer orders
+            the stop by THAT event's `event_sequence`, never by this event's.
+        inboundAt: { type: string, format: date-time }

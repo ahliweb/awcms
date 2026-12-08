@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
  * Single source of truth for this module's `dataLifecycle` descriptor key,
@@ -28,6 +29,8 @@ export const loggingModule = defineModule({
     {
       labelKey: "admin.layout.nav_audit_trail",
       path: "/admin/audit-trail",
+      sectionLabelKey: PLATFORM_SECTION_AUDIT,
+      sectionScope: "shared",
       order: 60,
       requiredPermission: "logging.audit_trail.read"
     }
@@ -71,7 +74,11 @@ export const loggingModule = defineModule({
       tableName: "awcms_audit_events",
       ownerModuleKey: "logging",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       // The row ADR-0094 Decision 2 was written about. Deleting these would
@@ -95,7 +102,11 @@ export const loggingModule = defineModule({
       tableName: "awcms_sensitive_read_windows",
       ownerModuleKey: "logging",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
       ],
       exportable: true,
       // A stamp, like the audit trail it supports: anonymising the identity

@@ -1,8 +1,13 @@
+import {
+  isBackgroundRequest,
+  withoutSessionActivity
+} from "./modules/identity-access/application/session-activity";
 import type { APIContext } from "astro";
 import { defineMiddleware } from "astro:middleware";
 import type { MiddlewareHandler } from "astro";
 
 import { installExtensionPointSource } from "./modules/_shared/extension-point-source";
+import { installEmailRecipientRingFromEnv } from "./modules/email/domain/email-recipient-ring-env";
 import { listModules } from "./modules";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
@@ -27,7 +32,10 @@ import {
   isIdempotencyKeyHeaderAcceptable
 } from "./lib/security/idempotency-key-bound";
 import { requiresAuthenticatedCallerBeforeBody } from "./lib/security/api-body-auth-boundary";
-import { buildSecurityHeaders } from "./lib/security/security-headers";
+import {
+  buildSecurityHeaders,
+  documentKindForContentType
+} from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
 import { isTurnstileRequired } from "./lib/security/turnstile";
 import { isVideoEmbedEnabled } from "./lib/security/video-embed";
@@ -44,6 +52,11 @@ import {
 // Web composition root (ADR-0164): declared e-mail categories and WhatsApp
 // templates resolve from the descriptors installed here.
 installExtensionPointSource(listModules);
+
+// Web composition root of the email recipient hash (ADR-0179 section 2, Issue
+// #1663): the outbox, the suppression list and the provider-event intake hash
+// under EMAIL_RECIPIENT_HASH_KEYS, which only a composition root reads.
+installEmailRecipientRingFromEnv();
 
 const PROTECTED_PREFIX = "/admin";
 const API_PREFIX = "/api/";
@@ -67,6 +80,11 @@ function applyResponseHeaders(
 
   for (const [name, value] of buildSecurityHeaders({
     isProduction: process.env.APP_ENV === "production",
+    // Issue #1798 — an XML document (sitemap, feed) gets the XML policy so the
+    // browser's XML viewer can draw; HTML and JSON keep the page policy.
+    documentKind: documentKindForContentType(
+      response.headers.get("content-type")
+    ),
     // Issue #186 — opens the one Cloudflare Turnstile origin in the CSP ONLY on
     // a full-online deployment that requires Turnstile; false (no extra origin)
     // on every LAN/offline deployment.
@@ -457,6 +475,12 @@ const handleRequest: MiddlewareHandler = async (context, next) => {
 export const onRequest = defineMiddleware((context, next) =>
   instrumentHttpRequest(
     { method: context.request.method, routePattern: context.routePattern },
-    async () => (await handleRequest(context, next)) as Response
+    // #1642 — an automatic request (`x-awcms-background: 1`, set by the admin
+    // polling clients) is checked for liveness but does not slide the
+    // session's inactivity clock.
+    async () =>
+      (isBackgroundRequest(context.request)
+        ? await withoutSessionActivity(() => handleRequest(context, next))
+        : await handleRequest(context, next)) as Response
   )
 );

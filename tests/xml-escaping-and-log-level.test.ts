@@ -121,7 +121,7 @@ describe("D3 — LOG_LEVEL has a value that both validates and works", () => {
   });
 
   test("the validator accepts the level the logger implements", async () => {
-    const source = await Bun.file("scripts/validate-env.ts").text();
+    const source = await Bun.file("scripts/lib/env-rules.ts").text();
     const block = source.slice(
       source.indexOf('name: "LOG_LEVEL"'),
       source.indexOf('name: "AUDIT_LOG_RETENTION_DAYS"')
@@ -132,7 +132,7 @@ describe("D3 — LOG_LEVEL has a value that both validates and works", () => {
   });
 
   test("`warn` is still accepted, so a running deployment does not start failing config:validate", async () => {
-    const source = await Bun.file("scripts/validate-env.ts").text();
+    const source = await Bun.file("scripts/lib/env-rules.ts").text();
     const block = source.slice(
       source.indexOf('name: "LOG_LEVEL"'),
       source.indexOf('name: "AUDIT_LOG_RETENTION_DAYS"')

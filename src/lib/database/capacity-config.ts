@@ -69,10 +69,11 @@
  *   below, not from `app`/`worker`/`setup`'s steady-state pool budgets — see
  *   `reservedAdminHeadroom`'s own doc comment.
  * - **Test/CI processes** (`bun test`, the CI workflow's ephemeral
- *   `postgres:18.6` service) — run against an isolated test/CI database
+ *   `postgres:18.7` service) — run against an isolated test/CI database
  *   with its own independent `max_connections`, never sharing budget with
  *   any real deployment this model validates.
  */
+import { parseAppProcessCount } from "../server/app-process-count";
 import type { ClientKind } from "./client";
 import { resolvePoolMaxForKind } from "./client";
 import { getWorkClassLimits } from "./work-class";
@@ -112,6 +113,17 @@ export type PgBouncerCapacityConfig = {
 
 export type CapacityConfig = {
   instanceCounts: Record<ProcessClass, InstanceCountConfig>;
+  /**
+   * Application processes ONE `app` instance runs behind its port
+   * (`APP_PROCESS_COUNT`, ADR-0172 Decision 3.3, Issue #1504). Every process
+   * opens its own pools, so the node-wide `app` connections are
+   * `instances x processes x pool_max`, not `instances x pool_max`. Absent
+   * means 1. Applies to the `app` class only: `worker` scripts and `setup` are
+   * separate processes counted by their own instance counts.
+   */
+  appProcessesPerInstance?: number;
+  /** A malformed `APP_PROCESS_COUNT`, reported as a failing finding rather than silently read as 1 (which would under-count). */
+  appProcessCountProblem?: string;
   /** Effective `Bun.SQL` pool `max` per process class — read via `resolvePoolMaxForKind` (client.ts), the SAME function `buildClient` uses, so this can never drift from the pool the runtime actually opens. */
   poolMax: Record<ProcessClass, number>;
   pgBouncer: PgBouncerCapacityConfig;
@@ -142,6 +154,8 @@ const DEFAULT_APPROVED_CONNECTIONS = 100;
 // small margin — see `reservedAdminHeadroom`'s doc comment above.
 const DEFAULT_RESERVED_ADMIN_HEADROOM = 5;
 
+/** Sanity ceiling for the capacity model only; the real cap is the node's vCPU count. */
+const MAX_PROCESSES_PER_INSTANCE = 1024;
 const INSTANCE_COUNT_MIN = 0;
 const INSTANCE_COUNT_MAX = 10_000;
 const CONNECTION_BUDGET_MIN = 0;
@@ -277,8 +291,21 @@ export function loadCapacityConfigFromEnv(
     ])
   ) as Record<ProcessClass, number>;
 
+  // Not capped by THIS machine's vCPU count: the check often runs on an
+  // operator's workstation or a CI runner, not on the target node. The vCPU
+  // cap is enforced where it is true, by `config:validate`/the boot on the node.
+  const rawProcessCount = env.APP_PROCESS_COUNT;
+  const processCount = parseAppProcessCount(
+    rawProcessCount,
+    MAX_PROCESSES_PER_INSTANCE
+  );
+
   return {
     instanceCounts,
+    appProcessesPerInstance: processCount.ok ? processCount.count : 1,
+    appProcessCountProblem: processCount.ok
+      ? undefined
+      : `APP_PROCESS_COUNT=${JSON.stringify(rawProcessCount)} is not a positive decimal integer of at most ${MAX_PROCESSES_PER_INSTANCE}; the capacity model cannot size the app class and would under-count if it read it as 1.`,
     poolMax,
     pgBouncer: {
       enabled: env.DATABASE_PGBOUNCER === "true",
@@ -338,6 +365,14 @@ export function validateCapacityConfig(
   config: CapacityConfig
 ): CapacityFinding[] {
   const findings: CapacityFinding[] = [];
+
+  if (config.appProcessCountProblem) {
+    findings.push({
+      severity: "fail",
+      code: "app_process_count_invalid",
+      message: config.appProcessCountProblem
+    });
+  }
 
   for (const processClass of PROCESS_CLASSES) {
     const counts = config.instanceCounts[processClass];
@@ -422,6 +457,8 @@ export function validateCapacityConfig(
 export type ProcessClassUsage = {
   processClass: ProcessClass;
   instanceCount: number;
+  /** Processes per instance (`APP_PROCESS_COUNT` for `app`, 1 for the other classes). */
+  processesPerInstance: number;
   poolMax: number;
   connections: number;
 };
@@ -435,7 +472,9 @@ export type CapacityUsage = {
 };
 
 /**
- * Pure calculator: `sum(instance_count[class] x pool_max[class])` per the
+ * Pure calculator: `sum(instance_count[class] x processes[class] x
+ * pool_max[class])` (`processes` is `APP_PROCESS_COUNT` for `app`, 1 for the
+ * rest; ADR-0172 Decision 3.3) per the
  * issue's own formula, for one instance-count scenario ("expected" = the
  * steady-state operator intent, "max" = the configured horizontal ceiling —
  * `evaluateCapacityBudget` below gates on "max", the conservative,
@@ -448,12 +487,15 @@ export function computeCapacityUsage(
   const perClass = PROCESS_CLASSES.map((processClass) => {
     const instanceCount = config.instanceCounts[processClass][scenario];
     const poolMax = config.poolMax[processClass];
+    const processesPerInstance =
+      processClass === "app" ? (config.appProcessesPerInstance ?? 1) : 1;
 
     return {
       processClass,
       instanceCount,
+      processesPerInstance,
       poolMax,
-      connections: instanceCount * poolMax
+      connections: instanceCount * processesPerInstance * poolMax
     };
   });
 
@@ -486,7 +528,7 @@ export type CapacityBudgetReport = {
  * `validateCapacityConfig` with the issue's core formula:
  *
  * ```text
- * sum(instance_count[class] x pool_max[class]) + reserved_headroom
+ * sum(instance_count[class] x processes[class] x pool_max[class]) + reserved_headroom
  *   <= approved PgBouncer/PostgreSQL capacity
  * ```
  *
@@ -503,7 +545,7 @@ export type CapacityBudgetReport = {
  *   separate checks apply, because PgBouncer sits between the application
  *   and PostgreSQL and multiplexes many client-side connections onto far
  *   fewer server-side ones:
- *   1. App-side: `sum(instance_count x pool_max)` must fit within
+ *   1. App-side: `sum(instance_count x processes x pool_max)` must fit within
  *      `pgBouncer.maxClientConnections` (`max_client_conn`) — PgBouncer
  *      itself refuses new client connections past that ceiling.
  *   2. Server-side: `pgBouncer.defaultPoolSize x poolCount (one pool per
@@ -563,7 +605,7 @@ export function evaluateCapacityBudget(
         ? `At the configured max instance counts, app-side connections (${worstCase.totalConnections}) or ` +
           `PgBouncer's backend pool (${config.pgBouncer.defaultPoolSize} x ${Math.max(1, config.pgBouncer.poolCount ?? 1)} pool(s) + ${config.reservedAdminHeadroom} reserved) ` +
           `would exceed the approved capacity (client cap ${config.pgBouncer.maxClientConnections}, approved ${config.approvedConnections}).`
-        : `At the configured max instance counts, sum(instance_count x pool_max) = ${worstCase.totalConnections} ` +
+        : `At the configured max instance counts, sum(instance_count x processes x pool_max) = ${worstCase.totalConnections} ` +
           `would leave less than the reserved admin headroom (${config.reservedAdminHeadroom}) free within the ` +
           `approved connection budget (${config.approvedConnections}) — connection-storm risk on scale-out/restart.`
     });

@@ -71,6 +71,7 @@
  *   `tests/single-flight-source-contract.test.ts` fails when a page script
  *   binds `submit` or a mutating `click` outside these helpers.
  */
+import { confirmAction } from "./confirm-dialog-client";
 
 /**
  * The ONE place a control is disabled for a request. Keyed by the control so
@@ -204,19 +205,68 @@ export async function sendJsonRequest(
   body?: unknown,
   extraHeaders?: Record<string, string>
 ): Promise<JsonRequestResult> {
+  return sendEnvelopeRequest(
+    method,
+    url,
+    body === undefined ? undefined : JSON.stringify(body),
+    "application/json",
+    extraHeaders
+  );
+}
+
+/** The text bodies {@link sendTextRequest} may carry. */
+export type TextBodyContentType = "text/csv" | "text/plain";
+
+/**
+ * The text sibling of {@link sendJsonRequest} (Issue #1746): a same-origin
+ * mutation whose REQUEST body is text (a CSV import) rather than JSON, while the
+ * RESPONSE is still the admin API's JSON envelope.
+ *
+ * It lives here, and goes through the same {@link sendEnvelopeRequest} core,
+ * so the success-envelope check (`response.ok && payload?.success === true`) is
+ * written exactly once — `tests/admin-json-client-core.test.ts` fails when a
+ * second copy appears beside a hand-built mutation.
+ *
+ * `text` is sent AS IS: no trimming, no re-encoding, no JSON quoting. The
+ * `Content-Type` is the one given (default `text/csv`) and, as for JSON,
+ * `extraHeaders` (e.g. `Idempotency-Key`) are merged UNDER it, never over it.
+ * Cookie credentials, CSRF posture and failure handling are identical to
+ * {@link sendJsonRequest}. Never throws.
+ */
+export async function sendTextRequest(
+  method: JsonMutationMethod,
+  url: string,
+  text: string,
+  extraHeaders?: Record<string, string>,
+  contentType: TextBodyContentType = "text/csv"
+): Promise<JsonRequestResult> {
+  return sendEnvelopeRequest(method, url, text, contentType, extraHeaders);
+}
+
+/**
+ * The ONE fetch + envelope check behind {@link sendJsonRequest} and
+ * {@link sendTextRequest}. `body` is already serialised; when it is `undefined`
+ * no request body and no `Content-Type` header are attached.
+ */
+async function sendEnvelopeRequest(
+  method: JsonMutationMethod,
+  url: string,
+  body: string | undefined,
+  contentType: string,
+  extraHeaders?: Record<string, string>
+): Promise<JsonRequestResult> {
   try {
-    const hasBody = body !== undefined;
     const headers: Record<string, string> = { ...extraHeaders };
 
-    if (hasBody) {
-      headers["Content-Type"] = "application/json";
+    if (body !== undefined) {
+      headers["Content-Type"] = contentType;
     }
 
     const response = await fetch(url, {
       method,
       headers: Object.keys(headers).length > 0 ? headers : undefined,
       credentials: "same-origin",
-      body: hasBody ? JSON.stringify(body) : undefined
+      body
     });
     const payload = (await response
       .json()
@@ -708,6 +758,30 @@ export function onSubmit(
     event.preventDefault();
     void singleFlight.run(form, () => handler(submitContext(form)));
   });
+}
+
+/**
+ * Asks the operator to confirm a destructive row action (Issue #1796). Call it
+ * first in the `onAction` handler of every button that revokes, rejects,
+ * removes or signs someone out: `if (!(await confirmButtonAction(button))) return;`
+ *
+ * The question is the button's own server-rendered, translated `data-confirm`
+ * text. With no text there is nothing translated to ask, so this answers
+ * `false`: the action is not taken. That is the fail-closed direction, the same
+ * one `confirmAction()` itself takes when its dialog is missing. A page that
+ * forgets the attribute therefore loses the action (a test catches it) rather
+ * than silently gaining an unconfirmed destructive click.
+ *
+ * `ask` is a parameter only so a test can answer without a DOM. This is a
+ * client-side courtesy, not an authorisation: the endpoint still decides.
+ */
+export async function confirmButtonAction(
+  button: { dataset: DOMStringMap },
+  ask: (message: string) => Promise<boolean> = confirmAction
+): Promise<boolean> {
+  const message = button.dataset.confirm;
+  if (!message) return false;
+  return ask(message);
 }
 
 /**

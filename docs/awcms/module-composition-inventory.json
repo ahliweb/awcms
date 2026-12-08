@@ -80,7 +80,7 @@
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": ["channel_account"],
       "capabilitiesConsumed": [],
-      "permissionCount": 11,
+      "permissionCount": 12,
       "navigationCount": 2,
       "jobCount": 2,
       "hasHealthCheck": false,
@@ -123,7 +123,7 @@
         "domain_event_runtime",
         "crm_leads"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["crm_follow_up_stop"],
       "capabilitiesConsumed": [
         {
           "capability": "crm_lead",
@@ -138,7 +138,7 @@
       ],
       "permissionCount": 5,
       "navigationCount": 2,
-      "jobCount": 1,
+      "jobCount": 2,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -159,9 +159,9 @@
       ],
       "capabilitiesProvided": ["crm_lead"],
       "capabilitiesConsumed": [],
-      "permissionCount": 11,
+      "permissionCount": 20,
       "navigationCount": 4,
-      "jobCount": 0,
+      "jobCount": 1,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -177,7 +177,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 10,
       "navigationCount": 2,
-      "jobCount": 1,
+      "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -213,7 +213,7 @@
           "optional": true
         }
       ],
-      "permissionCount": 19,
+      "permissionCount": 21,
       "navigationCount": 5,
       "jobCount": 5,
       "hasHealthCheck": false,
@@ -368,7 +368,7 @@
       "dependencies": ["tenant_admin", "identity_access"],
       "capabilitiesProvided": ["media_library"],
       "capabilitiesConsumed": [],
-      "permissionCount": 11,
+      "permissionCount": 12,
       "navigationCount": 1,
       "jobCount": 1,
       "hasHealthCheck": false,
@@ -455,7 +455,7 @@
           "optional": true
         }
       ],
-      "permissionCount": 8,
+      "permissionCount": 10,
       "navigationCount": 2,
       "jobCount": 1,
       "hasHealthCheck": false,
@@ -511,7 +511,7 @@
       "dependencies": ["tenant_admin", "logging"],
       "capabilitiesProvided": [],
       "capabilitiesConsumed": [],
-      "permissionCount": 3,
+      "permissionCount": 4,
       "navigationCount": 1,
       "jobCount": 4,
       "hasHealthCheck": false,
@@ -635,8 +635,8 @@
         }
       ],
       "permissionCount": 9,
-      "navigationCount": 0,
-      "jobCount": 2,
+      "navigationCount": 3,
+      "jobCount": 4,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -689,7 +689,7 @@
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": ["telegram_delivery"],
       "capabilitiesConsumed": [],
-      "permissionCount": 6,
+      "permissionCount": 7,
       "navigationCount": 1,
       "jobCount": 3,
       "hasHealthCheck": false,

@@ -10,6 +10,12 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 
+import {
+  DEFAULT_ENROLLMENT_SIGNATURE_SCHEME,
+  isWorkerSignatureScheme,
+  type WorkerSignatureScheme
+} from "./worker-identity";
+
 const HOSTNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,253}$/;
 const OS_VALUES = ["ubuntu", "linuxmint"] as const;
 const ARCH_VALUES = ["amd64", "arm64"] as const;
@@ -173,4 +179,83 @@ export function issueEnrollmentChallenge(now: Date): EnrollmentChallenge {
 
 export function hashEnrollmentChallenge(rawChallenge: string): string {
   return createHash("sha256").update(rawChallenge).digest("hex");
+}
+
+/**
+ * The (optional) body of `POST /servers/{id}/enrollment-challenges`: the
+ * operator's choice of request-signature scheme for the worker that will redeem
+ * the challenge (ADR-0177 option C, #1664). The scheme is chosen on the
+ * OPERATOR side and pinned on the enrollment row; the redeeming worker never
+ * supplies it.
+ *
+ * - No body, `null` or `{}`: the default (`omes-worker-sig-v2`), not "explicit".
+ * - `{ "signatureScheme": "<one of the three>" }`: that scheme, explicit (so the
+ *   route can audit a deliberate departure from the default). Naming the default
+ *   explicitly is also explicit; it is still the operator's recorded choice.
+ * - Anything else (unknown key, wrong type, unknown scheme, non-object): refused.
+ *   An unknown value is never coerced to the default: that would turn a typo in
+ *   `omes-worker-sig-v1`'s spelling into a silently different scheme.
+ */
+export type EnrollmentChallengeRequestValidation =
+  | {
+      valid: true;
+      signatureScheme: WorkerSignatureScheme;
+      explicit: boolean;
+    }
+  | { valid: false; errors: { field: string; message: string }[] };
+
+export function validateEnrollmentChallengeRequest(
+  body: unknown
+): EnrollmentChallengeRequestValidation {
+  if (body === null || body === undefined) {
+    return {
+      valid: true,
+      signatureScheme: DEFAULT_ENROLLMENT_SIGNATURE_SCHEME,
+      explicit: false
+    };
+  }
+
+  if (typeof body !== "object" || Array.isArray(body)) {
+    return {
+      valid: false,
+      errors: [
+        { field: "body", message: "Request body must be a JSON object." }
+      ]
+    };
+  }
+
+  const record = body as Record<string, unknown>;
+  const errors: { field: string; message: string }[] = [];
+
+  for (const key of Object.keys(record)) {
+    if (key !== "signatureScheme") {
+      errors.push({ field: key, message: `${key} is not an allowed field.` });
+    }
+  }
+
+  if (!("signatureScheme" in record)) {
+    return errors.length > 0
+      ? { valid: false, errors }
+      : {
+          valid: true,
+          signatureScheme: DEFAULT_ENROLLMENT_SIGNATURE_SCHEME,
+          explicit: false
+        };
+  }
+
+  const scheme = record.signatureScheme;
+
+  if (!isWorkerSignatureScheme(scheme)) {
+    errors.push({
+      field: "signatureScheme",
+      message:
+        "signatureScheme must be one of omes-worker-sig-v2, omes-worker-sig-v1, omes-worker-legacy."
+    });
+  }
+
+  if (errors.length > 0 || !isWorkerSignatureScheme(scheme)) {
+    return { valid: false, errors };
+  }
+
+  return { valid: true, signatureScheme: scheme, explicit: true };
 }

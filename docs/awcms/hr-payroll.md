@@ -1462,7 +1462,12 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   receipt, on a first accrual and on a replay, and stores the receipt for its
   Idempotency-Key, so a replay needs no read audit either), and a replay of a body
   stored before the masking is projected onto the receipt keys (`pickReceipt`)
-  instead of returned as stored. The gate's own limit: it proves the mask is
+  instead of returned as stored. The projection is fail-closed: the replayed
+  body is REBUILT as `{ success: true, data, meta: {} }` with `data` reduced to
+  the receipt keys (and, for `POST /accruals`, to `replayed` and `accrual`), so
+  a stored body of any shape this code never wrote (no envelope, no `data`, an
+  extra top-level or `data` key, a string or an array) projects to the bare
+  `{ masked: true }` marker instead of being returned verbatim. The gate's own limit: it proves the mask is
   _called_ in the file, not that its result is the one returned; a handler that
   calls the mask and then returns the full accrual (a mask "called and thrown
   away") passes the text scan, and only the response-contract tests (the
@@ -1470,9 +1475,9 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   validated with `ajv` against the real response bodies) catch it. The only remaining `auditExemptImporters` entries are the
   own-only readers (the employee's own earnings) and the intake poster, which
   discards the accrual it posts. **Residual:** the gate proves the mask is called
-  in the file, not on every handler path (the dead-branch limit), and an
-  idempotent replay stored BEFORE this change still returns the old full body
-  until its idempotency record expires.
+  in the file, not on every handler path (the dead-branch limit). A replay of a
+  body stored BEFORE the masking is NOT a residual: every replay passes through
+  the projection above.
 - _Scheduled catalog check (Issue #1095, owner decision K3)._
   `bun run payroll:catalog-boundary:job` runs daily (03:17, the `hr_commission`
   job registry entry, so `ops/awcms-jobs.crontab` carries it) against the

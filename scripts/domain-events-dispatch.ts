@@ -23,7 +23,8 @@
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import {
   fetchActiveTenants,
-  iterateTenantsInBatches
+  iterateTenantsInBatches,
+  type TenantBatchFailure
 } from "../src/lib/jobs/batching";
 import {
   applyJobExitCode,
@@ -35,6 +36,10 @@ import {
   writeJobTelemetry,
   type JobContext
 } from "../src/lib/jobs/job-runner";
+import {
+  emailRecipientRingPreflightRefusal,
+  installEmailRecipientRingFromEnv
+} from "../src/modules/email/domain/email-recipient-ring-env";
 import {
   collectDomainEventBacklogRows,
   dispatchDomainEventsForTenant,
@@ -56,6 +61,7 @@ export type DomainEventsDispatchOptions = {
 export type DomainEventsDispatchRunResult = DispatchDomainEventsResult & {
   tenantsChecked: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
 };
 
 /**
@@ -84,7 +90,8 @@ export async function runDomainEventsDispatch(
       retried: 0,
       deadLettered: 0,
       skipped: 0,
-      tenantsHitPassLimit: []
+      tenantsHitPassLimit: [],
+      failedTenants: []
     };
   }
 
@@ -93,7 +100,7 @@ export async function runDomainEventsDispatch(
   // cross-tenant aggregate instead of whichever tenant ran last.
   const backlogByTenant = new Map<string, DomainEventBacklogRow[]>();
 
-  const { tenants, perTenant } = await iterateTenantsInBatches(
+  const { tenants, perTenant, failedTenants } = await iterateTenantsInBatches(
     sql,
     async (tenantId) => {
       const result = await dispatchDomainEventsForTenant(sql, tenantId, {
@@ -148,11 +155,30 @@ export async function runDomainEventsDispatch(
   return {
     tenantsChecked: tenants.length,
     tenantsHitPassLimit,
+    failedTenants,
     ...aggregated
   };
 }
 
+// Composition root (ADR-0179 section 2, amended by slice 2b): a domain-event
+// consumer may enqueue e-mail (hr_workforce's attendance-correction settler
+// does), which hashes the recipient under EMAIL_RECIPIENT_HASH_KEYS, so this
+// process installs the ring source itself.
+installEmailRecipientRingFromEnv();
+
 async function main() {
+  // Preflight (audit M-2 of #1828): with email on and no usable ring the enqueue
+  // answers "queued: 0", which this job's callers read as "handled" and consume
+  // their pending work. Refuse BEFORE any statement; the work stays pending.
+  const refusal = emailRecipientRingPreflightRefusal("domain-events:dispatch");
+
+  if (refusal !== null) {
+    console.error(refusal);
+    process.exitCode = 1;
+
+    return;
+  }
+
   const sql = getWorkerDatabaseClient();
 
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
@@ -166,6 +192,7 @@ async function main() {
         handler: async (ctx) => {
           const dispatchResult = await runDomainEventsDispatch(sql, ctx);
           const hitPassLimit = dispatchResult.tenantsHitPassLimit.length > 0;
+          const hasFailedTenants = dispatchResult.failedTenants.length > 0;
 
           console.log(
             `domain-events:dispatch complete — correlationId=${ctx.correlationId} ` +
@@ -179,18 +206,21 @@ async function main() {
           );
 
           return {
-            status: hitPassLimit ? "partial" : "success",
+            status: hasFailedTenants || hitPassLimit ? "partial" : "success",
             itemCounts: {
               tenantsChecked: dispatchResult.tenantsChecked,
               claimed: dispatchResult.claimed,
               delivered: dispatchResult.delivered,
               retried: dispatchResult.retried,
               deadLettered: dispatchResult.deadLettered,
-              skipped: dispatchResult.skipped
+              skipped: dispatchResult.skipped,
+              failedTenants: dispatchResult.failedTenants.length
             },
-            detail: hitPassLimit
-              ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
-              : undefined
+            detail: hasFailedTenants
+              ? `Tenant pass FAILED (error class logged, no message) for: ${dispatchResult.failedTenants.map((f) => f.tenantId).join(", ")}`
+              : hitPassLimit
+                ? `Backlog not fully drained for: ${dispatchResult.tenantsHitPassLimit.join(", ")}`
+                : undefined
           };
         }
       },

@@ -56,13 +56,25 @@ export async function resolveSubject(
   };
 }
 
+export type SubjectRequestOrigin = "manual" | "retention_sweep";
+export type SubjectRequestScope = "full" | "account_class";
+
 export type SubjectRequestRow = {
   id: string;
   subjectTenantUserId: string;
   requestType: "export" | "erasure";
   status: "disclosed" | "pending_approval" | "rejected" | "completed";
   reason: string;
-  requestedBy: string;
+  /**
+   * The maker. NULL only for a request the 90-day retention sweep opened
+   * (`origin: "retention_sweep"`, Issue #1834): the sweep has no person to name,
+   * and the table's CHECK allows a NULL maker for that origin and no other.
+   */
+  requestedBy: string | null;
+  /** Who opened the request. A sweep request is decided by a human checker like any other. */
+  origin: SubjectRequestOrigin;
+  /** How much an approval executes: the whole plan, or only the "Identitas & akun" class. */
+  scope: SubjectRequestScope;
   requestedAt: string;
   decidedBy: string | null;
   decidedAt: string | null;
@@ -79,7 +91,9 @@ type RawRequestRow = {
   request_type: "export" | "erasure";
   status: SubjectRequestRow["status"];
   reason: string;
-  requested_by: string;
+  requested_by: string | null;
+  origin: SubjectRequestOrigin;
+  scope: SubjectRequestScope;
   requested_at: string;
   decided_by: string | null;
   decided_at: string | null;
@@ -98,6 +112,8 @@ function toRequestRow(row: RawRequestRow): SubjectRequestRow {
     status: row.status,
     reason: row.reason,
     requestedBy: row.requested_by,
+    origin: row.origin,
+    scope: row.scope,
     requestedAt: row.requested_at,
     decidedBy: row.decided_by,
     decidedAt: row.decided_at,
@@ -110,7 +126,7 @@ function toRequestRow(row: RawRequestRow): SubjectRequestRow {
 }
 
 const REQUEST_COLUMNS = `id, subject_tenant_user_id, request_type, status, reason,
-  requested_by, requested_at::text AS requested_at, decided_by,
+  requested_by, origin, scope, requested_at::text AS requested_at, decided_by,
   decided_at::text AS decided_at, decision_reason,
   completed_at::text AS completed_at, tables_answered, tables_unanswered,
   rows_affected`;
@@ -186,8 +202,11 @@ export type PendingErasureClaim =
  * already paid for once, when a login lockout counted K parallel attempts as a
  * single increment while four documents said otherwise.
  *
- * `requested_by <> checker` is in the predicate as well as in the table's CHECK
- * constraint. The constraint is the guarantee; this is what turns a violated
+ * `requested_by IS DISTINCT FROM checker` is in the predicate as well as in the
+ * table's CHECK constraint. `IS DISTINCT FROM` rather than `<>` because a request
+ * the retention sweep opened has a NULL maker (Issue #1834), and `NULL <> x` is
+ * NULL, which would make every sweep request impossible to decide. A NULL maker
+ * is never the checker, so it passes; a person's own request still does not. The constraint is the guarantee; this is what turns a violated
  * guarantee into a 409 the operator can read instead of a 500.
  *
  * `completed_at` uses a SQL `CASE WHEN` rather than a JS ternary that would
@@ -217,7 +236,7 @@ export async function claimPendingErasure(
       AND id = ${requestId}
       AND request_type = 'erasure'
       AND status = 'pending_approval'
-      AND requested_by <> ${checkerTenantUserId}
+      AND requested_by IS DISTINCT FROM ${checkerTenantUserId}
     RETURNING ${tx.unsafe(REQUEST_COLUMNS)}
   `) as RawRequestRow[];
 
@@ -232,7 +251,7 @@ export async function claimPendingErasure(
   const existing = (await tx`
     SELECT status, requested_by FROM awcms_subject_requests
     WHERE tenant_id = ${tenantId} AND id = ${requestId} AND request_type = 'erasure'
-  `) as { status: string; requested_by: string }[];
+  `) as { status: string; requested_by: string | null }[];
 
   const found = existing[0];
 
@@ -243,6 +262,50 @@ export async function claimPendingErasure(
     return { claimed: false, reason: "checker_is_maker" };
   }
   return { claimed: false, reason: "not_pending" };
+}
+
+/**
+ * What the checker is about to decide: the pending erasure's subject and scope,
+ * read BEFORE the claim so that everything that can refuse the decision
+ * (an unresolvable subject, a retention proposal that is no longer due) refuses
+ * it while nothing has been written. A handler that returns a refusal after the
+ * claim has already flipped the row would COMMIT that flip: this repo's
+ * `withTenant` rolls back only when the handler throws.
+ *
+ * Null for a request that is not a pending erasure of this tenant; the claim
+ * that follows answers that case, with its own three reasons.
+ */
+export async function readPendingErasureForDecision(
+  tx: Bun.SQL,
+  tenantId: string,
+  requestId: string
+): Promise<{
+  subjectTenantUserId: string;
+  scope: SubjectRequestScope;
+  origin: SubjectRequestOrigin;
+} | null> {
+  const rows = (await tx`
+    SELECT subject_tenant_user_id, scope, origin
+    FROM awcms_subject_requests
+    WHERE tenant_id = ${tenantId}
+      AND id = ${requestId}
+      AND request_type = 'erasure'
+      AND status = 'pending_approval'
+  `) as {
+    subject_tenant_user_id: string;
+    scope: SubjectRequestScope;
+    origin: SubjectRequestOrigin;
+  }[];
+
+  const row = rows[0];
+
+  return row
+    ? {
+        subjectTenantUserId: row.subject_tenant_user_id,
+        scope: row.scope,
+        origin: row.origin
+      }
+    : null;
 }
 
 /** Records the row counts an approved erasure actually wrote. */

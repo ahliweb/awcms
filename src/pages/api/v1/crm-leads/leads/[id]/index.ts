@@ -7,6 +7,10 @@ import {
   updateLead
 } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
+  leadScopeActorFor,
+  refuseUnlessLeadVisible
+} from "../../../../../../modules/crm-leads/application/lead-scope";
+import {
   asUuid,
   auditCrmLeads,
   badId,
@@ -46,6 +50,14 @@ export const GET = defineTenantRoute({
 
     if (!id) return badId();
 
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.readLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
+
     const lead = await fetchLeadView(context.tx, context.tenantId, id);
 
     if (!lead) return notFound("Lead");
@@ -77,6 +89,14 @@ export const PATCH = defineTenantRoute<{
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.updateLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     const { tx, tenantId, auth, prepared } = context;
     const tenantOff = await tenantDisabledResponse(tx, tenantId);
@@ -163,6 +183,14 @@ export const DELETE = defineTenantRoute<{
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    const scopeRefusal = await refuseUnlessLeadVisible(
+      leadScopeActorFor(context),
+      CRM_LEADS_GUARDS.deleteLeads,
+      id
+    );
+
+    if (scopeRefusal) return scopeRefusal;
 
     const { tx, tenantId, auth, prepared } = context;
     const tenantOff = await tenantDisabledResponse(tx, tenantId);

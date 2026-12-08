@@ -214,7 +214,7 @@ function eventDetail(event: {
           <h2 class="admin-section-title" id="email-webhooks-trust-title">
             {t("What these reports are worth")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             <span class="admin-status-pill" data-tone="warning">
               <span class="admin-status-pill-dot" aria-hidden="true" />
               {t("Unauthenticated")}
@@ -231,7 +231,7 @@ function eventDetail(event: {
                 : t("Callbacks switched off")}
             </span>
           </p>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Mailketing does not sign what it sends, so the callback address is the only thing that locates an account, and anyone who learns it can post to it. Every report is therefore held for review and changes nothing by itself."
             )}
@@ -243,7 +243,7 @@ function eventDetail(event: {
               )}
             </p>
           )}
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "A soft or unclassified bounce can be confirmed only after the same recipient has bounced {count} times on different messages in 30 days.",
               { count: data.softBounceThreshold }
@@ -356,7 +356,7 @@ function eventDetail(event: {
               <h3 id="email-callback-issue-title">
                 {t("Issue or rotate a callback address")}
               </h3>
-              <p class="page-description">
+              <p class="admin-card-hint">
                 {t(
                   "Issuing a new address stops the account's current one at once. The new address is shown once, below; copy it before leaving the page, because it cannot be shown again."
                 )}
@@ -412,7 +412,7 @@ function eventDetail(event: {
             <h3 id="email-callback-reveal-title">
               {t("Your new callback address")}
             </h3>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Shown once. Enter it in the Mailketing dashboard as the webhook address. If you lose it, issue a new one."
               )}
@@ -551,7 +551,7 @@ function eventDetail(event: {
               <a href={filterHref(reviewStatus)}>{t("Back to the newest")}</a>
             )}
           </nav>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "Confirming adds the recipient to the suppression list as a provider report, which never blocks security mail such as a password reset. Dismissing records that you did nothing. A decision is final."
             )}

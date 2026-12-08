@@ -361,4 +361,72 @@ describe("POST /api/v1/profiles/{id}/identifiers — duplicate maps to 409 (Issu
     expect(body.success).toBe(false);
     expect(body.error.code).toBe("IDENTIFIER_ALREADY_EXISTS");
   });
+
+  // ADR-0182 (Issue #1704): a NIK or NPWP is refused, never stored in clear, on
+  // a deployment without the protection rings. The test process holds none, so
+  // the route answers the uniform 503 BEFORE it reads the profile or touches the
+  // value, whether or not the profile exists.
+  test("a protected type without the key rings answers a uniform 503 and writes nothing", async () => {
+    for (const name of [
+      "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
+      "PROFILE_IDENTIFIER_HASH_KEYS"
+    ]) {
+      expect(process.env[name]).toBeUndefined();
+    }
+
+    const bodies: unknown[] = [];
+
+    for (const profileFound of [true, false]) {
+      const { tx, statements } = fakeTx({ profileFound });
+
+      mock.module("../src/lib/database/tenant-context", () => ({
+        ...realTenantContext,
+        withTenant: (
+          _sql: unknown,
+          _tenantId: string,
+          fn: (tx: Bun.SQL) => Promise<Response>
+        ) => fn(tx)
+      }));
+
+      const { POST } =
+        await import("../src/pages/api/v1/profiles/[id]/identifiers");
+
+      for (const identifierType of ["national_id", "tax_id"]) {
+        const response = await POST({
+          request: new Request(
+            "https://awcms.test/api/v1/profiles/x/identifiers",
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-awcms-tenant-id": TENANT_ID,
+                authorization: "Bearer token"
+              },
+              body: JSON.stringify({
+                identifierType,
+                value: "0000000000000001"
+              })
+            }
+          ),
+          params: { id: PROFILE_ID },
+          cookies: { get: () => undefined },
+          locals: { correlationId: "corr-1" }
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any);
+
+        expect(response.status).toBe(503);
+        bodies.push(await response.json());
+      }
+
+      // Nothing was read or written: not the profile, not the identifier, not the audit trail.
+      expect(statements).toHaveLength(0);
+    }
+
+    // The same body for every profile, type and cause: no ring, key, type or value in it.
+    expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+    expect(JSON.stringify(bodies[0])).toContain(
+      "IDENTIFIER_PROTECTION_UNCONFIGURED"
+    );
+    expect(JSON.stringify(bodies[0])).not.toMatch(/0000000000000001|KEYS/);
+  });
 });

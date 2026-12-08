@@ -9,6 +9,7 @@ export const TAGS_ACTIVITY_CODE = "tags";
 export const SLA_POLICIES_ACTIVITY_CODE = "sla_policies";
 export const PROJECTION_ACTIVITY_CODE = "projection";
 export const STATUS_ACTIVITY_CODE = "status";
+export const NOTES_ACTIVITY_CODE = "notes";
 
 export const OMNICHANNEL_INBOX_GUARDS = {
   readConversations: {
@@ -47,6 +48,17 @@ export const OMNICHANNEL_INBOX_GUARDS = {
     activityCode: STATUS_ACTIVITY_CODE,
     action: "read" as const
   },
+  /** Issue #1668, ADR-0160 K19.13: internal notes with a closed code. */
+  readNotes: {
+    moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createNotes: {
+    moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
+    activityCode: NOTES_ACTIVITY_CODE,
+    action: "create" as const
+  },
   configureProjection: {
     moduleKey: OMNICHANNEL_INBOX_MODULE_KEY,
     activityCode: PROJECTION_ACTIVITY_CODE,
@@ -69,6 +81,14 @@ export const WEBSITE_SUBMISSION_RECEIVED_EVENT_TYPE =
   "awcms.website_engagement.submission.received";
 export const WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE =
   "awcms.website_engagement.submission.withdrawn";
+
+/**
+ * The derived event the projection emits when it applies a verified inbound for
+ * the first time (ADR-0187 section 2). Declared and registered in slice S1 so its
+ * consumer (`crm_follow_up.contact_signals`) validates; EMITTED from slice S2.
+ */
+export const CONTACT_REPLIED_EVENT_TYPE =
+  "awcms.omnichannel_inbox.conversation.contact_replied";
 
 export const PROJECTED_EVENT_TYPES = [
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE,
@@ -154,6 +174,35 @@ export type DueKind = "first" | "next";
 export const SLA_STATES = ["none", "on_track", "breached"] as const;
 export type SlaState = (typeof SLA_STATES)[number];
 
+/**
+ * The internal-note codes (Issue #1668, ADR-0160 K19.13): a FIXED PLATFORM list,
+ * never free text and never tenant-authored (owner decision, 2026-12-06).
+ * `awcms_inbox_notes_code_check` (sql/600) holds the same list in the database
+ * and `tests/integration/omnichannel-inbox-notes.integration.test.ts` pins the
+ * two equal. Adding a code is one entry here plus one small migration (see
+ * sql/600), in one PR; the label of each code lives in
+ * `src/lib/i18n/labels/omnichannel-inbox.ts`.
+ */
+export const NOTE_CODES = [
+  "needs_follow_up",
+  "waiting_on_customer",
+  "waiting_on_internal_team",
+  "escalated_to_supervisor",
+  "callback_requested",
+  "identity_check_needed",
+  "duplicate_conversation",
+  "suspected_spam",
+  "handed_to_other_team",
+  "resolved_outside_inbox"
+] as const;
+export type NoteCode = (typeof NOTE_CODES)[number];
+
+/** The shape every note code must have (also `awcms_inbox_notes_code_shape_check`). */
+export const NOTE_CODE_PATTERN = /^[a-z][a-z0-9_]{2,63}$/;
+
+/** A hard bound on the append-only notes of one conversation (checked under the conversation row lock). */
+export const MAX_NOTES_PER_CONVERSATION = 100;
+
 export const MAX_TAGS_PER_CONVERSATION = 20;
 export const MAX_LIST_LIMIT = 100;
 export const DEFAULT_LIST_LIMIT = 25;
@@ -174,3 +223,18 @@ export const MAX_REBUILD_WINDOW_DAYS = 365;
 export const SLA_BREACH_TEMPLATE_KEY = "omnichannel_inbox.sla_breached";
 /** Per tenant per SLA run, at most this many conversations are visited per step; the next run continues. */
 export const SLA_SWEEP_BATCH = 500;
+
+/**
+ * The daily summary of UNASSIGNED SLA breaches (Issue #1164, ADR-0160 K19.12).
+ * Recipients are the people who may assign (`conversations.assign` tenant-wide),
+ * each told only the count within the scopes THEY cover. A tenant without the
+ * template gets nothing, silently (the same opt-in as the assignee notice).
+ */
+export const SLA_UNASSIGNED_SUMMARY_TEMPLATE_KEY =
+  "omnichannel_inbox.sla_unassigned_daily";
+export const SUMMARY_RECIPIENT_PERMISSION_KEY = `${OMNICHANNEL_INBOX_MODULE_KEY}.${CONVERSATIONS_ACTIVITY_CODE}.assign`;
+/** The summary is produced on the first run at or after this UTC hour (01:00 UTC = 08:00 WIB). */
+export const SUMMARY_SEND_HOUR_UTC = 1;
+export const SUMMARY_RECIPIENT_BATCH = 200;
+export const SUMMARY_SCOPE_GROUP_BATCH = 500;
+export const SUMMARY_RETENTION_DAYS = 90;

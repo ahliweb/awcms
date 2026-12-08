@@ -68,6 +68,7 @@ import {
 } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/assignments/index";
 import { DELETE as removeAssignment } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/assignments/[assignmentId]";
 import { PUT as putAccessMode } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/access-mode";
+import { PUT as putPublishAuthorization } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/publish-authorization";
 import { GET as listConnections } from "../../src/pages/api/v1/channel-accounts/connections/index";
 import { POST as createPolicyRoute } from "../../src/pages/api/v1/access/policies/index";
 import { POST as enablePolicy } from "../../src/pages/api/v1/access/policies/[id]/enable";
@@ -612,6 +613,19 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
             params: { id },
             token,
             body: { appSecret: "0123456789abcdef0123456789abcdef" }
+          })
+      ],
+      [
+        // Issue #1712: the "may publish" marker of a Telegram bot. The account
+        // here is not a bot, so "allowed" is a 422 of its own, past the guard.
+        "channel_accounts.publish_authorizations.configure",
+        (id, token) =>
+          call(putPublishAuthorization, {
+            method: "PUT",
+            path: `${BASE}/accounts/${id}/publish-authorization`,
+            params: { id },
+            token,
+            body: { authorized: true }
           })
       ]
     ];
@@ -4184,6 +4198,32 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       if (!handlerReady) return;
 
       const holder = await plainTenant("rel-shape");
+      // Issue #1157: a Telegram channel is the child of a bot of its tenant.
+      const parentBot = await register(
+        "7000000770",
+        holder.token,
+        {
+          provider: "telegram",
+          accountKind: "bot",
+          authMode: "bot_token"
+        },
+        holder.tenantId
+      );
+
+      expect(parentBot.status).toBe(201);
+
+      // Issue #1712: a channel is registered only under a bot a person
+      // authorised to publish (a connected bot; the connector connects it).
+      await admin()`
+        UPDATE awcms_channel_accounts SET status = 'connected'
+        WHERE id = ${parentBot.body.data!.id}
+      `;
+      await admin()`
+        UPDATE awcms_channel_accounts
+        SET publish_authorized = true, publish_authorized_at = now()
+        WHERE id = ${parentBot.body.data!.id}
+      `;
+
       const bot = (id: string) =>
         register(
           id,
@@ -4191,7 +4231,8 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
           {
             provider: "telegram",
             accountKind: "channel",
-            authMode: "bot_token"
+            authMode: "bot_token",
+            parentAccountId: parentBot.body.data!.id
           },
           holder.tenantId
         );

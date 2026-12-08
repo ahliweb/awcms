@@ -332,6 +332,58 @@ describeOrSkip(
 
       expect((await checkRuntimeRoleGrants()).status).toBe("pass");
     });
+    test("state (d3): a table whose narrowing is DECLARED ON A DESCRIPTOR is compared exactly, both ways, against the real database (Issue #1471)", async () => {
+      // `awcms_crm_pipelines` is narrowed by `crm_leads.expectedPrivileges`, not by the
+      // central map. The declaration alone proves nothing: widening it, or
+      // narrowing it past what it declares, must turn the gate red on the REAL
+      // table, and the grants are restored in `finally`.
+      if (!(await awcmsAppExists())) return;
+
+      await sql.unsafe(`DROP TABLE IF EXISTS ${PROBE_TABLE}`);
+
+      const table = "awcms_crm_pipelines";
+      const policy = defaultRuntimeRoleGrantsPolicy();
+
+      // Declared by the descriptor and NOT present in the central map.
+      expect(policy.retiredTablePrivileges[table]).toEqual([
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ]);
+      expect(policy.descriptorProblems).toEqual([]);
+      expect((await checkRuntimeRoleGrants()).status).toBe("pass");
+
+      try {
+        for (const grant of [
+          ["DELETE", "DELETE"],
+          ["TRUNCATE", "TRUNCATE"],
+          ["TRIGGER", "TRIGGER"],
+          ["REFERENCES", "REFERENCES"],
+          ["REFERENCES (name)", "column-level REFERENCES"]
+        ] as const) {
+          await sql.unsafe(`GRANT ${grant[0]} ON ${table} TO awcms_app`);
+
+          const widened = await checkRuntimeRoleGrants();
+          expect(widened.status).toBe("fail");
+          expect(widened.evidence).toContain(table);
+
+          await sql.unsafe(`REVOKE ${grant[0]} ON ${table} FROM awcms_app`);
+        }
+
+        // The other direction: a retained verb the role does not hold.
+        await sql.unsafe(`REVOKE UPDATE ON ${table} FROM awcms_app`);
+        const narrowed = await checkRuntimeRoleGrants();
+        expect(narrowed.status).toBe("fail");
+        expect(narrowed.evidence).toContain(table);
+      } finally {
+        await sql.unsafe(`REVOKE ALL ON ${table} FROM awcms_app`);
+        await sql.unsafe(
+          `GRANT SELECT, INSERT, UPDATE ON ${table} TO awcms_app`
+        );
+      }
+
+      expect((await checkRuntimeRoleGrants()).status).toBe("pass");
+    });
     test("state (e): web connection = awcms_app with no WORKER_DATABASE_URL is RED when a worker-only verb is missing (audit M2)", async () => {
       // `getWorkerDatabaseClient` falls back to DATABASE_URL, so the retention
       // purge would run as `awcms_app` and hit `permission denied` on the

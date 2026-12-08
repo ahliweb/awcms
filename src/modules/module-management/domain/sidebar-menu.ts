@@ -39,6 +39,15 @@ import type {
   ModuleDescriptor,
   ModuleLifecycleStatus
 } from "../../_shared/module-contract";
+import {
+  PLATFORM_SECTION_ACCESS,
+  PLATFORM_SECTION_AUDIT,
+  PLATFORM_SECTION_DATA,
+  PLATFORM_SECTION_EMAIL,
+  PLATFORM_SECTION_ORDER,
+  PLATFORM_SECTION_PLATFORM,
+  PLATFORM_SECTION_TENANT
+} from "../../_shared/platform-sidebar-sections";
 
 /** Synthetic module key for admin items that belong to no module. */
 export const CORE_MODULE_KEY = "core";
@@ -89,6 +98,13 @@ const DEFAULT_TYPE_INDEX = new Map(
  * whose value can never take effect is the drift this file exists to remove.
  */
 export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
+  // Issue #1781 — the platform ("System") menu. The modules below declare their
+  // entries into the six fixed shared sections (`PLATFORM_SECTION_ORDER`), and
+  // a section gathers entries only inside ONE menu type, so every platform
+  // module is placed in `system`: identity/access, profiles, workflow,
+  // reporting, sync, data lifecycle, domain events and the region datasets
+  // used to sit in `identity`/`operations`, scattering the owner's menu across
+  // three headings.
   // System / platform administration.
   module_management: "system",
   tenant_admin: "system",
@@ -140,12 +156,12 @@ export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
   // ported from — the completeness assertion in
   // `tests/admin-navigation-registry.test.ts` failed on exactly that the first
   // time it ran, which is the assertion earning its place.
-  workflow: "operations",
-  reporting: "operations",
+  workflow: "system",
+  reporting: "system",
   visitor_analytics: "operations",
-  sync_storage: "operations",
-  data_lifecycle: "operations",
-  domain_event_runtime: "operations",
+  sync_storage: "system",
+  data_lifecycle: "system",
+  domain_event_runtime: "system",
   // ADR-0074. Placed even though the module declares NO navigation yet: this
   // map must cover every registered module, and the placement is what stops its
   // first screen from landing silently in `general` — a real section, so the
@@ -202,10 +218,10 @@ export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
   // by ADR-0055). The placement still earns its line: the map must cover every
   // registered module, so the screen lands in `operations` rather than silently
   // in "general".
-  idn_admin_regions: "operations",
+  idn_admin_regions: "system",
   // Identity.
-  identity_access: "identity",
-  profile_identity: "identity"
+  identity_access: "system",
+  profile_identity: "system"
 };
 
 /**
@@ -231,7 +247,7 @@ export const CORE_NAV_ENTRIES: readonly {
   labelKey: string;
   order: number;
 }[] = [
-  { path: "/admin", labelKey: "admin.layout.nav_dashboard", order: 0 },
+  { path: "/admin", labelKey: "admin.layout.nav_system_dashboard", order: 0 },
   // ADR-0096. The comment above named `/admin/profile` as one of the pages this
   // base "does not have … they arrive if and when their pages do". This is that
   // arrival, under the name the screen actually uses.
@@ -273,17 +289,13 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "admin.menu_type.operations": "Operations",
   "admin.menu_type.identity": "Identity",
   "admin.menu_type.general": "General",
-  "admin.layout.nav_dashboard": "Dashboard",
+  "admin.layout.nav_system_dashboard": "System dashboard",
   "admin.layout.nav_account": "My account",
   "admin.layout.nav_tenants": "Tenants",
   "admin.layout.nav_offices": "Offices",
   "admin.layout.nav_tenant_domains": "Tenant domains",
   "admin.layout.nav_modules": "Modules",
   "admin.layout.nav_sidebar_menu": "Sidebar menu",
-  "admin.layout.nav_form_drafts": "Form drafts",
-  "admin.layout.nav_site_search": "Site search",
-  "admin.layout.nav_newsletter": "Newsletter",
-  "admin.layout.nav_site_profile": "Site profile",
   "admin.layout.nav_theming": "Theming",
   "admin.layout.nav_email_templates": "Email templates",
   "admin.layout.nav_email_suppression": "Email suppression",
@@ -294,7 +306,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "admin.layout.nav_comments": "Moderation queue",
   "admin.layout.nav_visitor_analytics": "Visitor analytics",
   "admin.layout.nav_data_lifecycle": "Data lifecycle",
-  "admin.layout.nav_subject_requests": "Subject requests",
+  "admin.layout.nav_subject_requests_platform": "Subject requests (platform)",
   "admin.layout.nav_idn_regions": "Region datasets",
   "admin.layout.nav_blog": "Blog posts",
   "admin.layout.nav_blog_pages": "Blog pages",
@@ -323,6 +335,9 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "admin.layout.nav_crm_leads_deleted": "Deleted leads",
   "admin.layout.nav_crm_follow_up": "Follow-up",
   "admin.layout.nav_crm_follow_up_rules": "Follow-up rules",
+  "admin.layout.nav_social_publishing": "Social publishing",
+  "admin.layout.nav_social_publishing_rules": "Publishing rules",
+  "admin.layout.nav_social_publishing_new": "New publication",
   "admin.layout.nav_sync": "Sync & storage",
   "admin.layout.nav_profiles": "Profiles",
   "admin.layout.nav_users": "Users",
@@ -400,7 +415,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
  * sidebar should never fail to render because a glyph was not chosen.
  */
 export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
-  "admin.layout.nav_dashboard": "dashboard",
+  "admin.layout.nav_system_dashboard": "dashboard",
   "admin.layout.nav_account": "user",
   // System / platform.
   "admin.layout.nav_tenants": "building",
@@ -408,9 +423,6 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   "admin.layout.nav_tenant_domains": "globe",
   "admin.layout.nav_modules": "puzzle",
   "admin.layout.nav_sidebar_menu": "layers",
-  "admin.layout.nav_form_drafts": "file",
-  "admin.layout.nav_site_search": "search",
-  "admin.layout.nav_site_profile": "gear",
   "admin.layout.nav_theming": "palette",
   "admin.layout.nav_email_templates": "mail",
   "admin.layout.nav_email_suppression": "flag",
@@ -431,7 +443,6 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   "admin.layout.nav_media": "image",
   // Engagement.
   "admin.layout.nav_comments": "chat",
-  "admin.layout.nav_newsletter": "mail",
   "admin.layout.nav_push_notifications": "bell",
   "admin.layout.nav_whatsapp": "chat",
   "admin.layout.nav_telegram": "chat",
@@ -447,10 +458,13 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   "admin.layout.nav_crm_leads_deleted": "doc",
   "admin.layout.nav_crm_follow_up": "chat",
   "admin.layout.nav_crm_follow_up_rules": "gear",
+  "admin.layout.nav_social_publishing": "chat",
+  "admin.layout.nav_social_publishing_rules": "gear",
+  "admin.layout.nav_social_publishing_new": "doc",
   // Operations.
   "admin.layout.nav_visitor_analytics": "chart",
   "admin.layout.nav_data_lifecycle": "database",
-  "admin.layout.nav_subject_requests": "shield",
+  "admin.layout.nav_subject_requests_platform": "shield",
   "admin.layout.nav_idn_regions": "map",
   "admin.layout.nav_reporting": "chart",
   "admin.layout.nav_approvals": "check",
@@ -501,12 +515,86 @@ export const DEFAULT_SIDEBAR_ICONS: Readonly<Record<string, string>> = {
   "admin.layout.nav_omes_mission_control": "globe"
 };
 
+/**
+ * `sectionLabelKey` -> the English heading of a sub-group a module's navigation
+ * entries name (Issue #1779). A section is a heading, not a link, so it is a
+ * separate table from `SIDEBAR_LABELS`. A key absent here falls back to the
+ * descriptor's own `sectionLabel`, then to the key itself (which is also a
+ * gettext msgid), so a module can name a section without editing this file.
+ * The values are msgids: `tests/i18n-sidebar-labels.test.ts` reads this table.
+ */
+export const SIDEBAR_SECTION_LABELS: Readonly<Record<string, string>> = {};
+
+/**
+ * Headings of sections that gather entries of SEVERAL modules
+ * (`sectionScope: "shared"`): the six fixed sections of the platform ("System")
+ * menu (Issue #1781). The keys are `_shared/platform-sidebar-sections.ts`; the
+ * values are msgids, declared in `locales/*.po` and read by
+ * `tests/i18n-sidebar-labels.test.ts`. The Indonesian text lives in the
+ * catalogue, so these English headings can be reworded only together with it.
+ */
+export const SIDEBAR_SHARED_SECTION_LABELS: Readonly<Record<string, string>> = {
+  [PLATFORM_SECTION_TENANT]: "Tenant & organisation",
+  [PLATFORM_SECTION_ACCESS]: "Users & access",
+  [PLATFORM_SECTION_AUDIT]: "Logs & audit",
+  [PLATFORM_SECTION_DATA]: "Data & privacy",
+  [PLATFORM_SECTION_PLATFORM]: "Modules, menus & sync",
+  [PLATFORM_SECTION_EMAIL]: "Email"
+};
+
+/**
+ * Where a platform section sits among the groups of its menu type. The core
+ * group (System dashboard, My account) ranks 0 and the six sections come
+ * straight after it, in `PLATFORM_SECTION_ORDER`, ahead of any module block that
+ * keeps its own rank. Fixed on purpose: an entry's `order` is meaningful inside
+ * its own module, and letting twelve modules' numbers decide where the Email
+ * section lands would make the six sections reshuffle whenever one module added
+ * an entry.
+ */
+const SHARED_SECTION_RANK_BASE = 0.5;
+const SHARED_SECTION_RANK_STEP = 0.01;
+
+function sharedSectionRank(
+  entry: SidebarDefaultEntry | undefined
+): number | undefined {
+  if (entry?.sectionScope !== "shared" || !entry.sectionLabelKey) {
+    return undefined;
+  }
+
+  const index = PLATFORM_SECTION_ORDER.indexOf(entry.sectionLabelKey);
+
+  return index < 0
+    ? undefined
+    : SHARED_SECTION_RANK_BASE + index * SHARED_SECTION_RANK_STEP;
+}
+
+/**
+ * Display text of a section key. Central tables win, then the descriptor's own
+ * English text, then the key — the same precedence `resolveSidebarLabel` uses.
+ */
+export function resolveSidebarSectionLabel(
+  sectionLabelKey: string,
+  declaredLabel?: string
+): string {
+  return (
+    SIDEBAR_SHARED_SECTION_LABELS[sectionLabelKey] ??
+    SIDEBAR_SECTION_LABELS[sectionLabelKey] ??
+    declaredLabel ??
+    sectionLabelKey
+  );
+}
+
 /** Display name for the synthetic core group. Rendered as a module sub-label. */
 export const CORE_GROUP_LABEL = "General";
 
 /** Resolve a label key, falling back to the key itself so a gap is visible rather than blank. */
-export function resolveSidebarLabel(labelKey: string): string {
-  return SIDEBAR_LABELS[labelKey] ?? labelKey;
+export function resolveSidebarLabel(
+  labelKey: string,
+  declaredLabel?: string
+): string {
+  // The central table wins when it has the key (Issue #1462): a descriptor can
+  // ADD a label for a key nobody else owns, never rewrite one that is owned.
+  return SIDEBAR_LABELS[labelKey] ?? declaredLabel ?? labelKey;
 }
 
 /**
@@ -530,6 +618,14 @@ export type SidebarDefaultEntry = {
   /** Top-level section this entry lands under. */
   typeKey: string;
   labelKey: string;
+  /** See `ModuleNavigationEntry.label` — the descriptor-declared English text, if any. */
+  label?: string;
+  /** See `ModuleNavigationEntry.sectionLabelKey` (Issue #1779): the labelled sub-group inside the menu type. */
+  sectionLabelKey?: string;
+  /** See `ModuleNavigationEntry.sectionLabel` — the descriptor-declared English heading, if any. */
+  sectionLabel?: string;
+  /** See `ModuleNavigationEntry.sectionScope`: `"shared"` gathers the entries that name this section across modules. */
+  sectionScope?: "shared";
   icon?: string;
   order: number;
   /** Exact permission key required to see the link, if any. */
@@ -559,8 +655,21 @@ export type ComposedEntry = {
 
 export type ComposedModuleGroup = {
   moduleKey: string;
-  /** `null` for the core group — rendered without a module sub-label. */
+  /** `null` for the core group — rendered without a module sub-label. For a section group (`isSection`) it is the section heading. */
   moduleLabel: string | null;
+  /**
+   * True when this group is a declared section (Issue #1779): the shell draws it
+   * as a fold of its own instead of a plain module sub-label.
+   */
+  isSection: boolean;
+  /**
+   * Stable identity of a section fold (`null` for a plain module block): the
+   * section key itself when it is shared, `<module>:<section>` otherwise. The
+   * shell writes it on the fold (`data-sidebar-key`) so the folds a person
+   * closed can be remembered per browser (Issue #1780). It is a menu key, never
+   * anything about the person.
+   */
+  sectionKey: string | null;
   entries: ComposedEntry[];
 };
 
@@ -607,6 +716,18 @@ export function buildDefaultSidebarModel(
           nav.group ??
           DEFAULT_FALLBACK_TYPE,
         labelKey: nav.labelKey,
+        ...(nav.label !== undefined ? { label: nav.label } : {}),
+        ...(nav.sectionLabelKey !== undefined
+          ? {
+              sectionLabelKey: nav.sectionLabelKey,
+              ...(nav.sectionLabel !== undefined
+                ? { sectionLabel: nav.sectionLabel }
+                : {}),
+              ...(nav.sectionScope !== undefined
+                ? { sectionScope: nav.sectionScope }
+                : {})
+            }
+          : {}),
         // ADR-0120 — the descriptor's own `icon` WINS; the table is the
         // default. That ordering is what makes the contract field live rather
         // than ceremonial: a module that wants its own glyph sets one and it
@@ -631,8 +752,26 @@ function typeRank(typeKey: string): number {
 }
 
 /**
+ * The bucket an entry is grouped into inside its menu type (Issue #1779).
+ *
+ * No section: the owning module, exactly as before. A section: one bucket per
+ * (module, section), or — for `sectionScope: "shared"` — one bucket per section
+ * across every module. The NUL separators cannot appear in a module key or a
+ * section key, so a section can never collide with a module key.
+ */
+function sectionGroupKey(entry: SidebarDefaultEntry): string {
+  if (entry.sectionLabelKey === undefined) {
+    return entry.moduleKey;
+  }
+
+  return entry.sectionScope === "shared"
+    ? `\u0000shared\u0000${entry.sectionLabelKey}`
+    : `${entry.moduleKey}\u0000${entry.sectionLabelKey}`;
+}
+
+/**
  * Filter the default model for one caller and group it into
- * type -> module -> entries.
+ * type -> module (or section) -> entries.
  *
  * Dropped: entries whose module the tenant disabled (core is never
  * tenant-disabled) and entries whose `requiredPermission` the caller lacks.
@@ -675,38 +814,59 @@ export function composeSidebarSections(
       byType.set(entry.typeKey, groups);
     }
 
-    const bucket = groups.get(entry.moduleKey);
+    const groupKey = sectionGroupKey(entry);
+    const bucket = groups.get(groupKey);
 
     if (bucket) {
       bucket.push(entry);
     } else {
-      groups.set(entry.moduleKey, [entry]);
+      groups.set(groupKey, [entry]);
     }
   }
 
   const composed: ComposedType[] = [];
 
   for (const [typeKey, groups] of byType) {
-    const ranked: { rank: number; group: ComposedModuleGroup }[] = [];
+    const ranked: {
+      rank: number;
+      groupKey: string;
+      group: ComposedModuleGroup;
+    }[] = [];
 
-    for (const [moduleKey, bucket] of groups) {
+    for (const [groupKey, bucket] of groups) {
       const sorted = [...bucket].sort(
         (a, b) => a.order - b.order || a.path.localeCompare(b.path)
       );
 
+      const first = sorted[0];
+      const moduleKey = first?.moduleKey ?? CORE_MODULE_KEY;
+      const isSection = first?.sectionLabelKey !== undefined;
+
       ranked.push({
         // The group's own position is its earliest entry — already at index 0
         // after the sort above.
-        rank: sorted[0]?.order ?? 0,
+        rank: sharedSectionRank(first) ?? first?.order ?? 0,
+        groupKey,
         group: {
           moduleKey,
-          moduleLabel:
-            moduleKey === CORE_MODULE_KEY
+          moduleLabel: isSection
+            ? resolveSidebarSectionLabel(
+                first?.sectionLabelKey ?? "",
+                first?.sectionLabel
+              )
+            : moduleKey === CORE_MODULE_KEY
               ? null
-              : (sorted[0]?.moduleName ?? null),
+              : (first?.moduleName ?? null),
+          isSection,
+          sectionKey:
+            isSection && first?.sectionLabelKey !== undefined
+              ? first.sectionScope === "shared"
+                ? first.sectionLabelKey
+                : `${moduleKey}:${first.sectionLabelKey}`
+              : null,
           entries: sorted.map((entry) => ({
             path: entry.path,
-            label: resolveSidebarLabel(entry.labelKey),
+            label: resolveSidebarLabel(entry.labelKey, entry.label),
             icon: entry.icon,
             isCurrent: entry.path === options.currentPath,
             badgeCount: entry.badgeCount
@@ -716,8 +876,7 @@ export function composeSidebarSections(
     }
 
     ranked.sort(
-      (a, b) =>
-        a.rank - b.rank || a.group.moduleKey.localeCompare(b.group.moduleKey)
+      (a, b) => a.rank - b.rank || a.groupKey.localeCompare(b.groupKey)
     );
 
     composed.push({

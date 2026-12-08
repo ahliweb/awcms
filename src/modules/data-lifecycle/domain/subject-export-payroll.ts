@@ -45,6 +45,8 @@ export type ExportedTable = {
   tableName?: string;
   ownerModuleKey?: string;
   rows?: Record<string, unknown>[];
+  /** Rows that only stamp the person (Issue #1845): metadata, but still a payroll table's rows. */
+  actorStampedRows?: Record<string, unknown>[];
   payrollRowIds?: string[];
   payrollRowsStripped?: true;
   [member: string]: unknown;
@@ -63,7 +65,13 @@ export function stripPayrollRows<T extends ExportedTable>(
     return {
       ...table,
       rows: [],
-      payrollRowIds: (table.rows ?? []).map((row) => String(row.id)),
+      actorStampedRows: [],
+      // One list for both classes: a row's class is decided again from the
+      // database on replay, so the stored body need not remember it.
+      payrollRowIds: [
+        ...(table.rows ?? []),
+        ...(table.actorStampedRows ?? [])
+      ].map((row) => String(row.id)),
       payrollRowsStripped: true
     };
   });
@@ -73,5 +81,7 @@ export function stripPayrollRows<T extends ExportedTable>(
 export function storedRowIds(table: ExportedTable): string[] {
   if (Array.isArray(table.payrollRowIds)) return table.payrollRowIds;
 
-  return (table.rows ?? []).map((row) => String(row.id));
+  return [...(table.rows ?? []), ...(table.actorStampedRows ?? [])].map((row) =>
+    String(row.id)
+  );
 }

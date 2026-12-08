@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dependency-governance.md)
 
-<!-- i18n-source-hash: sha256:2a5af438a7a046fb4a1488ae0a8a4a45681aae02d62391ec1827818aa5b9443e -->
+<!-- i18n-source-hash: sha256:0f9be1ad85b4a31b06a845122b474237e63aa4c175b69e4207c2b222015f3e5b -->
 
 # Tata kelola dependensi — audit kesegaran dan upgrade atomik
 
@@ -32,8 +32,9 @@
    dilaporkan sebagai `UNKNOWN`, tidak pernah sebagai "tidak ada drift". Ini
    aturan gagal-tertutup yang sama yang dicatat `deps:audit:check` untuk dirinya.
 5. **Pin berarti deterministik.** Versi produksi dipin: versi Bun di
-   `packageManager`, langkah `setup-bun`, dan image (`oven/bun:<x.y.z>`, dengan
-   digest indeks dicatat di sebelahnya dalam `Dockerfile.production`); `bun
+   `packageManager`, langkah `setup-bun`, dan image (`oven/bun:<x.y.z>`; stage `runtime`
+   adalah `oven/bun:<x.y.z>-distroless` yang dipin dengan digest indeks pada baris
+   `FROM`-nya, yang lain mencatat digest di komentar — `Dockerfile.production`); `bun
 install --frozen-lockfile` di mana-mana. Tidak ada `latest` mengambang di
    jalur menuju produksi.
 
@@ -120,8 +121,10 @@ meninggalkan pin lain tertinggal.
 --frozen-lockfile`. Karena tiap PR memuat satu upgrade, revert menghapus tepat
   perubahan itu.
 - **Runtime Bun / image dasar:** revert PR pin. Untuk image yang sudah di-deploy,
-  deploy ulang tag `oven/bun:<x.y.z>` sebelumnya; tag dipin, tidak pernah
-  `latest`, dan digest indeks sebelumnya ada di riwayat Dockerfile.
+  deploy ulang tag image sebelumnya; tag dipin, tidak pernah `latest`, dan
+  digest indeks sebelumnya ada di riwayat Dockerfile. Digest image aplikasi ada
+  di baris `FROM` itu sendiri: pindahkan tag dan digest bersamaan
+  (`docs/awcms/deploy-coolify.md` §Image runtime distroless).
 - **Jangan pernah** memulihkan lock dengan menyunting tangan, dan jangan pernah
   `git checkout` satu berkas dari PR upgrade — `package.json` dan `bun.lock` adalah
   satu kesatuan.

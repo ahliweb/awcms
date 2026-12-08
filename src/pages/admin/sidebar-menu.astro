@@ -276,10 +276,17 @@ const typeOptions = [
 
         {canConfigure && (
           <div class="admin-form-actions">
-            <button type="submit" id="sidebar-save">
+            <button class="btn-primary" type="submit" id="sidebar-save">
               {t("Save arrangement")}
             </button>
-            <button type="button" id="sidebar-reset" class="admin-secondary">
+            <button
+              type="button"
+              id="sidebar-reset"
+              class="admin-secondary"
+              data-confirm={t(
+                "Reset the sidebar to the default arrangement? Your saved order and hidden items are discarded."
+              )}
+            >
               {t("Reset to default")}
             </button>
           </div>
@@ -296,6 +303,7 @@ const typeOptions = [
   // deliberate — it forces Astro to emit this EXTERNAL, and an inline script
   // would be blocked by this app's CSP. See admin-form-client.ts.
   import {
+    confirmButtonAction,
     messageBox,
     mutateAndReload,
     onAction,
@@ -371,6 +379,8 @@ const typeOptions = [
   });
 
   onAction("#sidebar-reset", async (button) => {
+    if (!(await confirmButtonAction(button))) return;
+
     await mutateAndReload(
       button,
       errorBox,

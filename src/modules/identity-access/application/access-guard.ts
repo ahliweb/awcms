@@ -255,8 +255,9 @@ export async function authorizeInTransaction(
     /**
      * `false` suppresses the `awcms_abac_decision_logs` row of THIS call only,
      * and ONLY when the decision is an ALLOW: a deny, MFA refusal or SoD block
-     * is logged regardless (#1363 audit). Only the progress-SSE scope probes
-     * may pass it; `tests/decision-log-quiet-allow.test.ts` pins the allow-list
+     * is logged regardless (#1363 audit). Only scope probes may pass it (the
+     * progress-SSE streams, and the covered-scope list of `crm_leads`,
+     * Issue #1820); `tests/decision-log-quiet-allow.test.ts` pins the allow-list
      * of source files. (Issue #1171 audit M-1). For a caller that asks the same chokepoint many
      * auxiliary questions on a timer — "which of these business scopes does the
      * caller cover", once per candidate scope per stream tick — each of which

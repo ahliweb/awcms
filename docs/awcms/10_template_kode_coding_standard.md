@@ -351,6 +351,7 @@ export type AccessRequest = {
     | "cancel"
     | "approve"
     | "export"
+    | "import"
     | "send"
     | "configure"
     | "analyze"
@@ -395,6 +396,7 @@ Rules:
 - `retry` — manual retry of a queue entry (sync/object queue, e.g. retrying a failed tax/Coretax batch submission), not a destructive action; not in `HIGH_RISK_ACTIONS`.
 - `sync` — synchronising the code descriptor → database registry, idempotent/non-destructive; not in `HIGH_RISK_ACTIONS`.
 - `enable`/`disable` — toggling per-tenant module availability, reversible and does not delete data; not in `HIGH_RISK_ACTIONS`. The shared guard (`authorizeInTransaction`) must also reject with `403 MODULE_DISABLED` for any request to a module that tenant has disabled, whatever the action is.
+- `import` — bulk write from an uploaded file (the write-side counterpart of `export`); IS in `HIGH_RISK_ACTIONS` (action-time SoD check, privileged for the tenant MFA policy) and is never in the machine-credential write ceiling. The endpoint still owns its step-up and `Idempotency-Key`. No module in the base seeds an `import` permission.
 - `check` — triggers an explicit health check (read-mostly, bounded); not in `HIGH_RISK_ACTIONS`.
 
 ## Audit helper

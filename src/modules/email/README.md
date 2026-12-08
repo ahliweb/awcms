@@ -176,6 +176,17 @@ rewrite a queued row's recipient, subject, variables, template or category
   (`email.suppression.{read,create,delete}`). The dispatcher re-checks
   suppression right before sending, so a recipient suppressed after enqueue
   is still excluded (moved straight to `suppressed`, no delivery attempt).
+- **Suppression retention: none, by decision (Issue #1689, ADR-0179 answer 2).**
+  `awcms_email_suppression_list` has no time limit and no age-based purge: an
+  entry is a compliance record, and deleting it by age would resume mail to
+  someone who unsubscribed, complained or hard-bounced. It is a reasoned
+  refusal declared by this module (`exemptions.boundedByDesign`), not a
+  `dataLifecycle` descriptor. Its growth is bounded by the tenant's recipient
+  population (one row per address by the unique index, every writer
+  `ON CONFLICT DO NOTHING`), a row leaves only when an administrator removes it
+  (`email.suppression.delete`), and erasure of the actor anonymises it in place
+  (`subjectData`). `tests/email-suppression-retention.test.ts` fails if an
+  age-based delete or a worker `DELETE` grant appears.
 - **Provider outage** — the circuit breaker opens after 5 consecutive
   failures; the dispatcher stops claiming (`email.dispatch.breaker_open`) and
   drains automatically once it closes. Because the provider call is strictly
@@ -193,494 +204,194 @@ rewrite a queued row's recipient, subject, variables, template or category
 
 ## Configuration
 
-| Var                             | Required        | Default | Function                      |
-| ------------------------------- | --------------- | ------- | ----------------------------- |
-| `EMAIL_ENABLED`                 | –               | `false` | Enable the email module       |
-| `EMAIL_PROVIDER`                | when enabled    | –       | `"mailketing"` or `"log"`     |
-| `EMAIL_FROM_ADDRESS`            | when enabled    | –       | Default sender address        |
-| `EMAIL_FROM_NAME`               | –               | `AWCMS` | Default sender name           |
-| `EMAIL_SEND_TIMEOUT_MS`         | –               | `10000` | Per-attempt send timeout      |
-| `EMAIL_SEND_MAX_RETRIES`        | –               | `5`     | Retry ceiling before `failed` |
-| `EMAIL_MAILKETING_ACCOUNT_ID`   | when mailketing | –       | Operator label (never sent)   |
-| `EMAIL_MAILKETING_API_TOKEN`    | when mailketing | –       | Mailketing API token (secret) |
-| `EMAIL_MAILKETING_API_BASE_URL` | when mailketing | –       | Mailketing API base URL       |
-| `EMAIL_MAILKETING_API_VERSION`  | –               | `v1`    | `v1` (default) or `v2`        |
-| `EMAIL_MAILKETING_V2_VERIFIED`  | –               | unset   | Stage-2 acknowledgement flag  |
+| Var                                      | Required        | Default | Function                      |
+| ---------------------------------------- | --------------- | ------- | ----------------------------- |
+| `EMAIL_ENABLED`                          | –               | `false` | Enable the email module       |
+| `EMAIL_PROVIDER`                         | when enabled    | –       | `"mailketing"` or `"log"`     |
+| `EMAIL_FROM_ADDRESS`                     | when enabled    | –       | Default sender address        |
+| `EMAIL_FROM_NAME`                        | –               | `AWCMS` | Default sender name           |
+| `EMAIL_SEND_TIMEOUT_MS`                  | –               | `10000` | Per-attempt send timeout      |
+| `EMAIL_SEND_MAX_RETRIES`                 | –               | `5`     | Retry ceiling before `failed` |
+| `EMAIL_MAILKETING_ACCOUNT_ID`            | when mailketing | –       | Operator label (never sent)   |
+| `EMAIL_MAILKETING_API_TOKEN`             | when mailketing | –       | Mailketing API token (secret) |
+| `EMAIL_MAILKETING_API_BASE_URL`          | when mailketing | –       | Mailketing API base URL       |
+| `EMAIL_MAILKETING_API_VERSION`           | –               | `v1`    | `v1` (default) or `v2`        |
+| `EMAIL_MAILKETING_V2_VERIFIED`           | –               | unset   | Stage-2 acknowledgement flag  |
+| `EMAIL_MAILKETING_V1_DEPRECATION_NOTICE` | –               | unset   | Opt-in v1 deprecation warning |
+| `EMAIL_RECIPIENT_HASH_KEYS`              | prod + email on | unset   | Recipient-hash ring (secret)  |
 
-**Production v2 is NOT approved** until the live stage-2 check (send-body field
-names, auth scheme, `/credits` shape) is done. Until `EMAIL_MAILKETING_V2_VERIFIED=true`
-is set, `config:validate`, `email:provider:health`, `email:dispatch` and every
-dispatch pass print/log "Mailketing v2 contract UNVERIFIED". The flag only
-silences that warning; it changes no behaviour.
+**Recipient-hash ring (Issue #1663, ADR-0179).** `EMAIL_RECIPIENT_HASH_KEYS` is
+the secret HMAC ring (`keyId:base64` pairs, exactly 32 random bytes each, first
+key writes, all keys read) that keys the recipient hash of all four `email`
+tables: the outbox, the suppression list, provider events and the test-recipient
+allow-list. **Required in production when `EMAIL_ENABLED=true`**
+(`config:validate` fails without it; owner decision of 2026-12-07); outside
+production the same condition is a `config:validate` WARNING, not an error. No default and
+no unkeyed fallback: with no usable ring the enqueue paths, the suppression write
+and the provider callback refuse or queue nothing (details below).
+`config:validate` also refuses a malformed ring or one that shares a key with ANY
+other secret rule (the list is derived from the rules marked `secret: true`). It is
+held by the request role and by the three jobs that enqueue mail
+(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch`),
+never by `email:dispatch` (`jobScoped` on this module's descriptor,
+`jobs:env-allowlist`). Back it up with the other rings: a lost key makes a
+hash-only row, a suppression above all, unmatchable. Details in the section
+"Keyed recipient hash" below.
+`GET /api/v1/email/progress` (snapshot, polling fallback) and `GET /api/v1/email/progress/stream` (SSE, re-authorized every tick) project `awcms_email_messages` as the topic `email.delivery.progress`, under the permission `email.progress.read` (`sql/590`, separate from `email.message.read`). A frame carries counts per status over the last seven days and, per changed message, only its id, status and time: never the recipient address (raw, masked or hashed), subject, template key or variable, sender, business scope, provider name or message id, category, correlation id or error text. Counts are capped per status at 10,000 (`countCap`; a counter equal to the cap means "at least"), each counted over a LIMITed index range of `awcms_email_messages_progress_status_idx`, so a tick costs at most seven times the cap in index entries however large the queue is (`tests/integration/email-progress-query-budget.integration.test.ts`). `sql/590` adds two indexes and two wake-hint triggers (INSERT and STATUS change only; off unless `awcms.realtime_wake = 'on'`); read its lock note before running it on a busy queue. No admin screen consumes it yet (`screensPending` on the descriptor).
 
-**A configuration error never fails a message.** A missing token, an unknown
-version, a bad base URL or a token that cannot be a header value makes the
-resolver return a provider whose sends are _deferred_ (`skipped`): the claim is
-undone, the row stays `queued` (held 5 minutes), no attempt row is written and no
-retry is spent. `email:dispatch` logs `email.dispatch.misconfigured`, prints
-`misconfigured=N` plus a `CONFIGURATION ERROR` line and exits non-zero; once the
-configuration is fixed the queue drains. This also covers the pre-existing
-missing-token case for v1.
+**Open decision (fail-closed alternative recorded).** A message may carry a business scope (`sql/346`). There is no row filter: `email.message.read` does not confine rows by scope either, and this topic exposes strictly less than that list. A holder of `email.progress.read` therefore sees the tenant's whole queue as counts, ids and statuses. If the owner decides that a scope-confined caller must see only their own scopes' rows, `whatsapp.sender.progress` is the pattern (a row filter in the counts, changes, recent list and cursor); that would also have to apply to `GET /api/v1/email/messages`.
 
-`EMAIL_MAILKETING_API_VERSION` is fail-closed: unset/blank is `v1`; anything
-other than exactly `v1` or `v2` is a configuration error (the resolver returns a
-provider that refuses every send, `config:validate` reports it) — it is never
-silently read as `v1`. With `v2`, `EMAIL_MAILKETING_API_BASE_URL` must be unset
-or exactly `https://api.mailketing.co.id`; v1 keeps its configurable base URL.
+## Keyed recipient hash (Issue #1663, ADR-0179)
 
-### Mailketing v2 rollout and rollback (ops)
+Four tables store a HASH of a recipient address, and two of them store nothing
+else about it. Until #1663 that hash was `sha256(lowercase(trim(address)))`: no
+key, so a dictionary of likely addresses recovers an address from a database or a
+backup copy, and a hash-only row can never be migrated away later. The hash is
+now `keyedHash(address, { purpose: "email.recipient", tenantId }, key)`
+(`domain/email-recipient-hash.ts`, the shared helper of ADR-0137 sections 2-3):
+`keyId:hex` under `EMAIL_RECIPIENT_HASH_KEYS`, bound to the tenant and to one
+purpose shared by every `email` table so they stay joinable.
 
-v1 stays the default until the owner flips it (ADR-0151 stages 0–3); this change
-only delivers stage 1 (adapter exists, off by default).
+**State (slice 2b, this change).** All four columns are keyed:
+`awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash`,
+`awcms_email_provider_events.recipient_hash` and
+`awcms_email_test_recipients.recipient_hash`. They join each other by equality, so
+they moved together. `tests/email-recipient-hash-coverage.test.ts` forbids every
+email file from naming an unkeyed spelling (its pending list is empty and can only
+shrink). `sql/840` widens the CHECK on the provider-event column, which used to
+pin the unkeyed shape.
 
-1. Set `EMAIL_MAILKETING_API_VERSION=v2` in a non-production environment with a
-   throwaway sender, run `bun run config:validate`, `bun run email:provider:health`
-   (read-only `GET /credits`), then send a real test message and **verify the
-   request field names and statuses against the live API** — not yet done.
-2. Install the updated `ops/awcms-jobs.env-global` beside `ops/run-job.sh`.
-3. **Rollback:** unset the variable (or set `v1`) and restart the web/jobs
-   processes. Nothing in the outbox is version-specific, so queued rows continue.
-4. `email:dispatch` prints `uncertain=N`: messages re-sent after a lease expired
-   may have been accepted by the provider before the worker died (a possible
-   duplicate, the documented ADR-0151 trade-off; no provider-side dedupe
-   exists), plus 200s with no boolean `success`. The note is written to
-   `last_error` for every outcome of such a row (sent, retried, failed,
-   deferred); only rows actually sent to the provider are counted. OTP / password
-   reset mail is delivered by the same queue and is unchanged.
-5. A 401/402/403 streak opens the breaker (5 consecutive) and the dispatcher
-   stops claiming until it closes; fix the token, credit or sender, then check
-   `bun run email:provider:health`.
+- **Write keyed, read all forms.** Every writer writes under the FIRST ring key. A
+  lookup matches one candidate per ring key (always the ring's size, so timing does
+  not say which key wrote a row) PLUS the pre-#1663 unkeyed value, which stays in
+  the candidate list while any such row can exist (the ADR sets no date for the
+  suppression list). The suppression filter at enqueue, the message binding of the
+  webhook and the soft-bounce count all use that list.
+- **Upgrade on touch, no backfill.** A hash-only row holds nothing to hash from, so
+  there is no bulk job. Whenever the application sees the raw address and finds the
+  address under another form, it rewrites the row under the active key: the
+  suppression list by `UPDATE` (same id, reason and source) on a manual re-add and
+  on a provider event, the test-recipient allow-list by DELETE and INSERT (the
+  request role holds no UPDATE there, `sql/490`), now for ANY non-active form, not
+  only the unkeyed one (audit F-5 of #1775), so an old key can be retired as soon as
+  its rows are touched. A provider event is immutable (`sql/379`) and ages out under
+  the module retention instead. Queued messages are never rewritten: they are
+  transient.
+- **Cancel-on-suppress (ADR-0179 section 4.4).** `email:dispatch` holds no ring and
+  re-checks a queued message by comparing the hash it carries with the hash a
+  suppression carries. That equality proves "same address" only while an address has
+  one form, so the transaction that adds or upgrades a suppression also marks
+  `suppressed` every still-queued message of the address under ANY form that the
+  suppression blocks, by the dispatcher's own purpose rule
+  (`suppressionBlocksPurpose`: an `unsubscribed` entry or a provider report leaves
+  queued `security` mail alone; a manual, bounced or complained operator entry stops
+  it). Every enqueue checks every form too, and the dispatcher's equality stays as
+  the backstop. One window remains and is recorded: a suppression written by an OLD
+  release during a rolling deploy carries the unkeyed form and is not seen by the
+  new dispatcher's equality; drain the queue (or deploy in one step) when rotating. The
+  order is in [`email-recipient-hash-rotation-runbook.md`](../../../docs/awcms/email-recipient-hash-rotation-runbook.md).
+- **Fail closed, and what it looks like.** No usable ring: the suppression write is
+  `503 KEY_RING_UNAVAILABLE`; `POST /email/announcements` and its preview are the
+  same 503; the provider callback is a 503 (the provider retries); the review of an
+  event is a 503 when it has to derive the address. The auth, workflow and
+  newsletter paths never reveal it: they log `email.recipient_ring.unavailable` and
+  queue nothing (as for a tenant with no active template). A test send is refused
+  with the uniform `RECIPIENT_NOT_ALLOWED`, **including the caller's own login**
+  (the queue row needs the keyed hash; it used to be exempt because nothing was
+  hashed for it). ADR-0179 section 4.5 let `security` mail keep storing the unkeyed
+  value without a ring; the owner WITHDREW that exception (decision of 2026-12-07,
+  section 4.5 narrowed): `security` mail is fail-closed like every other purpose and
+  no new unkeyed hash is ever written. `config:validate` fails in production and
+  WARNS elsewhere when `EMAIL_ENABLED=true` has no ring.
+- **Confirming an event whose address is gone.** The review derives the address from
+  the message the event is bound to (accepted only if one of its forms equals the
+  event's stored hash) or, failing that, from the event's own hash when it is keyed
+  under the ACTIVE key (the first of the ring; audit M-1 of #1828). An older key's
+  hash is one of several forms of the address: after a rotation (`k2,k1`) a
+  suppression written under `k1` alone would leave mail queued under `k2` to be sent
+  to a suppressed address. An event recorded before this slice with the unkeyed hash,
+  or under an older key, whose message was purged has neither: confirming it would
+  write a NEW unkeyed (or partial) hash, so it is `409 ADDRESS_UNAVAILABLE` and the
+  operator adds the address by hand (`POST /email/suppressions`), which keys it under
+  the active key and cancels every queued form.
+- **Who holds the ring.** The ring is read in ONE file
+  (`domain/email-recipient-ring-env.ts`) that only a composition root imports; the
+  hashing code resolves it from a source the root installed
+  (`domain/email-recipient-ring-source.ts`, the shape of ADR-0164's extension-point
+  source). The roots are `src/middleware.ts` and the jobs that enqueue mail. This is
+  deliberate: `hr_workforce`'s lazy import of the workflow adapter puts the enqueue
+  code in the import closure of every script that loads the module registry, so a
+  file that merely NAMED the variable would have made seventy-odd jobs look like
+  holders (and handed them the ring). `email:dispatch` installs no source and
+  imports `application/suppression-index.ts`, which imports nothing from the ring.
+  A job that enqueues without installing one fails closed with a log line, never
+  with an unkeyed hash; `tests/email-recipient-ring-source.test.ts` holds both
+  directions to the code, and also that `src/middleware.ts` CALLS the install (the
+  test preload installs a random ring, so a forgotten call would otherwise stay
+  green). The three enqueuing jobs run a PREFLIGHT before anything else
+  (`emailRecipientRingPreflightRefusal`, audit M-2 of #1828): with
+  `EMAIL_ENABLED=true` and no usable ring they log one line
+  (`email.recipient_ring.preflight_failed`, no secret) and exit non-zero, because the
+  workflow port answers "queued: 0" and their callers would read it as "handled" and
+  consume work that was only waiting for the ring
+  (`tests/email-recipient-ring-preflight.test.ts`).
+- **A test send to a suppressed address** answers `202` with the REAL status of the
+  row, `suppressed`, not `queued` (audit L-3 of #1828): the guard records the message
+  as suppressed and nothing will be sent.
+- **Rotation.** Prepend `k2` to the ring and deploy: new rows use `k2`, lookups match
+  all. A row without a raw value cannot be re-keyed, so a key id is retired only when
+  `security:readiness` ("Email recipient hashes are all under a key id in the ring")
+  shows no row on it, in the database or any retained backup (ADR-0137 section 2).
+  That check FAILS when a row is on a key id the ring lacks (a suppression that
+  silently stops suppressing), when an id was reused for different material (a
+  material probe over the outbox, the one table that still has the address), when
+  keyed rows exist with no ring, and in production with email on and no ring; it
+  PASSES with the legacy and non-active counts in its evidence. The test-recipient
+  allow-list and provider events are transient and leave by use or by retention;
+  the suppression list has no cut-off (owner decision 2).
+- **Idempotency (audit F-4 of #1775).** The request hash of `POST
+/email/test-recipients` and of the test send carries the NORMALISED address, not a
+  recipient hash: what is stored is an HMAC under `IDEMPOTENCY_HMAC_SECRET`, and a
+  keyed hash there changed with every rotation, so a replay of an old key answered 409.
 
-All `.env.example` values are placeholders, never real credentials. When
-`EMAIL_ENABLED=false` (the default) nothing blocks the app: messages sit in
-the outbox and drain once the module is enabled online — offline/LAN
-deployments run fully without email.
+### Open decisions of this slice
 
-## Tenant Mailketing accounts and verified senders (Issue #1160, ADR-0151 §2)
-
-Each tenant (or brand, as a business scope) can connect **N Mailketing
-accounts** and send from **N verified from-addresses** per account, on the
-**same single queue** (`awcms_email_messages`, `email:dispatch`). There is no
-second queue, no per-account or per-campaign mailer, and no token in settings
-JSON or in the browser.
-
-- **Model (registry #1140).** A Mailketing account is a `channel_accounts`
-  account `mailketing`/`esp_account` (a container) whose API token is a
-  `channel_secrets` row (envelope-encrypted, referenced by id, never returned).
-  Each from-address is a child `mailketing`/`sender_identity` whose
-  `external_id` is the address; it holds no credential and borrows its parent's
-  token only while the parent is `connected`. Capabilities (`dm` for
-  transactional mail) are granted with evidence through the existing
-  `channel_accounts` routes.
-- **Verified means the provider said so.** `bun run email:senders:verify`
-  (as its own role `awcms_email_senders_verify`) calls the read-only `GET /api/v2/credits` and
-  `GET /api/v2/senders` per account and records health: a sender listed as
-  verified becomes `connected`; not listed is `degraded`/`SENDER_UNVERIFIED`;
-  an unrecognised response, or contradictory entries for one address, is
-  `unknown`; a 401 takes the account out of service; a probe that learnt
-  nothing writes nothing (the fact goes stale); results are discarded when the
-  account's token was replaced while the probe ran. **The job is scheduled hourly on
-  the generated crontab** (`0 * * * *`, ADR-0162), as a **dedicated-role job**
-  (ADR-0162 O1, owner decision K19.1, Issue #1479): it connects ONLY through
-  `EMAIL_SENDERS_VERIFY_DATABASE_URL` (no fallback; the runner withholds every
-  shared login and the job refuses to start with one present or when the server
-  does not say it is that role) as `awcms_email_senders_verify` (`sql/460`), which
-  reads of the channel secrets only the `api_token` of a live Mailketing ESP
-  account and writes only the status and health values this job writes, each
-  bounded per row and per value; `security:readiness` pins it exactly and probes
-  it. **Advisory DNS evidence** (`sql/461`, ADR-0151 Q9, K19.2): after the
-  provider verdict the job also looks up the SPF, DMARC and (with
-  `EMAIL_SENDER_DKIM_SELECTORS`) DKIM records of each sender's domain from the
-  jobs container only, and stores closed codes plus the check date in
-  `awcms_email_sender_dns_evidence`. It is never a verdict: it never changes a
-  sender's status, is never read by the dispatcher, and a resolver that could not
-  tell writes nothing (`EMAIL_SENDER_DNS_EVIDENCE_ENABLED=false` turns it off).
-  Activation is the operator's: `ALTER ROLE awcms_email_senders_verify LOGIN
-PASSWORD '<secret>'`, then set `EMAIL_SENDERS_VERIFY_DATABASE_URL`. It stays a no-op unless `EMAIL_SENDER_ROUTING_ENABLED` is
-  `true`. It must keep running more often than
-  `EMAIL_SENDER_HEALTH_MAX_AGE_MINUTES` (360): without a run every tenant
-  sender goes stale after 360 minutes, its mail is held and then FAILS
-  (`SENDER_HOLD_BUDGET_EXCEEDED`) one hour after enqueue; nothing falls back to
-  the deployment sender.
-  This repo **does not create or verify domains at Mailketing**: the
-  documented API offers no such call. SPF/DKIM/DMARC are set up by people at
-  the tenant's DNS and in the provider; only the provider's verdict is read.
-- **Enqueue.** `POST /api/v1/email/announcements` accepts optional
-  `senderAccountId` / `businessScope`. The sender is explicit, else the scope's
-  (or the tenant-wide) prospective default (`PUT /api/v1/email/sender-policy`,
-  `email.sender_policy.configure`, high-risk, idempotent, audited), else the
-  deployment sender. Whenever the result is a TENANT sender (named, or chosen
-  by a policy, tenant-wide included) or a business scope is named, the caller
-  needs `email.senders.use` AND the channel-account access rules on that sender
-  (assignment, scope); a policy says which brand speaks, it does not let every
-  mailer speak as it. A tenant sender must belong to a Mailketing account whose
-  business scope contains its own (enforced at registration, at every token
-  lend, and by trigger). The chosen sender, its verified address and display name,
-  the policy version and the business scope are **snapshotted immutably** on
-  every row (`sql/346`, enforced by trigger for every role). A sender that
-  cannot send is `422 SENDER_UNAVAILABLE` (one answer for unknown, foreign,
-  unverified, disabled or out-of-scope), never swapped.
-- **Security mail stays on the deployment sender** (ADR-0151 Q7): `auth.*` and
-  `system.security_notice` get `purpose = 'security'`, and the database refuses
-  a tenant sender on them.
-- **Dispatch.** The deployment lane is unchanged. Each tenant sender is its own
-  lane: re-resolved every pass for the row's tenant; held when its verification
-  or its account's credit is stale, unknown or below
-  `EMAIL_MAILKETING_CREDIT_FLOOR`; claimed under an hourly cap
-  (`EMAIL_SENDER_RATE_PER_HOUR`, advisory lock per sender); sent through a v2
-  provider with that account's token (decrypted in memory, `sql/348` lets the
-  worker see only a CONNECTED `esp_account`'s own token; `security:readiness`
-  pins that policy exactly and probes it) and that account's own breaker
-  (`email-mailketing:account:<id>`), FROM the row's snapshotted address.
-  Holds are bounded (`SENDER_HOLD_BUDGET_EXCEEDED` one hour after enqueue, also
-  for rows that wait unclaimed behind routing switched off, an open account
-  breaker or a reached hourly cap); revoked,
-  disabled or foreign senders fail with `SENDER_UNAVAILABLE`. **No automatic
-  rotation** across senders or accounts, ever.
-- **Backward compatibility.** `EMAIL_SENDER_ROUTING_ENABLED` is off by default:
-  the single-account env path (`EMAIL_MAILKETING_API_TOKEN`,
-  `EMAIL_FROM_ADDRESS`) keeps working byte for byte, named senders are refused
-  (`409 SENDER_ROUTING_DISABLED`) and tenant-sender rows are never claimed.
-  Cut-over is turning the flag on after accounts and senders are verified;
-  rollback is turning it off (nothing is copied; queued tenant rows wait, and
-  fail once they are an hour old).
-- **Not here:** marketing purpose and its consent gate (the
-  `purpose` CHECK admits only `transactional`/`security`). Webhooks: see the
-  next section (#1161).
-
-Open decisions (fail-closed choices taken, need maintainer confirmation):
-the live `/senders` and `/credits` response shapes are unverified (the parsers
-only accept explicit `verified: true` / `status: "verified"` and a numeric
-balance); `email:senders:verify` runs on the crontab as its own database role `awcms_email_senders_verify` (ADR-0162 O1, decided by the owner on 24 November 2026; the job exits non-zero when its login is missing, the secret store is unavailable or nothing could be probed); a 401/403 at send time does not degrade the
-account immediately (the worker cannot write health; the per-account breaker
-stops the lane and the next verify pass records it); workflow notifications do
-not consult the default policy (only announcements do).
-
-## Mailketing webhooks: quarantine, suppression precedence (Issue #1161)
-
-ADR-0151 section 5, **`strict` mode**. Off by default (`EMAIL_WEBHOOK_ENABLED`).
-
-**Vendor evidence (re-verified 2026-11-11).** The official documentation
-(<https://api.mailketing.co.id/docs/webhook.html>,
-<https://api.mailketing.co.id/docs/>, v2.0.2) describes `POST` JSON callbacks,
-one URL per event type configured in the Mailketing dashboard, with payloads
-`emailopen` (`email`, `date`, `message_id`), `emailclick` (`email`,
-`link_clicked`, `date`, no id), `bounce` (`email`, `reason`, `date`,
-`message_id`), `newsubscriber` (`email`, names, `list_id`, `mobile`, `date`),
-`unsubscribe` (`email`, `date`, no id) and Business-API-only `delivered`
-(`send_time`, `orig`, `rcpt`, `jobid`, `dsndiag`). It describes **no
-authentication at all**: no signature or HMAC, no secret header, no token, no
-source-IP list, no mTLS, no event id; and no message-status, unsubscribe or
-suppression endpoint to re-verify a report against. So nothing can tell a real
-callback from a forged one, and a "verify by pulling from the vendor" design has
-nothing to pull.
-
-What was built, fail-closed:
-
-- **Callback URL per Mailketing account.** `POST /api/v1/email/webhook-callbacks`
-  (`email.webhook.configure`, high-risk, idempotent, audited) issues or rotates
-  `/api/v1/email/webhooks/mailketing/mkw1.<tenantId>.<callbackId>.<secret>`
-  (256-bit secret), shown once. It is a `channel_accounts` webhook subscription
-  (`verification_mode = 'unauthenticated'`); only a SHA-256 bound to tenant and
-  callback id is stored. Issuing revokes the previous URL; revoke
-  (`.../{id}/revoke`), disconnecting or deleting the account stops it at once.
-  The URL **locates** the account, it does not authenticate Mailketing
-  (ADR-0150 N5).
-- **Intake** (`application/mailketing-webhook-handler.ts`). 404 when off. Every
-  request is charged to a per-address bucket of FAILED proofs (30/min) before
-  any parsing or database work, and the charge is refunded once the request
-  verifies: Mailketing calls every tenant's URL from a few shared addresses, so
-  legitimate traffic never fills the shared bucket (one tenant cannot 429
-  another), while an address that keeps failing is refused without a query.
-  Then the token shape and a 32 KiB cap; the token verified in constant time
-  inside the tenant it names (tenant active, `email` enabled, callback live,
-  account `connected`), one `401` for every failure; then a per-CALLBACK bucket
-  for verified traffic (`EMAIL_WEBHOOK_RATE_PER_MINUTE`). Rejections are counted
-  and audited in aggregate on the platform tenant. Listed in
-  `SESSION_FREE_BODY_ENDPOINTS`.
-- **Binding.** An event is kept only if it names a `sent` message THIS tenant
-  sent through a sender identity of THIS account: by the provider message id we
-  stored at acceptance AND the recipient (`bounce`, `emailopen`, `delivered`),
-  or, for `emailclick`/`unsubscribe` (no id in the payload), by the recipient
-  having been mailed by this account in the last 30 days. Another tenant's or
-  account's id, or a mismatched recipient, is discarded. `newsubscriber` is
-  never stored and never creates a subscriber or consent.
-- **Flood bounds.** The provider timestamp is parsed strictly: the vendor's
-  documented zone-less `YYYY-MM-DD HH:MM:SS` (read as UTC, with a 14-hour
-  future skew for WIB/WITA/WIT values) or ISO-8601 with an explicit zone;
-  anything else, a date older than 30 days or further in the future is
-  discarded as stale. Dedupe ignores that timestamp, so a valid URL cannot mint
-  rows by varying it: one row per (account, type, message) for bounce, open and
-  delivered, one per (account, type, recipient, UTC day) for click and
-  unsubscribe, and at most ONE pending unsubscribe per recipient (unique index).
-  At most `EMAIL_WEBHOOK_MAX_PENDING` (default 5000) pending events per tenant:
-  past that, further bounces and unsubscribes are NOT recorded (counted as
-  `quotaExceeded`, logged at warning) until operators review the queue. That is
-  fail-closed for this mode: strict mode acts on nothing by itself, so nothing
-  it would have done is lost, and the queue already waiting is not buried.
-- **Quarantine, not state.** Events land in `awcms_email_provider_events`
-  (`sql/379`), always `authenticity = 'unauthenticated'`, recipient as hash and
-  mask, bounce reason reduced to hard/soft/unknown and an RFC 3463 code, a click
-  to its link host and a hash (never stored, rendered as a link or fetched). No
-  message status, suppression, subscriber, consent or customer changes.
-  Immutable except a one-time review; `received_at` is the database clock.
-- **Operator review.** `GET /api/v1/email/provider-events` (`email.webhook.read`)
-  lists the quarantine; with `emailMessageId` it adds the provider-reported
-  projection (`accepted` < `delivered` < `bounced`, the maximum over the
-  message's events, so it only moves forward; never written onto the message;
-  there is no `complained` because Mailketing reports none).
-  `POST /api/v1/email/provider-events/{id}/review`
-  (`email.provider_events.approve`, high-risk, idempotent, audited with ids
-  only; a signed-in person and operator access to the event's account under
-  the `channel_accounts` rules, else the same 404) confirms a bounce (hard;
-  soft/unknown only once the recipient soft-bounced on
-  `EMAIL_WEBHOOK_SOFT_BOUNCE_THRESHOLD`, default 3, DISTINCT messages in 30
-  days: repeats about one message count once) or an
-  unsubscribe into the suppression list with `source = 'provider_report'`, or
-  dismisses it. One suppression per recipient, so a bounce and an unsubscribe
-  for one person do not race.
-- **Suppression precedence (ADR-0151 section 4), at enqueue AND dispatch**
-  (`domain/suppression-policy.ts`):
-
-  | Entry                                          | transactional | security |
-  | ---------------------------------------------- | ------------- | -------- |
-  | `operator` `manual` / `bounced` / `complained` | blocked       | blocked  |
-  | `operator` `unsubscribed`                      | blocked       | allowed  |
-  | `provider_report` (any reason)                 | blocked       | allowed  |
-
-  A marketing opt-out never stops a password reset, invitation or security
-  notice, and an unauthenticated provider report never does either.
-
-- **Security mail is sent only by the system.** Because that exemption exists,
-  a `security` message must be one the system decided to send. The
-  announcement routes (`POST /api/v1/email/announcements`, `.../preview`) no
-  longer accept auth/security templates (`auth.*`, `system.security_notice`):
-  `422 TEMPLATE_CATEGORY_RESERVED`. As defence in depth, `enqueueAnnouncement`
-  and `enqueueDirectAddressEmail` throw `SecurityMailNotPermittedError` for a
-  security category unless the caller presents `SECURITY_MAIL_GRANT`
-  (`application/security-mail-grant.ts`), which only the internal auth
-  notification port holds (pinned by a test).
-- **Retention.** `email:queue:purge` deletes reviewed and informational events
-  after 90 days and pending ones after 365 (legal-hold gated, its own
-  descriptor; `--dry-run` counts them too). Three layers keep anything younger:
-  `awcms_app` has no DELETE on the table; a RESTRICTIVE policy refuses the
-  worker anything younger than 30 days, or a pending row younger than 365; and
-  a BEFORE DELETE trigger refuses the same rows for EVERY role (an owner, or a
-  single-role deployment the policy does not bind). `security:readiness` pins
-  the policy and both triggers to their exact text and probes the floor as
-  `awcms_worker` on back-dated rows in a rolled-back transaction. A failing
-  tenant no longer stops the purge for the others.
-
-Open decisions (fail-closed choices taken, need maintainer confirmation):
-
-- **Q1 / Q6 of ADR-0151 stay open.** Only `strict` exists; `restrictive-only`
-  (automatic suppression on a message-bound bounce or unsubscribe) and
-  `authenticated` need the ADR decision, and the vendor has not been asked for
-  a signature, source-IP list or event id in this change.
-- **`unsubscribed` still blocks transactional mail.** ADR-0151 rule 2 lets an
-  unsubscribe stop `marketing` only, but there is no `marketing` purpose yet,
-  so it is today the only way a person stops tenant announcements. Narrowing it
-  belongs to the campaign issue that adds `marketing` and its consent gate.
-- **Newsletter opt-out is not propagated.** A confirmed unsubscribe suppresses
-  the address in `email`; it does not change a `newsletter` subscriber
-  (ADR-0103 owns consent) and nothing is called at Mailketing (no such API).
-- **The deployment sender gets no callback.** It has no account to bind to, and
-  binding by provider id across tenants is what this refuses to do.
-- **A confirmed unsubscribe is tenant-wide.** The suppression list is keyed by
-  (tenant, recipient), so an unsubscribe reported through ONE brand's
-  Mailketing account, once an operator confirms it, stops that tenant's
-  transactional mail to the person from EVERY brand (never security mail).
-  Fail-safe in direction (it only stops mail), but broader than a per-brand
-  opt-out; the analogous decision for WhatsApp marketing consent is #1231 M4.
-  A per-brand scope needs a suppression key change and a decision.
-- **Zone-less provider timestamps are accepted.** The audit asked for ISO-8601
-  with an explicit zone; Mailketing's documented payloads carry none
-  (`2026-08-18 10:30:00`), so that exact form is accepted as UTC with a wide
-  future skew. Every other form is discarded as stale.
-- The webhook callback URLs and the quarantine review queue still have no
-  screen (see the next section). No AsyncAPI channel is added: nothing here
-  publishes a domain event.
-
-## Admin screen: email senders (Issue #1162, ADR-0151 §2, §6, §7)
-
-`/admin/email-senders` (nav entry gated on `email.senders.read`) is the
-operations view of the tenant's Mailketing accounts and sender identities. It
-reuses what exists rather than building a second mail console: templates stay
-on `/admin/email-templates`, suppression on `/admin/email-suppression`,
-subscriptions on `/admin/newsletter`, and connecting, replacing a credential or
-disconnecting an account on `/admin/channel-accounts/{id}` (the page links
-there; it holds no destructive control of its own).
-
-What it shows, per caller and per tenant:
-
-- each Mailketing account: connection (connected, credential rejected, out of
-  credit, answer not recognised, disconnected, pending), credit and when it was
-  last checked, number of senders, bound business scope, and an **API v2**
-  label (tenant senders always use v2);
-- each sender identity: the verification the provider last reported
-  (verified, not verified, check out of date, never checked, failing), the
-  dispatcher's own hold reason, last check, queue (waiting, sending, failed in
-  the last day, oldest waiting, hourly cap) and whether it is the default of its
-  brand; the address is masked (`n•••@domain`);
-- the deployment sender's lane and whether it is the tenant-wide default, for a
-  caller who is not confined to business scopes;
-- the v1 to v2 **migration notice** of the deployment sender: not Mailketing,
-  still v1, v2 unverified (`EMAIL_MAILKETING_V2_VERIFIED` not `true`), invalid
-  version, v2 verified.
-
-**Stale is not unknown.** A check older than
-`EMAIL_SENDER_HEALTH_MAX_AGE_MINUTES` reads "out of date", a check that never
-happened reads "never checked", and neither is shown as verified. "Can send
-now" is `evaluateEmailSenderHealth`, the same gate the dispatcher holds mail by
-(`domain/email-senders-view.ts`), so the page cannot say "ready" about a sender
-the queue would hold.
-
-**Visibility is the API's, not a copy.** Accounts come from the channel registry
-under its own rules (assignment gate, business scope decided per row at the
-access chokepoint); lanes and policies go through `filterVisibleEmailSenders`,
-the function `GET /api/v1/email/senders` now also calls. A person of another
-tenant, a caller confined to another brand, and a person an account is not
-assigned to see nothing of it. An account whose Mailketing login the caller may
-not see contributes no credit fact: its senders read "credit unknown" and are
-held. A channel registry that cannot be loaded is "unavailable", never an empty
-list.
-
-**The one control is "Make default sender"** (`PUT /api/v1/email/sender-policy`,
-which is permission-gated, idempotent, audited at `warning`). It is offered only
-where that endpoint would accept it, and otherwise rendered **disabled with its
-reason** (not permitted, routing off, not connected, not ready, not assigned as
-operator, brand scope not held). It applies to later messages only.
-
-**Shown as not available yet, disabled and explained:** remote list/campaign
-management (Mailketing has no documented API for it). Mailketing is outbound
-only; the page says there is no inbox. The test send (#1521) is its own section
-below.
-
-Not here (recorded follow-ups of #1162): a connect wizard (`channel_accounts`
-#1154) and an approval flow for disconnect or
-rotation (the endpoints exist under `channel_accounts` with step-up and audit).
-The webhook callbacks, the quarantine, the message queue and "use the
-deployment sender" are below.
-
-Open decisions: the sender address is masked on this screen (the API never
-returns it); whether operators should see it whole is a product decision. The
-screen loads at most 100 Mailketing accounts and says when there are more.
-
-Visibility follow-up (audit of #1303): a sender whose Mailketing login the caller
-cannot see reads one generic reason (`PARENT_UNAVAILABLE`) whatever state the
-login is in; when a tenant-wide default exists but names a sender the caller
-cannot see, the deployment lane's "is default" is unknown (`null`) and the page
-says the default is not shown, instead of claiming the deployment sender; health
-facts are loaded only for the accounts the caller may see.
-
-## Admin screens: webhooks, queue and deployment sender (Issue #1162)
-
-Three additions to the email admin group, each with a navigation entry in the
-same change, a real page, and the endpoints' own permission enforced and seeded
-(no new migration: `sql/014`, `sql/347` and `sql/380` already seed every key).
-
-**`/admin/email-webhooks`** (`email.webhook.read`; `.configure` and
-`email.provider_events.approve` gate the controls):
-
-- the callback address of each Mailketing account (status, last event, issued);
-  **issue or rotate** (`POST /email/webhook-callbacks`, confirmation first when
-  the account already has a live address) and **revoke**
-  (`POST .../{id}/revoke`). The new address is shown **once**, written into a
-  read-only field by the page script from the one response that carries it; it
-  is never in the HTML the server sent, only its hash is stored, and a lost
-  address is recovered by issuing a new one. The address uses the origin the
-  operator is browsing, so behind a proxy that rewrites the host it must be
-  checked before it is pasted into the vendor dashboard;
-- the **quarantine** of provider-reported events, filtered by review status
-  (default `pending`), keyset-paged by an opaque cursor (`?cursor=`, no offset),
-  every row marked unauthenticated, recipients masked, a click as its link host
-  only. **Confirm into suppression** and **Dismiss**
-  (`POST /email/provider-events/{id}/review`) are offered only to a caller
-  holding `provider_events.approve`, only on a `pending` bounce or unsubscribe,
-  and each asks for confirmation. A soft bounce below the threshold is refused by
-  the endpoint and the page says why;
-- visibility is the API's: per account through `canUseAccount(..., "viewer")`,
-  so another tenant, an account assigned to somebody else and an account outside
-  the caller's business scope contribute neither callbacks nor events. A channel
-  registry that cannot load is "unavailable", never an empty list; one switched
-  off says so. The application function is
-  `application/email-webhooks-screen.ts`.
-
-**`/admin/email-queue`** (`email.message.read`; `email.message.cancel` gates the
-control): the outbound queue, newest first, optionally by status, keyset-paged
-(opaque cursor, a filter change drops it). The recipient is the masked column;
-the raw address is never selected. **Cancel message** is offered only for
-`queued` and `retry_wait`, the statuses the endpoint can still cancel; other rows
-say "Cannot be cancelled now". Cancel is idempotent by state (a repeat is
-`409 NOT_CANCELLABLE`), so it sends no `Idempotency-Key`. "Sent" means accepted by
-the provider, not delivered.
-
-**`/admin/email-senders`** gains **Use the deployment sender as the default**:
-an explicit tenant-wide `PUT /email/sender-policy` with
-`defaultSenderAccountId: null`. It is offered only to a caller holding
-`sender_policy.configure`, when routing is on and a tenant sender is currently
-the default (so it is never a no-op), not to a brand-confined caller, and it
-applies to later messages only. Brand-level "use the deployment sender" is not
-offered; the endpoint supports it, the page does not.
-
-Open decision: whether operators may see the full sender address. It stays
-**masked** on every screen (fail-closed; the API never returns it) until a
-maintainer decides. The constrained test send is the next section.
-
-## Test send (Issue #1521, follow-up of #1162)
-
-`POST /api/v1/email/senders/{accountId}/test-send` queues ONE fixed message as a
-ready tenant-owned Mailketing sender, and **Send a test email** on
-`/admin/email-senders` drives it. It exists so an operator can prove "this sender
-delivers" without composing mail, and it is shaped so it cannot be used for
-anything else:
-
-- **Permission:** a NEW key, `email.senders.test` (`sql/468`, declared in
-  `module.ts`, enforced by the route; `test` is a high-risk action). It is not
-  `email.senders.use`: choosing the sender of an announcement does not allow
-  firing probe mail. Existing tenants need
-  `bun run identity-access:permissions:backfill` before their roles hold it.
-- **Who may be mailed:** the caller's OWN login address (their active identity's
-  `login_identifier`), or an address on the tenant's allowlist
-  (`awcms_email_test_recipients`, a hash plus a masked form, never the address,
-  tenant-scoped under FORCE RLS). Anything else is one
-  `422 RECIPIENT_NOT_ALLOWED`, which does not say whether the address was
-  somebody else's, unknown or merely unlisted.
-- **Which sender:** a connected, verified sender identity of THIS tenant that the
-  caller operates under the `channel_accounts` rules, passing the same
-  verdict (`resolveEmailSender`) and freshness gate
-  (`evaluateEmailSenderHealth`) the dispatcher applies. An unknown id, another
-  tenant's id, an unoperable sender and one that is not ready are one
-  `422 SENDER_UNAVAILABLE`.
-- **How:** an ordinary outbox row (`category = template_key = system.test_send`,
-  `purpose = transactional`, `sender_selection = explicit`) with content owned by
-  the code (`domain/email-test-send.ts`), never a tenant template, no variable.
-  No provider call happens in the request. `email:dispatch` sends it later,
-  applying the suppression re-check and the sender-health gate like any message,
-  and the outcome shows on `/admin/email-queue`. Suppression is deliberately NOT
-  decided at enqueue, so the endpoint is not an oracle for the suppression list:
-  a suppressed recipient is queued and then marked `suppressed`.
-- **Safeguards:** `confirm: true` in the body (`400` otherwise; the UI's dialog
-  names the sender and the masked recipient, but the endpoint is the control),
-  a mandatory `Idempotency-Key` (a replay answers the stored response and sends
-  nothing more; the request hash carries the recipient's hash, never the
-  address), a signed-in person (a machine credential is refused), at most 3 tests
-  per sender and 10 per tenant per hour counted from the queue under a
-  per-tenant advisory lock (`429 RATE_LIMITED`; a cancelled test still counts),
-  and an audit row at `warning` with ids and codes only. The raw recipient is in
-  the queue row (the dispatcher needs it) and nowhere else; the response and the
-  audit row carry the masked form or nothing.
-- **Screen:** the control is live only for a caller holding the key, with tenant
-  senders on, and for a sender that is ready now; otherwise it is disabled with
-  the reason.
-
-Open decisions: (1) the allowlist has no management route yet: the request role
-holds SELECT only on it and an operator adds a row with a reviewed statement; the
-change that adds the route adds the grant, its own permission and its tests.
-(2) The system has no separate "verified login address" flag, so "own verified
-login address" means the caller's active login identifier when it is an email
-address. (3) The subject line is stored in the tenant's default locale at
-enqueue; the body is rendered in the same locale at dispatch.
+- **Security mail without a ring: DECIDED (owner, 2026-12-07).** ADR-0179 section
+  4.5 let `security` mail keep sending, storing the unkeyed value, when the ring is
+  unusable. The owner withdrew the exception: `security` mail stays fail-closed
+  (queued nowhere, logged, never revealed) and `config:validate` warns outside
+  production, fails in production. The cost, that a password reset or an invitation
+  is not queued on a deployment whose ring is missing, is accepted.
+- **Dated cut-off for the transient tables** (ADR-0179 decision 3) is not part of
+  this slice: provider events already leave under the module retention, and the
+  test-recipient allow-list has none yet. It needs a `dataLifecycle` descriptor, a
+  worker grant with a retention floor the worker cannot widen, a readiness pin and
+  a duration; held for the owner (Issue #1829).
+- **Provider-event dedupe across a rotation (audit L-2 of #1828, fixed in #1829).**
+  The dedupe KEY of a click or unsubscribe carries the active hash, so a rotation
+  inside one UTC day used to let one duplicate in. The intake now looks for the same
+  (account, type, day) under EVERY form of the recipient hash before inserting and
+  counts a hit as `duplicate`, so no second row and no extra pending quota.
+- **Queued mail under an older form (M-1 residual, #1829).** Confirming an event keyed
+  under the ACTIVE key whose message is purged now scans the tenant's queued mail
+  (at most `EVENT_QUEUE_SCAN_LIMIT` = 5000 rows; more is `409 ADDRESS_UNAVAILABLE`)
+  and adds every form carried by a queued address whose active form is the event's,
+  so the cancel guard reaches `k1` and legacy rows.
+- **Audit of the guard (#1829).** `suppression_created`,
+  `email_provider_event.confirmed` and `.auto_confirmed` carry
+  `cancelledMessages`; an add that finds the address already listed but still
+  cancelled queued mail records `suppression_queue_cancelled`. The count never
+  appears in a response body.
+- **One writer, repo-wide (L-4, #1829).** `tests/email-recipient-table-writers.test.ts`
+  lists the only files in `src/` and `scripts/` that may `INSERT` the outbox, the
+  provider-event ledger, or `INSERT/UPDATE` the suppression list; a listed file that
+  stops writing fails too.
+- **Foreign-secret lists of the other rings (F-3, #1829).** `crm_leads`,
+  `website_engagement` and the identifier-protection rings now derive "must not share
+  key material with" from every `secret: true` rule, like the email ring.
+- **Accepted residual (L-1).** The idempotency request hash holds the normalised
+  address under `IDEMPOTENCY_HMAC_SECRET`, which every job carries; see the runbook
+  section 5. Open for the owner.
 
 ## Disabled / offline-LAN behavior
 

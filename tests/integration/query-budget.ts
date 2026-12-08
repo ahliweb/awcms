@@ -59,6 +59,71 @@ export async function countQueries<T>(
 }
 
 /**
+ * As {@link countQueries}, but counts statements that are EXECUTED, not
+ * template literals that were composed (Issue #1830).
+ *
+ * `countQueries` counts every call of the tag. In Bun a tagged template is
+ * lazy: `tx\`AND x = 1\`` interpolated into a bigger statement (a "fragment",
+ * how a partial index gets its literals) is composed but never sent. Counting
+ * the composition made a ceiling measure how the SQL text is BUILT, so
+ * rewriting a statement as fragments moved the number without moving the work,
+ * and an N+1 hidden in a fragment-heavy statement looked cheaper than it is.
+ *
+ * Here the returned query is patched so the count goes up once, the first time
+ * it is awaited (`then`), which is exactly when a statement goes to the server.
+ * A fragment is never awaited and is not counted.
+ *
+ * ## Limits
+ *
+ * - Counted: statements awaited through the tag, on `tx`. A query that is
+ *   started by `.execute()` or `.values()` without being awaited through `then`
+ *   is not seen (none of the code under measurement does that).
+ * - NOT counted: `tx.unsafe(...)`, and the `BEGIN`/`COMMIT` of the enclosing
+ *   transaction, so this is a FLOOR on the round trips, like `countPoolQueries`.
+ * - It does not replace `countQueries` anywhere else: other suites keep their
+ *   fragment-inclusive ceilings until each is re-measured on purpose.
+ */
+export async function countExecutedQueries<T>(
+  tx: Bun.TransactionSQL,
+  work: (counting: Bun.TransactionSQL) => Promise<T>
+): Promise<{ result: T; queries: number; composed: number }> {
+  let queries = 0;
+  let composed = 0;
+
+  const counting = new Proxy(tx, {
+    apply(target, thisArg, args) {
+      composed += 1;
+
+      const query = Reflect.apply(
+        target as unknown as (...a: unknown[]) => unknown,
+        thisArg,
+        args
+      ) as { then: (...a: unknown[]) => unknown };
+      const then = query.then.bind(query);
+      let counted = false;
+
+      query.then = (...thenArgs: unknown[]) => {
+        if (!counted) {
+          counted = true;
+          queries += 1;
+        }
+
+        return then(...thenArgs);
+      };
+
+      return query;
+    },
+    get(target, prop, receiver) {
+      return Reflect.get(target as object, prop, receiver);
+    }
+  }) as unknown as Bun.TransactionSQL;
+
+  const result = await work(counting);
+
+  return { result, queries, composed };
+}
+
+/**
  * Run `work` with a query-counting POOL handle, counting statements issued
  * directly on it AND inside any `sql.begin(...)` transaction it opens.
  *

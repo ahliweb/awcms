@@ -66,7 +66,8 @@ const SOURCE_GLOBS = ["src/**/*.ts", "src/**/*.astro", "scripts/**/*.ts"];
  */
 export const INFRASTRUCTURE_OWNER = "(src/lib infrastructure)";
 const INFRASTRUCTURE = INFRASTRUCTURE_OWNER;
-const TOOLING = "(scripts tooling)";
+export const TOOLING_OWNER = "(scripts tooling)";
+const TOOLING = TOOLING_OWNER;
 const UNCLAIMED_ROUTE = "(unclaimed route)";
 
 export type TableWriter = {
@@ -100,6 +101,13 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
    * open a table to a group.
    */
   excusedOwner: string;
+  /**
+   * Optional: narrows the forgiveness to ONE file. Without it the exception
+   * forgives every writer of `excusedOwner` on that table, and for the tooling
+   * owner that is every script (the #1840 audit: "per table, not per file").
+   * With it, a second script that writes the same table is a finding again.
+   */
+  excusedFile?: string;
   reason: string;
 }[] = [
   ...[
@@ -146,6 +154,135 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "role sees exactly one secret. Nothing it writes is ever committed, so it " +
       "is a behavioural probe of the row policy, not a second writer of these " +
       "tables."
+  })),
+  ...[
+    "awcms_crm_follow_up_tasks",
+    "awcms_crm_follow_up_task_actions",
+    "awcms_crm_follow_up_notifications"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeCrmFollowUpRetentionFloors` " +
+      "(Issue #1485) seeds a throwaway tenant and back-dated follow-up tasks, " +
+      "actions and notifications inside ONE transaction that it ALWAYS rolls " +
+      "back (it throws a sentinel), assumes `awcms_worker`, and proves the " +
+      "retention DELETE removes exactly the three rows past their window. " +
+      "Nothing it writes is ever committed, so it is a behavioural probe of " +
+      "the floors, not a second writer of these tables."
+  })),
+  {
+    table: "awcms_visitor_sessions",
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeVisitorSessionRetentionFloors` " +
+      "(Issue #1686) seeds a throwaway tenant and visitor sessions idle for 10, " +
+      "100 and 400 days inside ONE transaction that it ALWAYS rolls back (it " +
+      "throws a sentinel), assumes `awcms_worker`, and proves the sql/610 guard, " +
+      "column grant and DELETE floor allow exactly the writes the retention " +
+      "purge makes and refuse the rest. Nothing it writes is ever committed, " +
+      "so it is a behavioural probe of the floors, not a second writer of this " +
+      "table."
+  },
+  ...[
+    "awcms_site_profile",
+    "awcms_blog_settings",
+    "awcms_news_media_purge_tombstones"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    excusedFile: "scripts/security-readiness.ts",
+    reason:
+      "`scripts/security-readiness.ts` `probeMediaRegistryRetentionFloors` " +
+      "(Issue #1819) seeds a throwaway tenant, media registry rows aged on the " +
+      "database clock, and ONE referencing row here (a site profile logo, a " +
+      "settings document that mentions a media id) inside ONE transaction that " +
+      "it ALWAYS rolls back (it throws a sentinel), assumes `awcms_worker`, and " +
+      "proves the sql/870 floor refuses to delete a referenced row. Nothing it " +
+      "writes is ever committed, so it is a behavioural probe of the floor, not " +
+      "a second writer of this table."
+  })),
+  ...[
+    "awcms_sessions",
+    "awcms_mfa_challenges",
+    "awcms_session_handoff_codes",
+    "awcms_oidc_auth_requests"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeTemporaryCredentialRetentionFloors` " +
+      "(Issue #1833) seeds back-dated rows of the four temporary-credential " +
+      "tables in a throwaway tenant, plus one row of another tenant, inside ONE " +
+      "transaction that it ALWAYS rolls back (it throws a sentinel), with the " +
+      "foreign keys suspended (`session_replication_role = replica`, " +
+      "superuser-only and reset before the role switch), assumes " +
+      "`awcms_worker`, and proves the sql/860 RESTRICTIVE DELETE floors let an " +
+      "unconditional DELETE remove exactly the rows expired for more than 30 " +
+      "days. Nothing it writes is ever committed, so it is a behavioural probe " +
+      "of the floors, not a second writer of these tables."
+  })),
+  ...["awcms_access_policies", "awcms_roles", "awcms_subject_requests"].map(
+    (table) => ({
+      table,
+      excusedOwner: TOOLING,
+      reason:
+        "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` " +
+        "(Issue #1834) seeds a throwaway tenant (an owner role, one owner grant) " +
+        "and lets the retention proposer (sql/881) open one request in it, " +
+        "inside ONE transaction that it ALWAYS rolls back (it throws a sentinel), " +
+        "to prove 89 versus 91 days, the last-administrator rule and the tenant " +
+        "binding as `awcms_worker`. Nothing it writes is ever committed, so it is " +
+        "a behavioural probe, not a second writer of these tables."
+    })
+  ),
+  ...[
+    "awcms_data_lifecycle_legal_holds",
+    "awcms_profile_identifiers",
+    "awcms_profile_entity_links"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
+      "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
+      "with one identifier, younger and live ones, one an account refers to, " +
+      "one of another tenant, and one active legal hold) inside ONE " +
+      "transaction that it ALWAYS rolls back (it throws a sentinel), and " +
+      "proves as the owner role and as `awcms_worker` that sql/940 anonymises " +
+      "exactly the due rows and nothing else. Nothing it writes is ever " +
+      "committed, so it is a behavioural probe, not a second writer of these " +
+      "tables."
+  })),
+  ...[
+    "awcms_contact_link_evidence",
+    "awcms_crm_lead_contact_points",
+    "awcms_crm_lead_conversions",
+    "awcms_crm_lead_extensions",
+    "awcms_crm_lead_merges",
+    "awcms_crm_lead_milestones",
+    "awcms_crm_lead_notes",
+    "awcms_crm_lead_transitions",
+    "awcms_crm_leads",
+    "awcms_crm_pipeline_revisions",
+    "awcms_crm_pipeline_stages",
+    "awcms_crm_pipelines"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/security-readiness.ts` `probeCrmLeadRetention` (Issue #1682) " +
+      "seeds a throwaway tenant (a pipeline, leads of several ages and classes " +
+      "with their contact points, reasons, notes and a conversion, one active " +
+      "legal hold, and a due lead of ANOTHER tenant) inside ONE transaction that " +
+      "it ALWAYS rolls back (it throws a sentinel), with the foreign keys and " +
+      "triggers suspended only while seeding (`session_replication_role`, " +
+      "superuser-only and restored before the role switch), and proves as the " +
+      "owner role and as `awcms_worker` that sql/981 anonymises exactly the due " +
+      "leads and erases only the free text of a converted one. The same table " +
+      "names also appear in the pinned BODY of the sweep function (a string the " +
+      "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
+      "behavioural probe, not a second writer of these tables."
   })),
   ...[
     "awcms_tenants",
@@ -208,6 +345,20 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "succeed, and roll back with the rest."
   })),
   {
+    table: "awcms_passkey_challenges",
+    excusedOwner: TOOLING,
+    reason:
+      "`scripts/lib/passkey-store-readiness.ts` `findChallengePurgeFloorDrift` " +
+      "(used by `security:readiness`, Issue #1608) seeds three back-dated " +
+      "challenges inside ONE transaction that it ALWAYS rolls back (it throws " +
+      "a sentinel), with triggers and foreign keys suspended through " +
+      "`session_replication_role` (superuser only), assumes `awcms_worker`, and " +
+      "proves the purge floor removes exactly the challenge that expired two " +
+      "days ago. Nothing it writes is ever committed: a behavioural probe of a " +
+      "row policy, not a second writer of the table. Confined to that one " +
+      "function."
+  },
+  {
     table: "awcms_email_sender_dns_evidence",
     excusedOwner: TOOLING,
     reason:
@@ -236,7 +387,14 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "Nothing is ever committed: it is a behavioural probe of triggers, not a " +
       "second writer of these tables. Confined to that one FILE: the " +
       "gate excuses per owner, so `tests/table-write-ownership.test.ts` is " +
-      "what enforces it by naming the file (#1215 audit L4)."
+      "what enforces it by naming the file (#1215 audit L4). Issue #1834 adds " +
+      "ONE more file for the three tables a person is made of " +
+      "(`awcms_profiles`, `awcms_identities`, `awcms_tenant_users`): " +
+      "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` seeds " +
+      "five accounts of a throwaway tenant (and one of another) to prove 89 " +
+      "versus 91 days, the last-administrator rule and the tenant binding of the " +
+      "90-day anonymisation sweep, inside ONE transaction it ALWAYS rolls back. " +
+      "The test names both files."
   })),
   ...[
     "awcms_channel_webhook_subscriptions",
@@ -331,14 +489,34 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
   }
 ];
 
-function accountableOwners(table: string, owners: readonly string[]): string[] {
-  const excused = new Set(
-    DOCUMENTED_EXCEPTIONS.filter((entry) => entry.table === table).map(
-      (entry) => entry.excusedOwner
-    )
+/**
+ * The owners that remain accountable for `table` once the reviewed exceptions
+ * are subtracted. An exception with `excusedFile` forgives only the writers in
+ * that file; one without it forgives the whole owner on that table.
+ */
+function accountableOwners(
+  table: string,
+  writers: readonly TableWriter[]
+): string[] {
+  const entries = DOCUMENTED_EXCEPTIONS.filter(
+    (entry) => entry.table === table
   );
 
-  return owners.filter((owner) => !excused.has(owner));
+  return [
+    ...new Set(
+      writers
+        .filter(
+          (writer) =>
+            !entries.some(
+              (entry) =>
+                entry.excusedOwner === writer.owner &&
+                (entry.excusedFile === undefined ||
+                  entry.excusedFile === writer.file)
+            )
+        )
+        .map((writer) => writer.owner)
+    )
+  ];
 }
 
 /**
@@ -420,7 +598,7 @@ export function findSharedTableWrites(
   )) {
     const owners = [...new Set(writers.map((writer) => writer.owner))].sort();
 
-    if (accountableOwners(table, owners).length > 1) {
+    if (accountableOwners(table, writers).length > 1) {
       shared.push({ table, owners, writers });
     }
   }

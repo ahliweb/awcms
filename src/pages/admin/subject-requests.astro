@@ -33,6 +33,7 @@
  * check (Issue #1018). The page says so rather than claiming "never stored".
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -41,6 +42,12 @@ import {
   listSubjectRequests,
   type SubjectRequestRow
 } from "../../modules/data-lifecycle/application/subject-request-service";
+import { listModules } from "../../modules";
+import { collectSubjectDataDescriptors } from "../../modules/data-lifecycle/domain/subject-data-registry";
+import {
+  erasurePreviewForScope,
+  type ErasurePreviewRow
+} from "../../modules/data-lifecycle/domain/subject-request-scope";
 
 type SubjectRequestType = SubjectRequestRow["requestType"];
 type SubjectRequestStatus = SubjectRequestRow["status"];
@@ -65,7 +72,10 @@ const exportText = {
       truncated: "{truncated}"
     }
   ),
-  columnsWithheld: t("Withheld columns:")
+  columnsWithheld: t("Withheld columns:"),
+  actorRows: t(
+    "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:"
+  )
 };
 
 /**
@@ -142,6 +152,22 @@ const canDecide = screen.state === "allowed" && screen.data.canDecide;
 const pending = requests.filter(
   (request) => request.status === "pending_approval"
 );
+
+/**
+ * What approving each pending request would WRITE, so the checker is not deciding
+ * blind (Issue #1834). Computed once per scope, from the same descriptors the
+ * executor receives; it depends on the scope, not on the person.
+ */
+const subjectDescriptors = collectSubjectDataDescriptors(listModules());
+const previewByScope: Record<"full" | "account_class", ErasurePreviewRow[]> = {
+  full: erasurePreviewForScope(subjectDescriptors, "full"),
+  account_class: erasurePreviewForScope(subjectDescriptors, "account_class")
+};
+const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
+  anonymize: t("anonymise"),
+  hard_delete: t("delete"),
+  status_transition_then_purge: t("revoke")
+};
 ---
 
 <AdminLayout title={t("Subject requests")}>
@@ -187,7 +213,7 @@ const pending = requests.filter(
           <h2 id="subject-export-heading">{t("Export a subject's data")}</h2>
 
           <form id="subject-export-form" class="admin-form">
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t("This is a")}
               <strong>{t("disclosure")}</strong>
               {t(
@@ -216,7 +242,11 @@ const pending = requests.filter(
               placeholder="Subject access request received 2026-08-13"
             />
 
-            <button id="subject-export-submit" type="submit">
+            <button
+              class="btn-primary"
+              id="subject-export-submit"
+              type="submit"
+            >
               {t("Export subject data")}
             </button>
           </form>
@@ -225,13 +255,14 @@ const pending = requests.filter(
             id="subject-export-result"
             data-summary={exportText.summary}
             data-columns-withheld={exportText.columnsWithheld}
+            data-actor-rows={exportText.actorRows}
             hidden
           >
             <h3>{t("Export result")}</h3>
-            <p id="subject-export-summary" class="page-description" />
+            <p id="subject-export-summary" class="admin-card-hint" />
             <div id="subject-export-tables" />
             <h4>{t("Not covered by this answer")}</h4>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Tables this report deliberately does not reach, and why. A report that omitted them silently would look complete."
               )}
@@ -242,40 +273,42 @@ const pending = requests.filter(
       )}
 
       {canRequestErasure && (
-        <section class="fade-in-up" aria-labelledby="subject-erase-heading">
-          <h2 id="subject-erase-heading">{t("Request an erasure")}</h2>
+        <AdminFormCard
+          formId="subject-erase-form"
+          headingId="subject-erase-heading"
+          title={t("Request an erasure")}
+        >
+          <p class="admin-card-hint">
+            {t(
+              "Requesting does not erase anything. A DIFFERENT person holding the approval permission must decide — the two permissions are a segregation-of-duties conflict, so you will not normally be able to do both."
+            )}
+          </p>
 
-          <form id="subject-erase-form" class="admin-form">
-            <p class="page-description">
-              {t(
-                "Requesting does not erase anything. A DIFFERENT person holding the approval permission must decide — the two permissions are a segregation-of-duties conflict, so you will not normally be able to do both."
-              )}
-            </p>
+          <label for="subject-erase-user">{t("Tenant user id")}</label>
+          <input
+            id="subject-erase-user"
+            name="tenantUserId"
+            type="text"
+            required
+            autocomplete="off"
+          />
 
-            <label for="subject-erase-user">{t("Tenant user id")}</label>
-            <input
-              id="subject-erase-user"
-              name="tenantUserId"
-              type="text"
-              required
-              autocomplete="off"
-            />
+          <label for="subject-erase-reason">{t("Ground for erasure")}</label>
+          <input
+            id="subject-erase-reason"
+            name="reason"
+            type="text"
+            required
+            minlength="8"
+            placeholder="Erasure request received 2026-08-13, no retention obligation"
+          />
 
-            <label for="subject-erase-reason">{t("Ground for erasure")}</label>
-            <input
-              id="subject-erase-reason"
-              name="reason"
-              type="text"
-              required
-              minlength="8"
-              placeholder="Erasure request received 2026-08-13, no retention obligation"
-            />
-
-            <button id="subject-erase-submit" type="submit">
+          <Fragment slot="actions">
+            <button class="btn-primary" id="subject-erase-submit" type="submit">
               {t("Request erasure")}
             </button>
-          </form>
-        </section>
+          </Fragment>
+        </AdminFormCard>
       )}
 
       <section class="fade-in-up" aria-labelledby="subject-pending-heading">
@@ -295,6 +328,7 @@ const pending = requests.filter(
                 <th scope="col">{t("Requested by")}</th>
                 <th scope="col">{t("Requested at")}</th>
                 <th scope="col">{t("Ground")}</th>
+                <th scope="col">{t("What approving writes")}</th>
                 {canDecide && <th scope="col">{t("Decision")}</th>}
               </tr>
             </thead>
@@ -304,14 +338,36 @@ const pending = requests.filter(
                   <td data-label={t("Subject")}>
                     {request.subjectTenantUserId}
                   </td>
-                  <td data-label={t("Requested by")}>{request.requestedBy}</td>
+                  <td data-label={t("Requested by")}>
+                    {request.requestedBy ?? t("Retention sweep (automatic)")}
+                  </td>
                   <td data-label={t("Requested at")}>{request.requestedAt}</td>
                   <td data-label={t("Ground")}>{request.reason}</td>
+                  <td data-label={t("What approving writes")}>
+                    <details>
+                      <summary>
+                        {previewByScope[request.scope].length} {t("table(s)")}
+                      </summary>
+                      <p class="admin-card-hint">
+                        {t(
+                          "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+                        )}
+                      </p>
+                      <ul>
+                        {previewByScope[request.scope].map((row) => (
+                          <li>
+                            <code>{row.tableName}</code> —{" "}
+                            {ERASURE_VERB[row.erasure]}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </td>
                   {canDecide && (
                     <td>
                       <button
                         type="button"
-                        class="js-decide-request"
+                        class="js-decide-request btn-inline btn-inline--danger"
                         data-request-id={request.id}
                         data-decision="approve"
                       >
@@ -319,7 +375,7 @@ const pending = requests.filter(
                       </button>
                       <button
                         type="button"
-                        class="js-decide-request"
+                        class="js-decide-request btn-inline btn-inline--danger"
                         data-request-id={request.id}
                         data-decision="reject"
                       >
@@ -334,7 +390,7 @@ const pending = requests.filter(
         )}
 
         {!canDecide && pending.length > 0 && (
-          <p class="page-description" id="subject-requests-cannot-decide">
+          <p class="admin-card-hint" id="subject-requests-cannot-decide">
             {t(
               "You can see what is pending but not decide it. That separation is deliberate."
             )}
@@ -384,7 +440,9 @@ const pending = requests.filter(
                       {REQUEST_STATUS_LABEL[request.status]}
                     </span>
                   </td>
-                  <td data-label={t("Requested by")}>{request.requestedBy}</td>
+                  <td data-label={t("Requested by")}>
+                    {request.requestedBy ?? t("Retention sweep (automatic)")}
+                  </td>
                   <td data-label={t("Decided by")}>
                     {request.decidedBy ?? "—"}
                   </td>
@@ -425,6 +483,8 @@ const pending = requests.filter(
     ownerModuleKey: string;
     redactedColumns: string[];
     rows: Record<string, unknown>[];
+    /** Rows that only STAMP the person (Issue #1845): metadata of somebody else's records. */
+    actorStampedRows?: Record<string, unknown>[];
   };
   type Unanswered = { tableName: string; reason: string; rationale: string };
   type Withheld = { key: string; reason: string };
@@ -449,7 +509,8 @@ const pending = requests.filter(
     if (!result || !summary || !tables || !unanswered) return;
 
     const rowCount = payload.tables.reduce(
-      (total, table) => total + table.rows.length,
+      (total, table) =>
+        total + table.rows.length + (table.actorStampedRows ?? []).length,
       0
     );
     const withheld = payload.withheld ?? [];
@@ -474,19 +535,33 @@ const pending = requests.filter(
       ...payload.tables.map((table) => {
         const section = document.createElement("section");
         const heading = document.createElement("h5");
-        heading.textContent = `${table.tableName} (${table.rows.length} row(s))`;
+        const actorRows = table.actorStampedRows ?? [];
+        heading.textContent = `${table.tableName} (${table.rows.length + actorRows.length} row(s))`;
         const detail = document.createElement("pre");
         detail.textContent = JSON.stringify(table.rows, null, 2);
         section.append(heading);
 
         if (table.redactedColumns.length > 0) {
           const note = document.createElement("p");
-          note.className = "page-description";
+          note.className = "admin-card-hint";
           note.textContent = `${result.dataset.columnsWithheld ?? "Withheld columns:"} ${table.redactedColumns.join(", ")}`;
           section.append(note);
         }
 
         section.append(detail);
+
+        // Somebody else's records the person only stamped: shown apart, and
+        // labelled, so they are never read as the person's own data.
+        if (actorRows.length > 0) {
+          const actorNote = document.createElement("p");
+          actorNote.className = "admin-card-hint";
+          actorNote.textContent = result.dataset.actorRows ?? "";
+          const actorDetail = document.createElement("pre");
+          actorDetail.dataset.actorStampedRows = "true";
+          actorDetail.textContent = JSON.stringify(actorRows, null, 2);
+          section.append(actorNote, actorDetail);
+        }
+
         return section;
       })
     );

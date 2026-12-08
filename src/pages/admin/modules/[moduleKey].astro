@@ -138,7 +138,7 @@ function pretty(value: Record<string, unknown>): string {
         aria-labelledby="module-settings-effective-heading"
       >
         <h2 id="module-settings-effective-heading">{t("In force now")}</h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Schema version")} {view.schemaVersion}.{" "}
           {view.updatedAt
             ? `This tenant last changed it on ${view.updatedAt.slice(0, 10)}.`
@@ -172,7 +172,7 @@ function pretty(value: Record<string, unknown>): string {
           <h2 id="module-settings-patch-heading">{t("Change some keys")}</h2>
 
           <form id="module-settings-form" class="admin-form">
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "This is a PATCH, not a replacement. Keys you write here are merged into the override above; keys you leave out are kept as they are."
               )}
@@ -181,7 +181,7 @@ function pretty(value: Record<string, unknown>): string {
                 "\u2014 there is no way to remove an override through the API yet, so to undo one, set it back to the default value shown above."
               )}
             </p>
-            <p class="page-description">
+            <p class="admin-card-hint">
               {t(
                 "Secrets are refused, both by key name and by the shape of the value. These settings are stored in the database and readable by every admin who can see this page; a provider credential belongs in an environment variable."
               )}
@@ -199,7 +199,11 @@ function pretty(value: Record<string, unknown>): string {
               placeholder={'{ "someSetting": true }'}
             />
 
-            <button id="module-settings-submit" type="submit">
+            <button
+              class="btn-primary"
+              id="module-settings-submit"
+              type="submit"
+            >
               {t("Apply changes")}
             </button>
           </form>

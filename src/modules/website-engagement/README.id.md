@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:97a77399ecc029e8455a499baf537dd71237ec87af2493cae06f3afdfef8a3f1 -->
+<!-- i18n-source-hash: sha256:e7ec39cb481b86fe787365a44f9fee897e2dc1f478e699544bc5b8e20a69ddfb -->
 
 # `website_engagement`
 
@@ -55,7 +55,7 @@ Hash identifier (`email_hash`, `phone_hash`) yang ditulis sebelum transisi tetap
 
 ## Keputusan terbuka (pemilik)
 
-- **Masa tenggang rotasi token source (Issue #1477).** Saat ini rotasi menghentikan token lama **seketika** (gagal tertutup; dikunci oleh kasus "rotated-away token" di `tests/integration/website-engagement-database.integration.test.ts`). Apakah akan mengizinkan tumpang tindih N menit agar sebuah situs dapat dideploy ulang tanpa menolak kiriman adalah keputusan pemilik: **tidak ada** versus **N menit** (dan bila N, nilainya serta apakah per tenant). Sampai diputuskan tidak ada masa tenggang yang diimplementasikan: tumpang tindih membiarkan rahasia pembawa yang sudah digantikan tetap sah dan memperlebar jendela token bocor dapat dipakai.
+- **Masa tenggang rotasi token source (Issue #1477): diputuskan pemilik pada 2026-12-01: tanpa masa tenggang.** Saat ini rotasi menghentikan token lama **seketika** (gagal tertutup; dikunci oleh kasus "rotated-away token" di `tests/integration/website-engagement-database.integration.test.ts`). Pemilik memilih **tidak ada** dibanding **N menit**: tumpang tindih membiarkan rahasia pembawa yang sudah digantikan tetap sah dan memperlebar jendela token bocor dapat dipakai, itulah sebabnya **N menit** ditolak. Tidak ada masa tenggang yang diimplementasikan.
 - **Persetujuan DPIA dan teks persetujuan** adalah keputusan manusia dan tidak diambil di sini.
 
 ## Risiko sisa
@@ -66,8 +66,8 @@ Hash identifier (`email_hash`, `phone_hash`) yang ditulis sebelum transisi tetap
 - Field atribusi memakai set karakter tertutup tetapi tidak dapat membuktikan sebuah nilai bukan data pribadi.
 - Klik ganda pada formulir bertantangan dapat gagal di tantangan kedua (sekali pakai).
 - Temuan audit L3, L5, dan informasional diterima sebagaimana tercatat di laporan audit dan tidak ditangani pada irisan ini.
-- Tidak ada kanal penarikan publik, mode server-ke-server, atau masa tenggang rotasi; tidak ada batas laju khusus reveal (sesi operator yang dicuri dapat membaca kiriman satu per satu, setiap bacaan diaudit); tidak ada filter rentang tanggal (API daftar tidak punya; layar memfilter menurut sumber, jenis, dan status). Daftar sumber adalah daftar API yang dibatasi 200.
+- Tidak ada kanal penarikan publik, mode server-ke-server, atau masa tenggang rotasi (keputusan pemilik, 2026-12-01); tidak ada batas laju khusus reveal (sesi operator yang dicuri dapat membaca kiriman satu per satu, setiap bacaan diaudit); tidak ada filter rentang tanggal (API daftar tidak punya; layar memfilter menurut sumber, jenis, dan status). Daftar sumber adalah daftar API yang dibatasi 200.
 
-## Keputusan terbuka: masa tenggang rotasi (Issue #1477)
+## Keputusan: masa tenggang rotasi (Issue #1477)
 
-Memutar token **tanpa masa tenggang**: token lama berhenti berlaku saat rotasi di-commit (fail closed), dan konfirmasi di layar menyatakannya. Situs web yang belum diberi token baru menolak setiap kiriman sampai diberi. Apakah akan diizinkan tumpang-tindih singkat (dua token sah untuk waktu terbatas, yang memperlebar jendela token bocor tetap berlaku dan butuh kolom hash kedua beserta kedaluwarsanya sendiri) **diserahkan kepada pemilik**; sampai diputuskan, default tetap fail-closed. Pemilih host hanya menawarkan domain aktif tenant ini dan hanya kepada pemegang `sources.manage`; ia mencantumkan nama host dan tidak pernah token verifikasi.
+Pemilik memutuskan pada 2026-12-01: **tanpa masa tenggang**. Memutar token menghentikan token lama **saat rotasi di-commit** (fail closed), dan konfirmasi di layar menyatakannya. Situs web yang belum diberi token baru menolak setiap kiriman sampai diberi. Pemilik memilih ini dibanding tumpang-tindih singkat **N menit** (dua token sah untuk waktu terbatas), karena tumpang-tindih membiarkan rahasia pembawa yang sudah digantikan tetap sah dan memperlebar jendela token bocor dapat dipakai; tumpang-tindih juga butuh kolom hash kedua beserta kedaluwarsanya sendiri. Tidak ada masa tenggang yang diimplementasikan. Pemilih host hanya menawarkan domain aktif tenant ini dan hanya kepada pemegang `sources.manage`; ia mencantumkan nama host dan tidak pernah token verifikasi.

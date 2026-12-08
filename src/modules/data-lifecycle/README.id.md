@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5ad5e2c991f962eeed9130912054620e758c26c1033858369f06729ba5cf545b -->
+<!-- i18n-source-hash: sha256:60d22bc239f871f2c9d3fb98c1c8f01317125ccec354e82543dc8ca10efbf2ee -->
 
 # Data Lifecycle
 
@@ -102,9 +102,12 @@ sendiri** (`data_lifecycle.data_lifecycle_runs`, dideklarasikan di `module.ts`
 modul ini sendiri) — modul ini memakan makanan anjingnya sendiri dengan
 menjalankan engine generik-nya di atas data yang sepenuhnya ia miliki,
 satu-satunya cara membuktikan eksekusi archive/purge sungguhan (non-delegated)
-tanpa menjangkau schema modul lain. Dua tabel yang sudah ada terdaftar sebagai
-adopter `"delegated"`: `logging.audit_events` dan
-`visitor_analytics.visit_events`.
+tanpa menjangkau schema modul lain. Di antara tabel yang terdaftar sebagai
+adopter `"delegated"` (kini jauh lebih banyak) adalah `logging.audit_events`,
+`visitor_analytics.visit_events` dan, sejak Issue #1686,
+`visitor_analytics.visitor_sessions` — pilot tinjauan retensi PII (epik #1397):
+deskriptor terdelegasi yang job-nya menganonimkan pada hari ke-90 dan menghapus
+pada bulan ke-13, menggantikan entri tabel itu di ledger warisan.
 
 ## Gerbang validasi registry
 
@@ -300,6 +303,29 @@ Cocok kata-per-kata dengan `DATA_LIFECYCLE_PERMISSIONS` di
 
 Eksekusi archive/purge sungguhan sengaja **tidak** dipaparkan lewat HTTP — ia
 operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
+
+## Usulan anonimisasi akun 90 hari (Issue #1834, ADR-0184 Diterima)
+
+Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dianonimkan 90 hari setelah akun dinonaktifkan, lewat ADR-0094. Modul ini memiliki ledger yang membawanya dan job yang mengisinya.
+
+- **`bun run data-lifecycle:retention-anonymization:propose`** (harian, `awcms_worker`) memanggil `awcms_propose_retention_anonymizations` (`sql/881`, fungsi SECURITY DEFINER sempit) yang membuka satu permintaan penghapusan `pending_approval` per akun yang jatuh tempo, yang tertua dulu, dibatasi per pass. **Ia tidak menghapus apa pun.** Permintaannya ber-`origin = 'retention_sweep'`, `scope = 'account_class'` dan tanpa maker (`requested_by` NULL, diizinkan CHECK hanya untuk origin ini), dan paling banyak satu tertunda per akun (indeks unik parsial).
+- **Manusia memutuskannya** lewat `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Sebelum klaim menulis apa pun, endpoint menanyakan lagi `awcms_retention_anonymization_eligible` untuk akun itu (setelah kunci NO KEY UPDATE pada baris keanggotaan) dan menolak usulan yang tak lagi jatuh tempo dengan `409 SUBJECT_NOT_DUE`: akun diaktifkan kembali, menjadi administrator terakhir, berada di bawah legal hold yang menjangkau kelas ini, atau sudah dihapus. Permintaan `account_class` yang disetujui hanya menyerahkan deskriptor `identity_access` dan `profile_identity` ke eksekutor; permintaan `full` milik seseorang tidak berubah.
+- **`--dry-run`** mendaftar berapa akun yang akan diusulkan run sungguhan, per tenant, dan tidak membuka apa pun.
+- **Keputusan pemilik 2026-12-07** (ADR-0184): checker tidak dihapus, dan persetujuan usulan adalah SATU manusia (tanpa maker, sehingga maker-bukan-checker tidak terlibat; sebuah CHECK menjaga permintaan sapuan tetap pending sampai sebuah keputusan menamai checker selain orang yang dituju); profil dan pengenal tanpa akun adalah sub-isu terpisah; akun nonaktif sebelum rilis mulai dari waktu migrasi; legal hold per deskriptor dan fail-closed.
+- **Checker diperlihatkan apa yang ditulis persetujuan** (tabelnya dan apakah masing-masing dianonimkan, dihapus, atau dicabut) di `/admin/subject-requests`, dan baris audit persetujuan mencatat `origin`, `scope`, dan tabel yang ditulis beserta jumlah barisnya.
+- **Ekspor hanya mengembalikan baris UTUH bila baris itu MILIK orang tersebut.** Baris yang menyebut orang itu HANYA lewat kolom `actor` (undangan yang ia kirim, permintaan registrasi yang ia tinjau, profil pemasok yang ia buat) adalah milik orang lain: ia kembali sebagai METADATA di `actorStampedRows` (id baris, stempel yang cocok, timestamp, dan `actorRowColumns` allow-list deskriptor), tidak pernah di `rows`, sehingga ekspor seorang staf tidak lagi memuat nama atau alamat rekan, pendaftar, atau pemasok (Issue #1845, kontrak 4.23.0). Baris yang cocok lewat kolom `subject` diekspor utuh seperti sebelumnya dan muncul sekali. Kolom yang belum diklasifikasikan dibaca sebagai `actor` (fail-closed) dan `subject-data:registry:check` mewajibkan setiap kolom deskriptor yang dapat diekspor diklasifikasikan. Kedua daftar berbagi satu batas baris, dan replay tabel payroll membaca ulang kedua kelas lewat id.
+- **Penghapusan hanya menulis baris yang MILIK orang itu.** Setiap kolom deskriptor yang menulis diklasifikasikan `kind: "subject"` atau `"actor"` (kontrak 4.22.0, ADR-0184 Keputusan 6); eksekutor menulis lewat kolom subjek saja, baik untuk sapuan maupun permintaan `full` milik seseorang, dan `subject-data:registry:check` gagal pada kolom tak terklasifikasi. Sebelumnya, menghapus orang yang terakhir menyunting seorang pemasok menimpa nama pemasok itu.
+
+## Anonimisasi otonom profil dan pengenal tanpa akun (Issue #1843, ADR-0188)
+
+Kelas yang sama, bagian yang oleh ADR-0184 diserahkan ke sub-isu. Sebuah profil (`awcms_profiles`, pelanggan, pemasok atau pihak lain) atau pengenal (`awcms_profile_identifiers`) yang di-soft-delete 90 hari atau lebih lalu dan tidak dirujuk akun mana pun dianonimkan oleh **`bun run data-lifecycle:retained-profile-anonymization:run`** (harian, `awcms_worker`) **tanpa checker**: pemilik memutuskan pada 2026-12-07 bahwa soft delete yang berizin dan teraudit adalah tindakan manusianya.
+
+- **Satu penulis.** `awcms_anonymize_retained_profiles` (`sql/940`, SECURITY DEFINER, dimiliki role NOLOGIN `awcms_profile_anonymizer`) menimpa `display_name`/`legal_name` dan kelima kolom nilai pengenal (`normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`) dengan sentinel ADR-0094, dalam satu pernyataan per jenis. `awcms_worker` hanya punya EXECUTE, tanpa hak tabel.
+- **Lantainya di basis data.** Role pemilik punya UPDATE hanya pada kolom itu dan `updated_at` (tidak pernah `deleted_at`), dan policy RESTRICTIVE membatasinya pada baris yang di-soft-delete 90 hari atau lebih dan pada nilai sentinel, sehingga badan fungsi yang diedit pun tidak dapat menjangkau lebih jauh.
+- **"Jatuh tempo" satu fungsi** (`awcms_retained_profile_eligible`): 90 hari menurut jam BASIS DATA, tidak ada baris `awcms_identities` yang merujuk profil, belum dihapus, tidak ada legal hold aktif tanpa descriptor atau pada descriptor `profile_identity.*` (seluruh kelas berhenti). Pengenal milik profil yang jatuh tempo mengikutinya (`softDeleteParty` tidak melakukan cascade). Baris dicocokkan lewat id-nya sendiri, tidak pernah lewat stempel aktor.
+- **Profil yang masih dirujuk record hidup tidak jatuh tempo** (ADR-0188, fail-closed): akun (`awcms_identities`), pemasok atau hubungan kerja yang hidup, pesan WhatsApp atau entity link menahannya, dan pengenal profil itu tidak mengikutinya. Daftarnya `domain/retained-profile-referrers.ts`; tes dan cek `security:readiness` gagal bila foreign key baru ke `awcms_profiles` tidak didaftarkan. Lantai UPDATE role pemilik membawa pengecualian yang sama ditambah legal hold. Restore profil yang sudah dianonimkan dijawab `409 PROFILE_ANONYMIZED`. Retensi statutori payroll dan pajak tidak dicakup job ini.
+- **Berbatas, tanpa kelaparan.** Paling banyak 100 baris per jenis per putaran, terlama dulu, baris yang sudah dihapus keluar dari predikat; job mengulang putaran per tenant sampai batas dan melapor `partial` bila menyentuhnya. Kegagalan satu tenant tidak menghentikan yang lain. Baris audit hanya memuat hitungan.
+- **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Job dikirim terdaftar tetapi TIDAK aktif (`backlog: "review-before-first-run"`, keputusan pemilik 2026-12-08, ADR-0188): baris crontab-nya dikomentari sampai operator membaca `--dry-run` per tenant produksi, karena baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama dan ditimpa tanpa bisa dibalik. Prosedur aktivasi ada di ADR-0188.
 
 ## Konfigurasi
 

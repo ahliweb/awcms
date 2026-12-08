@@ -622,6 +622,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/channel-accounts/accounts/[id]/publish-authorization.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/channel-accounts/accounts/[id]/webhook-subscription.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -727,7 +732,17 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-follow-up/rules/eligible-staff.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-follow-up/rules/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-follow-up/rules/pipeline-options.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -762,7 +777,32 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/[id]/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/[id]/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/contact-link-evidence/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/conversions/[id]/reverse.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/extension-fields/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/extension-fields/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -787,6 +827,16 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/eligible-owners.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/extensions.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/index.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -797,7 +847,22 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/milestones.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/move.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/notes/[noteId].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/notes/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -827,7 +892,22 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/stage-counts.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/merges/[id]/revert.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/milestone-types/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/milestone-types/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -957,6 +1037,11 @@
       "source": "default"
     },
     {
+      "path": "src/pages/api/v1/email/progress.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/email/provider-events/[id]/review.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -1010,6 +1095,16 @@
       "path": "src/pages/api/v1/email/templates/index.ts",
       "workClass": "interactive",
       "source": "default"
+    },
+    {
+      "path": "src/pages/api/v1/email/test-recipients/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/email/test-recipients/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/webhook-callbacks/[id]/revoke.ts",
@@ -1412,6 +1507,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/media/objects/[id]/download-url.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/media/objects/[id]/purge.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -1677,6 +1777,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/omnichannel-inbox/conversations/[id]/notes.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/omnichannel-inbox/conversations/[id]/responses.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -1858,6 +1963,11 @@
     },
     {
       "path": "src/pages/api/v1/push/messages/[id]/cancel.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/push/progress.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -2292,6 +2402,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/telegram/progress.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/telegram/settings.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -2673,10 +2788,34 @@
       "rationale": "Scheduled follow-up dispatcher (crm-follow-up:dispatch, Issue #1165, ADR-0159), every minute — database-only: each tenant pass escalates overdue tasks and settles due staff notices (sql/369), handing a notice to the e-mail outbox through the workflow_notification port (one row; the provider is called by email:dispatch, another process). A late pass delays a staff reminder by a minute and never touches a lead. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/crm-follow-up-retention-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/crm-leads-retention-sweep.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled autonomous retention sweep of leads (crm-leads:retention:sweep, Issue #1682, ADR-0189) — tolerant of delay by construction: a late pass costs a later erasure and never exposes anything, and the leads it reaches are already past their window. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/data-lifecycle-archive-purge.ts",
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled bounded archive/purge (data-lifecycle:archive-purge, Issue #745) — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/form-draft-purge; every withTenantOrThrow call inside archive-purge-job.ts already passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/data-lifecycle-retained-profile-anonymization.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled autonomous anonymisation of profiles and identifiers no account owns, soft-deleted for 90 days (data-lifecycle:retained-profile-anonymization:run, Issue #1843) — tolerant of delay by construction: the rows are already soft-deleted and hidden from every reader, so a late pass costs a later overwrite and never exposes anything. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/data-lifecycle-retention-anonymization-propose.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/domain-event-deliveries-purge.ts",

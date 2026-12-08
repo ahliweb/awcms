@@ -321,7 +321,7 @@ describe("audit source-labelling: two feeds, never merged into one", () => {
       "utf8"
     );
     const auditTrailCallSite = auditTrailPage.match(
-      /listAuditEvents\(tx, ssr\.tenantId, \{[^}]*\}\)/
+      /listAuditEvents(?:Page)?\(tx, ssr\.tenantId, \{[^}]*\}\)/
     )?.[0];
     expect(auditTrailCallSite).toBeDefined();
     expect(auditTrailCallSite).not.toContain("moduleKey");
@@ -331,7 +331,7 @@ describe("audit source-labelling: two feeds, never merged into one", () => {
       "utf8"
     );
     const auditApiCallSite = auditApiRoute.match(
-      /listAuditEvents\([^)]*\)/
+      /listAuditEvents(?:Page)?\([^)]*\)/
     )?.[0];
     expect(auditApiCallSite).toBeDefined();
     expect(auditApiCallSite).not.toContain("moduleKey");

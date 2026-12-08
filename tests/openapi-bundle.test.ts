@@ -47,6 +47,48 @@ type AnyRecord = Record<string, unknown>;
  */
 const IDEMPOTENCY_KEY_REF = "#/components/parameters/IdempotencyKey";
 
+/**
+ * Issue #1727: an acknowledged evolution may add NEW OPTIONAL operation
+ * parameters (search and paging query parameters). `isAdditiveSuperset`
+ * compares arrays position by position, so a longer `parameters` array would
+ * read as a change even though every frozen parameter is still there. For an
+ * INTENTIONALLY_EVOLVED_PATHS entry only, drop from the CURRENT operation the
+ * inline parameters that the frozen operation does not name and that are not
+ * `required: true`; the frozen parameters are then compared as before. A new
+ * REQUIRED parameter is never dropped, so it still fails the comparison.
+ */
+function withoutNewOptionalParameters(
+  frozenPath: unknown,
+  currentPath: unknown
+): unknown {
+  if (!frozenPath || typeof frozenPath !== "object") return currentPath;
+  if (!currentPath || typeof currentPath !== "object") return currentPath;
+  const out: AnyRecord = { ...(currentPath as AnyRecord) };
+  for (const [method, operation] of Object.entries(out)) {
+    const frozenOp = (frozenPath as AnyRecord)[method] as AnyRecord | undefined;
+    if (!operation || typeof operation !== "object" || !frozenOp) continue;
+    const current = (operation as AnyRecord).parameters;
+    if (!Array.isArray(current)) continue;
+    const frozenParams = Array.isArray(frozenOp.parameters)
+      ? (frozenOp.parameters as AnyRecord[])
+      : [];
+    const known = (entry: AnyRecord) =>
+      frozenParams.some((f) =>
+        entry.$ref !== undefined
+          ? f.$ref === entry.$ref
+          : f.in === entry.in && f.name === entry.name
+      );
+    out[method] = {
+      ...(operation as AnyRecord),
+      parameters: (current as AnyRecord[]).filter(
+        (entry) =>
+          known(entry) || entry.$ref !== undefined || entry.required === true
+      )
+    };
+  }
+  return out;
+}
+
 function withoutIdempotencyKeyParameter(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value
@@ -373,16 +415,36 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
     // intentional divergences are acknowledged HERE instead. Each entry needs a
     // reason so an accidental drift can't hide behind the allow-list.
     const INTENTIONALLY_EVOLVED_PATHS: Record<string, string> = {
+      // #1506 (ADR-0172) adds an optional `processes` object and documents the
+      // `degraded` value of the existing free-form `status` string; no field
+      // removed, no type changed, HTTP status unchanged.
+      "/api/v1/health":
+        "#1506 optional processes object + degraded status (additive)",
       // #1160 adds OPTIONAL `senderAccountId`/`businessScope` to the request
       // body, a 422 SENDER_UNAVAILABLE and a second 409 reason; every existing
       // field and response is preserved.
       "/api/v1/email/announcements":
-        "#1160 optional tenant sender routing (backward-compatible)",
+        "#1160 optional tenant sender routing; #1663 503 KEY_RING_UNAVAILABLE (backward-compatible)",
       // #1161 adds a 422 TEMPLATE_CATEGORY_RESERVED: security templates are
       // never previewed or sent as announcements. Every existing field and
       // response is preserved.
       "/api/v1/email/announcements/preview":
-        "#1161 added 422 TEMPLATE_CATEGORY_RESERVED (additive)",
+        "#1161 added 422 TEMPLATE_CATEGORY_RESERVED; #1663 added 503 KEY_RING_UNAVAILABLE (additive)",
+      // #1663 (ADR-0179 slice 2b) adds a 503 KEY_RING_UNAVAILABLE to the
+      // creation of a suppression (and, in the two entries above, to the
+      // announcement send and its preview): with no recipient-hash ring nothing
+      // is written under an unkeyed hash. Every existing field and response is
+      // preserved.
+      "/api/v1/email/suppressions":
+        "#1663 added 503 KEY_RING_UNAVAILABLE on POST (additive)",
+      // #1727 adds OPTIONAL search and keyset-paging query parameters and the
+      // nextCursor/prevCursor page pointers to three System list reads; every
+      // existing parameter, field and response is preserved.
+      "/api/v1/logs/audit":
+        "#1727 optional q, severity and cursor; nextCursor/prevCursor in data (additive)",
+      "/api/v1/invitations": "#1727 optional q and limit (additive)",
+      "/api/v1/form-drafts":
+        "#1727 optional q, limit and cursor; nextCursor in data (additive)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",
@@ -407,7 +469,14 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // transaction holding the aggregate rows it had advanced. `minItems: 1`
       // in the same schema documents a refusal that already existed.
       "/api/v1/sync/push":
-        "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap"
+        "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap",
+      // ADR-0182 release N (#1704) documents a 503
+      // IDENTIFIER_PROTECTION_UNCONFIGURED for a national_id/tax_id sent to a
+      // deployment without the profile_identity key rings, an operation
+      // description, and the 1..512-byte bound on `value` the handler already
+      // enforced as a 400. Every existing field and response is preserved.
+      "/api/v1/profiles/{id}/identifiers":
+        "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
     };
 
     // Per-operation contract: every pre-migration path is byte-identical now,
@@ -421,7 +490,12 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         expect(
           isAdditiveSuperset(
             withoutIdempotencyKeyParameter(beforePaths[pathKey]),
-            withoutIdempotencyKeyParameter(afterPaths[pathKey])
+            withoutIdempotencyKeyParameter(
+              withoutNewOptionalParameters(
+                beforePaths[pathKey],
+                afterPaths[pathKey]
+              )
+            )
           )
         ).toBe(true);
       } else {

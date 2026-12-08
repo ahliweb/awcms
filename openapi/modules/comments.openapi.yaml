@@ -112,6 +112,7 @@ paths:
         `TURNSTILE_INVALID` (failed verification), after the per-IP limiter and
         before any database work.
       security: []
+      x-awcms-session-free: "A reader posts a comment. Idempotency key required."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -170,6 +171,7 @@ paths:
         an anonymous author by the stored IP hash. Editing someone else's
         comment returns 404, identical to a comment that does not exist.
       security: []
+      x-awcms-session-free: "A reader edits their own comment, holding its author token."
       parameters:
         - name: id
           in: path
@@ -233,6 +235,7 @@ paths:
         The parent's resource is re-confirmed as still published before the reply
         is accepted. Returns the same neutral acknowledgement shape as submit.
       security: []
+      x-awcms-session-free: "A reader replies. Answers uniformly so it cannot be probed."
       parameters:
         - name: id
           in: path
@@ -282,6 +285,7 @@ paths:
         database unique index, so repeated reports from one source do not
         inflate the queue's report count.
       security: []
+      x-awcms-session-free: "A reader reports a comment. Uniform answer, same reason."
       parameters:
         - name: id
           in: path
@@ -335,6 +339,7 @@ paths:
         comment immediately. Past the window it files a report for a moderator
         instead, so thread structure and moderation history stay coherent.
       security: []
+      x-awcms-session-free: "A reader asks for their own comment to be removed."
       parameters:
         - name: id
           in: path

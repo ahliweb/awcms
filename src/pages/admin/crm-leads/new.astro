@@ -58,7 +58,19 @@ const screen = await loadAdminScreen({
   authorize: CREATE_GUARD,
   load: ({ tx, auth }) =>
     loadLeadCreate({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId }
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      }
     }),
   onError: (error) => {
     logAdminPageError("admin/crm-leads/new.astro: failed to load", error, {
@@ -86,7 +98,7 @@ const messages = {
     "Enter a prospect by hand. This creates a lead only: no profile, no consent and no customer."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the leads")}</a>
   </p>
 

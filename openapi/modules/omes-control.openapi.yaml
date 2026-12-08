@@ -493,7 +493,10 @@ paths:
       tags:
         - OMES Control Center
       summary: Issue an enrollment challenge for a registered server
-      description: Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
+      description: |-
+        Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
+
+        The request signature scheme the redeeming worker is pinned to (ADR-0177 option C) defaults to omes-worker-sig-v2. The OPTIONAL body lets the authorised operator name another scheme (omes-worker-sig-v1, omes-worker-legacy); the choice is audited (action omes_control.enrollments.manage, attributes signatureScheme and signatureSchemeSource), is part of the idempotency request hash, and is immutable on the enrollment afterwards. It never comes from the worker. The legacy scheme is still accepted while the producer worker lacks v2 support (its sunset follows the producer worker release, ADR-0177); an enrollment that already exists never changes scheme.
       operationId: omesIssueEnrollmentChallenge
       parameters:
         - name: id
@@ -504,6 +507,20 @@ paths:
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                signatureScheme:
+                  type: string
+                  enum:
+                    [omes-worker-sig-v2, omes-worker-sig-v1, omes-worker-legacy]
+                  default: omes-worker-sig-v2
+                  description: Operator-chosen request-signature scheme for the worker that redeems this challenge. Omitted means omes-worker-sig-v2.
       responses:
         "201":
           description: Challenge issued.
@@ -525,6 +542,15 @@ paths:
                         description: The raw one-time challenge value. Shown only in the live response to the original request — a replay of the same Idempotency-Key returns a redacted stand-in.
                       expiresAt:
                         type: string
+                      signatureScheme:
+                        type: string
+                        enum:
+                          [
+                            omes-worker-sig-v2,
+                            omes-worker-sig-v1,
+                            omes-worker-legacy
+                          ]
+                        description: The scheme this enrollment is pinned to (immutable).
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -534,7 +560,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Server is not eligible for a new challenge in its current state (SERVER_NOT_ELIGIBLE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: Server is not eligible for a new challenge (SERVER_NOT_ELIGIBLE) — it is not `offline`, or it already has an `enrolled` worker (revoke that enrollment first); every reason answers with one identical body, so the state is not disclosed — or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -1282,8 +1308,13 @@ paths:
         POST /api/v1/analytics/collect. The caller is an OMES host pull worker,
         not an AWCMS session; identity is established by redeeming a single-use
         enrollment challenge and proving possession of the presented Ed25519
-        public key's matching private key (X-Omes-Enrollment-Signature, a
-        signature over the raw challenge value). Every response, including a
+        public key's matching private key (X-Omes-Enrollment-Signature). The
+        signed bytes depend on the challenge row's signature_scheme (ADR-0177),
+        which the request never supplies: the raw challenge value for
+        omes-worker-legacy (public_key as PEM SPKI), the context-binding
+        OMES-WORKER-ENROLL-V1 string (challenge, tenant, server, public key,
+        newline separated) for omes-worker-sig-v1/v2 (public_key as base64 of
+        the raw 32-byte key). Every response, including a
         rejection, conforms to the pinned worker-enrollment.response contract
         vendored under src/modules/omes-control/contracts/v1/ — this endpoint
         never leaks whether a tenant/server/worker exists via its shape or
@@ -1323,10 +1354,16 @@ paths:
         - OMES Control Center
       summary: Poll for a pending allowlisted job (ahliweb/omes#199)
       description: >-
-        `security: []`. Authenticated by Ed25519 signature over a canonical
-        envelope (X-Omes-Worker-Signature) binding tenant/server/worker/path/
-        timestamp/nonce/body-hash, verified against the enrolled worker's
-        stored public key. Nonce/timestamp replay protection is bounded and
+        `security: []`. Authenticated by Ed25519 signature over the canonical
+        string of the worker's stored signature_scheme (ADR-0177; never chosen
+        by the request), verified against the enrolled worker's stored public
+        key. omes-worker-legacy: X-Omes-Worker-Signature over method/path/
+        tenant/server/worker/timestamp/nonce/body-hash. omes-worker-sig-v1/v2:
+        X-OMES-Signature (canonical base64 of 64 bytes) with X-OMES-Worker-Id
+        (must equal the body worker_id), X-OMES-Timestamp (exactly
+        YYYY-MM-DDTHH:MM:SSZ) and X-OMES-Nonce; v1 signs OMES-WORKER-SIG-V1,
+        v2 adds explicit tenant/server/worker lines. The body hash covers the
+        received bytes, which must be valid UTF-8. Nonce/timestamp replay protection is bounded and
         persisted (awcms_omes_worker_nonces). Any identity/replay/scope
         failure answers the pinned worker-poll.response contract's own
         `re-enroll_required` status rather than an HTTP error — never

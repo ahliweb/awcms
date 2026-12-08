@@ -6,6 +6,15 @@ import {
   listLeads
 } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
+  coveredPipelineIds,
+  eligibilityScopeOf,
+  fetchPipelineScope,
+  leadScopeActorFor,
+  leadVisible,
+  pipelineVisible,
+  type LeadScopeGuard
+} from "../../../../../modules/crm-leads/application/lead-scope";
+import {
   auditCrmLeads,
   disabledResponse,
   emitContext,
@@ -15,7 +24,12 @@ import {
   runIdempotent,
   tenantDisabledResponse
 } from "../../../../../modules/crm-leads/application/route-support";
-import { CRM_LEADS_GUARDS } from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import {
+  CRM_LEADS_GUARDS,
+  OWNER_ELIGIBILITY_PERMISSION_KEY
+} from "../../../../../modules/crm-leads/domain/crm-leads-constants";
+import { isEligibleStaffMember } from "../../../../../modules/identity-access/application/eligible-staff-directory";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import {
   encodeLeadCursor,
   validateCreateLead,
@@ -48,7 +62,11 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
 
     // Soft-deleted leads are visible only to someone who may act on a deleted
     // lead (`leads.restore` or `leads.delete`): `leads.read` alone sees live
-    // leads. Each candidate is decided by the chokepoint and logged.
+    // leads. Each candidate is decided by the chokepoint and logged. The key
+    // that opened the door ALSO decides the caller's scope below (Issue #1820
+    // L5): `restore` first, the key the deleted-leads screen uses.
+    let scopeGuard: LeadScopeGuard = CRM_LEADS_GUARDS.readLeads;
+
     if (context.prepared.includeDeleted) {
       const restore = await authorizeInTransaction(
         context.tx,
@@ -68,14 +86,35 @@ export const GET = defineTenantRoute<ListLeadsQuery>({
         );
 
         if (!remove.allowed) return remove.denied;
+
+        scopeGuard = CRM_LEADS_GUARDS.deleteLeads;
+      } else {
+        scopeGuard = CRM_LEADS_GUARDS.restoreLeads;
       }
     }
 
-    const page = await listLeads(
-      context.tx,
-      context.tenantId,
-      context.prepared
+    // A confined caller's page is filtered by the covered pipelines in the
+    // query itself (ADR-0181 section 5), after `includeDeleted` is decided: the
+    // cursor and "more" are over the same filtered set, and nothing is counted
+    // that the caller may not see. LIVE rows are always judged by the cover of
+    // `leads.read`; with `includeDeleted`, DELETED rows are judged by the key
+    // that opened it (Issue #1820 L5), per row state in the query. A named
+    // pipeline is decided directly, so the cap never hides it.
+    const scopeActor = leadScopeActorFor(context);
+    const named = context.prepared.pipelineId;
+    const pipelineIds = await coveredPipelineIds(
+      scopeActor,
+      CRM_LEADS_GUARDS.readLeads,
+      named
     );
+    const deletedPipelineIds = context.prepared.includeDeleted
+      ? await coveredPipelineIds(scopeActor, scopeGuard, named)
+      : undefined;
+    const page = await listLeads(context.tx, context.tenantId, {
+      ...context.prepared,
+      pipelineIds,
+      ...(deletedPipelineIds !== undefined ? { deletedPipelineIds } : {})
+    });
 
     return ok({
       items: page.items,
@@ -115,6 +154,32 @@ export const POST = defineTenantRoute<{
     if (rings instanceof Response) return rings;
 
     const actor = auth.context.tenantUserId;
+    const scopeActor = leadScopeActorFor(context);
+
+    // The pipeline's scope must be covered by the caller (ADR-0181 section 4).
+    // Decided BEFORE the idempotent runner, with the very answer an unknown
+    // pipeline gets, so neither the refusal nor a replay says that the pipeline
+    // exists.
+    if (
+      !(await pipelineVisible(
+        scopeActor,
+        CRM_LEADS_GUARDS.createLeads,
+        prepared.input.pipelineId
+      ))
+    ) {
+      return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
+    }
+
+    // The named owner must be able to see the lead (Issue #1820 L4, ADR-0181
+    // section 4): the rule of `assign`, asked at the pipeline's scope.
+    const pipelineScope = await fetchPipelineScope(
+      tx,
+      tenantId,
+      prepared.input.pipelineId
+    );
+    const ownerScope = eligibilityScopeOf(
+      pipelineScope.found ? pipelineScope.scope : null
+    );
 
     return runIdempotent(
       tx,
@@ -130,7 +195,19 @@ export const POST = defineTenantRoute<{
           actor,
           prepared.input,
           rings,
-          emitContext(context, prepared.idempotencyKey)
+          emitContext(context, prepared.idempotencyKey),
+          (owner) =>
+            isEligibleStaffMember(
+              tx,
+              tenantId,
+              owner,
+              {
+                permissionKey: OWNER_ELIGIBILITY_PERMISSION_KEY,
+                scope: ownerScope
+              },
+              context.now,
+              officeScopeHierarchyPortAdapter
+            )
         );
 
         switch (result.outcome) {
@@ -145,6 +222,24 @@ export const POST = defineTenantRoute<{
               "The owner is not an active user of this tenant."
             );
           case "duplicate":
+            // A duplicate answers the existing lead's id only when the caller
+            // may reach that lead. Otherwise it is ONE uniform `409` that
+            // carries no lead data and no id (ADR-0181 section 4); the
+            // residual signal "this source event key exists" is accepted.
+            if (
+              !(await leadVisible(
+                scopeActor,
+                CRM_LEADS_GUARDS.createLeads,
+                result.leadId
+              ))
+            ) {
+              return fail(
+                409,
+                "SOURCE_EVENT_ALREADY_RECORDED",
+                "This source event was already recorded."
+              );
+            }
+
             // The id only: `leads.create` is not a right to read the lead the
             // source key resolves to (read it with GET under `leads.read`).
             return {

@@ -174,10 +174,7 @@ async function main() {
             // missing one. Carrying an ad onto it would produce a placement the
             // render query filters out anyway — silently, which is the outcome
             // this whole job exists to avoid.
-            if (
-              !media ||
-              !isNewsMediaObjectSafeForPublicReference(media.status)
-            ) {
+            if (!media || !isNewsMediaObjectSafeForPublicReference(media)) {
               residue.push({
                 tenantId: tenant.id,
                 adId: ad.id,

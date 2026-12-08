@@ -54,6 +54,12 @@ export type SubjectPlanMatch = {
   column: string;
   value: string;
   match: "equals" | "jsonb_array_contains";
+  /**
+   * `subject`: the row IS the person's. `actor`: the person only stamped it.
+   * `undefined` on a descriptor that never writes, where it changes nothing (the
+   * export reads every column). See `SubjectDataColumn.kind`.
+   */
+  kind?: "subject" | "actor";
 };
 
 export type SubjectPlanEntry = {
@@ -63,6 +69,23 @@ export type SubjectPlanEntry = {
   tenantColumn: string;
   /** One per subject column, already resolved to the VALUE it must be bound to. Empty for a `via` entry. */
   matches: readonly SubjectPlanMatch[];
+  /**
+   * The subset of `matches` an ERASURE may write through: the columns that say
+   * the row IS the person's, never an actor stamp (Issue #1834, contract 4.22.0).
+   * The export still uses all of `matches`. Empty for a descriptor that does not
+   * write and for a `via` entry.
+   */
+  erasureMatches: readonly SubjectPlanMatch[];
+  /**
+   * The complement of `erasureMatches`: columns that are `actor` OR UNCLASSIFIED
+   * (fail-closed). A row reached only through these is somebody else's, and the
+   * export returns it as metadata (Issue #1845, contract 4.23.0). `erasureMatches`
+   * is, equally, the set of columns through which the export returns a WHOLE row.
+   * Empty for a `via` entry.
+   */
+  actorMatches: readonly SubjectPlanMatch[];
+  /** Extra columns the export may return for an actor-only row (`SubjectDataDescriptor.actorRowColumns`). */
+  actorRowColumns: readonly string[];
   /**
    * ADR-0142 - the row reaches the person through a parent row, not a column of
    * its own: `<column> IN (SELECT id FROM <parentTable> WHERE <parent matches>)`.
@@ -192,7 +215,8 @@ export function buildSubjectPlan(
       .map((subjectColumn) => ({
         column: subjectColumn.column,
         value: SUBJECT_ID_OF[subjectColumn.references](subject),
-        match: subjectColumn.match ?? ("equals" as const)
+        match: subjectColumn.match ?? ("equals" as const),
+        ...(subjectColumn.kind ? { kind: subjectColumn.kind } : {})
       }));
 
   const entries = descriptors
@@ -217,6 +241,17 @@ export function buildSubjectPlan(
         ownerModuleKey: descriptor.ownerModuleKey,
         tenantColumn: descriptor.tenantColumn ?? TENANT_COLUMN_DEFAULT,
         matches: join ? [] : bindColumns(descriptor.subjectColumns),
+        erasureMatches: join
+          ? []
+          : bindColumns(descriptor.subjectColumns).filter(
+              (match) => match.kind === "subject"
+            ),
+        actorMatches: join
+          ? []
+          : bindColumns(descriptor.subjectColumns).filter(
+              (match) => match.kind !== "subject"
+            ),
+        actorRowColumns: descriptor.actorRowColumns ?? [],
         ...(join && parent
           ? {
               via: {

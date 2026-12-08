@@ -880,6 +880,199 @@ suite("realtime wake-up hint across instances (#1171)", () => {
     }
   });
 
+  test("push.delivery.progress (#1597): an INSERT and a STATUS change notify with exactly a tenant id and the topic; a lease/bookkeeping update (next_attempt_at, retry_count, updated_at) notifies nobody", async () => {
+    const probe = new Bun.SQL(urlFor(ROLES.probe), { max: 1, prepare: false });
+    const payloads: string[] = [];
+
+    try {
+      const user = (await admin()`
+        SELECT id FROM awcms_tenant_users WHERE tenant_id = ${tenantId} LIMIT 1
+      `) as { id: string }[];
+      const sub = (await admin()`
+        INSERT INTO awcms_push_subscriptions
+          (tenant_id, tenant_user_id, transport, endpoint, endpoint_hash, endpoint_masked)
+        VALUES (${tenantId}, ${user[0]!.id}, 'fcm', 'tok-wake-secret',
+                'k1:wake-hash', 'tok****')
+        RETURNING id
+      `) as { id: string }[];
+
+      await probe.listen(REALTIME_WAKE_CHANNEL, (raw: string) =>
+        payloads.push(raw)
+      );
+      await admin()`
+        INSERT INTO awcms_push_messages
+          (tenant_id, category, subscription_id, recipient_tenant_user_id,
+           status, title, body)
+        VALUES (${tenantId}, 'it.wake', ${sub[0]!.id}, ${user[0]!.id},
+                'queued', 'T-secret', 'B-secret')
+      `;
+      await until(() => payloads.length === 1);
+      expect(JSON.parse(payloads[0]!)).toEqual({
+        t: tenantId,
+        k: "push.delivery.progress"
+      });
+      expect(payloads[0]).not.toContain("secret");
+
+      // Lease claim shape on the same status, a retry counter, updated_at alone.
+      await admin()`
+        UPDATE awcms_push_messages
+        SET next_attempt_at = now() + interval '5 minutes',
+            retry_count = retry_count + 1, updated_at = now()
+        WHERE category = 'it.wake'
+      `;
+      await Bun.sleep(300);
+      expect(payloads).toHaveLength(1);
+
+      await admin()`
+        UPDATE awcms_push_messages SET status = 'sent', updated_at = now()
+        WHERE category = 'it.wake'
+      `;
+      await until(() => payloads.length === 2);
+      expect(JSON.parse(payloads[1]!)).toEqual({
+        t: tenantId,
+        k: "push.delivery.progress"
+      });
+    } finally {
+      await probe.close({ timeout: 0 });
+    }
+  });
+
+  test("a WhatsApp bookkeeping update (lease renewal shape: updated_at alone) notifies nobody; a status change does", async () => {
+    const probe = new Bun.SQL(urlFor(ROLES.probe), { max: 1, prepare: false });
+    const payloads: string[] = [];
+
+    try {
+      await admin()`
+        INSERT INTO awcms_whatsapp_messages
+          (tenant_id, idempotency_key, template_key, purpose, recipient,
+           recipient_hash, recipient_masked, body, status, sender_selection)
+        VALUES (${tenantId}, 'wk-lease', 'it1171.t', 'transactional',
+                '+6281200000000', 'k1:h', '+62*', 'x', 'queued', 'deployment')
+      `;
+      await probe.listen(REALTIME_WAKE_CHANNEL, (raw: string) =>
+        payloads.push(raw)
+      );
+      await admin()`
+        UPDATE awcms_whatsapp_messages SET updated_at = now()
+        WHERE idempotency_key = 'wk-lease'
+      `;
+      await Bun.sleep(300);
+      expect(payloads).toEqual([]);
+
+      await admin()`
+        UPDATE awcms_whatsapp_messages SET status = 'sent', updated_at = now()
+        WHERE idempotency_key = 'wk-lease'
+      `;
+      await until(() => payloads.length === 1);
+    } finally {
+      await probe.close({ timeout: 0 });
+    }
+  });
+
+  test("telegram.delivery.progress (#1597): an INSERT and a STATUS change notify with exactly a tenant id and the topic; a lease/bookkeeping update (next_attempt_at, retry_count, updated_at) notifies nobody", async () => {
+    const probe = new Bun.SQL(urlFor(ROLES.probe), { max: 1, prepare: false });
+    const payloads: string[] = [];
+
+    try {
+      const user = (await admin()`
+        SELECT id FROM awcms_tenant_users WHERE tenant_id = ${tenantId} LIMIT 1
+      `) as { id: string }[];
+      const binding = (await admin()`
+        INSERT INTO awcms_telegram_bindings
+          (tenant_id, principal_id, status, chat_ciphertext, chat_hash,
+           hash_key_id, chat_masked, revoked_at, revoke_cause)
+        VALUES (${tenantId}, ${user[0]!.id}, 'revoked', NULL, 'k1:wake-chat',
+                'k1', 'wake****', now(), 'admin')
+        RETURNING id
+      `) as { id: string }[];
+
+      await probe.listen(REALTIME_WAKE_CHANNEL, (raw: string) =>
+        payloads.push(raw)
+      );
+      await admin()`
+        INSERT INTO awcms_telegram_messages
+          (tenant_id, idempotency_key, template_key, principal_id, binding_id,
+           body, status, expires_at)
+        VALUES (${tenantId}, 'wake-1', 'wake_tpl.notice', ${user[0]!.id},
+                ${binding[0]!.id}, 'B-secret', 'queued',
+                now() + interval '1 day')
+      `;
+      await until(() => payloads.length === 1);
+      expect(JSON.parse(payloads[0]!)).toEqual({
+        t: tenantId,
+        k: "telegram.delivery.progress"
+      });
+      expect(payloads[0]).not.toContain("secret");
+
+      await admin()`
+        UPDATE awcms_telegram_messages
+        SET next_attempt_at = now() + interval '5 minutes',
+            retry_count = retry_count + 1, updated_at = now()
+        WHERE idempotency_key = 'wake-1'
+      `;
+      await Bun.sleep(300);
+      expect(payloads).toHaveLength(1);
+
+      await admin()`
+        UPDATE awcms_telegram_messages SET status = 'sent', updated_at = now()
+        WHERE idempotency_key = 'wake-1'
+      `;
+      await until(() => payloads.length === 2);
+      expect(JSON.parse(payloads[1]!)).toEqual({
+        t: tenantId,
+        k: "telegram.delivery.progress"
+      });
+    } finally {
+      await probe.close({ timeout: 0 });
+    }
+  });
+
+  test("email.delivery.progress (#1597): an INSERT and a STATUS change notify with exactly a tenant id and the topic; a lease/bookkeeping update (next_attempt_at, retry_count, updated_at) notifies nobody", async () => {
+    const probe = new Bun.SQL(urlFor(ROLES.probe), { max: 1, prepare: false });
+    const payloads: string[] = [];
+
+    try {
+      await probe.listen(REALTIME_WAKE_CHANNEL, (raw: string) =>
+        payloads.push(raw)
+      );
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, status, to_address, to_address_hash,
+           to_address_masked, subject)
+        VALUES (${tenantId}, 'wake.notice', 'queued', 'secret-wake@leak.example',
+                'k1:wake', 's****', 'S-secret-subject')
+      `;
+      await until(() => payloads.length === 1);
+      expect(JSON.parse(payloads[0]!)).toEqual({
+        t: tenantId,
+        k: "email.delivery.progress"
+      });
+      expect(payloads[0]).not.toContain("secret");
+
+      await admin()`
+        UPDATE awcms_email_messages
+        SET next_attempt_at = now() + interval '5 minutes',
+            retry_count = retry_count + 1, updated_at = now()
+        WHERE subject = 'S-secret-subject'
+      `;
+      await Bun.sleep(300);
+      expect(payloads).toHaveLength(1);
+
+      await admin()`
+        UPDATE awcms_email_messages SET status = 'sent', updated_at = now()
+        WHERE subject = 'S-secret-subject'
+      `;
+      await until(() => payloads.length === 2);
+      expect(JSON.parse(payloads[1]!)).toEqual({
+        t: tenantId,
+        k: "email.delivery.progress"
+      });
+      expect(payloads[1]).not.toContain("secret");
+    } finally {
+      await probe.close({ timeout: 0 });
+    }
+  });
+
   test("B1: 100 streams, one hint, then wakeAll: every stream gets the change and none ends in stream-error", async () => {
     const instance = await startInstance(ROLES.two);
     const viewer = await seedUser(tenantId, "viewer", ROWS);

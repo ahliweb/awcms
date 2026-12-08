@@ -48,8 +48,66 @@ needs than `reporting`/`logging` are exactly why it is its own module.
 - **Retention-based lifecycle.** These are log-like, high-volume rows (no soft
   delete). Retention purge (`application/retention-purge.ts`) deletes events
   past `eventRetentionDays`, clears session raw detail past
-  `rawDetailRetentionDays`, deletes orphaned sessions, and deletes rollups past
+  `rawDetailRetentionDays`, **deletes sessions idle for 13 months, anonymises
+  sessions idle for 90 days** (below), and deletes rollups past
   `rollupRetentionDays`.
+
+## Session retention (Issue #1686, owner decision K19, 6 Dec 2026)
+
+`awcms_visitor_sessions` is class "Telemetri" in the epic #1397 retention table:
+**anonymise the hashes and the address after 90 days, delete the row after 13
+months, keep the rollups.** It is registered as the delegated
+`visitor_analytics.visitor_sessions` `dataLifecycle` descriptor (the second of this
+module, beside `visitor_analytics.visit_events`); the executor is the existing
+`bun run analytics:purge`, not a new job.
+
+| Stage      | When (idle = since `last_seen_at`)                                                                          | What happens                                                                                                                                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Raw detail | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` (default 30)                                                  | `ip_address` and `login_identifier_snapshot` set to NULL (existing behaviour; only populated on opt-in)                                                                                                                |
+| Delete     | `VISITOR_ANALYTICS_SESSION_RETENTION_DAYS` (default 395 = 13 months; floor 395, ceiling 730)                | row deleted, only when no `awcms_visit_events` row references it                                                                                                                                                       |
+| Anonymise  | `VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS` (default 90; floor 90, never later than the delete window) | `visitor_key_hash`, `ip_hash`, `user_agent_hash`, `ip_address`, `login_identifier_snapshot`, `identity_id`, `city`, `region` erased in ONE statement; `visitor_key_hash` is NOT NULL so it becomes `anonymized:<uuid>` |
+
+Kept on an anonymised row, until it is deleted: `area`, `browser_*`, `os_name`,
+`device_type`, `is_human`, `bot_reason`, `country_code`, `timezone`, the timestamps.
+`awcms_visitor_daily_rollups` is **never touched** by these stages (tested). An
+anonymised row is recognised by its data (the `anonymized:` prefix), not by a flag
+column that could disagree with it.
+
+- **Database floor for `awcms_worker` (`sql/610`).** The worker's UPDATE on the
+  table is column-only (it cannot write `last_seen_at`, the age every floor rests
+  on); `awcms_visitor_sessions_worker_guard` allows the raw address and snapshot
+  only to be erased and the hashes/identity/city/region only by anonymising the
+  whole row once idle for 90 days, with `visitor_key_hash` exactly `anonymized:` plus a lowercase uuid (a bare prefix would be a covert write channel); a RESTRICTIVE DELETE policy refuses any row idle
+  for under 395 days. Pinned exactly and probed by `security:readiness`. The
+  window env vars are clamped to the same bounds
+  (`domain/session-retention-windows.ts`), so a misconfiguration is the stated
+  behaviour rather than a failing job. `awcms_app` (on-demand purge endpoint,
+  subject erasure) is not bound by the worker guard.
+- **Events and raw detail follow the anonymise window (Issue #1767).**
+  `awcms_visit_events` carries `ip_hash`, `user_agent_hash`, `identity_id`, geo and
+  the link to its session, so `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS` and
+  `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` may not exceed the EFFECTIVE
+  anonymise window (90 by default, or the operator's longer
+  `SESSION_ANONYMIZE_AFTER_DAYS`, itself capped by the delete window). A larger
+  value is **refused by `config:validate`** with a message naming the bound, and
+  the purge clamps it again (`resolveEventRetentionWindows`), so an absurd number
+  never reaches `make_interval`. `ROLLUP_RETENTION_DAYS` is aggregate data and is
+  not bounded by this. Existing deployments with a value above the bound must
+  lower it; there is no migration.
+- **Legal hold.** A hold on either `visitor_analytics.visitor_sessions` or
+  `visitor_analytics.visit_events`, or a tenant-wide hold, skips the whole purge.
+- **Clock.** The session stages compare with the database clock, not the
+  application's `now`.
+- **One tenant's failure no longer stops the others.** `analytics:purge` counts
+  and names a tenant whose purge throws, continues with the rest and ends
+  `partial` (non-zero exit). It used to rethrow on the first one.
+- **Not in scope / open.** Backups taken before the 90-day mark keep the hashes
+  for as long as the operator keeps those backups. `country_code` and `timezone`
+  are retained on anonymised rows as coarse; clearing `city`/`region` too goes
+  beyond the owner's literal "hash/IP" and is flagged as an open decision.
+  Rollup computation for a back-filled `--date` older than 90 days would count
+  anonymised sessions as distinct visitors. The `awcms_visit_events` descriptor
+  is unchanged (90 days).
 
 ## Schema (migrations 049 / 050 / 051)
 
@@ -137,8 +195,9 @@ i18n framework or `components/ui/` library. No client script, no CSP surface.
   (`visitor_analytics.visit_events`, delegated) and the `LegalHoldGuardPort` gate
   are RE-ADDED. An active hold covering `visitor_analytics.visit_events`
   (descriptor-scoped or tenant-wide) skips the **entire** purge — events AND
-  steps 2-4 (session raw-detail clearing, session deletion, rollup deletion) —
-  preserving all analytics data. This is deliberately broader than awcms-micro
+  steps 2-5 (session raw-detail clearing, session deletion, session
+  anonymisation, rollup deletion) — preserving all analytics data. Since Issue
+  #1686 a hold on `visitor_analytics.visitor_sessions` has the same effect. This is deliberately broader than awcms-micro
   (which gated only the events DELETE): steps 2-4 also destroy litigation-relevant
   data (IP/login snapshot, aggregates), so over-preserving under a hold is the
   safe default. The concrete adapter is injected at the two composition roots

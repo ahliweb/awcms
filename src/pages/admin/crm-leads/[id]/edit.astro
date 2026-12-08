@@ -13,7 +13,8 @@
  * A second control, shown only to someone who may delete, is the SOFT delete
  * (`DELETE /leads/{id}`): the lead leaves the list and can be restored from
  * `/admin/crm-leads/deleted`. Erasing the PERSON is a different act (the
- * anonymise endpoint of the data-subject request flow) and is not offered here.
+ * anonymise endpoint of the data-subject request flow, Issue #1671): this page
+ * only LINKS to its own screen, `/admin/crm-leads/{id}/anonymize`.
  *
  * ## Concurrency and replay
  *
@@ -55,6 +56,12 @@ const DELETE_GUARD = {
   activityCode: "leads",
   action: "delete"
 } as const;
+/** Erasure is its own permission (Issue #1868): the link below follows it, not `delete`. */
+const ANONYMIZE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "leads",
+  action: "anonymize"
+} as const;
 
 const screen = await loadAdminScreen({
   ssr,
@@ -62,9 +69,22 @@ const screen = await loadAdminScreen({
   authorize: UPDATE_GUARD,
   load: ({ tx, auth, can }) =>
     loadLeadEdit({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
       leadId,
       deleteGuard: DELETE_GUARD,
+      anonymizeGuard: ANONYMIZE_GUARD,
       can
     }),
   onError: (error) => {
@@ -93,6 +113,7 @@ const livePoints =
 const editable =
   found !== null && found.tenantEnabled && lead?.status === "open";
 const deletable = found !== null && found.tenantEnabled && found.canDelete;
+const canAnonymize = found !== null && found.canAnonymize;
 
 const messages = {
   ...crmLeadWriteMessages(t),
@@ -110,7 +131,7 @@ const messages = {
     "Change the name, revoke or add contact points, or delete the lead. Contact points are always masked."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (
@@ -287,7 +308,7 @@ const messages = {
       <h2 class="admin-section-title" id="crm-lead-delete-title">
         {t("Delete this lead")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "The lead leaves the list and can be restored from the deleted leads. This does not erase the person; that is a data-subject request."
         )}
@@ -299,6 +320,22 @@ const messages = {
       >
         {t("Delete lead")}
       </button>
+    </section>
+  )}
+
+  {found && lead && canAnonymize && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="crm-lead-erase-title"
+    >
+      <h2 class="admin-section-title" id="crm-lead-erase-title">
+        {t("Erase personal data")}
+      </h2>
+      <p class="admin-card-hint">
+        <a id="crm-lead-erase-link" href={`${LIST_PATH}/${lead.id}/anonymize`}>
+          {t("Erase this person's personal data (data-subject request)")}
+        </a>
+      </p>
     </section>
   )}
 </AdminLayout>

@@ -589,6 +589,8 @@ describe("the dedicated-role job (ADR-0157 section 6)", () => {
         "email:senders:verify",
         "payroll:catalog-boundary:job",
         "social-publishing:dispatch",
+        "social-publishing:token-exchange",
+        "social-publishing:token-refresh",
         "telegram-engagement:dispatch"
       ])
     );

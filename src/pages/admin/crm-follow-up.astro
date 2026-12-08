@@ -39,6 +39,7 @@ import KeysetPager from "../../components/admin/KeysetPager.astro";
 import SortableHeader from "../../components/admin/SortableHeader.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
+import { createCrmLeadScopePort } from "../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
@@ -105,8 +106,25 @@ const screen = await loadAdminScreen({
     // The listing chain is the module's loader, not inline here: it is what the
     // behavioural integration test runs as a limited viewer.
     loadWorklist({
-      context: { tx, tenantId: ssr.tenantId, auth, now: new Date() },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        auth,
+        now: new Date(),
+        // ADR-0183: the SAME actor an endpoint builds, so this screen is never
+        // more generous than the route behind it.
+        scope: createCrmLeadScopePort({
+          tx,
+          tenantId: ssr.tenantId,
+          tokenHash: ssr.tokenHash,
+          auth,
+          now: new Date(),
+          request: Astro.request,
+          clientAddress: Astro.clientAddress
+        })
+      },
       filters: query.filters,
+      readGuard: READ_GUARD,
       rulesReadGuard: RULES_READ_GUARD,
       can
     }),
@@ -213,7 +231,7 @@ const summary = filtered
       <h2 class="admin-section-title" id="crm-follow-up-title">
         {t("Tasks")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Soonest due first. Choose Assigned to me for your daily worklist, or Overdue for what is late."
         )}

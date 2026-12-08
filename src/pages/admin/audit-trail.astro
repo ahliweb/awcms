@@ -12,40 +12,62 @@
  * Every other admin screen here ships a `<script>` importing
  * `admin-form-client` because it mutates. This one never writes: the audit
  * trail is append-only by design (`recordAuditEvent` is the only writer, and it
- * is called by other modules inside their own transactions). So the filter is a
- * plain `method="get"` form that navigates with query params and works with
- * JavaScript disabled — no bundle, nothing for CSP to admit, and no
- * double-submit to guard.
+ * is called by other modules inside their own transactions). So search, the
+ * severity filter and paging are plain GET links and a `method="get"` form —
+ * they work with JavaScript disabled, ship no bundle, and give CSP nothing to
+ * admit.
  *
- * ## The 100-row bound is real, and said out loud
+ * ## Data-page pattern, SQL-backed (Issue #1727, ADR-0149)
  *
- * `listAuditEvents` clamps `limit` to a hard maximum of 100 and has NO cursor
- * (unlike `_shared/keyset-pagination.ts`, which the newer list endpoints use).
- * A viewer therefore sees the newest N up to 100 for the chosen filter, and
- * NOTHING tells them older rows exist unless the page says so — a silently
- * truncated audit log is worse than an obviously truncated one, because it
- * reads as "this is everything that happened". The footer states the bound
- * whenever the page is full. Adding keyset pagination to this endpoint is a
- * follow-up with its own OpenAPI change; it is deliberately not smuggled in
- * here.
+ * Search, the severity filter and paging all run IN SQL (`listAuditEventsPage`),
+ * not over a loaded slice: an audit trail is the one register that is
+ * guaranteed to outgrow any in-memory bound. Paging is keyset in both
+ * directions (Next = older, Previous = newer); the cursor is a position, never
+ * an authorization — the page still authorizes inside `loadAdminScreen`, and
+ * RLS decides which rows exist. An unreadable cursor shows the newest page
+ * rather than an error (ADR-0149); the JSON API's stricter 400 is for machines.
+ *
+ * There is NO total. A `COUNT(*)` over an append-only table that grows without
+ * bound is exactly the cost this screen exists to avoid, and an approximate
+ * figure on an audit log invites being read as "this is everything". The pager
+ * therefore states how many rows are on THIS page and whether older ones
+ * exist, never "of N".
  *
  * `attributes` is already redacted at WRITE time by `redactSensitiveAttributes`
  * (password/token/NPWP/NIK/phone/email never reach the row), so rendering it is
  * safe — and it is rendered as escaped TEXT inside `<details>`, never as HTML.
+ * Search deliberately does not read `attributes`.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
 import { auditSeverityLabel } from "../../lib/i18n/labels/audit-severity";
 import {
-  listAuditEvents,
-  type AuditEventRecord
+  DATA_PAGE_SIZES,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  hasActiveFilters,
+  parseDataPageQuery,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import {
+  decodeDirectionalCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
+import {
+  listAuditEventsPage,
+  type AuditEventRecord,
+  type AuditEventsPage
 } from "../../modules/logging/application/audit-log";
 
 const ssr = Astro.locals.ssrContext;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
 
 if (!ssr) {
   throw new Error(
@@ -53,25 +75,30 @@ if (!ssr) {
   );
 }
 
-/** Mirrors `MAX_LIST_LIMIT` in `logging/application/audit-log.ts`. */
-const MAX_LIMIT = 100;
-const DEFAULT_LIMIT = 50;
-
-/**
- * Filters ride the query string so the view is linkable and needs no script.
- * Both are re-validated here rather than trusted: `resourceType` is passed as a
- * bound parameter by `listAuditEvents` (never interpolated), and `limit` is
- * clamped by the same function, but a NaN from `?limit=abc` would otherwise
- * render as a blank input.
- */
-const resourceTypeFilter =
-  Astro.url.searchParams.get("resourceType")?.trim() || "";
-
-const requestedLimit = Number(Astro.url.searchParams.get("limit"));
-const limit =
-  Number.isFinite(requestedLimit) && requestedLimit >= 1
-    ? Math.min(Math.trunc(requestedLimit), MAX_LIMIT)
-    : DEFAULT_LIMIT;
+// ---- Data-page state (ADR-0149) ------------------------------------------
+const PATH = "/admin/audit-trail";
+const SEVERITIES = ["info", "warning", "critical"] as const;
+const SPEC: DataPageSpec = {
+  // `resourceType` is a bookmarkable filter (it has always been), shown as a
+  // removable chip. It is not a `<select>` on purpose: no endpoint enumerates
+  // every resource type a tenant has ever audited, so a dropdown built from
+  // one page would present itself as the complete set. Anything can be typed
+  // into the search box, which also matches the resource type.
+  filterKeys: ["severity", "resourceType"],
+  sortKeys: ["created"],
+  defaultSort: "created",
+  defaultDir: "desc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
+const severityFilter = SEVERITIES.find(
+  (value) => value === query.filters.severity
+);
+const resourceTypeFilter = query.filters.resourceType ?? "";
+const searchTerm = sanitizeSearchTerm(query.q);
+// Unreadable cursor = newest page, never an error (ADR-0149).
+const pageCursor =
+  query.cursor === null ? null : decodeDirectionalCursor(query.cursor);
 
 // R3 (#450) — decision and read share one transaction, and the decision is the
 // chokepoint's. On the audit trail specifically that also means the READ of the
@@ -85,9 +112,12 @@ const screen = await loadAdminScreen({
     action: "read"
   },
   load: async ({ tx }) =>
-    listAuditEvents(tx, ssr.tenantId, {
+    listAuditEventsPage(tx, ssr.tenantId, {
       resourceType: resourceTypeFilter || undefined,
-      limit
+      severity: severityFilter,
+      q: searchTerm,
+      cursor: pageCursor,
+      limit: query.limit
     }),
   onError: (error) => {
     logAdminPageError(
@@ -103,24 +133,35 @@ const screen = await loadAdminScreen({
 const canRead = screen.state !== "denied";
 // A pool/circuit-breaker refusal is not an empty audit trail and not a denial.
 const loadError = screen.state === "error";
-const events: AuditEventRecord[] =
-  screen.state === "allowed" ? screen.data : [];
+const emptyPage: AuditEventsPage = {
+  items: [],
+  nextCursor: null,
+  prevCursor: null
+};
+const page: AuditEventsPage =
+  screen.state === "allowed" ? screen.data : emptyPage;
+const events: AuditEventRecord[] = page.items;
 
-/**
- * Resource types present in THIS result set, offered as a `<datalist>`.
- *
- * Deliberately not a `<select>`: there is no endpoint that enumerates every
- * resource type a tenant has ever audited, so a dropdown built from one page
- * would silently present itself as the complete set and make the other values
- * unreachable. A text input with suggestions stays honest — anything can be
- * typed, these are just the ones on screen.
- */
-const suggestedResourceTypes = [
-  ...new Set(events.map((event) => event.resourceType))
-].sort();
-
-/** The page is full, so older rows almost certainly exist beyond this bound. */
-const possiblyTruncated = events.length >= limit;
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
+  key === "q"
+    ? t("Search: {value}", { value })
+    : key === "severity"
+      ? t("Severity: {value}", { value: auditSeverityLabel(t, value) })
+      : t("Resource type: {value}", { value })
+);
+// Honest about what is known: this page's rows, and whether more exist. Never
+// a total (see the module note).
+const summary = filtered
+  ? tn(
+      "{count} event on this page matches your search and filters",
+      "{count} events on this page match your search and filters",
+      events.length,
+      { count: events.length }
+    )
+  : undefined;
 
 /** `2026-08-01T03:18:38.929Z` -> `2026-08-01 03:18:38` (UTC, locale-independent). */
 function formatTimestamp(value: Date): string {
@@ -157,49 +198,39 @@ function severityVariant(severity: string): string {
 
   {canRead && !loadError && (
     <>
-      {/* A GET form: it navigates with query params, so the filter works
-            with JavaScript disabled and ships no bundle. */}
-      <form class="admin-create-form fade-in-up" method="get" role="search">
-        <p class="form-legend">{t("Filter")}</p>
-
-        <label for="filter-resource-type">
-          {t("Resource type")}
-          <input
-            type="text"
-            id="filter-resource-type"
-            name="resourceType"
-            value={resourceTypeFilter}
-            list="audit-resource-types"
-            placeholder="Any resource type"
-          />
-        </label>
-        <datalist id="audit-resource-types">
-          {suggestedResourceTypes.map((resourceType) => (
-            <option value={resourceType} />
-          ))}
-        </datalist>
-
-        <label for="filter-limit">
-          {t("Rows (max {max})", { max: MAX_LIMIT })}
-          <input
-            type="number"
-            id="filter-limit"
-            name="limit"
-            value={limit}
-            min="1"
-            max={MAX_LIMIT}
-          />
-        </label>
-
-        <button type="submit" class="module-toggle">
-          {t("Apply filter")}
-        </button>
-        {(resourceTypeFilter !== "" || limit !== DEFAULT_LIMIT) && (
-          <a class="btn-inline" href="/admin/audit-trail">
-            {t("Clear filter")}
-          </a>
-        )}
-      </form>
+      <DataListToolbar
+        action={PATH}
+        idPrefix="audit-trail"
+        landmarkLabel={t("Search audit events")}
+        searchLabel={t("Search")}
+        searchPlaceholder={t("Action, module, resource or message")}
+        q={query.q}
+        filters={[
+          {
+            name: "severity",
+            label: t("Severity"),
+            value: severityFilter ?? "",
+            allLabel: t("All severities"),
+            options: SEVERITIES.map((value) => ({
+              value,
+              label: auditSeverityLabel(t, value)
+            }))
+          }
+        ]}
+        preserve={{
+          ...(query.limit === 25 ? {} : { limit: String(query.limit) }),
+          ...(resourceTypeFilter === ""
+            ? {}
+            : { resourceType: resourceTypeFilter })
+        }}
+        chips={chips}
+        clearHref={clearHref}
+        summary={summary}
+        submitLabel={t("Apply")}
+        clearLabel={t("Clear filters")}
+        chipsLabel={t("Active filters")}
+        removeLabel={(label) => t("Remove filter: {label}", { label })}
+      />
 
       <section class="admin-section fade-in-up" id="audit-trail-events">
         <h2 class="admin-section-title">
@@ -216,8 +247,6 @@ function severityVariant(severity: string): string {
           <table class="data-table data-table--stack">
             <caption class="sr-only" id="audit-trail-table-1-caption">
               {t("Audit events, newest first")}
-              {resourceTypeFilter !== "" &&
-                `, filtered to resource type ${resourceTypeFilter}`}
             </caption>
             <thead>
               <tr>
@@ -232,25 +261,16 @@ function severityVariant(severity: string): string {
             </thead>
             <tbody>
               {events.length === 0 && (
-                <tr>
-                  <td class="data-table-empty" colspan={7}>
-                    <div class="empty-state">
-                      <span class="empty-state-icon" aria-hidden="true">
-                        🗒
-                      </span>
-                      <span class="empty-state-title">
-                        {resourceTypeFilter === ""
-                          ? "No audit events yet"
-                          : "No audit events match this filter"}
-                      </span>
-                      <span class="empty-state-text">
-                        {resourceTypeFilter === ""
-                          ? "High-risk actions are recorded here as they happen."
-                          : "Try a different resource type, or clear the filter."}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
+                <DataEmptyState
+                  colspan={7}
+                  filtered={filtered}
+                  query={query.q}
+                  clearHref={clearHref}
+                  title={t("No audit events yet")}
+                  text={t(
+                    "High-risk actions are recorded here as they happen."
+                  )}
+                />
               )}
               {events.map((event) => (
                 <tr>
@@ -311,14 +331,20 @@ function severityVariant(severity: string): string {
           </table>
         </div>
 
-        {possiblyTruncated && (
-          <p class="page-description" id="audit-trail-truncated">
-            {t(
-              "Showing the {shown} most recent matching events. This view is capped at {max} rows and cannot page further back — older events exist and are retained according to the audit retention policy.",
-              { shown: events.length, max: MAX_LIMIT }
-            )}
-          </p>
-        )}
+        <KeysetPager
+          prevHref={
+            page.prevCursor === null ? null : href({ cursor: page.prevCursor })
+          }
+          nextHref={
+            page.nextCursor === null ? null : href({ cursor: page.nextCursor })
+          }
+          shown={events.length}
+          limit={query.limit}
+          sizes={DATA_PAGE_SIZES.map((value) => ({
+            value,
+            href: href({ limit: value })
+          }))}
+        />
       </section>
     </>
   )}

@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(admin-ui): `/admin/audit-trail` gains search, a severity filter and keyset paging in both directions (Issue #1727, first slice). The screen was capped at the newest 100 events with no way further back. Search, the filter and paging now run in SQL (`listAuditEventsPage`), not over a loaded slice: Next shows older events, Previous newer ones, and the page states how many rows it holds, never an invented total. `GET /api/v1/logs/audit` gains `q` (at most 100 characters, matched case-insensitively over action, module, resource type, resource id and message, never `attributes`; `%`, `_` and `\` match themselves), `severity` and `cursor`, and returns `nextCursor` and `prevCursor`; a malformed `q`, `severity` or `cursor` is a 400, checked after the authorization decision. Existing callers are unchanged. New shared helper `src/modules/_shared/keyset-search.ts`; `KeysetPager` accepts `shown` for lists that cannot know their position. The old `?limit=` of up to 100 on the screen now snaps to 10, 25 or 50 rows per page.

@@ -11,14 +11,22 @@ import {
   userIdempotencyActor
 } from "../../../../../../../modules/_shared/idempotency";
 import { checkSharedRateLimit } from "../../../../../../../lib/security/rate-limit";
+import {
+  bodyTooLargeResponse,
+  readJsonBody
+} from "../../../../../../../lib/security/request-body-limit";
 import { OMES_GUARDS } from "../../../../../../../modules/omes-control/domain/permissions";
+import { DEFAULT_ENROLLMENT_SIGNATURE_SCHEME } from "../../../../../../../modules/omes-control/domain/worker-identity";
+import { validateEnrollmentChallengeRequest } from "../../../../../../../modules/omes-control/domain/server-registration";
 import { issueEnrollmentChallengeForServer } from "../../../../../../../modules/omes-control/application/enrollment-management";
 import { recordAuditEvent } from "../../../../../../../modules/logging/application/audit-log";
 
 const IDEMPOTENCY_SCOPE = "omes_enrollment_challenge_issue";
 const ISSUE_RATE_LIMIT = { maxAttempts: 20, windowMs: 60_000 };
 
-type Prepared = { idempotencyKey: string };
+type Prepared =
+  | { valid: true; idempotencyKey: string; body: unknown }
+  | { valid: false; response: Response };
 
 /**
  * `POST /api/v1/omes/servers/{id}/enrollment-challenges` (Issue
@@ -26,33 +34,80 @@ type Prepared = { idempotencyKey: string };
  * registered but not yet enrolled. Guarded by
  * `omes_control.enrollments.manage`. The raw challenge is returned in THIS
  * response only — never again (sql/158).
+ *
+ * The OPTIONAL JSON body `{ "signatureScheme": ... }` lets the authorised
+ * operator choose the request-signature scheme the redeeming worker is pinned
+ * to (ADR-0177 option C, #1664). No body means `omes-worker-sig-v2`. The
+ * choice is validated against the closed list, folded into the idempotency
+ * request hash (so replaying a key with a different scheme is a conflict, not
+ * a replay), recorded on the audit event, and never comes from the worker.
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
-  prepare: ({ request }): Prepared | Response => {
+  prepare: async ({ request }): Promise<Prepared> => {
     const idempotencyKey = request.headers.get("idempotency-key");
 
     if (!idempotencyKey) {
-      return fail(
-        400,
-        "IDEMPOTENCY_REQUIRED",
-        "Idempotency-Key header is required."
-      );
+      return {
+        valid: false,
+        response: fail(
+          400,
+          "IDEMPOTENCY_REQUIRED",
+          "Idempotency-Key header is required."
+        )
+      };
     }
 
-    return { idempotencyKey };
+    const bodyRead = await readJsonBody(request);
+
+    if (bodyRead.tooLarge) {
+      return {
+        valid: false,
+        response: bodyTooLargeResponse(bodyRead.limitBytes)
+      };
+    }
+
+    if (bodyRead.malformed) {
+      return {
+        valid: false,
+        response: fail(
+          400,
+          "VALIDATION_ERROR",
+          "Request body must be valid JSON."
+        )
+      };
+    }
+
+    return { valid: true, idempotencyKey, body: bodyRead.value };
   },
   authorize: OMES_GUARDS.enrollments.manage,
   handler: async ({ tx, tenantId, now, auth, prepared, params, locals }) => {
+    if (!prepared.valid) {
+      return prepared.response;
+    }
+
     const serverId = params.id;
 
     if (!serverId) {
       return fail(400, "VALIDATION_ERROR", "Server id is required.");
     }
 
+    const validation = validateEnrollmentChallengeRequest(prepared.body);
+
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Enrollment challenge input is invalid.",
+        {},
+        validation.errors
+      );
+    }
+
     const requestHash = computeRequestHash({
       action: "issue_enrollment_challenge",
-      serverId
+      serverId,
+      signatureScheme: validation.signatureScheme
     });
     const existing = await findIdempotencyRecord(
       tx,
@@ -78,7 +133,11 @@ export const POST = defineTenantRoute<Prepared>({
         resourceType: "omes_enrollment",
         severity: "warning",
         message: `Enrollment-challenge issuance request replayed for server ${serverId} (Idempotency-Key reuse, same payload).`,
-        attributes: { serverId, idempotencyReplay: true },
+        attributes: {
+          serverId,
+          signatureScheme: validation.signatureScheme,
+          idempotencyReplay: true
+        },
         correlationId: locals.correlationId
       });
 
@@ -112,7 +171,8 @@ export const POST = defineTenantRoute<Prepared>({
       tx,
       tenantId,
       serverId,
-      now
+      now,
+      validation.signatureScheme
     );
 
     if (outcome.outcome === "server_not_found") {
@@ -123,9 +183,20 @@ export const POST = defineTenantRoute<Prepared>({
       return fail(
         409,
         "SERVER_NOT_ELIGIBLE",
-        `Server is "${outcome.status}" and cannot be issued a new enrollment challenge while in that state.`
+        // ONE body for every reason (decommissioned, live status, an already
+        // enrolled worker): the state is not echoed, so the refusal is no
+        // oracle for which of them applies.
+        "Server cannot be issued a new enrollment challenge in its current state."
       );
     }
+
+    // A scheme other than the default is a WEAKER choice (ADR-0177: legacy
+    // and v1 are accepted only until the sunset). It is audited at `critical`
+    // so alerting can key on severity instead of parsing attributes (#1771
+    // L-1); the default stays `warning`. Same action and resource type: this
+    // is the same act, only louder.
+    const nonDefaultScheme =
+      outcome.signatureScheme !== DEFAULT_ENROLLMENT_SIGNATURE_SCHEME;
 
     await recordAuditEvent(tx, {
       tenantId,
@@ -134,12 +205,15 @@ export const POST = defineTenantRoute<Prepared>({
       action: "omes_control.enrollments.manage",
       resourceType: "omes_enrollment",
       resourceId: outcome.workerId,
-      severity: "warning",
-      message: `Enrollment challenge issued for server ${serverId}.`,
+      severity: nonDefaultScheme ? "critical" : "warning",
+      message: `Enrollment challenge issued for server ${serverId} (signature scheme ${outcome.signatureScheme}, ${validation.explicit ? "chosen by the operator" : "default"}${nonDefaultScheme ? ", NON-DEFAULT scheme" : ""}).`,
       attributes: {
         serverId,
         workerId: outcome.workerId,
-        expiresAt: outcome.expiresAt
+        expiresAt: outcome.expiresAt,
+        signatureScheme: outcome.signatureScheme,
+        signatureSchemeSource: validation.explicit ? "operator" : "default",
+        nonDefaultScheme
       },
       correlationId: locals.correlationId
     });
@@ -155,13 +229,15 @@ export const POST = defineTenantRoute<Prepared>({
     const response = created({
       workerId: outcome.workerId,
       enrollmentChallenge: outcome.rawChallenge,
-      expiresAt: outcome.expiresAt
+      expiresAt: outcome.expiresAt,
+      signatureScheme: outcome.signatureScheme
     });
 
     const redactedReplayBody = await created({
       workerId: outcome.workerId,
       enrollmentChallenge: "[REDACTED_ALREADY_SHOWN_ONCE]",
-      expiresAt: outcome.expiresAt
+      expiresAt: outcome.expiresAt,
+      signatureScheme: outcome.signatureScheme
     })
       .clone()
       .json();

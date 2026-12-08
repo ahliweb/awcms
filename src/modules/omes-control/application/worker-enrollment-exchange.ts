@@ -26,21 +26,38 @@
  *
  * The presented `public_key` is only trusted once the worker demonstrates it
  * controls the matching private key: `enrollmentSignatureBase64` must verify
- * as a valid Ed25519 signature, under that same public key, over the raw
- * `enrollment_challenge` string. Without this, an on-path attacker who
+ * as a valid Ed25519 signature, under that same public key, over the bytes
+ * the ROW's `signature_scheme` names (ADR-0177, #1657 LOW-3):
+ *   - `omes-worker-legacy`: the raw `enrollment_challenge` string, key as PEM;
+ *   - `omes-worker-sig-v1/v2`: the `OMES-WORKER-ENROLL-V1` string binding
+ *     (challenge, tenant, server, key), key as the producer's base64 raw
+ *     32 bytes (stored as PEM). Without this, an on-path attacker who
  * observes (but cannot itself redeem) a challenge value could not enroll a
  * public key of its own choosing merely by relaying the challenge — it would
  * also need the private key it claims to hold, which by construction it does
  * not have if this is the legitimate worker's freshly generated keypair.
  */
 import { hashEnrollmentChallenge } from "../domain/server-registration";
-import { verifyEd25519Signature } from "../domain/worker-identity";
+import {
+  buildEnrollmentProofMessage,
+  isWorkerSignatureScheme,
+  rawEd25519KeyToSpkiPem,
+  validateEd25519PublicKeyPem,
+  verifyEd25519Signature,
+  type WorkerSignatureScheme
+} from "../domain/worker-identity";
 
 export type RedeemChallengeInput = {
   tenantId: string;
   serverId: string;
   rawChallenge: string;
-  publicKeyPem: string;
+  /**
+   * The key exactly as the worker presented it: a PEM SPKI for an
+   * `omes-worker-legacy` enrollment, the producer's base64 raw 32-byte key for
+   * `omes-worker-sig-v1/v2`. Interpreted against the ROW's scheme, never
+   * guessed from its shape.
+   */
+  presentedPublicKey: string;
   enrollmentSignatureBase64: string;
 };
 
@@ -54,27 +71,54 @@ type EnrollmentRow = {
   worker_id: string;
   status: string;
   challenge_expires_at: Date | null;
+  signature_scheme: string;
 };
+
+/**
+ * The key (as PEM) and the exact bytes the proof of possession must sign, per
+ * scheme. `omes-worker-legacy` keeps the raw challenge (compatibility);
+ * `omes-worker-sig-v1/v2` use the context-binding `OMES-WORKER-ENROLL-V1`
+ * string (#1657 LOW-3).
+ */
+function resolveEnrollmentProof(
+  scheme: WorkerSignatureScheme,
+  input: RedeemChallengeInput
+): { publicKeyPem: string; signedData: string } | null {
+  if (scheme === "omes-worker-legacy") {
+    return validateEd25519PublicKeyPem(input.presentedPublicKey).valid
+      ? {
+          publicKeyPem: input.presentedPublicKey,
+          signedData: input.rawChallenge
+        }
+      : null;
+  }
+
+  const publicKeyPem = rawEd25519KeyToSpkiPem(input.presentedPublicKey);
+
+  if (!publicKeyPem) {
+    return null;
+  }
+
+  try {
+    return {
+      publicKeyPem,
+      signedData: buildEnrollmentProofMessage({
+        challenge: input.rawChallenge,
+        tenantId: input.tenantId,
+        serverId: input.serverId,
+        publicKey: input.presentedPublicKey
+      })
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function redeemEnrollmentChallenge(
   tx: Bun.SQL,
   input: RedeemChallengeInput,
   now: Date
 ): Promise<RedeemChallengeOutcome> {
-  // Proof-of-possession is checked BEFORE any database work: it is pure
-  // input validation (the presented key and signature are both in the
-  // request itself), so failing it here costs nothing and never touches a
-  // row that could act as an existence oracle.
-  const signatureValid = verifyEd25519Signature(
-    input.publicKeyPem,
-    input.rawChallenge,
-    input.enrollmentSignatureBase64
-  );
-
-  if (!signatureValid) {
-    return { outcome: "rejected" };
-  }
-
   const challengeHash = hashEnrollmentChallenge(input.rawChallenge);
 
   // Scoped by (tenant_id, server_id, enrollment_challenge_hash): finding the
@@ -82,8 +126,14 @@ export async function redeemEnrollmentChallenge(
   // is unforgeable-in-practice from anything shorter), so this lookup is not
   // a meaningful probe surface — equivalent to the existing session-token-
   // hash lookup pattern (`hashSessionToken`) elsewhere in this codebase.
+  //
+  // The lookup now PRECEDES the proof check because the proof's shape depends
+  // on the row's `signature_scheme` (ADR-0177): accepting either shape would
+  // let a legacy-form proof redeem a v1/v2 challenge (a downgrade). Every
+  // failure below folds to the same `rejected`, and nothing is written before
+  // the proof verifies.
   const rows = (await tx`
-    SELECT id, worker_id, status, challenge_expires_at
+    SELECT id, worker_id, status, challenge_expires_at, signature_scheme
     FROM awcms_omes_enrollments
     WHERE tenant_id = ${input.tenantId}
       AND server_id = ${input.serverId}
@@ -100,6 +150,23 @@ export async function redeemEnrollmentChallenge(
     // Already enrolled, revoked, or superseded/expired by a later challenge
     // issuance — never distinguished further in the response (fail-closed,
     // no existence/state leak).
+    return { outcome: "rejected" };
+  }
+
+  if (!isWorkerSignatureScheme(row.signature_scheme)) {
+    return { outcome: "rejected" };
+  }
+
+  const proof = resolveEnrollmentProof(row.signature_scheme, input);
+
+  if (
+    !proof ||
+    !verifyEd25519Signature(
+      proof.publicKeyPem,
+      proof.signedData,
+      input.enrollmentSignatureBase64
+    )
+  ) {
     return { outcome: "rejected" };
   }
 
@@ -120,7 +187,7 @@ export async function redeemEnrollmentChallenge(
   const updatedRows = (await tx`
     UPDATE awcms_omes_enrollments
     SET status = 'enrolled',
-        public_key = ${input.publicKeyPem},
+        public_key = ${proof.publicKeyPem},
         enrolled_at = ${now},
         updated_at = now()
     WHERE tenant_id = ${input.tenantId} AND id = ${row.id} AND status = 'pending'
@@ -145,7 +212,14 @@ export async function redeemEnrollmentChallenge(
 
 export type RevokedIdentityCheckResult = "revoked" | "unknown" | "active";
 
-/** Used by poll/result/heartbeat to fail closed on a revoked worker identity. */
+/**
+ * Used by every signed worker route to fail closed on a revoked worker
+ * identity. Also the ONLY place the worker's `signature_scheme` is read
+ * (ADR-0177 option C): it comes from the enrollment row, never from the
+ * request. An unrecognised stored value is treated like an unknown worker
+ * (the CHECK constraint of `sql/500` makes that unreachable; this is the
+ * fail-closed belt for it).
+ */
 export async function checkWorkerEnrollmentStatus(
   tx: Bun.SQL,
   tenantId: string,
@@ -154,24 +228,37 @@ export async function checkWorkerEnrollmentStatus(
 ): Promise<{
   status: RevokedIdentityCheckResult;
   publicKeyPem: string | null;
+  signatureScheme: WorkerSignatureScheme | null;
 }> {
   const rows = (await tx`
-    SELECT status, public_key FROM awcms_omes_enrollments
+    SELECT status, public_key, signature_scheme FROM awcms_omes_enrollments
     WHERE tenant_id = ${tenantId} AND server_id = ${serverId} AND worker_id = ${workerId}
-  `) as { status: string; public_key: string | null }[];
+  `) as {
+    status: string;
+    public_key: string | null;
+    signature_scheme: string | null;
+  }[];
   const row = rows[0];
 
   if (!row) {
-    return { status: "unknown", publicKeyPem: null };
+    return { status: "unknown", publicKeyPem: null, signatureScheme: null };
   }
 
   if (row.status === "revoked" || row.status === "expired") {
-    return { status: "revoked", publicKeyPem: null };
+    return { status: "revoked", publicKeyPem: null, signatureScheme: null };
   }
 
-  if (row.status !== "enrolled" || !row.public_key) {
-    return { status: "unknown", publicKeyPem: null };
+  if (
+    row.status !== "enrolled" ||
+    !row.public_key ||
+    !isWorkerSignatureScheme(row.signature_scheme)
+  ) {
+    return { status: "unknown", publicKeyPem: null, signatureScheme: null };
   }
 
-  return { status: "active", publicKeyPem: row.public_key };
+  return {
+    status: "active",
+    publicKeyPem: row.public_key,
+    signatureScheme: row.signature_scheme
+  };
 }

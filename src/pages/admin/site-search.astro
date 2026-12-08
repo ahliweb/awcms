@@ -275,7 +275,7 @@ const showIndexActions = canReconcile || canRebuild;
   {showIndexActions && (
     <section class="admin-section fade-in-up" id="site-search-actions">
       <h2 class="admin-section-title">{t("Index operations")}</h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Reconcile upserts current public documents and removes stale ones. Rebuild deletes every document and re-extracts from scratch \u2014 slower, and the public search surface is degraded while it runs."
         )}

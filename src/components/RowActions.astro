@@ -1,0 +1,71 @@
+---
+/**
+ * RowActions — the actions cell of a table row (Issue #1728).
+ *
+ * Several equal buttons side by side wrap onto several lines in a narrow column
+ * and make a destructive action look as harmless as the rest. This renders one
+ * primary action (the `primary` slot, a small secondary button) and puts the
+ * others in a "more" menu (the default slot): a button with
+ * `aria-haspopup="menu"` that opens a `role="menu"` list.
+ *
+ * ## Contract
+ *
+ * - `primary` slot: ONE `<button class="btn-secondary admin-row-primary …">`.
+ *   Omit it when a row has no obvious main action.
+ * - default slot: the menu items, each a `<button type="button" role="menuitem"
+ *   class="admin-row-menu-item …">` that keeps its `js-*` hook and `data-*`
+ *   attributes, so the page's `onAction()` handlers work unchanged.
+ *   **Destructive items go LAST** and add `admin-row-menu-item--danger`; they
+ *   keep their confirmation dialog (`confirmAction()`).
+ * - `menuId` must be unique on the page (one per row); `label` is the already
+ *   translated accessible name of the trigger and should contain the visible
+ *   word "More" (WCAG 2.5.3) and name the row.
+ * - Pass `menu={false}` when the menu items are conditional and none applies;
+ *   a row with a single action needs no menu at all.
+ * - The page script must `import { initRowActions } from
+ *   ".../lib/ui/row-actions-client"` and call it once (CSP: only a bundled
+ *   script runs; see `awcms-ui-screen`).
+ */
+import { getTranslatorFor } from "../lib/i18n";
+
+type Props = {
+  menuId: string;
+  label: string;
+  /** False when the row has no secondary action (the menu items are all absent). */
+  menu?: boolean;
+};
+
+const { menuId, label, menu = true } = Astro.props;
+const { t } = getTranslatorFor(Astro.locals.locale);
+const hasMenu = menu && Astro.slots.has("default");
+---
+
+<div class="admin-row-actions">
+  <slot name="primary" />
+  {hasMenu && (
+    <span class="admin-row-menu">
+      <button
+        type="button"
+        class="btn-secondary admin-row-primary admin-row-menu-trigger"
+        data-row-menu-trigger
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-controls={menuId}
+        aria-label={label}
+      >
+        {t("More")}
+        <span aria-hidden="true">{"⋯"}</span>
+      </button>
+      <div
+        id={menuId}
+        class="admin-row-menu-list"
+        role="menu"
+        popover="manual"
+        data-row-menu
+        hidden
+      >
+        <slot />
+      </div>
+    </span>
+  )}
+</div>

@@ -66,7 +66,19 @@ const screen = await loadAdminScreen({
   authorize: MERGE_GUARD,
   load: ({ tx, auth }) =>
     loadLeadMerge({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
       leadId
     }),
   onError: (error) => {
@@ -115,7 +127,7 @@ const messages = {
     "Candidates that share a contact point with this lead. Nothing is merged until you review a pair and confirm."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (
@@ -207,7 +219,7 @@ const messages = {
         <h2 class="admin-section-title" id="crm-lead-candidates-title">
           {t("Candidates")}
         </h2>
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Open leads of this tenant that share an exact contact value with this lead. A match is a suggestion, not proof that they are the same person."
           )}

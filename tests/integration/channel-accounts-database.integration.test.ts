@@ -607,7 +607,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         outcome: "written",
         replaced: false,
         version: 1,
-        demoted: false
+        demoted: false,
+        publishAuthorizationCleared: false
       });
 
       const rows = (await getAdminSql()`
@@ -772,7 +773,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         outcome: "written",
         replaced: true,
         version: 2,
-        demoted: false
+        demoted: false,
+        publishAuthorizationCleared: false
       });
       expect(await secretCount(T1)).toBe(1);
 
@@ -1480,7 +1482,9 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             })
           )
         ).toEqual({ outcome: "lease_lost" });
-        // Same secret rows, new versions: no ciphertext was added.
+        // The swap (ADR-0174 slice S3) stores the new tokens and deletes the old
+        // ones in the same statement that moves the pointers: the count is
+        // unchanged, no ciphertext is orphaned, and the stored values are new.
         expect(await secretCount(T1)).toBe(2);
         // The lease is free again.
         expect(
@@ -2362,6 +2366,19 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             reasonCode: null
           })
         );
+      // Issue #1712: a channel is registered only under a bot a person
+      // authorised to publish (a connected bot; its connector connects it).
+      const authorizeBot = async (accountId: string) => {
+        await getAdminSql()`
+          UPDATE awcms_channel_accounts SET status = 'connected'
+          WHERE id = ${accountId}
+        `;
+        await getAdminSql()`
+          UPDATE awcms_channel_accounts
+          SET publish_authorized = true, publish_authorized_at = now()
+          WHERE id = ${accountId}
+        `;
+      };
 
       test("P1: a channel cannot be named with a bot's id, and even a registration-basis channel row of the same id does not block the bot (the kind is part of the key)", async () => {
         // The shape refuses a bare integer for a channel, for a held id and a
@@ -2475,13 +2492,39 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       });
 
       test("L-d: a Telegram username is one claim whatever its case, and an id has one spelling (no leading zero); the refusal is the ordinary one", async () => {
+        // Issue #1157: a Telegram channel is the child of a bot of its tenant.
+        const botT1 = await create(
+          T1,
+          U1,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7600000001"
+        );
+        const botT2 = await create(
+          T2,
+          U2,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7600000002"
+        );
+
+        if (botT1.outcome !== "created" || botT2.outcome !== "created") {
+          throw new Error("fixture: the parent bots were not created");
+        }
+
+        await authorizeBot(botT1.account.id);
+        await authorizeBot(botT2.account.id);
+
         const first = await create(
           T1,
           U1,
           "telegram",
           "channel",
           "bot_token",
-          "@VictimChannel"
+          "@VictimChannel",
+          botT1.account.id
         );
 
         expect(first.outcome).toBe("created");
@@ -2495,7 +2538,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           "telegram",
           "channel",
           "bot_token",
-          "@victimchannel"
+          "@victimchannel",
+          botT2.account.id
         );
         const third = await create(
           T2,
@@ -2503,7 +2547,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           "telegram",
           "channel",
           "bot_token",
-          "@VICTIMCHANNEL"
+          "@VICTIMCHANNEL",
+          botT2.account.id
         );
 
         expect(second).toEqual({
@@ -2537,8 +2582,34 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           ["starsender", "device", "device_key", "dev-1", true]
         ];
 
+        // Issue #1157: a Telegram channel needs a bot of its tenant as parent.
+        const parent = await create(
+          T1,
+          U1,
+          "telegram",
+          "bot",
+          "bot_token",
+          "7000000999"
+        );
+
+        if (parent.outcome !== "created") {
+          throw new Error("fixture: the parent bot was not created");
+        }
+
+        await authorizeBot(parent.account.id);
+
         for (const [provider, kind, authMode, id, ok] of cases) {
-          const result = await create(T1, U1, provider, kind, authMode, id);
+          const result = await create(
+            T1,
+            U1,
+            provider,
+            kind,
+            authMode,
+            id,
+            provider === "telegram" && kind === "channel"
+              ? parent.account.id
+              : null
+          );
 
           expect([provider, kind, id, result.outcome]).toEqual([
             provider,

@@ -75,7 +75,19 @@ const screen = await loadAdminScreen({
   authorize: READ_GUARD,
   load: ({ tx, auth, can }) =>
     loadLeadConversion({
-      context: { tx, tenantId: ssr.tenantId, me: auth.context.tenantUserId },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
       leadId,
       approveGuard: APPROVE_GUARD,
       manualGuard: MANUAL_GUARD,
@@ -123,7 +135,7 @@ const messages = {
     "Record that a lead became a customer, or reverse a conversion. The customer record stays with the system that owns it."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     {leadId !== null ? (
       <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
     ) : (

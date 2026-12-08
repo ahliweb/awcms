@@ -1,13 +1,17 @@
 /**
  * The Mailketing callback, end to end, behind
  * `POST /api/v1/email/webhooks/mailketing/{token}` (Issue #1161, ADR-0151
- * section 5, `strict` mode). The route file only adapts Astro's context.
+ * section 5, `strict` by default, `restrictive-only` by opt-in, Issue #1478).
+ * The route file only adapts Astro's context.
  *
  * Mailketing documents no way to authenticate a callback (no signature, secret
  * header, source-IP list or event id), so every event is UNAUTHENTICATED and
  * changes no customer state: an event bound to a message this account sent
  * lands in the quarantine ledger, and only an operator can turn a bounce or an
- * unsubscribe into a suppression. The opaque token in the path only LOCATES the
+ * unsubscribe into a suppression (in `restrictive-only` mode, K19.3, a
+ * bounce bound to a provider message id may also ADD one by itself: audited,
+ * reversible, capped, never consent; an unsubscribe only behind the separate
+ * `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`). The opaque token in the path only LOCATES the
  * tenant and account (ADR-0150 N5).
  *
  * Order of work, and why (audit M-1 of PR #1272, the pattern of
@@ -55,6 +59,7 @@ import {
 import type { EmailWebhookSubscriptionDirectory } from "../infrastructure/channel-account-loaders";
 import {
   recordMailketingEvents,
+  resolveRestrictiveIntakePolicy,
   verifyMailketingCallback
 } from "./email-webhook-intake";
 import {
@@ -199,7 +204,10 @@ export async function handleMailketingWebhook(
       sql,
       callback,
       events,
-      directory
+      directory,
+      new Date(),
+      undefined,
+      resolveRestrictiveIntakePolicy(env)
     );
 
     log(
@@ -213,6 +221,8 @@ export async function handleMailketingWebhook(
         unmatched: result.unmatched,
         stale: result.stale,
         quotaExceeded: result.quotaExceeded,
+        autoSuppressed: result.autoSuppressed,
+        autoSuppressDeferred: result.autoSuppressDeferred,
         ignored: result.ignored
       }
     );

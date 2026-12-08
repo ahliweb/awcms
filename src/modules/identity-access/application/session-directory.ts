@@ -8,6 +8,7 @@
  */
 
 /** What a person may see about their own session. Never a token, never a raw IP or User-Agent. */
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   currentCredentialEpoch,
   sessionCredentialCurrent
@@ -179,6 +180,12 @@ export async function restampOwnSessionAfterCredentialChange(
   `;
 }
 
+/** Audit action written by {@link revokeOtherOwnSessions} (#1643). */
+export const SELF_REVOKED_ALL_AUDIT_ACTION = "own_sessions.revoked_all";
+
+/** At most this many session ids are listed in one audit row; the count stays exact. */
+const AUDITED_SESSION_ID_LIMIT = 100;
+
 export type RevokeOtherOwnSessionsResult =
   { outcome: "revoked"; revokedCount: number } | { outcome: "unauthenticated" };
 
@@ -207,6 +214,15 @@ export type RevokeOtherOwnSessionsResult =
  * sessions has not proven anything new about their credential, so nothing here
  * clears `failed_login_count` or `locked_until`. Folding the two together would
  * make session hygiene a lockout-reset oracle.
+ *
+ * ## Audited, unlike the single-session revoke (#1643)
+ *
+ * This used to write nothing, on the reasoning that the audit trail records
+ * what administrators do to other people. The session-containment research
+ * (#1531, S5) showed the cost: an incident timeline could not see that a person
+ * had contained a suspected compromise, or when. One `info` entry per call —
+ * also when nothing else was live, because "they tried to contain it and there
+ * was nothing to end" is evidence too — carrying ids and a count only.
  */
 export async function revokeOtherOwnSessions(
   tx: Bun.SQL,
@@ -228,6 +244,39 @@ export async function revokeOtherOwnSessions(
       AND expires_at > ${now}
     RETURNING id
   `) as { id: string }[];
+
+  // #1643 (S5 of #1531) — audited in the SAME transaction as the revocation,
+  // so an entry exists if and only if the sessions are gone. The membership
+  // read names the actor: the session row carries an identity, the audit
+  // column a tenant user, and the person acting IS the subject.
+  const member = (await tx`
+    SELECT id FROM awcms_tenant_users
+    WHERE tenant_id = ${tenantId} AND identity_id = ${identityId}
+  `) as { id: string }[];
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    actorTenantUserId: member[0]?.id,
+    moduleKey: "identity_access",
+    action: SELF_REVOKED_ALL_AUDIT_ACTION,
+    resourceType: "identity",
+    resourceId: identityId,
+    severity: "info",
+    message: `Signed out of ${revoked.length} other session(s) of their own.`,
+    // Ids and a count only. No token, no token hash, no IP, no User-Agent:
+    // the entry says THAT a person contained their sessions and WHEN, which is
+    // what an incident timeline was missing, and nothing an attacker reading
+    // the trail could replay or correlate.
+    // The id list is bounded so one row cannot grow without limit; the count
+    // is always exact.
+    attributes: {
+      revokedCount: revoked.length,
+      revokedSessionIds: revoked
+        .slice(0, AUDITED_SESSION_ID_LIMIT)
+        .map((row) => row.id),
+      revokedSessionIdsTruncated: revoked.length > AUDITED_SESSION_ID_LIMIT
+    }
+  });
 
   return { outcome: "revoked", revokedCount: revoked.length };
 }

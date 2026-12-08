@@ -1,4 +1,5 @@
 import { log } from "../logging/logger";
+import { effectiveInstanceCount } from "../server/app-process-count";
 import { getRedisClient, withRedisCommandTimeout } from "../redis/client";
 import { buildRedisKey } from "../redis/config";
 
@@ -316,16 +317,16 @@ export function resolveClientIp(
 }
 
 /**
- * Instances the deployment declares (`APP_INSTANCE_COUNT`, default 1). A
- * malformed or sub-1 value reads as 1 here; `config:validate` is what rejects
- * it, so a typo cannot make the limiter look multi-instance by accident.
+ * Independent counters the deployment declares: replicas
+ * (`APP_INSTANCE_COUNT`, default 1) x processes per replica
+ * (`APP_PROCESS_COUNT`, default 1; ADR-0172, #1503). A malformed or sub-1 value
+ * reads as 1 here; `config:validate` is what rejects it, so a typo cannot make
+ * the limiter look multi-instance by accident.
  */
 export function declaredInstanceCount(
   env: Readonly<Record<string, string | undefined>> = process.env
 ): number {
-  const parsed = Number.parseInt(env.APP_INSTANCE_COUNT?.trim() ?? "", 10);
-
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
+  return effectiveInstanceCount(env);
 }
 
 let warnedMultiInstanceWithoutRedis = false;
@@ -342,7 +343,7 @@ function warnIfMultiInstanceWithoutRedis(): void {
   log("error", "security.rate_limit.multi_instance_without_redis", {
     instances,
     reason:
-      "APP_INSTANCE_COUNT > 1 but Redis is not configured: each instance counts its own window, so every rate limit is effectively multiplied by the instance count. Set REDIS_ENABLED=true and REDIS_URL (ADR-0066, #1285)."
+      "APP_INSTANCE_COUNT x APP_PROCESS_COUNT > 1 but Redis is not configured: each instance counts its own window, so every rate limit is effectively multiplied by the instance count. Set REDIS_ENABLED=true and REDIS_URL (ADR-0066, #1285)."
   });
 }
 
@@ -370,6 +371,19 @@ export async function checkSharedRateLimit(
   deps: {
     client?: { send(command: string, args: string[]): Promise<unknown> } | null;
     buildKey?: (raw: string) => string;
+    /**
+     * What to do when Redis is configured but the call fails (ADR-0186 section 6,
+     * audit MEDIUM-2).
+     *
+     * - `"allow"` (default): fail OPEN, exactly as before. The login path relies
+     *   on this (see the file header), and no existing caller changes.
+     * - `"local"`: fall back to the IN-PROCESS counter (`checkRateLimit`) instead
+     *   of allowing. Per-instance rather than shared, so with N replicas the
+     *   effective limit is N x the configured one, but it is never "no limit":
+     *   for an endpoint whose only brake on a bearer-link mint is this limiter, an
+     *   attacker who can make Redis unreachable must not also lose the limit.
+     */
+    onBackendError?: "allow" | "local";
   } = {}
 ): Promise<RateLimitResult> {
   const client = deps.client === undefined ? getRedisClient() : deps.client;
@@ -430,8 +444,11 @@ export async function checkSharedRateLimit(
     const bornWithTtl = await seeded;
 
     if (!Number.isFinite(count)) {
-      // Not a counter we can trust: allow, as every other failure here does.
-      return { allowed: true };
+      // Not a counter we can trust: allow, as every other failure here does
+      // (or count locally, for a caller that asked for that).
+      return deps.onBackendError === "local"
+        ? checkRateLimit(key, config, now)
+        : { allowed: true };
     }
 
     if (!bornWithTtl && count === 1) {
@@ -462,6 +479,10 @@ export async function checkSharedRateLimit(
 
     return { allowed: true };
   } catch {
+    if (deps.onBackendError === "local") {
+      return checkRateLimit(key, config, now);
+    }
+
     // Fail OPEN. See the header: the DB-enforced per-identity lockout is
     // unaffected by a Redis outage, and failing closed here would make an
     // outage an attacker-triggerable lockout of every user.

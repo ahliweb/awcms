@@ -26,9 +26,16 @@
  * `GET .../eligible-assignees` (Issue #1486): only people who pass the
  * assignment rule, one page at a time, never a free user-id box and never a
  * staff directory. The choice is then sent through the same assignment endpoint
- * as "assign to me", which re-checks eligibility at write time. There is NO reply box and no note box: the inbox sends
+ * as "assign to me", which re-checks eligibility at write time. There is NO reply box and no text box of any kind: the inbox sends
  * nothing and stores no text (ADR-0160 section 2); an answer goes out through
  * the arrival channel's own route and is then recorded here.
+ *
+ * ## Internal notes (Issue #1668, ADR-0160 K19.13)
+ *
+ * A note is picked from a `<select>` of the fixed platform codes and sent as
+ * `{ code }`; there is no input that could carry text. The list shows the code's
+ * label, "you" or "another staff member", and the time. Reading needs
+ * `notes.read`, adding needs `notes.create`; the endpoints stay the authority.
  *
  * Every write carries `expectedVersion`, so two staff members acting on the same
  * conversation get exactly one winner and a "someone else changed it" message
@@ -47,6 +54,7 @@ import {
   customerStateLabel,
   customerStateTone,
   dueKindLabel,
+  noteCodeLabel,
   slaStateLabel,
   slaStateTone,
   sourceKindLabel
@@ -54,7 +62,10 @@ import {
 import { formatUtcMinute } from "../../../lib/ui/channel-accounts-screen";
 import { asUuid } from "../../../modules/omnichannel-inbox/application/route-support";
 import { loadInboxDetail } from "../../../modules/omnichannel-inbox/application/screen-loaders";
-import { CONVERSATION_STATUSES } from "../../../modules/omnichannel-inbox/domain/inbox-constants";
+import {
+  CONVERSATION_STATUSES,
+  NOTE_CODES
+} from "../../../modules/omnichannel-inbox/domain/inbox-constants";
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn } = getTranslatorFor(Astro.locals.locale);
@@ -62,7 +73,7 @@ const LIST_PATH = "/admin/omnichannel-inbox";
 const conversationId = asUuid(Astro.params.id);
 
 /**
- * The three guards of this screen, spelled out as literals so
+ * The five guards of this screen, spelled out as literals so
  * `admin:screen-coverage:check` (which reads source text) sees the permissions
  * it claims; the page-contract test holds each equal to
  * `OMNICHANNEL_INBOX_GUARDS` and to the endpoint that enforces it.
@@ -81,6 +92,16 @@ const ASSIGN_GUARD = {
   moduleKey: "omnichannel_inbox",
   activityCode: "conversations",
   action: "assign"
+} as const;
+const READ_NOTES_GUARD = {
+  moduleKey: "omnichannel_inbox",
+  activityCode: "notes",
+  action: "read"
+} as const;
+const CREATE_NOTE_GUARD = {
+  moduleKey: "omnichannel_inbox",
+  activityCode: "notes",
+  action: "create"
 } as const;
 
 const screen = await loadAdminScreen({
@@ -105,6 +126,8 @@ const screen = await loadAdminScreen({
       readGuard: READ_GUARD,
       updateGuard: UPDATE_GUARD,
       assignGuard: ASSIGN_GUARD,
+      readNotesGuard: READ_NOTES_GUARD,
+      createNoteGuard: CREATE_NOTE_GUARD,
       can
     }),
   onError: (error) => {
@@ -148,7 +171,7 @@ const assigneeText =
     "State, history and actions of one inbox conversation. Message text and customer identifiers are never shown."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the inbox")}</a>
   </p>
 
@@ -271,7 +294,7 @@ const assigneeText =
           <h2 class="admin-section-title" id="omnichannel-actions-title">
             {t("Actions")}
           </h2>
-          <p class="page-description">
+          <p class="admin-card-hint">
             {t(
               "The inbox sends nothing to the customer. Answer through the channel the conversation arrived on, then record the response here to stop the deadline clock."
             )}
@@ -433,6 +456,71 @@ const assigneeText =
         </section>
       )}
 
+      {(detail.notes !== null || detail.canAddNote) && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="omnichannel-notes-title"
+          id="omnichannel-notes"
+        >
+          <h2 class="admin-section-title" id="omnichannel-notes-title">
+            {t("Internal notes")}
+          </h2>
+          <p class="admin-card-hint">
+            {t(
+              "Notes are marks chosen from a fixed list. They hold no text, are never sent to the customer and cannot be edited or removed."
+            )}
+          </p>
+
+          {detail.canAddNote && (
+            <form
+              id="omnichannel-note-form"
+              class="admin-form"
+              data-inbox-form="note"
+            >
+              <label class="field-label" for="omnichannel-note-code">
+                {t("Note")}
+              </label>
+              <select
+                class="field-input"
+                id="omnichannel-note-code"
+                name="code"
+                disabled={conversation.customerState === "withdrawn"}
+              >
+                {NOTE_CODES.map((code) => (
+                  <option value={code}>{noteCodeLabel(t, code)}</option>
+                ))}
+              </select>
+              <button
+                class="btn btn-secondary"
+                type="submit"
+                disabled={conversation.customerState === "withdrawn"}
+              >
+                {t("Add note")}
+              </button>
+            </form>
+          )}
+
+          {detail.notes !== null && (
+            <ul id="omnichannel-notes-list" class="admin-detail-list">
+              {detail.notes.length === 0 ? (
+                <li class="cell-muted">{t("No notes yet.")}</li>
+              ) : (
+                detail.notes.map((note) => (
+                  <li data-note-code={note.code}>
+                    {noteCodeLabel(t, note.code)}
+                    <span class="cell-muted">
+                      {" "}
+                      {actorText(note.authorTenantUserId)} ·{" "}
+                      {formatUtcMinute(note.createdAt)}
+                    </span>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+        </section>
+      )}
+
       <section
         class="admin-section fade-in-up"
         aria-labelledby="omnichannel-activity-title"
@@ -533,6 +621,8 @@ const assigneeText =
         return "You cannot be assigned this conversation.";
       case "TAG_UNKNOWN":
         return "One of the tags no longer exists. Reload the page and try again.";
+      case "NOTE_LIMIT_REACHED":
+        return "This conversation has reached its limit of internal notes.";
       case "RESOURCE_NOT_FOUND":
         return "That conversation is no longer available.";
       default:
@@ -561,6 +651,18 @@ const assigneeText =
         sendJson("PUT", `${base}/tags`, {
           tagIds: data.getAll("tagId").map(String),
           expectedVersion: version
+        }),
+      failure
+    );
+  });
+
+  onSubmit("omnichannel-note-form", async ({ data, submit }) => {
+    await mutateAndReload(
+      submit,
+      actionError,
+      () =>
+        sendJson("POST", `${base}/notes`, {
+          code: String(data.get("code") ?? "")
         }),
       failure
     );

@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+chore(identity_access): retention basis for seven identity and governance tables (Issue #1687, epic #1397, owner decision of 6 Dec 2026). `awcms_identities`, `awcms_tenant_users`, `awcms_external_identities` (class "Identitas & akun": kept while the account is active, anonymised 90 days after deactivation per ADR-0094) and `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` (class "Bukti tata kelola": audit-retention evidence, no age-based purge) each get a reasoned `exemptions.boundedByDesign` entry on the `identity_access` descriptor and leave the legacy retention ledger (101 to 94). No behaviour, schema or data changes. The 90-day anonymisation after deactivation is not automated yet (recorded as a follow-up); `awcms_sessions`, `awcms_mfa_challenges`, `awcms_session_handoff_codes`, `awcms_oidc_auth_requests` (no purge path exists) and `awcms_tenant_auth_policies` (no class) stay on the ledger.

@@ -34,6 +34,16 @@
  * account to hang a callback on and is not covered: binding across tenants by
  * a provider id alone is exactly what this refuses to do.
  *
+ * ## The recipient hash is KEYED (Issue #1663, ADR-0179)
+ *
+ * The event's recipient is hashed under the active key of
+ * `EMAIL_RECIPIENT_HASH_KEYS` and that is what the ledger row stores. A message
+ * is bound under EVERY form its address may carry (each ring key and the
+ * pre-#1663 unkeyed value), because the message may have been queued before the
+ * ring existed or under an older key. With no usable ring the whole request
+ * fails (the route answers 503 and the provider retries): nothing is recorded
+ * under an unkeyed hash.
+ *
  * ## Every pre-proof failure is the same failure
  *
  * A malformed token, an unknown tenant or subscription, a wrong secret, a
@@ -43,10 +53,15 @@
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
+import {
+  buildEmailRecipientHashes,
+  emailRecipientHashListParam,
+  requireEmailRecipientRing,
+  type EmailRecipientHashes
+} from "../domain/email-recipient-hash";
 import {
   callbackHashesEqual,
   DUMMY_CALLBACK_HASH,
@@ -58,7 +73,16 @@ import {
   type ParsedCallbackToken,
   type ParsedProviderEvent
 } from "../domain/mailketing-webhook";
-import { resolveEmailWebhookMaxPending } from "../domain/email-webhook-config";
+import {
+  resolveEmailWebhookAutoSuppressPerHour,
+  resolveEmailWebhookAutoUnsubscribe,
+  resolveEmailWebhookMaxPending,
+  resolveEmailWebhookMode,
+  type EmailWebhookMode
+} from "../domain/email-webhook-config";
+import { resolveSoftBounceThreshold } from "../domain/suppression-policy";
+import { recordAuditEvent } from "../../logging/application/audit-log";
+import { applySuppressionFromEvent } from "./provider-event-directory";
 import type { EmailWebhookSubscriptionDirectory } from "../infrastructure/channel-account-loaders";
 
 const EMAIL_MODULE_KEY = "email";
@@ -125,6 +149,10 @@ export type MailketingIntakeResult = {
   stale: number;
   /** Pending (reviewable) events refused because the tenant's review queue is full. */
   quotaExceeded: number;
+  /** `restrictive-only`: events that added a suppression by themselves. */
+  autoSuppressed: number;
+  /** `restrictive-only`: eligible events left pending (below the soft-bounce threshold, or past the hourly cap). */
+  autoSuppressDeferred: number;
   ignored: Record<IgnoredEventReason, number>;
 };
 
@@ -135,6 +163,8 @@ export function emptyIntakeResult(): MailketingIntakeResult {
     unmatched: 0,
     stale: 0,
     quotaExceeded: 0,
+    autoSuppressed: 0,
+    autoSuppressDeferred: 0,
     ignored: { newsubscriber_ignored: 0, unknown_type: 0, invalid_event: 0 }
   };
 }
@@ -143,7 +173,7 @@ async function bindByProviderMessageId(
   tx: Bun.SQL,
   callback: VerifiedMailketingCallback,
   providerMessageId: string,
-  recipientHash: string
+  recipientHashes: EmailRecipientHashes
 ): Promise<string | null> {
   const rows = (await tx`
     SELECT m.id
@@ -153,7 +183,7 @@ async function bindByProviderMessageId(
     WHERE m.tenant_id = ${callback.tenantId}
       AND m.provider_message_id = ${providerMessageId}
       AND m.sender_account_id IS NOT NULL
-      AND m.to_address_hash = ${recipientHash}
+      AND m.to_address_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
       AND m.status = 'sent'
       AND s.parent_account_id = ${callback.espAccountId}
     LIMIT 1
@@ -162,10 +192,43 @@ async function bindByProviderMessageId(
   return rows[0]?.id ?? null;
 }
 
+/**
+ * Whether this recipient-only event (click, unsubscribe) is already recorded for
+ * the same (account, type, recipient, UTC day) under ANY form of the recipient's
+ * hash. The dedupe key carries only the ACTIVE key's hash, so across a rotation
+ * the same event reported twice in one day would otherwise get two different
+ * keys and be stored twice (and the second would spend pending quota; audit L-2
+ * of #1828, Issue #1829). The key still collapses the same-form repeat; this
+ * closes the cross-form one.
+ */
+async function recipientOnlyEventSeen(
+  tx: Bun.SQL,
+  callback: VerifiedMailketingCallback,
+  type: "click" | "unsubscribe",
+  recipientHashes: EmailRecipientHashes,
+  day: string
+): Promise<boolean> {
+  const start = new Date(`${day}T00:00:00.000Z`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  const rows = (await tx`
+    SELECT 1 AS present
+    FROM awcms_email_provider_events
+    WHERE tenant_id = ${callback.tenantId}
+      AND esp_account_id = ${callback.espAccountId}
+      AND event_type = ${type}
+      AND recipient_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
+      AND provider_reported_at >= ${start}
+      AND provider_reported_at < ${end}
+    LIMIT 1
+  `) as { present: number }[];
+
+  return rows.length > 0;
+}
+
 async function bindByRecipient(
   tx: Bun.SQL,
   callback: VerifiedMailketingCallback,
-  recipientHash: string
+  recipientHashes: EmailRecipientHashes
 ): Promise<string | null> {
   const rows = (await tx`
     SELECT m.id
@@ -173,7 +236,7 @@ async function bindByRecipient(
     JOIN awcms_channel_accounts s
       ON s.tenant_id = m.tenant_id AND s.id = m.sender_account_id
     WHERE m.tenant_id = ${callback.tenantId}
-      AND m.to_address_hash = ${recipientHash}
+      AND m.to_address_hash = ANY(string_to_array(${emailRecipientHashListParam(recipientHashes)}, ','))
       AND m.sender_account_id IS NOT NULL
       AND m.status = 'sent'
       AND m.sent_at > now() - make_interval(days => ${RECIPIENT_ONLY_WINDOW_DAYS})
@@ -183,6 +246,25 @@ async function bindByRecipient(
   `) as { id: string }[];
 
   return rows[0]?.id ?? null;
+}
+
+export type RestrictiveIntakePolicy = {
+  mode: EmailWebhookMode;
+  autoSuppressPerHour: number;
+  softBounceThreshold: number;
+  /** `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE`: also act on an unsubscribe (default false). */
+  autoUnsubscribe: boolean;
+};
+
+export function resolveRestrictiveIntakePolicy(
+  env: NodeJS.ProcessEnv = process.env
+): RestrictiveIntakePolicy {
+  return {
+    mode: resolveEmailWebhookMode(env),
+    autoSuppressPerHour: resolveEmailWebhookAutoSuppressPerHour(env),
+    softBounceThreshold: resolveSoftBounceThreshold(env),
+    autoUnsubscribe: resolveEmailWebhookAutoUnsubscribe(env)
+  };
 }
 
 /**
@@ -196,19 +278,36 @@ export async function recordMailketingEvents(
   events: readonly ParsedProviderEvent[],
   directory: EmailWebhookSubscriptionDirectory,
   now: Date = new Date(),
-  maxPending: number = resolveEmailWebhookMaxPending()
+  maxPending: number = resolveEmailWebhookMaxPending(),
+  policy: RestrictiveIntakePolicy = resolveRestrictiveIntakePolicy()
 ): Promise<MailketingIntakeResult> {
   const result = emptyIntakeResult();
+  // Before any statement: no usable ring fails the request (503, the provider
+  // retries) instead of recording a recipient under an unkeyed hash.
+  const ring = requireEmailRecipientRing();
 
   return withTenantOrThrow(sql, callback.tenantId, async (tx) => {
-    // Audit M-2 of PR #1272: the review queue is bounded per tenant. Counted
-    // once per request (a request carries at most 25 events), so the bound can
-    // be overshot by at most that many under concurrency, never unboundedly.
+    // One per-tenant advisory lock for the whole request (held to commit), so
+    // the two bounds below are HARD under concurrency: a second request for the
+    // same tenant waits here and counts only after the first one committed.
+    // Taken after the token proof (phase 1), so it is not an unauthenticated
+    // lever; the transaction is short (at most 25 events, no provider call).
+    await tx`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended(${`email_webhook_intake:${callback.tenantId}`}, 0)
+      )
+    `;
+
+    // Audit M-2 of PR #1272: the review queue is bounded per tenant.
     const pendingRows = (await tx`
       SELECT count(*)::int AS n FROM awcms_email_provider_events
       WHERE tenant_id = ${callback.tenantId} AND review_status = 'pending'
     `) as { n: number }[];
     let pending = pendingRows[0]?.n ?? 0;
+
+    // `restrictive-only` (K19.3): the hourly cap on automatic suppressions is
+    // read once per request, under the lock above, then counted up locally.
+    let autoThisHour: number | null = null;
 
     for (const parsed of events) {
       if (!parsed.ok) {
@@ -225,7 +324,13 @@ export async function recordMailketingEvents(
       }
 
       const normalized = normalizeIdentifierValue("email", event.recipient);
-      const recipientHash = hashIdentifierValue(normalized);
+      const recipientHashes = buildEmailRecipientHashes(
+        callback.tenantId,
+        normalized,
+        ring
+      );
+      // What the ledger row stores: the active key's form, never the legacy one.
+      const recipientHash = recipientHashes.primary;
       const providerMessageId =
         event.type === "click" || event.type === "unsubscribe"
           ? null
@@ -233,16 +338,31 @@ export async function recordMailketingEvents(
 
       const messageId =
         providerMessageId === null
-          ? await bindByRecipient(tx, callback, recipientHash)
+          ? await bindByRecipient(tx, callback, recipientHashes)
           : await bindByProviderMessageId(
               tx,
               callback,
               providerMessageId,
-              recipientHash
+              recipientHashes
             );
 
       if (messageId === null) {
         result.unmatched += 1;
+        continue;
+      }
+
+      // Same event under another form of the hash (a rotation in the same day).
+      if (
+        (event.type === "click" || event.type === "unsubscribe") &&
+        (await recipientOnlyEventSeen(
+          tx,
+          callback,
+          event.type,
+          recipientHashes,
+          reportedDay(reported.value!)
+        ))
+      ) {
+        result.duplicate += 1;
         continue;
       }
 
@@ -295,10 +415,90 @@ export async function recordMailketingEvents(
       // one-pending-unsubscribe-per-recipient key (sql/379) collapse a repeat.
       if (inserted.length === 0) {
         result.duplicate += 1;
-      } else {
-        result.recorded += 1;
-        if (reviewable) pending += 1;
+        continue;
       }
+
+      result.recorded += 1;
+
+      let appliedAutomatically = false;
+
+      // A bounce always carries a provider message id (bound above by id AND
+      // recipient). An unsubscribe binds by recipient only, so it is automatic
+      // only behind its own flag (owner decision 2026-12-01).
+      const automaticallyEligible =
+        reviewable &&
+        policy.mode === "restrictive-only" &&
+        (event.type === "bounce" || policy.autoUnsubscribe);
+
+      if (automaticallyEligible) {
+        if (autoThisHour === null) {
+          const counted = (await tx`
+            SELECT count(*)::int AS n FROM awcms_email_provider_events
+            WHERE tenant_id = ${callback.tenantId}
+              AND review_status = 'confirmed'
+              AND reviewed_by IS NULL
+              AND reviewed_at > now() - interval '1 hour'
+          `) as { n: number }[];
+
+          autoThisHour = counted[0]?.n ?? 0;
+        }
+
+        if (autoThisHour >= policy.autoSuppressPerHour) {
+          result.autoSuppressDeferred += 1;
+        } else {
+          const eventId = inserted[0]!.id;
+          const applied = await applySuppressionFromEvent(
+            tx,
+            callback.tenantId,
+            null,
+            {
+              id: eventId,
+              event_type: event.type as "bounce" | "unsubscribe",
+              recipient_hash: recipientHash,
+              recipient_masked: maskIdentifierValue(normalized),
+              bounce_class: bounceClass,
+              email_message_id: messageId
+            },
+            policy.softBounceThreshold,
+            // The raw address is in hand here, so every form of it is known.
+            recipientHashes
+          );
+
+          if (applied.outcome !== "applied") {
+            result.autoSuppressDeferred += 1;
+          } else {
+            await tx`
+              UPDATE awcms_email_provider_events
+              SET review_status = 'confirmed', suppression_id = ${applied.suppression.id}
+              WHERE tenant_id = ${callback.tenantId} AND id = ${eventId}
+            `;
+            await recordAuditEvent(tx, {
+              tenantId: callback.tenantId,
+              moduleKey: "email",
+              action: "email_provider_event.auto_confirmed",
+              resourceType: "email_provider_event",
+              resourceId: eventId,
+              severity: "warning",
+              message: `Provider-reported ${event.type} added to the suppression list automatically (restrictive-only mode, unauthenticated report).`,
+              attributes: {
+                mode: policy.mode,
+                eventType: event.type,
+                bounceClass,
+                espAccountId: callback.espAccountId,
+                emailMessageId: messageId,
+                suppressionId: applied.suppression.id,
+                suppressionCreated: applied.suppression.created,
+                cancelledMessages: applied.suppression.cancelledMessages
+              }
+            });
+            autoThisHour += 1;
+            result.autoSuppressed += 1;
+            appliedAutomatically = true;
+          }
+        }
+      }
+
+      if (reviewable && !appliedAutomatically) pending += 1;
     }
 
     await directory.touchWebhookSubscription(

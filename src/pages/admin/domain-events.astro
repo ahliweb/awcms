@@ -444,7 +444,9 @@ const deliveryColumns = canReplay ? 7 : 6;
         </>
       )}
 
-      <button type="submit">{t("Apply filters")}</button>
+      <button class="btn-secondary" type="submit">
+        {t("Apply filters")}
+      </button>
     </form>
   )}
 
@@ -592,7 +594,7 @@ const deliveryColumns = canReplay ? 7 : 6;
         {t("Events")}
         <span class="count-pill">{events.length}</span>
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "The outbox itself, newest first. These rows are append-only evidence of what happened \u2014 they are never edited, and replaying a delivery does not create a new one."
         )}

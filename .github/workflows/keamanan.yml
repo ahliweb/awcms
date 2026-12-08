@@ -88,6 +88,55 @@ jobs:
           # no gitleaks config of its own, so the built-in rules apply.
           "$tmp/gitleaks" git --no-banner --redact --verbose --log-opts="$rentang" .
 
+      # --- L1 layer per ecosystem (internal cross-portfolio standard DL-122): OSV-Scanner, zizmor,
+      # actionlint, hadolint, ShellCheck. The ecosystems are detected from `git ls-files` by
+      # jalankan-l1.ts. Binaries are pinned and sha256-verified (tools/ci/l1/alat-l1.pin.json);
+      # the cache only speeds things up and `scan` never downloads anything.
+      - name: Cache L1 tool binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ci-keamanan
+          key: ci-keamanan-l1-${{ runner.os }}-${{ hashFiles('tools/ci/l1/alat-l1.pin.json') }}
+
+      # Besides sha256, OSV-Scanner has its SLSA provenance verified (pinned slsa-verifier) and
+      # OpenGrep its cosign signature (SAST step below). Both need the network to Sigstore (TUF
+      # and Rekor); a failure fails the step (exit 2).
+      - name: Install pinned L1 tools (checksum and signature/provenance verified)
+        run: bun tools/ci/l1/pasang-alat-l1.ts pasang semua
+
+      # Bandit (PyPI hashes) and PHPStan (GPG-signed phar) only when the repo has Python or PHP.
+      - name: Install pinned Bandit and PHPStan (only when Python or PHP files exist)
+        run: |
+          set -euo pipefail
+          # `-z` (NUL-separated, unquoted paths) so non-ASCII paths still match, like the L1 runner (`git ls-files -z`).
+          # mapfile from process substitution (not `| grep -q`) so `pipefail` is not hit by SIGPIPE.
+          mapfile -d '' berkas_py < <(git ls-files -z -- '*.py')
+          mapfile -d '' berkas_php < <(git ls-files -z -- '*.php')
+          if [ "${#berkas_py[@]}" -gt 0 ]; then bun tools/ci/l1/pasang-bandit-phpstan.ts pasang bandit; fi
+          if [ "${#berkas_php[@]}" -gt 0 ]; then bun tools/ci/l1/pasang-bandit-phpstan.ts pasang phpstan; fi
+
+      - name: Fetch dated OSV database (only this repo's ecosystems)
+        run: |
+          set -euo pipefail
+          # Lockfile names supported by OSV-Scanner (keep in sync with osv-basis-data.ts). `-z`/`-zE`: NUL-terminated paths, unquoted.
+          mapfile -d '' kunci < <(git ls-files -z | grep -zE '(^|/)(bun\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|composer\.lock|uv\.lock|poetry\.lock|pubspec\.lock|gradle\.lockfile|Cargo\.lock|go\.mod|Gemfile\.lock)$|(^|/)requirements[^/]*\.txt$' || true)
+          if [ "${#kunci[@]}" -gt 0 ]; then
+            bun tools/ci/l1/osv-basis-data.ts ambil --ke "$RUNNER_TEMP/osv-db" --dari-lockfile "${kunci[@]}"
+          else
+            echo "No lockfile supported by OSV-Scanner; OSV database not fetched."
+          fi
+
+      - name: "L1 per ecosystem (gate: new blockers outside the baseline, critical or high OSV with a fix)"
+        run: bun tools/ci/l1/jalankan-l1.ts scan --osv-db "$RUNNER_TEMP/osv-db" --keluaran "$RUNNER_TEMP/l1"
+
+      # Run evidence (standard rule 21): versions, binary sha256, time, findings per level, OSV snapshot date.
+      - name: L1 evidence summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/l1/ringkasan-l1.json" ]; then
+            { echo '### L1 summary'; echo '```json'; cat "$RUNNER_TEMP/l1/ringkasan-l1.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Cache OpenGrep binary
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

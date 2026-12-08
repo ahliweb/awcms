@@ -40,6 +40,15 @@ export type VisitorAnalyticsSettings = {
   onlineWindowSeconds: number;
   eventRetentionDays: number;
   rawDetailRetentionDays: number;
+  /**
+   * Issue #1686 (owner decision K19, 6 Dec 2026, class "Telemetri"): a visitor
+   * SESSION is anonymised after this many days of inactivity and deleted after
+   * `sessionRetentionDays`. Both are resolved through
+   * `resolveSessionRetentionWindows`, which holds them to the descriptor bounds
+   * (90 and 395..730) that `sql/610` also enforces on the worker role.
+   */
+  sessionAnonymizeAfterDays: number;
+  sessionRetentionDays: number;
   rollupRetentionDays: number;
   /**
    * Lifetime (days) of the anonymous `awcms_visitor_key` cookie.
@@ -68,6 +77,8 @@ export const VISITOR_ANALYTICS_SETTINGS_DEFAULTS: VisitorAnalyticsSettings = {
   onlineWindowSeconds: 300,
   eventRetentionDays: 90,
   rawDetailRetentionDays: 30,
+  sessionAnonymizeAfterDays: 90,
+  sessionRetentionDays: 395,
   rollupRetentionDays: 730,
   visitorKeyCookieTtlDays: 30
 };
@@ -160,6 +171,12 @@ export function resolveVisitorAnalyticsSettings(
     rawDetailRetentionDays:
       parsePositiveInt(env.VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS) ??
       VISITOR_ANALYTICS_SETTINGS_DEFAULTS.rawDetailRetentionDays,
+    sessionAnonymizeAfterDays:
+      parsePositiveInt(env.VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS) ??
+      VISITOR_ANALYTICS_SETTINGS_DEFAULTS.sessionAnonymizeAfterDays,
+    sessionRetentionDays:
+      parsePositiveInt(env.VISITOR_ANALYTICS_SESSION_RETENTION_DAYS) ??
+      VISITOR_ANALYTICS_SETTINGS_DEFAULTS.sessionRetentionDays,
     rollupRetentionDays:
       parsePositiveInt(env.VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS) ??
       VISITOR_ANALYTICS_SETTINGS_DEFAULTS.rollupRetentionDays,

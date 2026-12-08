@@ -123,8 +123,179 @@ export type ModulePermissionDescriptor = {
   requiresMfaEnrolment?: boolean;
 };
 
+/**
+ * One permission of THIS module that has no admin screen yet (`4.13.0`, Issue
+ * #1463). The descriptor-side twin of an entry in
+ * `scripts/admin-screen-coverage-ledger.ts`: "nobody has built it", never "an
+ * operator should not". The shrink-only rule is the same gate's: once a screen
+ * claims the permission the declaration turns the gate RED until deleted.
+ */
+export type ModuleScreenPending = {
+  /** Full `module.activity.action` key; MUST belong to the declaring module. */
+  permission: string;
+  /** Why no screen exists yet. Required and non-blank. */
+  reason: string;
+};
+
+/**
+ * One environment rule a module declares for a variable it owns (`4.15.0`,
+ * Issue #1466). Same vocabulary as the central rules in
+ * `scripts/validate-env.ts`, minus `required`: a module cannot make a deployment
+ * fail to boot on its own say-so, only the central rules can.
+ */
+export type ModuleEnvironmentRule = {
+  name: string;
+  type: "string" | "int" | "bool" | "url-postgres" | "url-http" | "enum";
+  values?: readonly string[];
+  min?: number;
+  /** A secret that may not hold a placeholder value in production. */
+  secret?: boolean;
+};
+
+/** A variable read through a computed expression no scan can see literally. */
+export type ModuleEnvironmentComputedRead = {
+  name: string;
+  /** Inside the module's own directory. */
+  file: string;
+  /** RegExp SOURCE matched against the file with comments stripped. */
+  needle: string;
+  reason: string;
+};
+
+/** A secret handed only to the named jobs; narrows, never widens. */
+export type ModuleEnvironmentJobScopedSecret = {
+  name: string;
+  reason: string;
+  jobs: readonly { target: string; reason: string }[];
+};
+
+export type ModuleEnvironmentContract = {
+  rules?: ModuleEnvironmentRule[];
+  /** `.env.example`-style lines for variables the module owns. */
+  exampleFragment?: string;
+  computedReads?: ModuleEnvironmentComputedRead[];
+  jobScoped?: ModuleEnvironmentJobScopedSecret[];
+};
+
+/**
+ * A reasoned refusal about one table of THIS module (`4.16.0`, Issue #1467):
+ * "this table is bounded by design" or "this table holds nothing about a
+ * person". The descriptor-side twin of a line in `BOUNDED_BY_DESIGN` /
+ * `NO_SUBJECT_DATA`.
+ */
+export type ModuleExemptionEntry = {
+  /** `awcms_*` table; MUST exist in `sql/` and be WRITTEN by this module's own code (a literal INSERT/UPDATE/DELETE outside `module.ts`; Issue #1748). */
+  table: string;
+  /** The mechanism a reviewer can dispute. Substance is enforced per list. */
+  reason: string;
+};
+
+/**
+ * A file of THIS module allowed to name an access-grant table (`4.16.0`,
+ * Issue #1467): the descriptor-side twin of a `GRANT_READERS` entry.
+ */
+export type ModuleFileExemption = {
+  /** Repo-relative path inside this module's own `src/modules/<key>/`. */
+  file: string;
+  reason: string;
+};
+
+export type ModuleExemptions = {
+  boundedByDesign?: ModuleExemptionEntry[];
+  noSubjectData?: ModuleExemptionEntry[];
+  /** Never accepted from `identity_access` (it owns the grant model). */
+  grantReaders?: ModuleFileExemption[];
+};
+
+/**
+ * What a module's integration-harness request hook is shown (`4.17.0`, Issue
+ * #1469). Deliberately small and read-only: no headers to rewrite, no `locals`,
+ * no handler, no database.
+ */
+export type ModuleHarnessRequest = {
+  method: string;
+  /** Path without the query string. */
+  pathname: string;
+  /** The `X-AWCMS-Tenant-Id` header the test sent, if any. */
+  tenantHeader: string | null;
+};
+
+/**
+ * A hook returns JSON-body fields to ADD to the request (e.g. a solved
+ * challenge) or `null`. The harness merges them UNDER the caller's own fields,
+ * so a hook can never overwrite what a test deliberately sent.
+ */
+export type ModuleHarnessRequestHook = (
+  request: ModuleHarnessRequest
+) => Promise<Record<string, unknown> | null> | Record<string, unknown> | null;
+
+/**
+ * A pre-request requirement of this module's own routes that the integration
+ * harness must satisfy for every `invoke` (`4.17.0`, Issue #1469), instead of a
+ * hand-added line in `tests/integration/harness.ts`.
+ */
+export type ModuleHarnessHook = {
+  /** Unique kebab-case key; a test opts out with `invoke(..., { hooks: { [key]: false } })`. */
+  key: string;
+  /** Repo-relative `src/modules/<key>/testing/*.ts` exporting `harnessRequestHook`. */
+  file: string;
+  /** Paths of the module's OWN OpenAPI fragment the hook applies to (`{param}` allowed). */
+  paths: string[];
+  /** Why the harness must add this on the module's behalf. Substantive. */
+  reason: string;
+};
+
+/**
+ * A non-tenant session setting (GUC) a migration of THIS module reads with
+ * `current_setting(...)` (`4.18.0`, Issue #1470): the descriptor-side twin of the
+ * allow-list in `tests/migration-tenant-guc-consistency.test.ts`.
+ */
+export type ModuleMigrationSetting = {
+  /** `awcms.<module_key>.<name>`: the prefix binds the setting to this module. */
+  name: string;
+  /** What the setting switches and why it carries no authorization decision. */
+  reason: string;
+};
+
+export type ModuleAppPrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+
+/**
+ * The runtime privileges `awcms_app` is expected to hold on ONE tenant-scoped
+ * (FORCE RLS) table of THIS module, when that is NARROWER than the default of all
+ * four verbs (`4.19.0`, Issue #1471): the descriptor-side twin of an entry in
+ * `RETIRED_TENANT_TABLE_PRIVILEGES` in `scripts/security-readiness.ts`. It
+ * DECLARES an expectation about the migrated database; it grants nothing, and it
+ * has no field for any role other than `awcms_app`.
+ */
+export type ModuleExpectedPrivilege = {
+  /** `awcms_*` table; MUST exist in `sql/`, have FORCE RLS and be WRITTEN by this module's own code (a literal INSERT/UPDATE/DELETE outside `module.ts`; Issue #1748). */
+  table: string;
+  /** The exact set `awcms_app` may hold: non-empty and STRICTLY narrower than all four. */
+  appMay: ModuleAppPrivilege[];
+  /** Why the table is narrower than the default. Substantive. */
+  reason: string;
+};
+
 export type ModuleNavigationEntry = {
   labelKey: string;
+  /**
+   * The ENGLISH text rendered for this link, which is also its gettext msgid
+   * (`4.12.0`, Issue #1462).
+   *
+   * Until this field, every label lived in the central `SIDEBAR_LABELS` table of
+   * `module-management/domain/sidebar-menu.ts`, so each module that added a
+   * screen edited one shared file. A module may now declare its own label here.
+   * Both are read during the transition. The central table WINS when it has the
+   * key (a descriptor can add a label, never change one it does not own), and
+   * `tests/admin-navigation-registry.test.ts` fails when the two disagree, when
+   * two entries sharing a `labelKey` disagree, or when neither supplies one. The
+   * text must be declared in `locales/*.po` (or a module fragment, #1460):
+   * `tests/i18n-sidebar-labels.test.ts` reads descriptor labels too.
+   *
+   * The link's icon needs no new field: `icon` below already wins over the
+   * central default-icon table, and must name a glyph `ADMIN_ICON_PATHS` has.
+   */
+  label?: string;
   path: string;
   icon?: string;
   order?: number;
@@ -154,6 +325,80 @@ export type ModuleNavigationEntry = {
    * when a composed entry actually has one.
    */
   badgeCount?: number;
+  /**
+   * The labelled sub-group of the sidebar this entry sits in (`4.20.0`, Issue
+   * #1779). A catalogue key: `SIDEBAR_SECTION_LABELS` (or the shared table) in
+   * `module-management/domain/sidebar-menu.ts` resolves it, and a key that
+   * table does not know renders as its own text, which is also its gettext msgid
+   * — so a module can name a section without editing that file (see
+   * `sectionLabel`).
+   *
+   * Entries of ONE module that name the same section render as one fold under
+   * the module's menu type; a module that declares none renders exactly as it
+   * did before this field. Presentation only: it changes no
+   * `requiredPermission`, route, guard or tenant-module filter, so it can never
+   * reveal a link. `tests/sidebar-sections.test.ts` proves, per permission set,
+   * that the visible paths are identical before and after grouping.
+   */
+  sectionLabelKey?: string;
+  /**
+   * The ENGLISH text of `sectionLabelKey` (`4.20.0`, Issue #1779), the section
+   * twin of `label`: also the gettext msgid, declared in `locales/*.po`. The
+   * central section tables WIN when they have the key, so a descriptor can add a
+   * heading nobody owns and never rewrite one that is owned.
+   */
+  sectionLabel?: string;
+  /**
+   * `"shared"` makes every entry — of ANY module in the same menu type — that
+   * names this `sectionLabelKey` render as ONE fold (`4.20.0`, Issue #1779). It
+   * is how the platform ("System") menu gathers entries of many modules under
+   * six common headings. Absent, a section groups per module. Meaningless
+   * without `sectionLabelKey`.
+   */
+  sectionScope?: "shared";
+};
+
+/**
+ * A small indicator a module draws in the admin TOPBAR (`4.21.0`, Issue #1782):
+ * an icon that links to a screen and carries a count — unread messages, items
+ * waiting for review.
+ *
+ * Declared data, not shell code: the shell draws every indicator the viewer may
+ * see and runs ONE generic poller (`src/lib/ui/admin-topbar-indicators.ts`) for
+ * all of them, so a module adds a count without touching `AdminLayout.astro`.
+ *
+ * **Visibility is not authorization.** `requiredPermission` decides only
+ * whether the icon is DRAWN for this viewer; it is required (an indicator with
+ * no permission would be drawn for everyone, so the contract has no such shape)
+ * and must be a permission this module declares. The thing that matters is the
+ * endpoint: `countPath` MUST authorize its own caller (default-deny, tenant
+ * context, `authorizeInTransaction`) and answer
+ * `{ success: true, data: { count: <non-negative integer> } }` and nothing
+ * else. The shell never trusts the drawn icon as a gate, and the poller stops
+ * for an indicator whose endpoint answers 401/403/404.
+ *
+ * Shape rules are enforced by `modules:compose:check`
+ * (`module-management/domain/topbar-indicators.ts`): same-origin paths only
+ * (`href` under `/admin`, `countPath` under `/api/v1/`), no scheme, no
+ * traversal, no query string.
+ */
+export type ModuleTopbarIndicator = {
+  /** Lower snake case, unique across the registry (it is the DOM identity). */
+  key: string;
+  /** Catalogue key of the accessible label, like `ModuleNavigationEntry.labelKey`. */
+  labelKey: string;
+  /** The ENGLISH text of `labelKey` (also its gettext msgid); the central sidebar table wins when it has the key. */
+  label?: string;
+  /** A glyph `ADMIN_ICON_PATHS` has; an unknown name draws a neutral dot. Defaults to `bell`. */
+  icon?: string;
+  /** Where the indicator links: an admin screen path. */
+  href: string;
+  /** The same-origin API path that returns the number. GET only, no query string. */
+  countPath: string;
+  /** A permission of the declaring module; the icon is drawn only for a holder. */
+  requiredPermission: string;
+  /** Position among the indicators (ascending); ties by module then key. */
+  order?: number;
 };
 
 export type ModuleSettingsContract = {
@@ -336,6 +581,27 @@ export type ModuleWhatsappTemplate = {
   providerTemplate?: { name: string; language: string };
 };
 
+/**
+ * A module's own share of the APP client-asset budget (`build:asset-budget:check`,
+ * Issue #1461, epic #1356). Before this, every module that shipped a screen
+ * script raised ONE number in `scripts/client-asset-budget.ts`, so parallel
+ * branches collided on it. The gate now sums the allowances of the registered
+ * modules on top of the central `APP_BUDGET_BYTES`.
+ *
+ * This only ever ADDS room, and only for the APP audience, under central
+ * ceilings the descriptor cannot move: each allowance is capped
+ * (`MODULE_ASSET_ALLOWANCE_CEILING_BYTES`), their sum is capped
+ * (`TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES`), and the reader, font and
+ * per-file budgets are not affected at all. Omitting it means "no allowance",
+ * which every existing descriptor already meant.
+ */
+export type ModuleClientAssetAllowance = {
+  /** Bytes of `_astro/*` weight this module's screens may add. Positive integer. */
+  appBytes: number;
+  /** What the weight bought (which screen/feature); reviewed with the number. */
+  reason: string;
+};
+
 export type ModuleDescriptor = {
   key: string;
   name: string;
@@ -349,6 +615,85 @@ export type ModuleDescriptor = {
   isCore?: boolean;
   permissions?: ModulePermissionDescriptor[];
   navigation?: ModuleNavigationEntry[];
+  /** Topbar indicators this module draws (`4.21.0`, Issue #1782). See `ModuleTopbarIndicator`. */
+  topbarIndicators?: ModuleTopbarIndicator[];
+  /**
+   * Permissions of this module with no admin screen yet (`4.13.0`, Issue #1463).
+   * Read by `admin:screen-coverage:check` together with the central
+   * `NOT_YET_SCREENED` ledger. Under a central ceiling: a descriptor can only
+   * name its OWN, DECLARED permissions, cannot touch `DELIBERATELY_UNSCREENED`
+   * (decisions stay central), and cannot duplicate a central entry. Omitting it
+   * changes nothing.
+   */
+  screensPending?: ModuleScreenPending[];
+  /**
+   * Key of the module this one follows in the registry (`4.14.0`, Issue #1465).
+   * Replaces "where the module sits in the `src/modules/index.ts` array" with a
+   * statement on the descriptor; resolved by `orderByRegisterAfter`
+   * (`_shared/module-registry-order.ts`) and checked by `modules:dag:check`:
+   * the anchor must be a registered module, never the module itself, and the
+   * chain must not cycle. Omitting it keeps the positional order.
+   */
+  registerAfter?: string;
+  /**
+   * Environment rules, `.env.example` fragment, computed reads and job scoping
+   * for the variables this module owns (`4.15.0`, Issue #1466). Read by
+   * `config:validate`, `config:env:coverage:check` and `jobs:env-allowlist`
+   * together with the central lists, under a central ceiling checked by
+   * `scripts/lib/module-environment.ts`: add or narrow only; the global
+   * forbidden list, deny-lists and the dedicated-role job class stay central.
+   * Omitting it changes nothing.
+   */
+  environment?: ModuleEnvironmentContract;
+  /**
+   * Reasoned refusals this module owns (`4.16.0`, Issue #1467): tables bounded
+   * by design (`data-lifecycle:table-coverage:check`), tables with no subject
+   * data (`subject-data:coverage:check`) and files that may name an access-grant
+   * table (`access:grant-readers:check`). Each gate reads these with its central
+   * list under a central ceiling checked by `scripts/lib/module-exemptions.ts`:
+   * the object must exist and be the module's own, the reason must be as
+   * substantive as the central bar, an entry appears once and never repeats a
+   * central one, and `identity_access` cannot declare grant readers. Forbidden
+   * lists and the grant-table lists stay central. Omitting it changes nothing.
+   */
+  exemptions?: ModuleExemptions;
+  /**
+   * Integration-harness request hooks this module contributes (`4.17.0`, Issue
+   * #1469). Read by `tests/integration/harness.ts` after the central hooks, and
+   * checked by `harness:hooks:check` under a central ceiling
+   * (`scripts/lib/module-harness-hooks.ts`): a hook file inside the module's own
+   * `testing/` directory that exports `harnessRequestHook`, applies only to
+   * paths of the module's own OpenAPI fragment, can only ADD body fields under
+   * the caller's, and every hook has an opt-out by key. The central `challenge`
+   * hook and its opt-out stay central. Omitting it changes nothing.
+   */
+  harnessHooks?: ModuleHarnessHook[];
+  /**
+   * Non-tenant session settings a migration of this module may read
+   * (`4.18.0`, Issue #1470). Read by `tests/migration-tenant-guc-consistency.test.ts`
+   * with its central allow-list, under a central ceiling
+   * (`scripts/lib/module-migration-settings.ts`): the name must be
+   * `awcms.<this_module_key>.<name>` (so a module can only add settings it owns),
+   * a migration must really read it, it can never be the tenant GUC or a
+   * tenant-scope look-alike, and it cannot repeat a central entry. The central
+   * allow-list and the tenant GUC stay central. Omitting it changes nothing.
+   */
+  migrationSettings?: ModuleMigrationSetting[];
+  /**
+   * Narrowed `awcms_app` table privileges this module expects (`4.19.0`, Issue
+   * #1471, SECURITY-REVIEWED). Merged by `security:readiness` into the central
+   * `RETIRED_TENANT_TABLE_PRIVILEGES` comparison (exact set, both directions, plus
+   * the TRUNCATE/TRIGGER/REFERENCES and column-level checks), and validated
+   * without a database by `db:expected-privileges:check` under a central ceiling
+   * (`scripts/lib/module-expected-privileges.ts`): a descriptor may only DECLARE a
+   * narrower expectation for a FORCE-RLS table of its own; it can never add a
+   * privilege, name an RLS-free table, touch a table a central matrix already
+   * owns (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`, `RETIRED_TENANT_TABLE_PRIVILEGES`,
+   * `WORKER_ROLE_GRANTS`), or reach `awcms_worker` or any dedicated role. An
+   * invalid declaration turns `security:readiness` RED. Omitting it changes
+   * nothing.
+   */
+  expectedPrivileges?: ModuleExpectedPrivilege[];
   settings?: ModuleSettingsContract;
   jobs?: ModuleJobDescriptor[];
   health?: ModuleHealthContract;
@@ -363,6 +708,11 @@ export type ModuleDescriptor = {
    */
   capabilities?: ModuleCapabilityContract;
   maintainers?: string[];
+  /**
+   * Client-asset weight this module's admin/auth screens add to the APP budget
+   * (`4.11.0`, Issue #1461) — see `ModuleClientAssetAllowance`.
+   */
+  clientAssetAllowance?: ModuleClientAssetAllowance;
   /**
    * This module stores, computes or notifies about PAYROLL data: pay, payslips,
    * commission statements, compensation (`4.4.0`, Issue #965, ADR-0140).
@@ -1169,6 +1519,47 @@ export type SubjectDataColumn = {
    * was total.
    */
   match?: "equals" | "jsonb_array_contains";
+  /**
+   * Is a row that matches through this column ABOUT the person, or merely
+   * STAMPED by them (`4.22.0`, Issue #1834)?
+   *
+   * - `"subject"`: the row IS the person's (`awcms_profiles.id`, a session's
+   *   `identity_id`, `awcms_invitations.accepted_tenant_user_id`, the id in a
+   *   break-glass list). An `anonymize` or `hard_delete` erasure may write it.
+   * - `"actor"`: the person is only named as whoever did it (`created_by`,
+   *   `updated_by`, `deleted_by`, `reviewed_by`, `invited_by`...). The row is
+   *   somebody else's: a supplier the person once edited, an invitation they
+   *   sent to a new colleague. An erasure MUST NOT write it, and the export
+   *   still reports it (what the person did is theirs to see). The stamp stops
+   *   resolving to anybody once the identity row is anonymised, which is the
+   *   severance every `severed_with_subject_row` descriptor already rests on.
+   *
+   * Before this field the erasure OR-ed every column of a descriptor, so
+   * erasing the person who last edited a supplier overwrote the SUPPLIER's name
+   * and erasing whoever invited a colleague destroyed the colleague's login and
+   * token. `subject-data:registry:check` therefore requires every column of a
+   * descriptor that WRITES (`anonymize`, `hard_delete`,
+   * `status_transition_then_purge`) to be classified, and at least one to be a
+   * subject.
+   *
+   * ## The export honours it too (`4.23.0`, Issue #1845)
+   *
+   * A row that matches ONLY through `actor` columns is somebody else's row
+   * (the invitation the person sent carries the invitee's name and address; the
+   * supplier profile they created carries the supplier's). The export returns
+   * it as METADATA in `actorStampedRows`, never in `rows`: its `id`, the matched
+   * stamp, its timestamps and whatever the descriptor lists in
+   * `actorRowColumns`. A row matching through a `subject` column keeps every
+   * column it always had. So `subject-data:registry:check` now requires every
+   * column of an EXPORTABLE descriptor to be classified as well, and the
+   * executor treats an unclassified column as `actor` (fail-closed: a column
+   * nobody classified discloses metadata, never the whole row).
+   *
+   * Classify by the question "is this row ABOUT the person, or a record of
+   * their own conduct?" (`subject`) versus "did they merely administer
+   * somebody else's row?" (`actor`).
+   */
+  kind?: "subject" | "actor";
 };
 
 /**
@@ -1305,6 +1696,19 @@ export type SubjectDataDescriptor = {
   rationale: string;
   /** Columns a portability export must NEVER carry — hashes, tokens, secrets — even though the row is the subject's own. */
   redactedColumns?: readonly string[];
+  /**
+   * Extra columns an export may return for a row that matches ONLY through
+   * `actor` columns (`4.23.0`, Issue #1845). Optional; omitted means the
+   * default metadata set: `id`, the matched actor stamp(s), and the table's
+   * timestamp columns.
+   *
+   * An ALLOW-list, on purpose: the leak this closes was a block-list that
+   * named only the token hash. List a column only when it is a kind or a
+   * category that says nothing about a third party (`profile_type`, `status`),
+   * never a name, address, free text or amount. Columns also named in
+   * `redactedColumns` are still withheld.
+   */
+  actorRowColumns?: readonly string[];
   /**
    * Columns an `anonymize` erasure OVERWRITES.
    *
@@ -1491,6 +1895,101 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.24.0` (Issue #1485 O2, ADR-0187) — `DomainEventForHandler`
+ * (`_shared/domain-event-consumer-contract.ts`, the event a descriptor-declared
+ * consumer's `handle` receives) gained the REQUIRED field `eventSequence`: the
+ * event's `event_sequence` as a decimal string (monotone INSERTION order, never
+ * a clock; visible at COMMIT, so a consumer must not assume it has seen every
+ * lower value). MINOR: the dispatcher always supplies it, so no existing
+ * consumer changes; but code that CONSTRUCTS a `DomainEventForHandler` (a test,
+ * a replay tool) must now supply it, which is why it is recorded here.
+ *
+ * `4.23.0` (Issue #1845) — added the optional
+ * `SubjectDataDescriptor.actorRowColumns` and gave `SubjectDataColumn.kind` an
+ * EXPORT meaning: a row that matches only through `actor` columns is returned as
+ * metadata in `actorStampedRows`, never whole. MINOR: the field is additive, but
+ * the export CHANGES for any descriptor that classified a column `actor`, and
+ * `subject-data:registry:check` now requires every column of an exportable
+ * descriptor to be classified (the whole registry was classified in the same
+ * change).
+ *
+ * `4.22.0` (Issue #1834) — added the optional `SubjectDataColumn.kind`
+ * (`"subject" | "actor"`). MINOR: purely additive at the type level; omitting it
+ * on a descriptor that never writes means what it always meant (the export reads
+ * every column). For a descriptor that WRITES, `subject-data:registry:check` now
+ * requires every column to be classified, so the omission is a gate failure, not
+ * a silent widening of an erasure.
+ * `4.21.0` (Issue #1782) — added the optional `ModuleDescriptor.topbarIndicators`
+ * (`ModuleTopbarIndicator`: `key`, `labelKey`, `label`, `icon`, `href`,
+ * `countPath`, `requiredPermission`, `order`), so a module declares a topbar
+ * count and the shell draws it for a permitted viewer through one generic
+ * poller. MINOR: purely additive; omitting it means "no indicator", which every
+ * existing descriptor meant. No base module declares one yet.
+ *
+ * `4.20.0` (Issue #1779) — added the optional `ModuleNavigationEntry.sectionLabelKey`,
+ * `sectionLabel` and `sectionScope`, so a module declares the labelled sidebar
+ * sub-group of each entry and the shell renders one fold per section. MINOR:
+ * purely additive; omitting them means "one block per module", which every
+ * existing descriptor meant. Presentation only: no permission, route or guard
+ * changes.
+ *
+ * `4.19.0` (Issue #1471) — added the optional `ModuleDescriptor.expectedPrivileges`
+ * (`{ table, appMay, reason }[]`), the descriptor-side half of the narrowed
+ * `awcms_app` privilege matrix. MINOR: purely additive; omitting it means "the
+ * central matrices decide", which every existing module meant.
+ *
+ * `4.18.0` (Issue #1470) — added the optional `ModuleDescriptor.migrationSettings`
+ * (`{ name, reason }[]`), the descriptor-side half of the migration non-tenant
+ * GUC allow-list. MINOR: purely additive; omitting it means "the central
+ * allow-list decides", which every existing module meant.
+ *
+ * `4.17.0` (Issue #1469) — added the optional `ModuleDescriptor.harnessHooks`
+ * (`{ key, file, paths, reason }[]`), the module-side registration of
+ * integration-harness request hooks. MINOR: purely additive; omitting it means
+ * "only the central hooks run", which every existing module meant.
+ *
+ * `4.16.0` (Issue #1467) — added the optional `ModuleDescriptor.exemptions`
+ * (`boundedByDesign`, `noSubjectData`, `grantReaders`), the descriptor-side half
+ * of three central reasoned-refusal lists. MINOR: purely additive; omitting it
+ * means "the central lists decide", which every existing module meant.
+ *
+ * `4.15.0` (Issue #1466) — added the optional `ModuleDescriptor.environment`
+ * (`rules`, `exampleFragment`, `computedReads`, `jobScoped`). MINOR: purely
+ * additive; omitting it means "the central lists decide", which every existing
+ * module meant.
+ *
+ * `4.14.0` (Issue #1465) — added the optional `ModuleDescriptor.registerAfter`
+ * (the key of the module this one follows in the registry). MINOR: purely
+ * additive; omitting it means "positional order in `index.ts`", which every
+ * existing module meant.
+ *
+ * `4.13.0` (Issue #1463) — added the optional `ModuleDescriptor.screensPending`
+ * (`{ permission, reason }[]`), the descriptor-side half of the admin
+ * screen-coverage ledger. MINOR: purely additive; omitting it means "the central
+ * `NOT_YET_SCREENED` ledger decides", which every existing module meant.
+ *
+ * `4.12.0` (Issue #1462) — added the optional `ModuleNavigationEntry.label`
+ * (the English text and msgid of the sidebar link). MINOR: purely additive;
+ * omitting it means "the label comes from the central `SIDEBAR_LABELS` table",
+ * which every existing entry meant. Numbers 4.9.0/4.10.0 are held by open PRs
+ * #1525/#1582 and 4.11.0 by #1603 (#1461).
+
+ * `4.11.0` (Issue #1461) — added the optional
+ * `ModuleDescriptor.clientAssetAllowance` field plus the
+ * `ModuleClientAssetAllowance` type. MINOR: purely additive; omitting it means
+ * "no allowance", which every existing descriptor meant. The client-asset gate
+ * sums the registered modules' allowances onto `APP_BUDGET_BYTES` under central
+ * per-module and total ceilings, so a module that ships a screen script no
+ * longer edits the one global figure.
+ *
+ * `4.10.0` (Issue #1524) — added the optional
+ * `ModulePublicFormChallengeProvider.sharedBurnLedger`. MINOR: purely additive,
+ * and unset means what every provider already meant (no database ledger). A
+ * provider whose own `verify` does not refuse a second use of a token declares
+ * it, and the seam also claims each presented token in the shared burn ledger
+ * (`sql/470`) before `verify`, so a token burned on one replica is refused on
+ * another.
+ *
  * `4.9.0` (Issue #1353) — added the optional
  * `ModuleDescriptor.publicFormChallengeForms` field
  * (`ModulePublicFormChallengeForm`) and the optional
@@ -1526,7 +2025,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.9.0";
+export const MODULE_CONTRACT_VERSION = "4.24.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -1,0 +1,514 @@
+---
+/**
+ * Social publishing — the publish rules and the two tenant switches (Issue
+ * #1634, ADR-0157 sections 1, 2 and 5).
+ *
+ * ## What it shows, and what each control sends
+ *
+ * - **The switches** (`settings.configure`): automatic publishing (default OFF:
+ *   no article is shared unless a person writes a publication) and the approval
+ *   requirement (default ON). Each flips ONE field through
+ *   `PATCH /settings`, with a confirmation and an `Idempotency-Key`. Turning
+ *   approval off is prospective: a publication keeps the requirement it was
+ *   created with, so nothing already waiting is released.
+ * - **The rules** (`rules.configure`): which connected account an article event
+ *   publishes to. A rule is a POINTER, never a grant: the account's own publish
+ *   capability decides, at enqueue and again at dispatch. Add one
+ *   (`POST /rules`, which also re-enables a disabled rule) or disable/enable one
+ *   (`PATCH /rules/{id}`). A rule is never deleted, so history stays readable.
+ *
+ * A reader (`rules.read`) sees both without any control: a control is rendered
+ * only when the chokepoint allows its permission, and the endpoint stays the
+ * authority (it also checks the person may use the account).
+ * An account the viewer may not see is "Another account", never a name.
+ */
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../../components/AdminFormCard.astro";
+import "../../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../lib/i18n";
+import { channelProviderLabel } from "../../../lib/i18n/labels/channel-accounts";
+import { triggerLabel } from "../../../lib/i18n/labels/social-publishing";
+import { formatUtcMinute } from "../../../lib/ui/channel-accounts-screen";
+import { loadRules } from "../../../modules/social-publishing/application/screen-loaders";
+import { SOCIAL_PUBLISH_TRIGGERS } from "../../../modules/social-publishing/domain/social-publishing-constants";
+
+const ssr = Astro.locals.ssrContext!;
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const LIST_PATH = "/admin/social-publishing";
+
+/**
+ * The guards of this screen, spelled out as literals so
+ * `admin:screen-coverage:check` (which reads source text) sees the permissions
+ * it claims; the page-contract test holds each equal to
+ * `SOCIAL_PUBLISHING_GUARDS` and to the endpoint that enforces it.
+ */
+const READ_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "rules",
+  action: "read"
+} as const;
+const CONFIGURE_RULES_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "rules",
+  action: "configure"
+} as const;
+const CONFIGURE_SETTINGS_GUARD = {
+  moduleKey: "social_publishing",
+  activityCode: "settings",
+  action: "configure"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  load: ({ tx, auth, can }) =>
+    loadRules({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
+      readGuard: READ_GUARD,
+      configureRulesGuard: CONFIGURE_RULES_GUARD,
+      configureSettingsGuard: CONFIGURE_SETTINGS_GUARD,
+      can
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/social-publishing/rules.astro: failed to load the rules",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const canRead = screen.state !== "denied";
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const deploymentEnabled = data === null ? true : data.enabled;
+const view = data !== null && data.enabled ? data : null;
+
+function accountText(accountId: string): string {
+  return view?.labels.get(accountId)?.name ?? t("Another account");
+}
+
+/** Translated here, read by the page script: a client script cannot translate. */
+const messages = {
+  ACCOUNT_NOT_USABLE: t(
+    "That account cannot be used for publishing by you, or its provider cannot publish."
+  ),
+  RULE_LIMIT_REACHED: t(
+    "This organisation already has the maximum number of publish rules."
+  ),
+  RESOURCE_NOT_FOUND: t("That rule is no longer available."),
+  VALIDATION_ERROR: t("Please check the values and try again."),
+  IDEMPOTENCY_CONFLICT: t(
+    "That request was already used for a different change. Reload the page."
+  ),
+  SOCIAL_PUBLISHING_DISABLED: t(
+    "Social publishing is switched off on this deployment."
+  ),
+  ACCESS_DENIED: t("You may not change this."),
+  INTERACTIVE_SESSION_REQUIRED: t("This needs a signed-in person."),
+  confirmAutoOn: t(
+    "Switch automatic publishing on? Articles that match an enabled rule will be shared to the connected accounts without a person writing each post."
+  ),
+  confirmAutoOff: t(
+    "Switch automatic publishing off? No article is shared by itself until it is switched on again."
+  ),
+  confirmApprovalOn: t(
+    "Require approval? New publications wait for someone other than their creator to approve them."
+  ),
+  confirmApprovalOff: t(
+    "Stop requiring approval? New publications are released without a second person. Publications already waiting stay waiting."
+  ),
+  confirmDisable: t(
+    "Disable this rule? Future article events stop queueing for that account. Publications already queued are not touched; cancel them separately."
+  ),
+  noAccount: t("Choose an account."),
+  busy: t("Please wait…"),
+  fallback: t("Could not save the change. Please try again.")
+};
+---
+
+<AdminLayout
+  title={t("Social publishing rules")}
+  description={t(
+    "Which connected accounts an article event is shared to, and the organisation's two publishing switches."
+  )}
+>
+  <p class="admin-card-hint">
+    <a href={LIST_PATH}>{t("Back to the publications")}</a>
+  </p>
+
+  {!canRead && (
+    <p class="state-notice fade-in-up" id="social-rules-denied">
+      {t("You do not have permission to view the publishing rules.")}
+    </p>
+  )}
+
+  {canRead && loadError && (
+    <p class="state-notice fade-in-up" id="social-rules-error">
+      {t("The rules could not be loaded right now. Please try again later.")}
+    </p>
+  )}
+
+  {canRead && !loadError && !deploymentEnabled && (
+    <p class="state-notice fade-in-up" id="social-rules-disabled">
+      {t("Social publishing is switched off on this deployment.")}
+    </p>
+  )}
+
+  {view && (
+    <>
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="social-rules-switch-title"
+        id="social-rules-root"
+        data-messages={JSON.stringify(messages)}
+      >
+        <h2 class="admin-section-title" id="social-rules-switch-title">
+          {t("Switches")}
+        </h2>
+
+        <p
+          id="social-rules-error-box"
+          class="admin-create-error"
+          role="alert"
+          tabindex="-1"
+          hidden
+        ></p>
+
+        <dl class="admin-detail-list" id="social-rules-switches">
+          <dt>{t("Automatic publishing")}</dt>
+          <dd data-on={String(view.settings.autoPublishEnabled)}>
+            <span
+              class="admin-status-pill"
+              data-tone={
+                view.settings.autoPublishEnabled ? "success" : "neutral"
+              }
+            >
+              <span class="admin-status-pill-dot" aria-hidden="true" />
+              {view.settings.autoPublishEnabled ? t("On") : t("Off")}
+            </span>
+            {view.canConfigureSettings && (
+              <button
+                class="btn btn-secondary js-social-setting"
+                type="button"
+                data-field="autoPublishEnabled"
+                data-currently-on={String(view.settings.autoPublishEnabled)}
+              >
+                {view.settings.autoPublishEnabled
+                  ? t("Switch off")
+                  : t("Switch on")}
+              </button>
+            )}
+            <p class="cell-muted">
+              {t(
+                "When on, an article that matches an enabled rule is shared to those accounts. When off, only a publication written by a person is shared."
+              )}
+            </p>
+          </dd>
+          <dt>{t("Approval")}</dt>
+          <dd data-on={String(view.settings.approvalRequired)}>
+            <span
+              class="admin-status-pill"
+              data-tone={view.settings.approvalRequired ? "success" : "warning"}
+            >
+              <span class="admin-status-pill-dot" aria-hidden="true" />
+              {view.settings.approvalRequired
+                ? t("Required")
+                : t("Not required")}
+            </span>
+            {view.canConfigureSettings && (
+              <button
+                class="btn btn-secondary js-social-setting"
+                type="button"
+                data-field="approvalRequired"
+                data-currently-on={String(view.settings.approvalRequired)}
+              >
+                {view.settings.approvalRequired
+                  ? t("Stop requiring")
+                  : t("Require approval")}
+              </button>
+            )}
+            <p class="cell-muted">
+              {t(
+                "When required, a new publication waits for someone other than its creator to approve it. Changing this does not release a publication that is already waiting."
+              )}
+            </p>
+          </dd>
+        </dl>
+      </section>
+
+      <section
+        class="admin-section fade-in-up"
+        aria-labelledby="social-rules-title"
+      >
+        <h2 class="admin-section-title" id="social-rules-title">
+          {t("Rules")}
+        </h2>
+        <p class="admin-card-hint">
+          {t(
+            "A rule points an article event at one account. It never grants anything: the account's own publish capability is checked again every time."
+          )}
+        </p>
+        <div
+          class="data-table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="social-rules-caption"
+        >
+          <table class="data-table data-table--stack" id="social-rules-table">
+            <caption id="social-rules-caption">
+              {tn("{count} rule", "{count} rules", view.rules.length, {
+                count: view.rules.length
+              })}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("When")}</th>
+                <th scope="col">{t("Publish to")}</th>
+                <th scope="col">{t("Status")}</th>
+                <th scope="col">{t("Changed")}</th>
+                <th scope="col">{t("Action")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.rules.length === 0 ? (
+                <tr>
+                  <td colspan={5}>
+                    <span class="cell-muted">
+                      {t(
+                        "No rule yet. Without a rule, an article is never shared by itself."
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ) : (
+                view.rules.map((rule) => (
+                  <tr
+                    data-rule-id={rule.id}
+                    data-enabled={String(rule.enabled)}
+                  >
+                    <td data-label={t("When")}>
+                      {triggerLabel(t, rule.trigger)}
+                    </td>
+                    <td data-label={t("Publish to")}>
+                      {accountText(rule.accountId)}
+                      {view.labels.get(rule.accountId) && (
+                        <span class="cell-muted">
+                          {" "}
+                          {channelProviderLabel(
+                            t,
+                            view.labels.get(rule.accountId)!.provider
+                          )}
+                        </span>
+                      )}
+                    </td>
+                    <td data-label={t("Status")}>
+                      <span
+                        class="admin-status-pill"
+                        data-tone={rule.enabled ? "success" : "neutral"}
+                      >
+                        <span
+                          class="admin-status-pill-dot"
+                          aria-hidden="true"
+                        />
+                        {rule.enabled ? t("Enabled") : t("Disabled")}
+                      </span>
+                    </td>
+                    <td data-label={t("Changed")}>
+                      {formatUtcMinute(rule.updatedAt.toISOString())}
+                    </td>
+                    <td data-label={t("Action")}>
+                      {view.canConfigureRules ? (
+                        <button
+                          class="btn btn-secondary js-social-rule-toggle"
+                          type="button"
+                          data-rule-id={rule.id}
+                          data-currently-enabled={String(rule.enabled)}
+                        >
+                          {rule.enabled ? t("Disable") : t("Enable")}
+                        </button>
+                      ) : (
+                        <span class="cell-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {view.canConfigureRules && (
+        <AdminFormCard
+          formId="social-rules-add-form"
+          headingId="social-rules-add-title"
+          title={t("Add a rule")}
+        >
+          <label class="field-label" for="social-rules-trigger">
+            {t("When")}
+          </label>
+          <select class="field-input" id="social-rules-trigger" name="trigger">
+            {SOCIAL_PUBLISH_TRIGGERS.map((trigger) => (
+              <option value={trigger}>{triggerLabel(t, trigger)}</option>
+            ))}
+          </select>
+          <label class="field-label" for="social-rules-account">
+            {t("Publish to")}
+          </label>
+          <select
+            class="field-input"
+            id="social-rules-account"
+            name="accountId"
+            aria-describedby="social-rules-account-hint"
+          >
+            <option value="">{t("Choose an account")}</option>
+            {view.accounts.map((account) => (
+              <option value={account.id}>
+                {account.displayName} (
+                {channelProviderLabel(t, account.provider)})
+              </option>
+            ))}
+          </select>
+          <p class="admin-field-hint" id="social-rules-account-hint">
+            {t(
+              "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
+            )}
+          </p>
+          <Fragment slot="actions">
+            <button class="btn btn-primary" type="submit">
+              {t("Add rule")}
+            </button>
+          </Fragment>
+        </AdminFormCard>
+      )}
+    </>
+  )}
+</AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>` at build time). The
+  // import forces Astro to emit this EXTERNAL, where the app's
+  // `default-src 'self'` CSP allows it.
+  import {
+    messageBox,
+    mutateAndReload,
+    onAction,
+    onSubmit,
+    sendJson
+  } from "../../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
+  import {
+    failureText,
+    readMessages
+  } from "../../../lib/ui/crm-leads-write-client";
+  import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
+  import {
+    ruleBody,
+    ruleEnabledBody,
+    settingBody
+  } from "../../../lib/ui/social-publishing-screen";
+
+  const actionError = messageBox("social-rules-error-box");
+  const BASE = "/api/v1/social-publishing";
+
+  // Every write here requires the header. One key per distinct (url, body): a
+  // retry replays, a different request gets a new key.
+  const keyFor = createIdempotencyKeySource();
+
+  // The sentences were translated on the server and ride on the element: a
+  // client script cannot translate.
+  const messages = readMessages("social-rules-root");
+
+  function text(name: string): string {
+    return messages[name] ?? "";
+  }
+
+  function failure(errorCode: string | null): string {
+    return failureText(messages, errorCode);
+  }
+
+  onAction(".js-social-setting", async (button) => {
+    const field =
+      button.dataset.field === "autoPublishEnabled"
+        ? "autoPublishEnabled"
+        : "approvalRequired";
+    const currentlyOn = button.dataset.currentlyOn === "true";
+    const url = `${BASE}/settings`;
+    const body = settingBody(field, currentlyOn);
+    const message =
+      field === "autoPublishEnabled"
+        ? currentlyOn
+          ? "confirmAutoOff"
+          : "confirmAutoOn"
+        : currentlyOn
+          ? "confirmApprovalOff"
+          : "confirmApprovalOn";
+
+    if (!(await confirmAction(text(message)))) return;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () =>
+        sendJson("PATCH", url, body, {
+          "Idempotency-Key": keyFor({ url, body })
+        }),
+      failure,
+      text("busy")
+    );
+  });
+
+  onAction(".js-social-rule-toggle", async (button) => {
+    const enabled = button.dataset.currentlyEnabled === "true";
+    const url = `${BASE}/rules/${button.dataset.ruleId ?? ""}`;
+    const body = ruleEnabledBody(enabled);
+
+    if (enabled && !(await confirmAction(text("confirmDisable")))) return;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () =>
+        sendJson("PATCH", url, body, {
+          "Idempotency-Key": keyFor({ url, body })
+        }),
+      failure,
+      text("busy")
+    );
+  });
+
+  onSubmit("social-rules-add-form", async ({ data, submit }) => {
+    const accountId = String(data.get("accountId") ?? "");
+
+    if (accountId === "") {
+      actionError.show(text("noAccount"));
+      return;
+    }
+
+    const url = `${BASE}/rules`;
+    const body = ruleBody(String(data.get("trigger") ?? ""), accountId);
+
+    await mutateAndReload(
+      submit,
+      actionError,
+      () =>
+        sendJson("POST", url, body, {
+          "Idempotency-Key": keyFor({ url, body })
+        }),
+      failure,
+      text("busy")
+    );
+  });
+</script>

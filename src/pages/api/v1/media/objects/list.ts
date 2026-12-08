@@ -143,6 +143,7 @@ export const GET = defineTenantRoute<Prepared>({
         id: item.id,
         objectKey: item.objectKey,
         publicUrl: item.publicUrl,
+        visibility: item.visibility,
         originalFilename: item.originalFilename,
         mimeType: item.mimeType,
         sizeBytes: item.sizeBytes,

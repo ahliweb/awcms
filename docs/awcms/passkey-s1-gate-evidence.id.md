@@ -1,0 +1,168 @@
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](passkey-s1-gate-evidence.md)
+
+<!-- i18n-source-hash: sha256:f871b9311535b97c296b1dd58c80e8a9807a1ee007f89b2383d175dc2f505e68 -->
+
+# Bukti gerbang S1 passkey (G1 sampai G7) — 2 Desember 2026
+
+Bukti, di dalam repositori, bahwa verifier WebAuthn murni dari irisan S1
+[ADR-0168](../adr/0168-passkeys-webauthn-are-a-principal-owned-phishing-resistant-factor-that-yields-aal2-with-self-implemented-attestation-none-verification.id.md)
+(PR #1456) telah memenuhi gerbang amandemen A10. Isu #1405 (`Refs`, bukan
+`Closes`) tetap **terbuka** karena **G3 belum terpenuhi**. Keputusan pemilik 2
+Desember 2026, tercatat di #1405 dan #1406: susun bukti yang dapat diverifikasi
+di repo; G3 adalah aktivitas pemilik di luar repositori ini.
+
+S3 (apa pun yang membuka verifier lewat HTTP) tetap **diblokir** sampai G3
+dilaporkan tertutup dan prasyarat S3 di bawah dibawa ke isunya (#1608).
+
+## Tabel gerbang
+
+| Gerbang | Persyaratan (A10)                                                                                                                                     | Status (2 Des 2026)                        | Bukti                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1      | Tanpa matematika kurva/bigint buatan sendiri; algoritma terbukti                                                                                      | LULUS                                      | Tidak ada aritmetika di `webauthn-cose.ts`: kunci lewat `createPublicKey` (`:115`, `:125`, `:138`), tanda tangan lewat `verify` (`verifyCoseSignature`, `:150`); probe round-trip per algoritma (`supportedCoseAlgorithms`, `:201-224`), `-8` diiklankan hanya bila probe lolos. Blok G1 di `tests/webauthn-vectors.test.ts`. Bun 1.4.5 = `ci.yml` = `Dockerfile.production` (pembandingan dengan image produksi menjadi tes sejak PR ini). |
+| G2      | Vektor spesifikasi dan Wycheproof lulus 100%                                                                                                          | LULUS                                      | `tests/webauthn-vectors.test.ts` dengan `tests/fixtures/webauthn/` (W3C WebAuthn L3 §16, Wycheproof ECDSA P-256 / Ed25519 / RSA-2048). Tiga berkas tes asli: 139 pass, 0 fail, 25.144 `expect()` (audit 2 Des); dengan tambahan PR ini, empat berkas: 166 pass, 0 fail, 25.219 `expect()` (dijalankan di Bun 1.4.5, 2 Des). Jumlah vektor per suite (Wycheproof 484/210/259, 15 vektor W3C) sesuai laporan #1456 dan audit.                 |
+| G3      | Uji diferensial terhadap `@simplewebauthn/server`, di luar repo, authenticator virtual CDP plus perangkat nyata, nol ketidaksepakatan tak terjelaskan | **BELUM — aktivitas pemilik**              | Hanya diferensial parsial: 73 kasus, 21 perbedaan, semuanya dijelaskan. Matriks authenticator virtual CDP dan perangkat nyata belum dijalankan. Lihat "Menutup G3" di bawah.                                                                                                                                                                                                                                                                |
+| G4      | Setiap pemeriksaan punya tes yang gagal bila dihapus                                                                                                  | LULUS DENGAN TINDAK LANJUT (lihat catatan) | Matriks merah di `tests/webauthn-verifier.test.ts` (butir `[A6.n]`). Audit memutasi pemeriksaan dan menemukan empat yang selamat; PR ini menambah `tests/webauthn-gate-hardening.test.ts` yang mematikan keempatnya (tabel di bawah). Tidak ada klaim "semua pemeriksaan terbukti mutasi": mutasi yang diverifikasi adalah yang tercantum di sini dan di badan #1456.                                                                       |
+| G5      | Tes fuzz dan properti, tanpa crash/accept, paling banyak 1 ms per input                                                                               | LULUS DENGAN TINDAK LANJUT (lihat catatan) | Fuzz di `tests/webauthn-cbor.test.ts` dan `tests/webauthn-verifier.test.ts` (rata-rata per input, `timeEach`). Audit menemukan rata-rata menyembunyikan pencilan (MEDIUM-1); PR ini menambah maksimum dan p99 per input atas korpus kasus terburuk (tabel di bawah).                                                                                                                                                                        |
+| G6      | Paling banyak sekitar 600 baris, nol dependensi                                                                                                       | LULUS                                      | `webauthn-cbor.ts` 156 baris fisik / 101 non-kosong non-komentar, `webauthn-cose.ts` 239 / 163, `webauthn-verifier.ts` 442 / 344: 837 fisik, 608 non-kosong non-komentar. Impor hanya `node:crypto` dan ketiga berkas itu sendiri.                                                                                                                                                                                                          |
+| G7      | Tinjauan keamanan sebelum S3                                                                                                                          | LULUS DENGAN TINDAK LANJUT                 | Audit independen read-only, 2 Des 2026: **PASS-WITH-FOLLOWUPS**, tanpa CRITICAL atau HIGH. MEDIUM-1, MEDIUM-2, LOW-1, LOW-2 ditangani PR ini; sisanya prasyarat S3 di bawah.                                                                                                                                                                                                                                                                |
+
+Kosakata status: LULUS; LULUS DENGAN TINDAK LANJUT (gerbang terpenuhi, tindak
+lanjut didaftar dan ada pemiliknya); BELUM — aktivitas pemilik.
+
+## Yang ditambahkan PR ini (hanya tes, tanpa kode produksi)
+
+`tests/webauthn-gate-hardening.test.ts` (26 tes) ditambah satu tes di
+`tests/webauthn-vectors.test.ts`.
+
+### Pewaktuan per input G5 (MEDIUM-1)
+
+Korpus kasus terburuk, `supportedCoseAlgorithms()` dihangatkan lebih dulu. N =
+200 panggilan (kripto) atau 500 (parsing) input, 20 panggilan pemanasan tak terukur; waktu sebuah input adalah MINIMUM dari 3 pengulangan input itu (input yang benar-benar lambat lambat di ketiganya, jeda GC atau penjadwal hanya mengenai satu), dan maks serta p99 dihitung atas nilai per-input itu.
+Terburuk dari tiga jalan berturut-turut (min-dari-3 per input) di mesin pengembangan berbeban, Bun 1.4.5:
+
+| Input                                                                                                      | Maks     | p99      | Batas yang di-assert        |
+| ---------------------------------------------------------------------------------------------------------- | -------- | -------- | --------------------------- |
+| Assertion ES256 valid                                                                                      | 0,107 ms | 0,085 ms | maks <= 25 ms               |
+| Assertion Ed25519 valid                                                                                    | 0,138 ms | 0,123 ms | maks <= 25 ms               |
+| Assertion RSA-2048 valid                                                                                   | 0,051 ms | 0,036 ms | maks <= 25 ms               |
+| Assertion RSA-4096 valid (diterima: n sampai 4096 bit)                                                     | 0,159 ms | 0,151 ms | maks <= 25 ms               |
+| RSA-4096 tanda tangan salah                                                                                | 0,141 ms | 0,095 ms | maks <= 25 ms               |
+| clientDataJSON 16 KiB, JSON bersarang 7.457 tingkat, challenge 1.024 byte, jalur penuh sampai tanda tangan | 0,592 ms | 0,464 ms | maks <= 25 ms               |
+| JSON 16 KiB tak seimbang (ditolak)                                                                         | 0,924 ms | 0,852 ms | p99 <= 10 ms, maks <= 25 ms |
+| Array CBOR 16.381 item (diterima)                                                                          | 0,224 ms | 0,211 ms | p99 <= 2 ms, maks <= 5 ms   |
+| Map CBOR berisi array 16.378 item (diterima)                                                               | 0,216 ms | 0,206 ms | p99 <= 2 ms, maks <= 5 ms   |
+| Map CBOR mengumumkan 2^53 - 1 entri (ditolak)                                                              | 0,002 ms | 0,002 ms | p99 <= 1 ms, maks <= 5 ms   |
+| attestationObject 16 KiB                                                                                   | 0,056 ms | 0,039 ms | p99 <= 2 ms, maks <= 5 ms   |
+
+Alasan batas ini. Kripto: input sah paling lambat terukur ~0,5 ms; 25 ms sekitar
+lima puluh kali lipatnya, cukup untuk runner CI bersama, dan tetap jauh di bawah
+biaya regresi nyata (pembangkitan kunci atau kerja super-linear di jalur permintaan
+memakan puluhan sampai ribuan ms). Parsing: 1 ms dari ADR dipegang sebagai p99
+parser CBOR; maksimum satu panggilan diberi 5 ms karena satu jeda garbage collection
+di runner berbeban dapat melewati 1 ms tanpa regresi apa pun, sedangkan parser
+super-linear menggeser setiap sampel dan memicu p99. `JSON.parse` atas nesting 16
+KiB adalah kode runtime sendiri dan memakan ~3 ms pada pengukuran awal satu-panggilan (sekitar 1 ms dengan min-dari-3), sehingga punya batas sendiri
+(p99 10 ms, maks 25 ms); ini temuan terhadap kata-kata ADR "1 ms per input" yang
+datar: berlaku untuk parser CBOR dan jalur tanda tangan, tetapi tidak untuk
+`JSON.parse` atas `clientDataJSON` bermusuhan berukuran maksimum. Ia tetap dibatasi
+batas input 16 KiB. Cek mutasi: spin 40 ms yang ditambahkan ke
+`verifyCoseSignature` memerahkan tiga tes ini (lalu dipulihkan).
+
+### Mutasi G4 yang selamat (MEDIUM-2)
+
+| Mutasi yang selamat dari audit                           | Tes yang kini merah                                                                                                                      | Diverifikasi                |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| hapus `e.length !== 3` (`webauthn-cose.ts:135`)          | Eksponen RSA: empat byte `01 00 01 xx` (xx = 00, 01, 7f, ff), dua byte `01 00`, kosong                                                   | merah, dipulihkan, hijau    |
+| batas `data.challenge` 1024 (`webauthn-verifier.ts:191`) | 1.024 byte diterima, 1.025 ditolak `malformed`; batas dinaikkan ke 2048 dan diturunkan ke 1023, keduanya merah                           | merah x2, dipulihkan, hijau |
+| `MAX_USER_HANDLE_BYTES` 64 (`:118`)                      | 64 diterima, 65 ditolak `malformed`; batas dinaikkan ke 128 dan diturunkan ke 63, keduanya merah                                         | merah x2, dipulihkan, hijau |
+| `MAX_SIGNATURE_BYTES` 1024 (`:117`)                      | 1.024 sampai pemeriksaan tanda tangan (`signature`), 1.025 ditolak `malformed`; dinaikkan ke 2048 dan diturunkan ke 1023, keduanya merah | merah x2, dipulihkan, hijau |
+
+Keempat batas terjangkau dari titik masuk publik, sehingga diuji lewat
+`verifyAssertion` (dan `decodeBase64UrlStrict` langsung), bukan sekadar
+defence-in-depth. Mutasi tambahan: pin Bun image produksi (`Dockerfile.production`
+`FROM oven/bun:1.4.5` diubah ke 1.4.4) memerahkan tes G1 baru. Total mutasi yang
+diverifikasi untuk PR ini: 7 (G4), 1 (G5), 1 (pin G1), seluruhnya 9, masing-masing
+merah lalu dipulihkan lalu hijau. Tidak ada klaim tentang mutasi pemeriksaan lain
+selain yang didokumentasikan #1456.
+
+### LOW-1 koordinat di luar medan
+
+`x` atau `y` P-256 sama dengan p, p + 1, 2^256 - 1, kedua koordinat sama dengan p
+atau 2^256 - 1, titik (0, 0), x = 0 dengan y valid, dan x valid dengan y = 0,
+masing-masing ditolak `parseCoseKey` dan `verifyRegistration` (`algorithm`); kunci
+yang tak diubah tetap diterima, sehingga tak satu pun ditolak karena alasan lain.
+Runtime sudah menolak semua kasus: **tidak ditemukan cacat di kode produksi.**
+Runtime-lah pemeriksanya di sini (G1 melarang matematika kurva sendiri), karena itu
+ini pin, bukan mutasi: ia gagal bila peningkatan runtime kelak mulai menerimanya.
+
+### LOW-2 pin Bun
+
+`tests/webauthn-vectors.test.ts` kini juga membandingkan `Bun.version` dengan
+setiap `FROM oven/bun:<tag>` di `Dockerfile.production`. **Keputusan terbuka (tidak
+diubah di sini, sesuai lingkup):** job floor `bun-version: "1.3.0"` di
+`.github/workflows/ci.yml` (baris 471) tidak menjalankan tes webauthn, sehingga
+verifier tidak diuji pada floor Bun yang dinyatakan. Putuskan apakah job floor
+harus menjalankannya, atau floor dinaikkan ke Bun yang dipatok untuk modul ini.
+
+## Prasyarat S3 dari audit
+
+Kode produksi sengaja tidak diubah di S1. Setiap butir adalah persyaratan bagi S3
+(atau konfigurasinya), didaftar di #1608:
+
+1. **Hangatkan probe algoritma saat start-up** (`webauthn-cose.ts:201-224`).
+   `supportedCoseAlgorithms()` memanggil `generateKeyPairSync` secara sinkron pada
+   panggilan pertama (~40-70 ms terukur, keygen RSA-2048 dominan), memblokir event
+   loop. Panggil saat boot, sebelum melayani; jangan pernah malas di dalam permintaan.
+2. **LOW-3, `userHandle: ""`** (`webauthn-verifier.ts:384-390`): string kosong
+   bukan `undefined`/`null`, sehingga didekode dan ditolak sebagai `malformed`. S3
+   harus memetakan "tanpa user handle" ke field yang absen (atau `null`) sebelum
+   memanggil, dan tidak menganggap penolakan itu kesalahan authenticator.
+3. **LOW-4, bit cadangan dan `run()`** (`:130-138`): bit flag cadangan (RFU)
+   diabaikan, dan `run()` melaporkan setiap pengecualian tak terduga (termasuk bug
+   pemrogram) sebagai `malformed`. S3 harus mencatat kelas alasan dengan penghitung
+   yang dipantau agar lonjakan `malformed` diselidiki, bukan dibaca sebagai input
+   bermusuhan.
+4. **INFO, input yang harus dari server**: `allowCredentialIds` dan kredensial
+   tersimpan (`credentialId`, `publicKeyCose`, `alg`, `signCount`,
+   `backupEligible`, `rpId`) harus dibaca server dari basis data, tidak pernah
+   disalin dari permintaan (`verifyAssertion`, `:354-358`).
+5. **INFO, `config:validate`**: `rpId` harus berupa sufiks teregistrasi dari setiap
+   origin yang dikonfigurasi; tambahkan cek itu ke `config:validate` di S3.
+6. **INFO, `attestation: none`**: dengan `fmt` diabaikan dan `attStmt` tak
+   diverifikasi (A6), flag tidak tercakup tanda tangan apa pun saat registrasi.
+   Kebijakannya (tanpa kepercayaan attestation, tanpa daftar izin authenticator)
+   harus dinyatakan di teks produk S3 dan event audit.
+7. **INFO, kunci Ed25519 orde-campuran**: kunci berupa jumlah titik orde-prima dan
+   titik orde-kecil diterima runtime (hanya orde-kecil murni dan pengkodean
+   non-kanonik yang ditolak, `webauthn-cose.ts:72-95`). Tanda tangan di bawahnya
+   tetap hanya terverifikasi bagi pemegang skalar privat, tetapi perilaku kofaktor
+   harus didokumentasikan di model ancaman S3.
+
+## Menutup G3 (aktivitas pemilik)
+
+Pemilik: pemilik repositori (AhliWeb). Agen tidak dapat menutupnya: perlu
+authenticator nyata dan browser. Untuk menutup G3, laporkan di #1405:
+
+1. Di mana harness diferensial berada (repositori **selain** ini) dan SHA
+   commit-nya, beserta versi `@simplewebauthn/server`, Chrome, dan Bun.
+2. Matriks authenticator virtual CDP yang benar-benar dijalankan: transport
+   (internal/usb), resident key ya/tidak, verifikasi pengguna ya/tidak, dan
+   masing-masing ES256 (-7), EdDSA (-8), RS256 (-257) bila browser atau perangkat
+   mendukung; registrasi dan assertion untuk tiap sel.
+3. Perangkat nyata yang dipakai (authenticator platform di masing-masing Android,
+   iOS, macOS, Windows; minimal satu security key roaming; minimal satu penyedia
+   passkey tersinkron) dengan versi OS dan browser, serta hasil registrasi dan
+   assertion per perangkat.
+4. Untuk setiap kasus, vonis verifier ini dan `@simplewebauthn/server`, dan daftar
+   setiap ketidaksepakatan beserta penjelasannya (21 perbedaan terjelaskan dari
+   uji parsial 73 kasus hanya berlaku bila dijalankan ulang). Kriterianya nol
+   ketidaksepakatan tak terjelaskan.
+5. Pernyataan bahwa gerbang repositori sendiri hijau pada SHA yang sama.
+
+Sebelum laporan itu ada, G3 tetap BELUM dan #1405 tetap terbuka.
+
+## Verifikasi untuk dokumen ini (2 Desember 2026)
+
+- `bun test tests/webauthn-gate-hardening.test.ts tests/webauthn-vectors.test.ts tests/webauthn-cbor.test.ts tests/webauthn-verifier.test.ts` lewat `ci-lokal`: 166 pass, 0 fail, 25.219 `expect()` (Bun 1.4.5).
+- Uji mutasi seperti pada tabel di atas, masing-masing terhadap berkas tes baru atau tes vektor.
+- Gerbang yang butuh pipeline penuh (`bun run check`, integrasi CI) diserahkan ke CI.

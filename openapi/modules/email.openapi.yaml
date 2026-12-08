@@ -95,6 +95,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/senders:
     get:
       tags:
@@ -193,11 +200,29 @@ paths:
                     - true
       responses:
         "202":
-          description: The test message was queued.
+          description: >-
+            The test message was recorded. `status` is what the queue row
+            actually is: `queued` (the dispatcher will send it) or `suppressed`
+            (the recipient is on the suppression list under some form of the
+            address, so nothing will be sent).
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "messageId": "00000000-0000-4000-8000-000000000000",
+                      "status": "queued",
+                      "senderAccountId": "00000000-0000-4000-8000-000000000000",
+                      "recipientMasked": "example",
+                      "recipientSource": "own_login"
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -205,6 +230,14 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      [
+                        messageId,
+                        status,
+                        senderAccountId,
+                        recipientMasked,
+                        recipientSource
+                      ]
                     properties:
                       messageId:
                         type: string
@@ -213,6 +246,7 @@ paths:
                         type: string
                         enum:
                           - queued
+                          - suppressed
                       senderAccountId:
                         type: string
                         format: uuid
@@ -254,6 +288,269 @@ paths:
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/email/test-recipients:
+    get:
+      tags:
+        - Email
+      operationId: emailListTestRecipients
+      summary: The tenant's test-recipient list, addresses masked.
+      description: >-
+        Issue #1627 (follow-up of #1521). The addresses, besides a person's own
+        login address, that `POST /api/v1/email/senders/{accountId}/test-send` may
+        mail. Only the MASKED form is returned (the table holds a hash and the
+        masked form, never the address). Bounded by design (at most `limit` per
+        tenant), so it is not paged. Requires `email.test_recipients.manage`.
+      responses:
+        "200":
+          description: The list.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "entries":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "recipientMasked": "example",
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "createdBy": "00000000-0000-4000-8000-000000000000"
+                          }
+                        ],
+                      "limit": 1
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [entries, limit]
+                    properties:
+                      entries:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/EmailTestRecipient"
+                      limit:
+                        type: integer
+                  meta:
+                    type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - Email
+      operationId: emailAddTestRecipient
+      summary: Allow one more address to receive a test email (high-risk, audited).
+      description: >-
+        Issue #1627. Adds an address to the tenant's test-recipient list. Only a
+        hash and the masked form are stored. Signed-in person only (a machine
+        credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key`
+        required; a replay answers the stored response. An address already listed
+        is a no-op answered `200` with `alreadyListed: true`; a full list (25 per
+        tenant) is `409 LIST_FULL`. The stored hash is KEYED (Issue #1663,
+        ADR-0179): without a configured `EMAIL_RECIPIENT_HASH_KEYS` the add is
+        `503 KEY_RING_UNAVAILABLE`. Audited at `warning` with the MASKED address
+        only. Requires `email.test_recipients.manage`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - recipient
+              properties:
+                recipient:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        "200":
+          description: The address was already listed; nothing changed.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data": { "alreadyListed": true },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [alreadyListed]
+                    properties:
+                      alreadyListed:
+                        type: boolean
+                        enum:
+                          - true
+                  meta:
+                    type: object
+        "201":
+          description: The address was added.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "alreadyListed": false,
+                      "entry":
+                        {
+                          "id": "00000000-0000-4000-8000-000000000000",
+                          "recipientMasked": "example",
+                          "createdAt": "2026-01-01T00:00:00Z",
+                          "createdBy": "00000000-0000-4000-8000-000000000000"
+                        }
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [alreadyListed, entry]
+                    properties:
+                      alreadyListed:
+                        type: boolean
+                        enum:
+                          - false
+                      entry:
+                        $ref: "#/components/schemas/EmailTestRecipient"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or LIST_FULL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "413":
+          description: Body too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured
+            (or not valid) on this deployment, so there is no hash to store; the
+            address is never stored under an unkeyed hash (Issue #1663,
+            ADR-0179). Answered after authorization and validation, before any
+            write, and not recorded under the Idempotency-Key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/email/test-recipients/{id}:
+    delete:
+      tags:
+        - Email
+      operationId: emailRemoveTestRecipient
+      summary: Stop allowing an address to receive a test email (high-risk, audited).
+      description: >-
+        Issue #1627. A hard delete of one list row (a hash and a masked form; the
+        audit row is the record). Signed-in person only. `Idempotency-Key`
+        required. An unknown id, another tenant's id and a malformed id are one
+        `404`. Messages already queued are untouched. Audited at `warning` with
+        the id and the MASKED address only. Requires
+        `email.test_recipients.manage`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The address was removed.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "removed": true,
+                      "id": "00000000-0000-4000-8000-000000000000"
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [removed, id]
+                    properties:
+                      removed:
+                        type: boolean
+                        enum:
+                          - true
+                      id:
+                        type: string
+                        format: uuid
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: NOT_FOUND (unknown, another tenant's or malformed id).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
           content:
             application/json:
               schema:
@@ -396,6 +693,13 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           description: "TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).
           content:
             application/json:
               schema:
@@ -557,6 +861,13 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          description: >-
+            KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/email/suppressions/{id}:
     delete:
       tags:
@@ -895,16 +1206,29 @@ paths:
         - Email
       operationId: emailReceiveMailketingWebhook
       security: []
+      x-awcms-session-free: "Mailketing calls it, never a person, and documents no signature: the opaque per-account token in the path only locates the tenant and account, compared in constant time after a per-address bucket and a 32 KiB cap. Every event is quarantined as unauthenticated and changes no state (ADR-0151 section 5 strict); off (EMAIL_WEBHOOK_ENABLED unset) it is a 404."
       summary: Mailketing delivery callbacks for one tenant Mailketing account (quarantined, unauthenticated).
       description: >-
-        Issue #1161, ADR-0151 section 5 (`strict` mode). Called by Mailketing,
-        never by a person or a browser. Mailketing documents NO way to
+        Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per
+        Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by
+        Mailketing, never by a person or a browser. Mailketing documents NO way to
         authenticate a callback (no signature, secret header, source-IP list or
         event id), so every event is treated as UNAUTHENTICATED and changes no
         message status, suppression, subscriber, consent or customer: an event
         bound to a message this tenant sent through this account is written to
         the quarantine (`GET /api/v1/email/provider-events`), where an operator
-        may confirm a bounce or unsubscribe into the suppression list. The
+        may confirm a bounce or unsubscribe into the suppression list. In
+        `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft
+        past the threshold) bound to a provider message id of this
+        account ADDS a suppression by itself; an unsubscribe does so only when
+        `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default off; it binds by
+        recipient, so the callback-URL holder could suppress any recipient
+        mailed in 30 days) (`source: provider_report`, never
+        blocks security mail, audited as
+        `email_provider_event.auto_confirmed` with ids only, reversible by
+        deleting the suppression, capped per tenant per hour by
+        `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays
+        pending); it never creates consent, a subscriber or a customer. The
         opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by
         `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and
         account; only its hash is stored.
@@ -1025,7 +1349,9 @@ paths:
         Mailketing accounts the caller may see under the channel-account rules:
         id, account, status, last event. Neither the token nor its hash is
         returned. `enabled` says whether this deployment accepts callbacks at
-        all; `mode` is always `strict` (events are quarantined, never applied).
+        all; `mode` is `strict` (default: events are quarantined, never applied)
+        or `restrictive-only` (a bounce bound to a provider message id may only ADD
+        an audited, reversible suppression (an unsubscribe only with `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`); K19.3, `EMAIL_WEBHOOK_MODE`).
         Requires `email.webhook.read`.
       responses:
         "200":
@@ -1048,6 +1374,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       authenticity:
                         type: string
                         enum:
@@ -1124,6 +1451,7 @@ paths:
                         type: string
                         enum:
                           - strict
+                          - restrictive-only
                       callbackPath:
                         type: string
                         description: Present only when `revealed` is true. Prefix it with this deployment's public origin and paste it into Mailketing (Integrations, Webhook) for each event type.
@@ -1391,7 +1719,11 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD or IDEMPOTENCY_CONFLICT.
+          description: >-
+            ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD, IDEMPOTENCY_CONFLICT
+            or ADDRESS_UNAVAILABLE (an event recorded before the keyed hash
+            whose message was purged; confirming it would write a new unkeyed
+            hash, so the address is added by hand instead).
           content:
             application/json:
               schema:
@@ -1402,8 +1734,262 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/email/progress:
+    get:
+      operationId: getEmailDeliveryProgress
+      tags:
+        - Email
+      summary: Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
+      description: >-
+        Issue #1597, ADR-0178, ADR-0154. Counts of email messages per status
+        (`queued`, `sending`, `sent`, `failed`, `retry_wait`, `cancelled`, `suppressed`) over
+        the messages CREATED in the last `countWindowDays` (7) days; the 20 most
+        recently changed messages (id, status, when) and the `cursor` a stream
+        resumes from. Never a recipient address (raw, masked or hashed), a subject, a template
+        key or variable, a sender, a business scope, a provider name or message
+        id or an error text. It is the page's state with no stream, the polling
+        fallback, and what a client re-fetches on `snapshot-required`. Requires
+        `email.progress.read`, separate from `email.message.read`. The queue
+        belongs to the tenant and there is no row filter (a message may carry a
+        business scope, which `email.message.read` does not confine either): a
+        holder sees the whole tenant's queue as counts, ids and statuses, and
+        nothing of another tenant's.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The progress snapshot.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "v": 1,
+                      "topic": "email.delivery.progress",
+                      "resourceId": "email",
+                      "cursor": "example",
+                      "at": "2026-01-01T00:00:00Z",
+                      "counts":
+                        {
+                          "queued": 1,
+                          "retry_wait": 1,
+                          "sending": 1,
+                          "sent": 1,
+                          "failed": 1,
+                          "cancelled": 1,
+                          "suppressed": 1
+                        },
+                      "countWindowDays": 7,
+                      "countCap": 10000,
+                      "recent":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "status": "queued",
+                            "updatedAt": "2026-01-01T00:00:00Z"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data:
+                    $ref: "#/components/schemas/EmailDeliveryProgressSnapshot"
+                  meta: { type: object }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/email/progress/stream:
+    get:
+      operationId: streamEmailDeliveryProgress
+      tags:
+        - Email
+      summary: Server-Sent Events stream of the tenant's email delivery progress, re-authorized every tick
+      description: >-
+        Issue #1597, ADR-0178, ADR-0154. `text/event-stream` from the existing
+        Bun process; there is no WebSocket. A projection of committed
+        `awcms_email_messages` rows: a frame never causes a send, an enqueue or a
+        status change. There is no other email stream; this one names
+        WHICH messages changed, under its own permission.
+
+
+        **Opening.** A present `Origin` that is not the site's own origin, or
+        `Sec-Fetch-Site: cross-site`, or `Sec-Fetch-Mode: navigate`, is refused
+        with `403 ORIGIN_REFUSED` before any work. The caller needs
+        `email.progress.read`; otherwise `401`/`403`. Over the per-actor,
+        per-tenant or per-instance cap the answer is `429
+        STREAM_CAPACITY_REACHED` with `Retry-After`, never a queued stream. A
+        client resumes by sending the last event id back as `Last-Event-ID`
+        (`EventSource` does this by itself).
+
+
+        **Events.** Every data event carries `id: <cursor>` (a database keyset
+        position). `progress` carries a `EmailDeliveryProgressFrame`: the current
+        counts (coalesced, latest value per tick) and the messages that changed
+        since the previous cursor, at most 50; a tick with nothing new writes a
+        heartbeat comment instead. `snapshot-required` means re-fetch
+        `GET /api/v1/email/progress`: the `Last-Event-ID` was malformed, foreign
+        or purged, or more than 50 messages changed at once. Terminal:
+        `authorization-revoked` (do NOT reconnect; the
+        `email.progress.read` permission or the session ended; audited).
+        Other terminal events: `stream-error` (the database refused; back off
+        with jitter), `slow-consumer` (the client fell behind and was evicted)
+        and `stream-expired` (the 10-minute lifetime ended; reconnect with the
+        cursor). Re-authorized every 5 s, which is also the revocation latency.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: The cursor of the last event received, sent back on reconnect.
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "200":
+          description: The event stream.
+          content:
+            text/event-stream:
+              example: ": hb\n\nid: 42\nevent: progress\ndata: {\"v\":1,\"topic\":\"email.delivery.progress\",\"resourceId\":\"email\",\"cursor\":\"42\",\"at\":\"2026-01-01T00:00:00Z\",\"counts\":{},\"changes\":[]}\n\n"
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          description: A connection cap is reached; retry after `Retry-After` seconds or use the snapshot.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: The database refused the opening transaction; retry later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
 components:
   schemas:
+    EmailDeliveryProgressCounts:
+      type: object
+      description: >-
+        email messages created in the counting window, per status. Each
+        counter is capped at `countCap` (10000): a value equal to the cap means
+        "at least".
+      required:
+        [queued, sending, sent, failed, retry_wait, cancelled, suppressed]
+      properties:
+        queued: { type: integer }
+        retry_wait: { type: integer }
+        sending: { type: integer }
+        sent: { type: integer }
+        failed: { type: integer }
+        cancelled: { type: integer }
+        suppressed: { type: integer }
+    EmailDeliveryProgressChange:
+      type: object
+      description: A changed message. Id, status and time only.
+      required: [id, status, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status:
+          type: string
+          enum:
+            [queued, sending, sent, failed, retry_wait, cancelled, suppressed]
+        updatedAt: { type: string, format: date-time }
+    EmailDeliveryProgressSnapshot:
+      type: object
+      required:
+        [
+          v,
+          topic,
+          resourceId,
+          cursor,
+          at,
+          counts,
+          countWindowDays,
+          countCap,
+          recent
+        ]
+      properties:
+        v: { type: integer, enum: [1] }
+        topic: { type: string, enum: [email.delivery.progress] }
+        resourceId: { type: string, enum: [email] }
+        cursor:
+          type: string
+          description: Opaque keyset position; send it as `Last-Event-ID` to stream from here.
+        at: { type: string, format: date-time }
+        counts:
+          $ref: "#/components/schemas/EmailDeliveryProgressCounts"
+        countWindowDays: { type: integer, enum: [7] }
+        countCap:
+          type: integer
+          enum: [10000]
+          description: A counter equal to this is a lower bound ("at least"), not an exact count.
+        recent:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/EmailDeliveryProgressChange"
+    EmailDeliveryProgressFrame:
+      type: object
+      description: >-
+        The `data` of a `progress` event on the email delivery progress stream
+        (versioned envelope, ADR-0154 section 8). Documented here because SSE
+        frames have no OpenAPI media-type schema of their own.
+      required: [v, topic, resourceId, cursor, at, counts, changes]
+      properties:
+        v: { type: integer, enum: [1] }
+        topic: { type: string, enum: [email.delivery.progress] }
+        resourceId: { type: string, enum: [email] }
+        cursor: { type: string }
+        at: { type: string, format: date-time }
+        counts:
+          $ref: "#/components/schemas/EmailDeliveryProgressCounts"
+        changes:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/EmailDeliveryProgressChange"
+    EmailTestRecipient:
+      type: object
+      description: >-
+        One address on the test-recipient list, masked (first letter and domain).
+        The address itself is never stored or returned.
+      required: [id, recipientMasked, createdAt, createdBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipientMasked:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: [string, "null"]
+          format: uuid
     EmailMailketingWebhookEvent:
       type: object
       description: >-

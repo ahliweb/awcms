@@ -26,11 +26,18 @@
  *   - assign to me / unassign need `leads.assign` (high-risk,
  *     Idempotency-Key).
  *
- * "Assign to another person" is shown DISABLED with its reason: no endpoint
- * lists the people eligible to own a lead, and a raw user-id box would be a
- * worse affordance than none. Editing the lead, merging, converting,
- * deleting and restoring have endpoints but no screen yet (the module README
- * lists them).
+ * The staff notes (Issue #1677) are free text, so they sit behind their own
+ * permissions (`notes.read` to see them, `notes.create` to add one,
+ * `notes.delete` to erase one) and the lead's business scope. They are not
+ * part of the lead: the page reads them through `loadLeadDetail`'s own guard
+ * and no other response, event or audit row carries the text. An erased note
+ * is gone for good (no restore), so the erase button asks first.
+ *
+ * "Assign to another person" is a picker over
+ * `GET .../leads/{id}/eligible-owners` (Issue #1672): only people the owner rule
+ * accepts are listed, and the pick goes through the SAME assign call
+ * (`expectedVersion` + `Idempotency-Key`), which re-checks eligibility at write
+ * time. A raw user-id box would be a worse affordance than none.
  *
  * Every write carries `expectedVersion`, so two staff members acting on the
  * same lead get exactly one winner and a "someone else changed it" message for
@@ -105,6 +112,21 @@ const MANUAL_GUARD = {
   activityCode: "manual_conversions",
   action: "create"
 } as const;
+const NOTES_READ_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "read"
+} as const;
+const NOTES_CREATE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "create"
+} as const;
+const NOTES_DELETE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "notes",
+  action: "delete"
+} as const;
 
 const screen = await loadAdminScreen({
   ssr,
@@ -117,7 +139,15 @@ const screen = await loadAdminScreen({
       context: {
         tx,
         tenantId: ssr.tenantId,
-        me: auth.context.tenantUserId
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
       },
       leadId,
       moveGuard: MOVE_GUARD,
@@ -127,6 +157,11 @@ const screen = await loadAdminScreen({
         merge: MERGE_GUARD,
         approve: APPROVE_GUARD,
         manual: MANUAL_GUARD
+      },
+      noteGuards: {
+        read: NOTES_READ_GUARD,
+        create: NOTES_CREATE_GUARD,
+        delete: NOTES_DELETE_GUARD
       },
       can
     }),
@@ -148,6 +183,7 @@ const notFound = data !== null && data.enabled && !data.found;
 const lead = detail?.lead ?? null;
 const history = detail?.history ?? null;
 const revision = detail?.revision ?? null;
+const notes = detail?.notes ?? null;
 
 /** Writes need a live lead, the tenant switch on, and a lead that is still `open`. */
 const writable =
@@ -207,6 +243,12 @@ const messages = {
     "That stage is no longer part of the pipeline. Reload the page and try again."
   ),
   OWNER_NOT_FOUND: t("You cannot be made the owner of this lead."),
+  LEAD_NOTES_LIMIT_REACHED: t(
+    "This lead already has the most notes it can hold. Erase one first."
+  ),
+  confirmEraseNote: t(
+    "Erase this note? Its text is removed for good and cannot be restored."
+  ),
   LEAD_NOT_OPEN: t("This lead can no longer be changed."),
   CRM_LEADS_TENANT_DISABLED: t(
     "The lead pipeline is switched off for this tenant."
@@ -222,7 +264,7 @@ const messages = {
     "State, history and actions of one lead. Contact points are always masked."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the leads")}</a>
   </p>
 
@@ -447,21 +489,161 @@ const messages = {
               >
                 {t("Unassign")}
               </button>
-              <button
-                class="btn btn-secondary"
-                type="button"
-                disabled
-                aria-describedby="crm-lead-assign-other-why"
-              >
-                {t("Assign to another person")}
-              </button>
-              <p class="cell-muted" id="crm-lead-assign-other-why">
-                {t(
-                  "Not available yet: there is no list of the people eligible to own a lead. They can assign the lead to themselves."
+              <div
+                id="crm-lead-assign-other"
+                class="admin-form"
+                data-msg-loading={t(
+                  "Loading the people who can own this lead…"
                 )}
-              </p>
+                data-msg-empty={t("Nobody else is eligible to own this lead.")}
+                data-msg-error={t(
+                  "Could not load the list of people. Please try again."
+                )}
+              >
+                <button
+                  class="btn btn-secondary js-lead-load-owners"
+                  type="button"
+                  disabled={!writable}
+                  aria-controls="crm-lead-assign-other-picker"
+                >
+                  {t("Assign to another person")}
+                </button>
+                <div id="crm-lead-assign-other-picker" hidden>
+                  <label class="field-label" for="crm-lead-owner-select">
+                    {t("Person")}
+                  </label>
+                  <select class="field-input" id="crm-lead-owner-select" />
+                  <button
+                    class="btn btn-secondary js-lead-more-owners"
+                    type="button"
+                    hidden
+                  >
+                    {t("Load more")}
+                  </button>
+                  <button
+                    class="btn btn-primary js-lead-assign-selected"
+                    type="button"
+                    disabled
+                  >
+                    {t("Assign")}
+                  </button>
+                </div>
+                <p
+                  class="cell-muted"
+                  id="crm-lead-assign-other-status"
+                  role="status"
+                  aria-live="polite"
+                ></p>
+              </div>
             </div>
           )}
+        </section>
+      )}
+
+      {notes !== null && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="crm-lead-notes-title"
+          id="crm-lead-notes"
+        >
+          <h2 class="admin-section-title" id="crm-lead-notes-title">
+            {t("Notes")}
+          </h2>
+          <p class="cell-muted">
+            {t(
+              "Staff notes are internal free text. They are erased for good when the lead is anonymised."
+            )}
+          </p>
+
+          {detail.canAddNote && (
+            <form id="crm-lead-note-form" class="admin-form">
+              <label class="field-label" for="crm-lead-note-body">
+                {t("Add a note")}
+              </label>
+              <textarea
+                class="field-input"
+                id="crm-lead-note-body"
+                name="body"
+                rows="3"
+                maxlength="2000"
+                required
+                disabled={!writable}
+              />
+              <button
+                class="btn btn-primary"
+                type="submit"
+                disabled={!writable}
+              >
+                {t("Add note")}
+              </button>
+            </form>
+          )}
+
+          <div
+            class="data-table-scroll"
+            role="region"
+            tabindex="0"
+            aria-labelledby="crm-lead-notes-caption"
+          >
+            <table
+              class="data-table data-table--stack"
+              id="crm-lead-notes-table"
+            >
+              <caption id="crm-lead-notes-caption">
+                {tn("{count} note", "{count} notes", notes.length, {
+                  count: notes.length
+                })}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("When")}</th>
+                  <th scope="col">{t("By")}</th>
+                  <th scope="col">{t("Note")}</th>
+                  {detail.canDeleteNote && (
+                    <th scope="col">
+                      <span class="visually-hidden">{t("Actions")}</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {notes.length === 0 ? (
+                  <tr>
+                    <td colspan={detail.canDeleteNote ? 4 : 3}>
+                      <span class="cell-muted">{t("No notes yet.")}</span>
+                    </td>
+                  </tr>
+                ) : (
+                  notes.map((note) => (
+                    <tr data-note-id={note.id}>
+                      <td data-label={t("When")}>
+                        {formatUtcMinute(note.createdAt)}
+                      </td>
+                      <td data-label={t("By")}>
+                        {note.createdBy === null
+                          ? "—"
+                          : actorText(note.createdBy)}
+                      </td>
+                      <td data-label={t("Note")}>
+                        <span class="admin-reveal-message">{note.body}</span>
+                      </td>
+                      {detail.canDeleteNote && (
+                        <td data-label={t("Actions")}>
+                          <button
+                            class="btn btn-secondary js-lead-note-erase"
+                            type="button"
+                            data-note-id={note.id}
+                          >
+                            {t("Erase note")}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
@@ -766,6 +948,7 @@ const messages = {
     sendJson
   } from "../../../lib/ui/admin-form-client";
   import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
+  import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("crm-lead-error-box");
   const root = document.getElementById("crm-lead");
@@ -812,6 +995,38 @@ const messages = {
     );
   });
 
+  // Staff notes (Issue #1677). The text is sent in the body and never echoed
+  // back; an erase is irreversible, so it asks first.
+  onSubmit("crm-lead-note-form", async ({ data, submit }) => {
+    const body = { body: String(data.get("body") ?? "").trim() };
+
+    await mutateAndReload(
+      submit,
+      actionError,
+      () =>
+        sendJson("POST", `${base}/notes`, body, {
+          "Idempotency-Key": keyFor({ url: `${base}/notes`, body })
+        }),
+      failure
+    );
+  });
+
+  onAction(".js-lead-note-erase", async (button) => {
+    if (!(await confirmAction(messages.confirmEraseNote ?? ""))) return;
+
+    const url = `${base}/notes/${button.dataset.noteId ?? ""}`;
+
+    await mutateAndReload(
+      button,
+      actionError,
+      () =>
+        sendJson("DELETE", url, undefined, {
+          "Idempotency-Key": keyFor({ url })
+        }),
+      failure
+    );
+  });
+
   function assign(button: HTMLButtonElement, owner: string | null) {
     const body = { expectedVersion: version, ownerTenantUserId: owner };
 
@@ -830,4 +1045,81 @@ const messages = {
     assign(button, button.dataset.owner ?? null)
   );
   onAction(".js-lead-unassign", (button) => assign(button, null));
+
+  // "Assign to another person" (Issue #1672): the eligible people come from the
+  // endpoint (the SET form of the owner rule, one page at a time); the pick goes
+  // through the SAME assign call, which re-checks at write time. Option labels
+  // are set with textContent, never as markup.
+  const other = document.getElementById("crm-lead-assign-other");
+  const picker = document.getElementById("crm-lead-assign-other-picker");
+  const select = document.getElementById("crm-lead-owner-select");
+  const status = document.getElementById("crm-lead-assign-other-status");
+  const moreButton = picker?.querySelector<HTMLButtonElement>(
+    ".js-lead-more-owners"
+  );
+  const assignSelected = picker?.querySelector<HTMLButtonElement>(
+    ".js-lead-assign-selected"
+  );
+  let nextCursor: string | null = null;
+
+  type EligiblePage = {
+    items?: { tenantUserId: string; displayName: string }[];
+    nextCursor?: string | null;
+  };
+
+  function say(key: "loading" | "empty" | "error" | null) {
+    if (!status || !other) return;
+    status.textContent = key
+      ? (other.dataset[`msg${key[0]!.toUpperCase()}${key.slice(1)}`] ?? "")
+      : "";
+  }
+
+  async function loadOwners(cursor: string | null): Promise<void> {
+    if (!(select instanceof HTMLSelectElement) || !picker) return;
+
+    say("loading");
+
+    try {
+      const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+      const response = await fetch(`${base}/eligible-owners${query}`, {
+        credentials: "same-origin"
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        success?: boolean;
+        data?: EligiblePage;
+      } | null;
+
+      if (!response.ok || payload?.success !== true || !payload.data) {
+        say("error");
+        return;
+      }
+
+      for (const item of payload.data.items ?? []) {
+        const option = document.createElement("option");
+
+        option.value = item.tenantUserId;
+        option.textContent = item.displayName;
+        select.append(option);
+      }
+
+      nextCursor = payload.data.nextCursor ?? null;
+      picker.hidden = select.options.length === 0;
+      if (moreButton) moreButton.hidden = nextCursor === null;
+      if (assignSelected) assignSelected.disabled = select.options.length === 0;
+      say(select.options.length === 0 ? "empty" : null);
+    } catch {
+      say("error");
+    }
+  }
+
+  onAction(".js-lead-load-owners", async () => {
+    if (select instanceof HTMLSelectElement) select.replaceChildren();
+    await loadOwners(null);
+  });
+  onAction(".js-lead-more-owners", () => loadOwners(nextCursor));
+  onAction(".js-lead-assign-selected", (button) =>
+    select instanceof HTMLSelectElement && select.value
+      ? assign(button, select.value)
+      : undefined
+  );
 </script>

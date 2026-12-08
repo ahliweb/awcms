@@ -1777,6 +1777,34 @@ Ownership is enforced in the UPDATE's WHERE clause, never by a preceding read. U
 | 409    | The id names the session making this request (SESSION_IS_CURRENT) — use POST /api/v1/auth/logout. | [`ApiError`](#standard-error-envelope) |
 | 429    | Too many revocation requests from this source.                                                    | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/auth/sessions/end-everywhere` — End every session of the caller in every tenant, except this one (self-service, no permission).
+
+- **operationId**: `endOwnSessionsEverywhere`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1644. Ends every live session of the calling person in every tenant they belong to, except the session making the request, without changing the credential: the person's credential epoch is advanced (so every other session is refused from its next request in every tenant), the calling session is re-stamped, and in each tenant the ended sessions are stamped revoked and one `identity_access` / `own_sessions.ended_everywhere` audit entry is written (counts only).
+Self-service: the subject is the session bearer and the route takes no parameter that could name anybody else. When the caller has an enrolled second factor, a fresh step-up is required (`403 STEP_UP_REQUIRED` otherwise; ADR-0058); without one, `currentPassword` must be sent and is verified (`400 PASSWORD_REQUIRED` / `400 INVALID_CREDENTIALS`, `429` when locked, `403 REAUTHENTICATION_REQUIRED` for a session with no password to present). Pending tenant-selection tokens are cleared. `Idempotency-Key` is required; a repeat with the same key replays the first answer. The response is one count across all tenants: no tenant id, name or number of memberships is returned.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (optional): object
+
+**Responses**
+
+| Status | Description                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | How many sessions were ended across every tenant. Zero means there were none. | object                                 |
+| 400    | Validation error.                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request.                | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many revocation requests from this source.                                | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/auth/sessions/revoke-all` — Sign the caller out of every OTHER session (self-service, no permission).
 
 - **operationId**: `revokeOtherOwnAuthSessions`
@@ -1784,7 +1812,8 @@ Ownership is enforced in the UPDATE's WHERE clause, never by a preceding read. U
 
 Ends every live session of the caller's identity except the one making the request. Self-service by construction — the subject is the session bearer and the route accepts no parameter with which to name anybody else — and unpermissioned for the same reason as the two endpoints beside it: this is what a person reaches for after "I think my password leaked", which is exactly when a permission wall is most expensive.
 There is deliberately no `exceptCurrent` flag. The only other value would also end the requesting session, which is `POST /api/v1/auth/logout` — that endpoint additionally clears the cookies this one cannot see, so the flag would ship a second, worse logout whose distinguishing feature is leaving the caller holding a dead cookie.
-It changes no credential and clears no lockout counter: ending stray sessions proves nothing new about the password, and folding the two together would make session hygiene a lockout-reset oracle. Not audited — `awcms_audit_events` records what administrators do to OTHER people; the paired admin endpoint under /api/v1/users/{id}/sessions/revoke-all writes that entry.
+It changes no credential and clears no lockout counter: ending stray sessions proves nothing new about the password, and folding the two together would make session hygiene a lockout-reset oracle.
+Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked_all` audit entry in the same transaction as the revocation, also when nothing else was live. The entry carries the revoked session ids (at most 100) and the exact count only — never a token, token hash, IP or User-Agent.
 
 **Parameters**
 
@@ -2271,11 +2300,13 @@ Keyset-paginated, newest first. The invitee's address is MASKED: these rows are 
 
 **Parameters**
 
-| Name               | In     | Required | Type                                              | Description                                                                                                               |
-| ------------------ | ------ | -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `X-Correlation-ID` | header | no       | string                                            |                                                                                                                           |
-| `status`           | query  | no       | enum(`pending`, `accepted`, `revoked`, `expired`) |                                                                                                                           |
-| `cursor`           | query  | no       | string                                            | An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart. |
+| Name               | In     | Required | Type                                              | Description                                                                                                                                                                                                                                                                                                                        |
+| ------------------ | ------ | -------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string                                            |                                                                                                                                                                                                                                                                                                                                    |
+| `status`           | query  | no       | enum(`pending`, `accepted`, `revoked`, `expired`) |                                                                                                                                                                                                                                                                                                                                    |
+| `q`                | query  | no       | string                                            | Case-insensitive substring search over the invitee's display name and the role codes the invitation carries. It never matches the address (the list shows that masked, and searching it would undo the masking). At most 100 characters; `%`, `_` and `\\` match themselves. Longer text, or text containing a NUL byte, is a 400. |
+| `limit`            | query  | no       | integer                                           | Rows per page; defaults to 100.                                                                                                                                                                                                                                                                                                    |
+| `cursor`           | query  | no       | string                                            | An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.                                                                                                                                                                                                          |
 
 **Responses**
 
@@ -3017,6 +3048,8 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 - **operationId**: `addProfileIdentifier`
 - **Security**: bearerAuth + tenantHeader
 
+`national_id` (NIK) and `tax_id` (NPWP) are PROTECTED at rest (ADR-0182, Issue #1704, release N): stored as AES-256-GCM ciphertext plus a keyed hash beside the mask (and, during the four-release migration, still beside the plaintext and the legacy hash). The response is the MASKED value only, for every type. A protected type needs the `profile_identity` key rings (`PROFILE_IDENTIFIER_ENCRYPTION_KEYS` and `PROFILE_IDENTIFIER_HASH_KEYS`); without them the write is refused with `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (uniform: the same body for every profile, type and cause, answered before the profile is read, with no plaintext fallback). `email`, `phone`, `whatsapp`, `external_code` and `other` need no ring.
+
 **Parameters**
 
 | Name | In   | Required | Type          | Description |
@@ -3027,14 +3060,15 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 
 **Responses**
 
-| Status | Description                                                                    | Schema                                 |
-| ------ | ------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Identifier attached (masked value returned).                                   | object                                 |
-| 400    | Validation error.                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | An identifier of this type with the same value already exists for this tenant. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                             | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Identifier attached (masked value returned).                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | An identifier of this type with the same value already exists for this tenant.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/{id}/links` — List cross-module entity links for a profile (e.g. employee, vendor, customer).
 
@@ -3061,7 +3095,7 @@ Canonical person/organization profile lifecycle, identifiers, and entity links.
 - **operationId**: `restoreProfile`
 - **Security**: bearerAuth + tenantHeader
 
-Counterpart of `DELETE /api/v1/profiles/{id}` (ADR-0058 §A). Clears `deleted_at`/`deleted_by` and stamps `restored_at`/`restored_by`; `delete_reason` is kept, since why the profile was deleted stays true after it is restored. A profile that does not exist and a profile that is not soft-deleted both answer 404 — a distinguishable answer would let a caller probe which profile ids exist.
+Counterpart of `DELETE /api/v1/profiles/{id}` (ADR-0058 §A). Clears `deleted_at`/`deleted_by` and stamps `restored_at`/`restored_by`; `delete_reason` is kept, since why the profile was deleted stays true after it is restored. A profile that does not exist and a profile that is not soft-deleted both answer 404 — a distinguishable answer would let a caller probe which profile ids exist. A profile that stayed soft-deleted for 90 days and was anonymised by the retention job (ADR-0188) answers 409 `PROFILE_ANONYMIZED`: the names are gone and a restore would resurrect a live profile called `[erased]`.
 
 **Parameters**
 
@@ -3072,14 +3106,14 @@ Counterpart of `DELETE /api/v1/profiles/{id}` (ADR-0058 §A). Clears `deleted_at
 
 **Responses**
 
-| Status | Description                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------- | -------------------------------------- |
-| 200    | Profile restored.                                              | object                                 |
-| 400    | Validation error.                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Profile restored.                                                                                                                                                                                | object                                 |
+| 400    | Validation error.                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), or the profile was anonymised by the 90-day retention job and cannot be restored (`PROFILE_ANONYMIZED`). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/profiles/resolve` — Resolve a profile by a typed identifier (email/phone/national_id/tax_id/...).
 
@@ -3113,10 +3147,13 @@ Cross-module audit trail (awcms_audit_events) and its read API.
 
 **Parameters**
 
-| Name           | In    | Required | Type    | Description |
-| -------------- | ----- | -------- | ------- | ----------- |
-| `resourceType` | query | no       | string  |             |
-| `limit`        | query | no       | integer |             |
+| Name           | In    | Required | Type                                | Description                                                                                                                                                                                                                                                        |
+| -------------- | ----- | -------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `resourceType` | query | no       | string                              |                                                                                                                                                                                                                                                                    |
+| `limit`        | query | no       | integer                             |                                                                                                                                                                                                                                                                    |
+| `q`            | query | no       | string                              | Case-insensitive substring search over `action`, `moduleKey`, `resourceType`, `resourceId` and `message` (never `attributes`). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `severity`     | query | no       | enum(`info`, `warning`, `critical`) |                                                                                                                                                                                                                                                                    |
+| `cursor`       | query | no       | string                              | An opaque cursor from a previous response's `nextCursor` (older events) or `prevCursor` (newer events). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                       |
 
 **Responses**
 
@@ -4236,6 +4273,7 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 | 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 409    | Idempotency-Key reused with a different request.                                                                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
 | 422    | SENDER_UNAVAILABLE - the sender is unknown, another tenant's, not verified, disabled, out of scope, or not one the caller may use (one answer for all). TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`); security mail is sent only by the system, never as an announcement. | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/email/announcements/preview` — Dry-run announcement targeting — recipient count + synthetic sample only.
 
@@ -4252,14 +4290,15 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                                                                                                                                                       | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Preview (count + sample render).                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 422    | TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Preview (count + sample render).                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement.                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/messages` — Email delivery-queue diagnostics (masked recipient only, keyset-paginated).
 
@@ -4306,6 +4345,56 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 | 404    | Resource not found.                      | [`ApiError`](#standard-error-envelope) |
 | 409    | The message is past a cancellable state. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/email/progress` — Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
+
+- **operationId**: `getEmailDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. Counts of email messages per status (`queued`, `sending`, `sent`, `failed`, `retry_wait`, `cancelled`, `suppressed`) over the messages CREATED in the last `countWindowDays` (7) days; the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a recipient address (raw, masked or hashed), a subject, a template key or variable, a sender, a business scope, a provider name or message id or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `email.progress.read`, separate from `email.message.read`. The queue belongs to the tenant and there is no row filter (a message may carry a business scope, which `email.message.read` does not confine either): a holder sees the whole tenant's queue as counts, ids and statuses, and nothing of another tenant's.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The progress snapshot.      | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/email/progress/stream` — Server-Sent Events stream of the tenant's email delivery progress, re-authorized every tick
+
+- **operationId**: `streamEmailDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. `text/event-stream` from the existing Bun process; there is no WebSocket. A projection of committed `awcms_email_messages` rows: a frame never causes a send, an enqueue or a status change. There is no other email stream; this one names WHICH messages changed, under its own permission.
+
+**Opening.** A present `Origin` that is not the site's own origin, or `Sec-Fetch-Site: cross-site`, or `Sec-Fetch-Mode: navigate`, is refused with `403 ORIGIN_REFUSED` before any work. The caller needs `email.progress.read`; otherwise `401`/`403`. Over the per-actor, per-tenant or per-instance cap the answer is `429 STREAM_CAPACITY_REACHED` with `Retry-After`, never a queued stream. A client resumes by sending the last event id back as `Last-Event-ID` (`EventSource` does this by itself).
+
+**Events.** Every data event carries `id: <cursor>` (a database keyset position). `progress` carries a `EmailDeliveryProgressFrame`: the current counts (coalesced, latest value per tick) and the messages that changed since the previous cursor, at most 50; a tick with nothing new writes a heartbeat comment instead. `snapshot-required` means re-fetch `GET /api/v1/email/progress`: the `Last-Event-ID` was malformed, foreign or purged, or more than 50 messages changed at once. Terminal: `authorization-revoked` (do NOT reconnect; the `email.progress.read` permission or the session ended; audited). Other terminal events: `stream-error` (the database refused; back off with jitter), `slow-consumer` (the client fell behind and was evicted) and `stream-expired` (the 10-minute lifetime ended; reconnect with the cursor). Re-authorized every 5 s, which is also the revocation latency.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                    |
+| ------------------ | ------ | -------- | ------ | -------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                |
+| `Last-Event-ID`    | header | no       | string | The cursor of the last event received, sent back on reconnect. |
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The event stream.                                                                   | string                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | A connection cap is reached; retry after `Retry-After` seconds or use the snapshot. | [`ApiError`](#standard-error-envelope) |
+| 503    | The database refused the opening transaction; retry later.                          | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/email/provider-events` — The quarantine of provider-reported, unauthenticated Mailketing events.
 
 - **operationId**: `emailListProviderEvents`
@@ -4348,15 +4437,16 @@ Issue #1161, ADR-0151 section 5 `strict`. The ONLY path by which a provider repo
 
 **Responses**
 
-| Status | Description                                                            | Schema                                 |
-| ------ | ---------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Reviewed.                                                              | object                                 |
-| 400    | Validation error.                                                      | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                            | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                            | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                    | [`ApiError`](#standard-error-envelope) |
-| 409    | ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD or IDEMPOTENCY_CONFLICT. | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                                        | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                           | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Reviewed.                                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | ALREADY_REVIEWED, BELOW_SOFT_BOUNCE_THRESHOLD, IDEMPOTENCY_CONFLICT or ADDRESS_UNAVAILABLE (an event recorded before the keyed hash whose message was purged; confirming it would write a new unkeyed hash, so the address is added by hand instead). | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/email/sender-policy` — Set the default email sender of a business scope (prospective, high-risk).
 
@@ -4418,16 +4508,16 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                         | Schema                                 |
-| ------ | --------------------------------------------------- | -------------------------------------- |
-| 202    | The test message was queued.                        | object                                 |
-| 400    | Validation error.                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                         | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.    | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                     | [`ApiError`](#standard-error-envelope) |
-| 422    | SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.        | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED (per sender or per tenant, last hour). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 202    | The test message was recorded. `status` is what the queue row actually is: `queued` (the dispatcher will send it) or `suppressed` (the recipient is on the suppression list under some form of the address, so nothing will be sent). | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or SENDER_ROUTING_DISABLED.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | SENDER_UNAVAILABLE or RECIPIENT_NOT_ALLOWED.                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED (per sender or per tenant, last hour).                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/suppressions` — List the email suppression list (masked recipient only).
 
@@ -4463,12 +4553,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                   | Schema                                 |
-| ------ | --------------------------------------------- | -------------------------------------- |
-| 200    | Recipient suppressed (or already suppressed). | object                                 |
-| 400    | Validation error.                             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                   | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Recipient suppressed (or already suppressed).                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/email/suppressions/{id}` — Remove a suppression entry (hard delete, audited).
 
@@ -4650,12 +4741,80 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/email/test-recipients` — The tenant's test-recipient list, addresses masked.
+
+- **operationId**: `emailListTestRecipients`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627 (follow-up of #1521). The addresses, besides a person's own login address, that `POST /api/v1/email/senders/{accountId}/test-send` may mail. Only the MASKED form is returned (the table holds a hash and the masked form, never the address). Bounded by design (at most `limit` per tenant), so it is not paged. Requires `email.test_recipients.manage`.
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The list.                   | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/email/test-recipients` — Allow one more address to receive a test email (high-risk, audited).
+
+- **operationId**: `emailAddTestRecipient`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash and the masked form are stored. Signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). `Idempotency-Key` required; a replay answers the stored response. An address already listed is a no-op answered `200` with `alreadyListed: true`; a full list (25 per tenant) is `409 LIST_FULL`. The stored hash is KEYED (Issue #1663, ADR-0179): without a configured `EMAIL_RECIPIENT_HASH_KEYS` the add is `503 KEY_RING_UNAVAILABLE`. Audited at `warning` with the MASKED address only. Requires `email.test_recipients.manage`.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                                                                                                | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The address was already listed; nothing changed.                                                                                                                                                                                                                                                                           | object                                 |
+| 201    | The address was added.                                                                                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or LIST_FULL.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 413    | Body too large.                                                                                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key. | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/email/test-recipients/{id}` — Stop allowing an address to receive a test email (high-risk, audited).
+
+- **operationId**: `emailRemoveTestRecipient`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1627. A hard delete of one list row (a hash and a masked form; the audit row is the record). Signed-in person only. `Idempotency-Key` required. An unknown id, another tenant's id and a malformed id are one `404`. Messages already queued are untouched. Audited at `warning` with the id and the MASKED address only. Requires `email.test_recipients.manage`.
+
+**Parameters**
+
+| Name              | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                            | Schema                                 |
+| ------ | ------------------------------------------------------ | -------------------------------------- |
+| 200    | The address was removed.                               | object                                 |
+| 400    | Validation error.                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                            | [`ApiError`](#standard-error-envelope) |
+| 404    | NOT_FOUND (unknown, another tenant's or malformed id). | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT.                                  | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/email/webhook-callbacks` — The Mailketing callback URLs of this tenant (never the token).
 
 - **operationId**: `emailListWebhookCallbacks`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is always `strict` (events are quarantined, never applied). Requires `email.webhook.read`.
+Issue #1161. One entry per callback credential (live and revoked) of the Mailketing accounts the caller may see under the channel-account rules: id, account, status, last event. Neither the token nor its hash is returned. `enabled` says whether this deployment accepts callbacks at all; `mode` is `strict` (default: events are quarantined, never applied) or `restrictive-only` (a bounce bound to a provider message id may only ADD an audited, reversible suppression (an unsubscribe only with `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true`); K19.3, `EMAIL_WEBHOOK_MODE`). Requires `email.webhook.read`.
 
 **Responses**
 
@@ -4725,7 +4884,7 @@ Issue #1161. The URL stops verifying at once and is never re-activated. Requires
 - **operationId**: `emailReceiveMailketingWebhook`
 - **Security**: none (public endpoint)
 
-Issue #1161, ADR-0151 section 5 (`strict` mode). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
+Issue #1161, ADR-0151 section 5 (`strict` mode; `restrictive-only` per Issue #1478 when the deployment sets `EMAIL_WEBHOOK_MODE`). Called by Mailketing, never by a person or a browser. Mailketing documents NO way to authenticate a callback (no signature, secret header, source-IP list or event id), so every event is treated as UNAUTHENTICATED and changes no message status, suppression, subscriber, consent or customer: an event bound to a message this tenant sent through this account is written to the quarantine (`GET /api/v1/email/provider-events`), where an operator may confirm a bounce or unsubscribe into the suppression list. In `restrictive-only` mode (owner decision K19.3) a bounce (hard, or soft past the threshold) bound to a provider message id of this account ADDS a suppression by itself; an unsubscribe does so only when `EMAIL_WEBHOOK_AUTO_UNSUBSCRIBE=true` (default off; it binds by recipient, so the callback-URL holder could suppress any recipient mailed in 30 days) (`source: provider_report`, never blocks security mail, audited as `email_provider_event.auto_confirmed` with ids only, reversible by deleting the suppression, capped per tenant per hour by `EMAIL_WEBHOOK_AUTO_SUPPRESS_PER_HOUR`, past which the event stays pending); it never creates consent, a subscriber or a customer. The opaque `{token}` (`mkw1.<tenantId>.<callbackId>.<secret>`, issued by `POST /api/v1/email/webhook-callbacks`) only LOCATES the tenant and account; only its hash is stored.
 
 Order of work: (1) `404` when `EMAIL_WEBHOOK_ENABLED` is not `true`; (2) every request is charged to a per-address bucket of FAILED proofs (30 per minute) before any parsing or database work, and refunded once it verifies, so legitimate traffic from shared addresses never fills it (`429` once an address has failed too often); (3) the token shape and a 32 KiB body cap, still without the database; (4) the token verified in constant time inside the tenant it names, on a live callback of a connected Mailketing account with `email` enabled (every failure the same `401`); (5) a per-callback bucket for verified traffic, then the events.
 
@@ -5692,6 +5851,46 @@ An already-deleted object and an unknown id both answer 404 — a distinct "alre
 | 403    | Access denied by RBAC/ABAC.                                                       | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                               | [`ApiError`](#standard-error-envelope) |
 | 409    | The Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/media/objects/{id}/download-url` — Mint a short-lived download link for a PRIVATE media object.
+
+- **operationId**: `mediaObjectDownloadUrl`
+- **Security**: bearerAuth + tenantHeader
+
+Gated on `media_library.media.download` (ADR-0186), NOT on `media.read`: `read` is the metadata bar and can be held by a machine credential, whereas this mints a link that serves private bytes. The action is high-risk and no machine credential can perform it. The response is a **bearer link** — whoever holds `url` can read the object until `expiresAt`, and it cannot be revoked.
+
+Body (optional): `{ "ttlSeconds"?: integer }`. A positive integer is honoured up to the deployment ceiling (default 900 s, and never above 900 s whatever the configuration) and LOWERED to it above that; absent, zero, negative or fractional takes the deployment default (300 s). Neither is an error, so the response states the TTL actually granted in `ttlSeconds`.
+
+The link is signed against the **private bucket** with `response-content-disposition: attachment` and the stored `response-content-type`, both covered by the signature; a holder cannot ask for inline rendering. The response carries `Cache-Control: no-store`.
+
+**No `Idempotency-Key`.** The call changes no resource state, and a replay mints a NEW short-lived link and a NEW audit row by design; nothing is stored for replay, so a client must not expect replay semantics. The URL is never written to a log, an audit row or the idempotency store. Each mint writes one `media.download_url.minted` audit row (object id, granted TTL, whether the request was clamped, person or machine) BEFORE the link is signed.
+
+An id that does not exist, belongs to another tenant, is soft-deleted, or is a private object not yet `verified` all answer the same 404, with the same body. A **public** object that is `verified` or `attached` answers 409 `MEDIA_NOT_PRIVATE` (the caller already holds its `publicUrl`); a public object in any other status answers the same 404. A deployment without a configured and separate private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` whatever the id; it never falls back to the public bucket.
+
+Rate limited (429, `Retry-After`) at 30 requests a minute per principal and tenant and 10 a minute per object, counted after authorization and before the lookup, so a refusal does not tell an existing id from a missing one.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Request body** (optional): [`MediaDownloadUrlRequest`](#schema-mediadownloadurlrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                          | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A presigned GET for the object's bytes. The response carries `Cache-Control: no-store`.                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | The object is PUBLIC (`MEDIA_NOT_PRIVATE`); use its `publicUrl`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 502    | The link could not be signed after the audit row was committed (`PROVIDER_ERROR`). Retry; the failed attempt stays audited.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | Private media is not available on this deployment (`MEDIA_PRIVATE_UNAVAILABLE`) — no separate private bucket and key pair is configured, or the media R2 block is off. The same answer for every id. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/media/objects/{id}/purge` — Hard-delete the registry row of an already soft-deleted media object.
 
@@ -8178,7 +8377,7 @@ Gated by data_lifecycle.subject_request.read — a permission that discloses NO 
 - **operationId**: `dataLifecycleSubjectEraseDecide`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key.
+ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it.
 
 **Parameters**
 
@@ -8192,14 +8391,14 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFE
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Decision recorded (and, when approved, the erasure executed), or replay of a prior identical request.                                                                                                          | object                                 |
-| 400    | Validation error.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Decision recorded (and, when approved, the erasure executed), or replay of a prior identical request.                                                                                                                                                                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/data-lifecycle/subject-requests/erase` — Request erasure of a data subject (maker half)
 
@@ -8233,7 +8432,7 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.create and it ERASE
 - **operationId**: `dataLifecycleSubjectExport`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export.
+ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
 
 **Parameters**
 
@@ -8668,15 +8867,18 @@ Generic, domain-agnostic server-side draft store for multi-step forms (form_draf
 - **operationId**: `listFormDrafts`
 - **Security**: bearerAuth + tenantHeader
 
-Bounded to the 100 most recently updated non-deleted drafts, newest first. No pagination cursor: this is scratch state a caller filters by its own moduleKey/wizardKey, not a browsable archive.
+Keyset-paginated, most recently updated first; at most 100 per page (the default). A caller that resumes its own wizard still filters by moduleKey/wizardKey; `q` and `cursor` exist for the admin screen that browses everything.
 
 **Parameters**
 
-| Name        | In    | Required | Type                                         | Description |
-| ----------- | ----- | -------- | -------------------------------------------- | ----------- |
-| `moduleKey` | query | no       | string                                       |             |
-| `wizardKey` | query | no       | string                                       |             |
-| `status`    | query | no       | [`FormDraftStatus`](#schema-formdraftstatus) |             |
+| Name        | In    | Required | Type                                         | Description                                                                                                                                                                                                                               |
+| ----------- | ----- | -------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `moduleKey` | query | no       | string                                       |                                                                                                                                                                                                                                           |
+| `wizardKey` | query | no       | string                                       |                                                                                                                                                                                                                                           |
+| `status`    | query | no       | [`FormDraftStatus`](#schema-formdraftstatus) |                                                                                                                                                                                                                                           |
+| `q`         | query | no       | string                                       | Case-insensitive substring search over `moduleKey`, `wizardKey`, `resourceType` and `resourceId` (never the `payload`). At most 100 characters; `%`, `_` and `\\` match themselves. Longer text, or text containing a NUL byte, is a 400. |
+| `limit`     | query | no       | integer                                      | Drafts per page; defaults to 100.                                                                                                                                                                                                         |
+| `cursor`    | query | no       | string                                       | An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.                                                                                                                 |
 
 **Responses**
 
@@ -9812,6 +10014,56 @@ Only `queued` and `retry_wait` are cancellable. A row in `sending` has been clai
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 | 409    | Not cancellable. One answer for "no such message", "already sent", "already failed", "already cancelled" and "being sent right now" — distinguishing them would hand a narrow grant an existence oracle over the queue. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/push/progress` — Snapshot of the tenant's push delivery progress (the stream's REST snapshot and polling fallback)
+
+- **operationId**: `getPushDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. Counts of push messages per status (`queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`) over the messages CREATED in the last `countWindowDays` (7) days, each count capped at `countCap` (1000; a count equal to the cap means "at least", below it the count is exact); the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a subscription, an endpoint or token (raw, masked or hashed), a recipient, a title, a body, a target path, a provider name or id, or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `push_delivery.progress.read`; a push queue belongs to the tenant, so every holder sees the whole tenant's queue and nothing of another tenant's.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The progress snapshot.      | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/push/progress/stream` — Server-Sent Events stream of the tenant's push delivery progress, re-authorized every tick
+
+- **operationId**: `streamPushDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. `text/event-stream` from the existing Bun process; there is no WebSocket. A projection of committed `awcms_push_messages` rows: a frame never causes a send, an enqueue or a status change. Distinct from `GET /api/v1/push/stream` (the queue summary under `push_delivery.diagnostics.read`): this one also names WHICH messages changed, under its own permission.
+
+**Opening.** A present `Origin` that is not the site's own origin, or `Sec-Fetch-Site: cross-site`, or `Sec-Fetch-Mode: navigate`, is refused with `403 ORIGIN_REFUSED` before any work. The caller needs `push_delivery.progress.read`; otherwise `401`/`403`. Over the per-actor, per-tenant or per-instance cap the answer is `429 STREAM_CAPACITY_REACHED` with `Retry-After`, never a queued stream. A client resumes by sending the last event id back as `Last-Event-ID` (`EventSource` does this by itself).
+
+**Events.** Every data event carries `id: <cursor>` (a database keyset position). `progress` carries a `PushDeliveryProgressFrame`: the current counts (coalesced, latest value per tick) and the messages that changed since the previous cursor, at most 50; a tick with nothing new writes a heartbeat comment instead. `snapshot-required` means re-fetch `GET /api/v1/push/progress`: the `Last-Event-ID` was malformed, foreign or purged, or more than 50 messages changed at once. Terminal: `authorization-revoked` (do NOT reconnect; the `push_delivery.progress.read` permission or the session ended; audited). Other terminal events: `stream-error` (the database refused; back off with jitter), `slow-consumer` (the client fell behind and was evicted) and `stream-expired` (the 10-minute lifetime ended; reconnect with the cursor). Re-authorized every 5 s, which is also the revocation latency.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                    |
+| ------------------ | ------ | -------- | ------ | -------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                |
+| `Last-Event-ID`    | header | no       | string | The cursor of the last event received, sent back on reconnect. |
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The event stream.                                                                   | string                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | A connection cap is reached; retry after `Retry-After` seconds or use the snapshot. | [`ApiError`](#standard-error-envelope) |
+| 503    | The database refused the opening transaction; retry later.                          | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/push/stream` — Server-sent stream of the push queue summary, re-authorized every tick.
 
 - **operationId**: `streamPushQueueSummary`
@@ -10591,6 +10843,8 @@ Gated by omes_control.servers.delete. Soft delete — flips status to decommissi
 
 Gated by omes_control.enrollments.manage. The raw challenge is returned exactly ONCE and never persisted — only its sha256 hash is stored. Rate-limited per actor, requires Idempotency-Key, audited.
 
+The request signature scheme the redeeming worker is pinned to (ADR-0177 option C) defaults to omes-worker-sig-v2. The OPTIONAL body lets the authorised operator name another scheme (omes-worker-sig-v1, omes-worker-legacy); the choice is audited (action omes_control.enrollments.manage, attributes signatureScheme and signatureSchemeSource), is part of the idempotency request hash, and is immutable on the enrollment afterwards. It never comes from the worker. The legacy scheme is still accepted while the producer worker lacks v2 support (its sunset follows the producer worker release, ADR-0177); an enrollment that already exists never changes scheme.
+
 **Parameters**
 
 | Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
@@ -10599,17 +10853,19 @@ Gated by omes_control.enrollments.manage. The raw challenge is returned exactly 
 | `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 | `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
 
+**Request body** (optional): object
+
 **Responses**
 
-| Status | Description                                                                                                                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Challenge issued.                                                                                                                                                         | object                                 |
-| 400    | Validation error.                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | Server is not eligible for a new challenge in its current state (SERVER_NOT_ELIGIBLE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many enrollment-challenge requests (RATE_LIMITED).                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | Challenge issued.                                                                                                                                                                                                                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | Server is not eligible for a new challenge (SERVER_NOT_ELIGIBLE) — it is not `offline`, or it already has an `enrolled` worker (revoke that enrollment first); every reason answers with one identical body, so the state is not disclosed — or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many enrollment-challenge requests (RATE_LIMITED).                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/omes/servers/{id}/enrollment-challenges/{workerId}/revoke` — Revoke a pending or enrolled worker credential
 
@@ -10660,7 +10916,7 @@ Gated by omes_control.enrollments.manage. Requires Idempotency-Key, audited.
 - **operationId**: `omesWorkerEnroll`
 - **Security**: none (public endpoint)
 
-`security: []` — deliberately session-UNauthenticated, like POST /api/v1/analytics/collect. The caller is an OMES host pull worker, not an AWCMS session; identity is established by redeeming a single-use enrollment challenge and proving possession of the presented Ed25519 public key's matching private key (X-Omes-Enrollment-Signature, a signature over the raw challenge value). Every response, including a rejection, conforms to the pinned worker-enrollment.response contract vendored under src/modules/omes-control/contracts/v1/ — this endpoint never leaks whether a tenant/server/worker exists via its shape or status code (always 200, `status` distinguishes enrolled/rejected/ token_expired).
+`security: []` — deliberately session-UNauthenticated, like POST /api/v1/analytics/collect. The caller is an OMES host pull worker, not an AWCMS session; identity is established by redeeming a single-use enrollment challenge and proving possession of the presented Ed25519 public key's matching private key (X-Omes-Enrollment-Signature). The signed bytes depend on the challenge row's signature_scheme (ADR-0177), which the request never supplies: the raw challenge value for omes-worker-legacy (public_key as PEM SPKI), the context-binding OMES-WORKER-ENROLL-V1 string (challenge, tenant, server, public key, newline separated) for omes-worker-sig-v1/v2 (public_key as base64 of the raw 32-byte key). Every response, including a rejection, conforms to the pinned worker-enrollment.response contract vendored under src/modules/omes-control/contracts/v1/ — this endpoint never leaks whether a tenant/server/worker exists via its shape or status code (always 200, `status` distinguishes enrolled/rejected/ token_expired).
 
 **Request body** (required): unknown
 
@@ -10728,7 +10984,7 @@ Gated by omes_control.enrollments.manage. Requires Idempotency-Key, audited.
 - **operationId**: `omesWorkerPoll`
 - **Security**: none (public endpoint)
 
-`security: []`. Authenticated by Ed25519 signature over a canonical envelope (X-Omes-Worker-Signature) binding tenant/server/worker/path/ timestamp/nonce/body-hash, verified against the enrolled worker's stored public key. Nonce/timestamp replay protection is bounded and persisted (awcms_omes_worker_nonces). Any identity/replay/scope failure answers the pinned worker-poll.response contract's own `re-enroll_required` status rather than an HTTP error — never distinguishing the reason. A returned `job` conforms exactly to the pinned operation-request contract.
+`security: []`. Authenticated by Ed25519 signature over the canonical string of the worker's stored signature_scheme (ADR-0177; never chosen by the request), verified against the enrolled worker's stored public key. omes-worker-legacy: X-Omes-Worker-Signature over method/path/ tenant/server/worker/timestamp/nonce/body-hash. omes-worker-sig-v1/v2: X-OMES-Signature (canonical base64 of 64 bytes) with X-OMES-Worker-Id (must equal the body worker_id), X-OMES-Timestamp (exactly YYYY-MM-DDTHH:MM:SSZ) and X-OMES-Nonce; v1 signs OMES-WORKER-SIG-V1, v2 adds explicit tenant/server/worker lines. The body hash covers the received bytes, which must be valid UTF-8. Nonce/timestamp replay protection is bounded and persisted (awcms_omes_worker_nonces). Any identity/replay/scope failure answers the pinned worker-poll.response contract's own `re-enroll_required` status rather than an HTTP error — never distinguishing the reason. A returned `job` conforms exactly to the pinned operation-request contract.
 
 **Request body** (required): unknown
 
@@ -11747,7 +12003,7 @@ Gated by `procurement.suppliers.read`. Tax/business identifiers and payment/cont
 - **operationId**: `procurementSupplierIdentifierAdd`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash and a masked display value; the response carries the MASKED value only. `classification` is derived (`sensitive` for tax/business identifiers, `confidential` otherwise). The add is IDEMPOTENT, so re-adding a value the supplier already holds returns the same `201` uniform acknowledgement (type, label, maskedValue, classification; no id, no timestamp) as a fresh add (and audits nothing), so a caller without `suppliers.reveal` cannot use this operation as a value-equality oracle. Audited with the identifier type and classification, never the value.
+Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash and a masked display value; the response carries the MASKED value only. `classification` is derived (`sensitive` for tax/business identifiers, `confidential` otherwise). The add is IDEMPOTENT, so re-adding a value the supplier already holds returns the same `201` uniform acknowledgement (type, label, maskedValue, classification; no id, no timestamp) as a fresh add (and audits nothing), so a caller without `suppliers.reveal` cannot use this operation as a value-equality oracle. Audited with the identifier type and classification, never the value. EVERY identifier type is PROTECTED at rest (ADR-0182, release N of the four-release migration), stored as AES-256-GCM ciphertext plus a keyed hash beside the mask (and, during the migration, still beside the plaintext and the legacy hash). It needs the procurement key rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS` and `PROCUREMENT_IDENTIFIER_HASH_KEYS`); without them the add is refused with `503 IDENTIFIER_PROTECTION_UNCONFIGURED` (answered before the supplier is read, so the same for every supplier, type and value, with no plaintext fallback).
 
 **Parameters**
 
@@ -11760,14 +12016,15 @@ Gated by `procurement.suppliers.update`. Stored normalized with a lookup hash an
 
 **Responses**
 
-| Status | Description                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Uniform acknowledgement, identical for a fresh and an already-held value. | object                                 |
-| 400    | Validation error.                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | SUPPLIER_DELETED.                                                         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                          | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 201    | Uniform acknowledgement, identical for a fresh and an already-held value.                                                            | object                                 |
+| 400    | Validation error.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | SUPPLIER_DELETED.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is stored. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/procurement/suppliers/{id}/identifiers/{identifierId}` — Remove a supplier identifier or reference
 
@@ -11799,7 +12056,7 @@ Gated by `procurement.suppliers.update`. Audited at warning severity (identifier
 - **operationId**: `procurementSupplierIdentifierReveal`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `suppliers.read` or `.update`. The ONLY operation that returns an identifier value. Writes a warning-severity audit row naming the identifier (never the value) in the same transaction, and the response is `Cache-Control: no-store`. POST so no cache or proxy treats it as a replayable read.
+Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `suppliers.read` or `.update`. The ONLY operation that returns an identifier value. Writes a warning-severity audit row naming the identifier (never the value) in the same transaction, and the response is `Cache-Control: no-store`. POST so no cache or proxy treats it as a replayable read. Without the procurement key rings (`PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS`, `PROCUREMENT_IDENTIFIER_HASH_KEYS`) it answers `503 IDENTIFIER_PROTECTION_UNCONFIGURED` before any lookup (ADR-0182, Issue #1704): the same answer for a supplier or identifier that does not exist, and never a plaintext fallback. Release N still reads the value from the legacy column; the read switch to the ciphertext is release N+2.
 
 **Parameters**
 
@@ -11811,13 +12068,14 @@ Gated by `procurement.suppliers.reveal` (HIGH-RISK) — NOT implied by `supplier
 
 **Responses**
 
-| Status | Description                         | Schema                                 |
-| ------ | ----------------------------------- | -------------------------------------- |
-| 200    | The identifier including its value. | object                                 |
-| 400    | Validation error.                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.         | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                      | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The identifier including its value.                                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | `IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is disclosed and no reveal is audited. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/procurement/suppliers/{id}/restore` — Restore a soft-deleted supplier
 
@@ -15153,6 +15411,56 @@ A staff member requests a code for THEMSELVES (there is no way to name another p
 | 429    | Too many link codes were requested (`RATE_LIMITED`).                                                                 | [`ApiError`](#standard-error-envelope) |
 | 503    | The deployment cannot create a binding safely (no bot username or key ring; fail closed) (`TELEGRAM_MISCONFIGURED`). | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/telegram/progress` — Snapshot of the tenant's Telegram delivery progress (the stream's REST snapshot and polling fallback)
+
+- **operationId**: `getTelegramDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. Counts of Telegram messages per status (`queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`, `expired`) over the messages CREATED in the last `countWindowDays` (7) days; the 20 most recently changed messages (id, status, when) and the `cursor` a stream resumes from. Never a chat id (raw, ciphertext, hash or mask), a binding, a recipient, a template key or variable, a body, a provider message id, a failure code or an error text. It is the page's state with no stream, the polling fallback, and what a client re-fetches on `snapshot-required`. Requires `telegram_delivery.progress.read`; a Telegram queue belongs to the tenant, so every holder sees the whole tenant's queue and nothing of another tenant's.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The progress snapshot.      | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/telegram/progress/stream` — Server-Sent Events stream of the tenant's Telegram delivery progress, re-authorized every tick
+
+- **operationId**: `streamTelegramDeliveryProgress`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1597, ADR-0178, ADR-0154. `text/event-stream` from the existing Bun process; there is no WebSocket. A projection of committed `awcms_telegram_messages` rows: a frame never causes a send, an enqueue or a status change. There is no other Telegram stream; this one names WHICH messages changed, under its own permission.
+
+**Opening.** A present `Origin` that is not the site's own origin, or `Sec-Fetch-Site: cross-site`, or `Sec-Fetch-Mode: navigate`, is refused with `403 ORIGIN_REFUSED` before any work. The caller needs `telegram_delivery.progress.read`; otherwise `401`/`403`. Over the per-actor, per-tenant or per-instance cap the answer is `429 STREAM_CAPACITY_REACHED` with `Retry-After`, never a queued stream. A client resumes by sending the last event id back as `Last-Event-ID` (`EventSource` does this by itself).
+
+**Events.** Every data event carries `id: <cursor>` (a database keyset position). `progress` carries a `TelegramDeliveryProgressFrame`: the current counts (coalesced, latest value per tick) and the messages that changed since the previous cursor, at most 50; a tick with nothing new writes a heartbeat comment instead. `snapshot-required` means re-fetch `GET /api/v1/telegram/progress`: the `Last-Event-ID` was malformed, foreign or purged, or more than 50 messages changed at once. Terminal: `authorization-revoked` (do NOT reconnect; the `telegram_delivery.progress.read` permission or the session ended; audited). Other terminal events: `stream-error` (the database refused; back off with jitter), `slow-consumer` (the client fell behind and was evicted) and `stream-expired` (the 10-minute lifetime ended; reconnect with the cursor). Re-authorized every 5 s, which is also the revocation latency.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                    |
+| ------------------ | ------ | -------- | ------ | -------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                |
+| `Last-Event-ID`    | header | no       | string | The cursor of the last event received, sent back on reconnect. |
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The event stream.                                                                   | string                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | A connection cap is reached; retry after `Retry-After` seconds or use the snapshot. | [`ApiError`](#standard-error-envelope) |
+| 503    | The database refused the opening transaction; retry later.                          | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/telegram/settings` — The tenant's Telegram switch and the gates around it.
 
 - **operationId**: `getTelegramSettings`
@@ -15286,15 +15594,15 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The registered account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 422    | The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID` or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant). | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The registered account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 422    | The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/accounts/{id}` — One account.
 
@@ -15548,7 +15856,7 @@ Refused (`422`) at write time when the provider matrix can never allow the cell 
 - **operationId**: `writeChannelAccountCredential`
 - **Security**: bearerAuth + tenantHeader
 
-Stores an API token, device key or bot token as envelope-encrypted ciphertext (AES-256-GCM, the shared field-encryption helper, associated data binding purpose, tenant and secret). There is no GET and no "show token": the response is `{ replaced, cipherVersion }`, never the value and never the reference, and neither the audit row, the stored idempotency response nor any log carries the value. An OAuth account has no credential of its own (`409 CREDENTIAL_NOT_APPLICABLE`); a `revoked` or `disabled` account is not re-armed by writing one (`409 ACCOUNT_STATE_INVALID`). For an account of an UNOFFICIAL provider (StarSender) that is `connected` or `degraded`, writing a credential moves it back to `pending` with `statusReason` `CREDENTIAL_REPLACED` in the same transaction (the audit row says `accountDemoted: true`): its `connected` state was an operator's attestation about the previous key, and it must be attested again (`attest-device`).
+Stores an API token, device key or bot token as envelope-encrypted ciphertext (AES-256-GCM, the shared field-encryption helper, associated data binding purpose, tenant and secret). There is no GET and no "show token": the response is `{ replaced, cipherVersion }`, never the value and never the reference, and neither the audit row, the stored idempotency response nor any log carries the value. An OAuth account has no credential of its own (`409 CREDENTIAL_NOT_APPLICABLE`); a `revoked` or `disabled` account is not re-armed by writing one (`409 ACCOUNT_STATE_INVALID`). For an account of an UNOFFICIAL provider (StarSender) that is `connected` or `degraded`, writing a credential moves it back to `pending` with `statusReason` `CREDENTIAL_REPLACED` in the same transaction (the audit row says `accountDemoted: true`): its `connected` state was an operator's attestation about the previous key, and it must be attested again (`attest-device`). For a Telegram bot the stored credential was authorised to publish as THAT token: writing a new one withdraws the bot's publish authorisation (the audit row says `publishMarkerCleared: true`) and a person must authorise the bot again.
 
 HIGH-RISK: the permission is separately grantable and declares `requiresMfaEnrolment` (a holder with no MFA factor is refused `403 MFA_ENROLMENT_REQUIRED`); a person WITH a factor must also present a fresh step-up (conditional, ADR-0141 section 4); `Idempotency-Key` is required; the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring (fail closed: there is no plaintext fallback). Requires `channel_accounts.credentials.manage`.
 
@@ -15614,6 +15922,36 @@ Read-only on purpose: health is REPORTED by a provider connector's check or a di
 | 403    | Access denied by RBAC/ABAC.                                                            | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                    | [`ApiError`](#standard-error-envelope) |
 | 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment. | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/channel-accounts/accounts/{id}/publish-authorization` — Authorise, or withdraw the authorisation of, a Telegram bot to lend its token to publishing channels.
+
+- **operationId**: `setChannelAccountPublishAuthorization`
+- **Security**: bearerAuth + tenantHeader
+
+The explicit "may publish" marker of a Telegram bot (ADR-0180 option b, Issue #1712). Without it the social publishing dispatcher can neither read nor use the bot's token, no channel can be registered under the bot (`422 PARENT_NOT_PUBLISH_AUTHORIZED` on `POST /accounts`) and a channel already under it is not a publisher: a bot also used for customer conversations is therefore never reachable through the publishing role. The default is `false`. Raising it needs a `connected` Telegram bot (`409 ACCOUNT_STATE_INVALID` otherwise; `422 NOT_A_PUBLISHING_BOT` for any other account); withdrawing it is allowed in any state. The database clears it when the bot becomes `revoked`, `disabled` or deleted, and the credential write clears it when the bot's token is replaced, so a revived bot or a swapped-in token must be authorised again by a person.
+
+HIGH-RISK: `channel_accounts.publish_authorizations.configure`, an `Idempotency-Key`, a conditional step-up (a person with an MFA factor must present a fresh one), the `owner` assignment on the bot (an `assigned` bot, the default access mode: a viewer or an operator of it gets the `404`; on a `tenant_wide` bot, which an administrator opened to the whole tenant, any holder of the permission passes this step, and the permission, the step-up and the audit row still apply), a caller not confined to business scopes when the bot is tenant-wide (`business_scope` null; a confined caller gets the `404`), and a `warning` audit row (`channel_accounts.account.publish_authorization_set`, attribute `authorized`) when the state changes. The state the bot already has changes nothing and is audited as nothing. An unknown id, another tenant's id and an assigned account the caller does not own answer the same `404`.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The state now in force.                                                                           | object                                 |
+| 400    | Validation error.                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED`, or `STEP_UP_REQUIRED` for a person with an MFA factor and no fresh step-up.      | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`, or `ACCOUNT_STATE_INVALID` (raising it on a bot that is not `connected`). | [`ApiError`](#standard-error-envelope) |
+| 422    | `NOT_A_PUBLISHING_BOT`: only a Telegram bot can carry the marker.                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.            | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription` — Create or rotate the signed webhook subscription of a Meta number.
 
@@ -16294,6 +16632,57 @@ Requires `omnichannel_inbox.conversations.assign`, a signed-in person and visibi
 | 403    | Access denied by RBAC/ABAC.     | [`ApiError`](#standard-error-envelope)                                                 |
 | 404    | Resource not found.             | [`ApiError`](#standard-error-envelope)                                                 |
 
+### `GET /api/v1/omnichannel-inbox/conversations/{id}/notes` — List the internal notes of a conversation
+
+- **operationId**: `listOmnichannelInboxNotes`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `omnichannel_inbox.notes.read` and visibility of the conversation (business scope); unknown, foreign and invisible are one `404`. Newest first, at most 100 (the per-conversation bound, so no cursor). A note is a closed code, its author and a time: never text.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                                         |
+| ------ | --------------------------- | -------------------------------------------------------------- |
+| 200    | The notes.                  | [`OmnichannelInboxNoteList`](#schema-omnichannelinboxnotelist) |
+| 400    | Validation error.           | [`ApiError`](#standard-error-envelope)                         |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope)                         |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope)                         |
+| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope)                         |
+
+### `POST /api/v1/omnichannel-inbox/conversations/{id}/notes` — Add an internal note (a closed code) to a conversation
+
+- **operationId**: `addOmnichannelInboxNote`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `omnichannel_inbox.notes.create`, a signed-in person and visibility; audited with the note id only. The body is exactly `{ code }` with a code from the fixed platform list (the schema enum, also a database CHECK): there is NO field that could carry text, and an unknown code or an extra field is `400`. Append-only; it does not change the conversation's version or work state and sends nothing. At most 100 notes per conversation (`409 NOTE_LIMIT_REACHED`); a withdrawn customer's conversation takes none (`409 CUSTOMER_UNREACHABLE`). Not idempotency-keyed (a bounded, append-only mark, like a tag change).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                     | Schema                                                                 |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------- |
+| 201    | Added.                                          | [`OmnichannelInboxNoteEnvelope`](#schema-omnichannelinboxnoteenvelope) |
+| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope)                                 |
+| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope)                                 |
+| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope)                                 |
+| 404    | Resource not found.                             | [`ApiError`](#standard-error-envelope)                                 |
+| 409    | `NOTE_LIMIT_REACHED` or `CUSTOMER_UNREACHABLE`. | [`ApiError`](#standard-error-envelope)                                 |
+
 ### `POST /api/v1/omnichannel-inbox/conversations/{id}/responses` — Record that the customer was answered through the arrival channel
 
 - **operationId**: `recordOmnichannelInboxResponse`
@@ -16935,12 +17324,122 @@ Prospective: a publication keeps the approval requirement it was created with, s
 
 The reusable lead/prospect pipeline (crm_leads module, Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. Tenant-defined pipelines with a VERSIONED, immutable stage catalog (closed stage categories, edges with closed declarative guards), idempotent intake on the source key, an immutable first source touch, masked contact points (ciphertext plus per-tenant keyed hash), append-only transition history decided under a row lock with optimistic concurrency, identity candidates by exact hash inside one tenant, human-verified undoable merges, conversions recorded from the customer authority (an opaque external reference) or a flagged manual path and reversed by event, soft delete and anonymising erasure that keeps funnel counts. Ships inert behind CRM_LEADS_ENABLED, Module Management and a per-tenant switch.
 
+### `GET /api/v1/crm-leads/contact-link-evidence` — The tenant's contact link evidence, newest first
+
+- **operationId**: `listCrmContactLinkEvidence`
+- **Security**: bearerAuth + tenantHeader
+
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). `status` is `live` (default), `revoked` or `all`. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`. A confined caller lists the links of covered pipelines' leads only (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type                           | Description |
+| ------------------ | ------ | -------- | ------------------------------ | ----------- |
+| `X-Correlation-ID` | header | no       | string                         |             |
+| `leadId`           | query  | no       | string (uuid)                  |             |
+| `status`           | query  | no       | enum(`live`, `revoked`, `all`) |             |
+| `cursor`           | query  | no       | string                         |             |
+| `limit`            | query  | no       | integer                        |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of contact link evidence.                                            | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/contact-link-evidence` — Record that a platform contact was linked to a lead
+
+- **operationId**: `recordCrmContactLink`
+- **Security**: bearerAuth + tenantHeader
+
+The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmRecordContactLinkRequest`](#schema-crmrecordcontactlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                 |
+| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The existing live link (`duplicate: true`).                                     | object                                 |
+| 201    | The new link.                                                                   | object                                 |
+| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).     | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/contact-link-evidence/{id}` — One contact link evidence row
+
+- **operationId**: `getCrmContactLinkEvidence`
+- **Security**: bearerAuth + tenantHeader
+
+An id in another tenant answers like a missing one. `contactRef` is returned MASKED only (first four characters, an ellipsis, last four; fully masked up to eight characters). Requires `crm_leads.contact_links.read`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The evidence row.                                                           | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/contact-link-evidence/{id}/revoke` — Revoke a contact link
+
+- **operationId**: `revokeCrmContactLink`
+- **Security**: bearerAuth + tenantHeader
+
+Revokes the link in place with a CLOSED reason code; the evidence row is KEPT (nothing deletes it). Not gated by the tenant switch: revoking is the safe direction. A second revoke is `409 ALREADY_REVOKED`. High-risk, audited at warning. Requires `crm_leads.contact_links.revoke`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A link whose lead is outside the caller's business scope answers like a missing link (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmRevokeContactLinkRequest`](#schema-crmrevokecontactlinkrequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The link was revoked.                                                       | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `ALREADY_REVOKED`.                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/conversions/{id}/reverse` — Record a conversion reversal
 
 - **operationId**: `reverseCrmLeadConversion`
 - **Security**: bearerAuth + tenantHeader
 
-The conversion record is stamped once with the reversal facts and the lead returns to the stage it converted from (or the initial stage) with a `conversion_reversed` transition. A replay with the same evidence answers `200` with `replayed: true`. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The conversion record is stamped once with the reversal facts and the lead returns to the stage it converted from (or the initial stage) with a `conversion_reversed` transition. A replay with the same evidence answers `200` with `replayed: true`. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, a conversion whose lead is outside the caller's scope answers the same `404` as a conversion that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -16964,24 +17463,106 @@ The conversion record is stamped once with the reversal facts and the lead retur
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `ALREADY_REVERSED`, `EVIDENCE_REUSED`.                         | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/extension-fields` — The tenant's typed extension declarations
+
+- **operationId**: `listCrmExtensionFields`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. The declarations of extra typed lead fields, active and archived, by key (at most `limit` = 50, so no cursor). Configuration like the pipeline catalogue: it holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business scope (ADR-0181 section 8).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declarations.                                                           | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/extension-fields` — Declare a typed extension field
+
+- **operationId**: `createCrmExtensionField`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. NON-PII ONLY in this version (ADR-0153 O9, undecided: fail-closed). The declaration must state `pii: false`; `pii: true`, or a key that names personal data (national or tax identifier, contact detail, birth date, address, pay, bank: a heuristic for careless declarations, not a classifier), is `422 PII_EXTENSION_NOT_ALLOWED` with a `reason` (`declared_pii` or `likely_pii_key`), answered before the idempotent runner so a refusal is never stored, and refused by the database as well. The types are `number`, `date`, `boolean` and `enum`: there is NO free-text type (owner decision 2026-12-07, audit M2: free text cannot be proven non-PII, so it stays in the lead's notes; a text type is an ADR-0153 O9 decision), and a request that says `type: text` or sends `maxLength` is `400`. An enum field needs `enumValues` (1 to 20 distinct codes). The key is unique per tenant (`409 EXTENSION_FIELD_KEY_TAKEN`) and, with the type and the enum values, fixed once made. The catalogue is tenant-wide configuration: a caller confined by business scope (ADR-0181) is refused with the same `403 ACCESS_DENIED` as a caller who lacks the key, before anything is read or written, also on a replayed `Idempotency-Key`. At most 50 per tenant (`409 EXTENSION_FIELD_LIMIT_REACHED`, archived ones count). High-risk (`crm_leads.extensions.configure`): `Idempotency-Key`, audited at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The field was declared.                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `EXTENSION_FIELD_KEY_TAKEN`, `EXTENSION_FIELD_LIMIT_REACHED`.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 422    | `PII_EXTENSION_NOT_ALLOWED`: the declaration says it holds personal data, or its key names personal data. `details.reason` is `declared_pii` or `likely_pii_key`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                                                       | [`ApiError`](#standard-error-envelope) |
+
+### `PATCH /api/v1/crm-leads/extension-fields/{id}` — Relabel, archive or reactivate a typed extension field
+
+- **operationId**: `updateCrmExtensionField`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. Only the label and the status change: the key, type, enum values and `pii` flag are not fields of the request (refused, not ignored) and the database fixes them for every role, because the values already stored were validated against them. A field is archived, never deleted; an archived field keeps its old values, can have them cleared and takes no new one. A caller confined by business scope (ADR-0181) gets `403 ACCESS_DENIED` before the id is looked up, so an unknown id and a known one answer alike. `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk (`crm_leads.extensions.configure`), audited at warning with the names of the fields that changed; a request that changes nothing writes nothing and audits nothing. A signed-in person only.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declaration.                                                            | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`.
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`. Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
 
 **Parameters**
 
-| Name                | In     | Required | Type                                           | Description |
-| ------------------- | ------ | -------- | ---------------------------------------------- | ----------- |
-| `X-Correlation-ID`  | header | no       | string                                         |             |
-| `pipelineId`        | query  | no       | string (uuid)                                  |             |
-| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |             |
-| `ownerTenantUserId` | query  | no       | string (uuid)                                  |             |
-| `includeDeleted`    | query  | no       | boolean                                        |             |
-| `cursor`            | query  | no       | string                                         |             |
-| `limit`             | query  | no       | integer                                        |             |
+| Name                | In     | Required | Type                                           | Description                                                                                                                                                          |
+| ------------------- | ------ | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID`  | header | no       | string                                         |                                                                                                                                                                      |
+| `pipelineId`        | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
+| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |                                                                                                                                                                      |
+| `ownerTenantUserId` | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
+| `unassigned`        | query  | no       | boolean                                        | Only leads with no owner (Issue #1673). `true` together with `ownerTenantUserId` is a `400`: a lead has an owner or none. Decided in SQL, served by a partial index. |
+| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind)       | Only leads whose FIRST source touch has this kind (Issue #1673); a later touch of another kind does not change a lead's source. Decided in SQL.                      |
+| `includeDeleted`    | query  | no       | boolean                                        |                                                                                                                                                                      |
+| `cursor`            | query  | no       | string                                         |                                                                                                                                                                      |
+| `limit`             | query  | no       | integer                                        |                                                                                                                                                                      |
 
 **Responses**
 
@@ -16998,7 +17579,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 - **operationId**: `createCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee).
 
 **Parameters**
 
@@ -17011,23 +17592,23 @@ Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A replayed source key: the existing lead's id only.                                                   | object                                 |
-| 201    | The new lead.                                                                                         | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`.                                           | [`ApiError`](#standard-error-envelope) |
-| 422    | `PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND`.                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A replayed source key: the existing lead's id only.                                                                                                                                                       | object                                 |
+| 201    | The new lead.                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`.                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` or `OWNER_NOT_FOUND` (one answer for an unknown, inactive and ineligible owner; a named owner other than the caller must be eligible at the pipeline's scope, the rule of `assign`). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/leads/{id}` — One lead with its history
 
 - **operationId**: `getCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Masked contact points, source touches (the first touch is immutable), transitions (each naming its revision), assignments, conversions and merges. Requires `crm_leads.leads.read`.
+Masked contact points, source touches (the first touch is immutable), transitions (each naming its revision), assignments, conversions and merges. Requires `crm_leads.leads.read`. A lead outside the caller's business scope (or of a pipeline with no scope, for a confined caller) answers the same `404 RESOURCE_NOT_FOUND` as a lead that does not exist - same status, body and headers, never `403` (ADR-0181). The decision log records the true reason.
 
 **Parameters**
 
@@ -17052,7 +17633,7 @@ Masked contact points, source touches (the first touch is immutable), transition
 - **operationId**: `updateCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edited: revoke it and add another. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edited: revoke it and add another. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), decided before the idempotent runner, so a replay of an `Idempotency-Key` by a caller who lost the scope is the `404`, not the stored success.
 
 **Parameters**
 
@@ -17082,7 +17663,7 @@ Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edite
 - **operationId**: `deleteCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without it). Erasure is `/anonymize`. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without it). Erasure is `/anonymize`. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17111,7 +17692,7 @@ Restorable. Needs `If-Match: "<version>"` (`428 PRECONDITION_REQUIRED` without i
 - **operationId**: `anonymizeCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Erases the display name, every contact point and every free-text reason and note irreversibly; keeps the lead row, stage, source touches and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Erases the display name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone irreversibly; keeps the lead row, stage, source touches, milestones (without their evidence reference) and transition and conversion facts so reported funnel counts do not change. `survivorOfLeadIds` lists leads this one absorbed by merge. High-risk, audited at warning. Requires `crm_leads.leads.anonymize` (its own permission since Issue 1868, NOT `leads.delete`, which stays the reversible soft delete) and that permission requires an ENROLLED MFA factor (a holder with none is refused `403 MFA_ENROLMENT_REQUIRED` by the access chokepoint, before the lead id is looked up). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key` - erasure is not a way around the confinement. A person who has an MFA factor must present a FRESH step-up (`403 STEP_UP_REQUIRED`; complete `POST /api/v1/auth/mfa/step-up` and retry with the same `Idempotency-Key`); the permission requires an enrolled factor, so everyone it admits is asked (ADR-0058 / ADR-0141 sections 1 and 4). The step-up is decided before the lead id is looked up and before the idempotent runner, so the answer does not depend on the id and a replay never returns a stored success to a session that is no longer fresh.
 
 **Parameters**
 
@@ -17123,22 +17704,22 @@ Erases the display name, every contact point and every free-text reason and note
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Anonymised.                                                                                           | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `LEAD_ALREADY_ANONYMIZED`.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                            | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Anonymised.                                                                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED`, `MFA_ENROLMENT_REQUIRED` (the holder has no enrolled factor), `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `STEP_UP_REQUIRED` (an enrolled person without a fresh step-up). | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `LEAD_ALREADY_ANONYMIZED`.                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                  | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/assign` — Set or clear a lead's owner
 
 - **operationId**: `assignCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-The owner must be an active user of this tenant. Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The owner must be eligible to own a lead (the rule `GET /leads/{id}/eligible-owners` lists; the caller's own id is exempt). Appends an assignment row and publishes `lead.assigned`. High-risk, audited at warning. Requires `crm_leads.leads.assign`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. The new owner must be eligible for the lead's scope (the rule of `eligible-owners`) - one `422 OWNER_NOT_FOUND` for unknown, inactive, ineligible and unable-to-see. A lead outside the caller's own scope is the uniform `404` (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17152,23 +17733,23 @@ The owner must be an active user of this tenant. Appends an assignment row and p
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The lead.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                           | [`ApiError`](#standard-error-envelope) |
-| 422    | `OWNER_NOT_FOUND`.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead.                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | `OWNER_NOT_FOUND`: the named owner is unknown, inactive or not eligible to own a lead (one answer for all three). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/leads/{id}/candidates` — Identity candidates for a lead
 
 - **operationId**: `listCrmLeadCandidates`
 - **Security**: bearerAuth + tenantHeader
 
-Other open leads of THIS tenant sharing an exact keyed hash with one of this lead's live contact points, with the matched KINDS (never values). Never a merge, never across tenants, never an email against a platform id. Requires `crm_leads.leads.read`.
+Other open leads of THIS tenant sharing an exact keyed hash with one of this lead's live contact points, with the matched KINDS (never values). Never a merge, never across tenants, never an email against a platform id. Requires `crm_leads.leads.read`. A confined caller is shown candidates of covered pipelines only (ADR-0181).
 
 **Parameters**
 
@@ -17193,7 +17774,7 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 - **operationId**: `confirmCrmLeadConversion`
 - **Security**: bearerAuth + tenantHeader
 
-`mode` must be `authority_confirmed` with the authority's opaque `externalCustomerRef`. The lead moves to a converted stage along an allowed edge. A replay of the same `evidenceRef` is a no-op. Never creates a customer. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`mode` must be `authority_confirmed` with the authority's opaque `externalCustomerRef`. The lead moves to a converted stage along an allowed edge. A replay of the same `evidenceRef` is a no-op. Never creates a customer. High-risk, audited at warning. Requires `crm_leads.conversions.approve`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17218,13 +17799,95 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `EVIDENCE_REUSED`, `ALREADY_CONVERTED`, `NO_CONVERTED_STAGE`, `TRANSITION_NOT_ALLOWED`, `GUARD_NOT_MET`. | [`ApiError`](#standard-error-envelope) |
 | 422    | `STAGE_NOT_FOUND` or `CONVERSION_MODE_MISMATCH`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/leads/{id}/eligible-owners` — List the staff who could be made the owner of a lead
+
+- **operationId**: `listCrmLeadEligibleOwners`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_leads.leads.assign` and a signed-in person (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). An unknown, foreign, deleted, merged or anonymised lead is one `404`. Returns ONLY people who may be handed a lead: an active person holding `crm_leads.leads.update` on a tenant-wide grant and not confined to a business scope (a lead carries no business scope). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. `POST /leads/{id}/assign` re-checks the same rule at write time (`422 OWNER_NOT_FOUND` for an unknown, inactive or ineligible owner; the caller's own id is exempt). The people offered are those who could SEE the lead - a confined person only when a started assignment covers the lead's pipeline scope, and never for a lead of a pipeline with no scope (ADR-0181). A lead outside the caller's own scope is the uniform `404`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+| `limit`            | query  | no       | integer       |             |
+| `cursor`           | query  | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                                         |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 200    | One page of eligible owners.                                                | [`CrmLeadEligibleOwnerList`](#schema-crmleadeligibleownerlist) |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope)                         |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope)                         |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope)                         |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope)                         |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                         |
+
+### `GET /api/v1/crm-leads/leads/{id}/extensions` — The typed extension values set on a lead
+
+- **operationId**: `listCrmLeadExtensions`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. By key; a cleared value is absent; at most one per declaration (50). Requires `crm_leads.leads.read`. A lead outside the caller's business scope is the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead's extension values.                                                | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/crm-leads/leads/{id}/extensions` — Set or clear typed extension values on a lead
+
+- **operationId**: `setCrmLeadExtensions`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1679. Values by field key, all or nothing; `null` clears. Every key must name an ACTIVE declaration (`422 EXTENSION_FIELD_NOT_FOUND`), except that `null` also clears the value of an ARCHIVED field (clearing is always allowed, audit L6), and every value must fit it (`422 EXTENSION_VALUE_INVALID`; `details` names the key and a closed reason: `wrong_type`, `not_in_enum`, `out_of_range`, `invalid_date`; never the value). A date is `YYYY-MM-DD` and not before 1900-01-01 (a year PostgreSQL cannot hold is `422`, never a 500). Needs an open lead (`409 LEAD_NOT_OPEN`) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer and the audit row carry field keys and a count, never a value. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The values were set.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`.                     | [`ApiError`](#standard-error-envelope) |
+| 422    | `EXTENSION_FIELD_NOT_FOUND` or `EXTENSION_VALUE_INVALID`.                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/manual-conversions` — Record a manual (unconfirmed) conversion
 
 - **operationId**: `recordCrmLeadManualConversion`
 - **Security**: bearerAuth + tenantHeader
 
-`mode` must be `authority_unconfirmed`, with a note and an evidence reference; reported separately (ADR-0153 O13). Audited at warning. Requires `crm_leads.manual_conversions.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`mode` must be `authority_unconfirmed`, with a note and an evidence reference; reported separately (ADR-0153 O13). Audited at warning. Requires `crm_leads.manual_conversions.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17250,12 +17913,67 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 | 422    | `STAGE_NOT_FOUND` or `CONVERSION_MODE_MISMATCH`.                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/{id}/milestones` — The milestones recorded on a lead
+
+- **operationId**: `listCrmLeadMilestones`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. Latest occurrence first, at most `limit` (100), each with its type's code and label and its opaque evidence reference; there is no cursor. Requires `crm_leads.leads.read`. A milestone has no scope of its own: a lead outside the caller's business scope is the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead's milestones.                                                      | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/milestones` — Record a milestone on a lead
+
+- **operationId**: `recordCrmLeadMilestone`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. An ACTIVE type of the tenant, when it happened (never in the future) and an opaque evidence reference (`422 EVIDENCE_REF_REQUIRED` when the type demands one; never an e-mail, a phone or a name). Append-only: a mistaken record is answered by a later one. Needs an open lead (`409 LEAD_NOT_OPEN`), the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`), `409 MILESTONE_TYPE_ARCHIVED`, `422 MILESTONE_TYPE_NOT_FOUND`, `409 LEAD_MILESTONES_LIMIT_REACHED` at 100. Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. The answer carries ids and the time only. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                         | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The milestone was recorded.                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `MILESTONE_TYPE_ARCHIVED`, `LEAD_MILESTONES_LIMIT_REACHED`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `MILESTONE_TYPE_NOT_FOUND` or `EVIDENCE_REF_REQUIRED`.                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                         | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/move` — Move a lead along an allowed edge
 
 - **operationId**: `moveCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VERSION_CONFLICT`), the edge of the current revision (`409 TRANSITION_NOT_ALLOWED`) and its guards re-checked in the transaction (`409 GUARD_NOT_MET` naming the guards). A converted stage is entered only by a conversion (`409 CONVERSION_REQUIRED`) and left only by its reversal (`409 REVERSAL_REQUIRED`). Requires `crm_leads.stages.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VERSION_CONFLICT`), the edge of the current revision (`409 TRANSITION_NOT_ALLOWED`) and its guards re-checked in the transaction (`409 GUARD_NOT_MET` naming the guards). A converted stage is entered only by a conversion (`409 CONVERSION_REQUIRED`) and left only by its reversal (`409 REVERSAL_REQUIRED`). Requires `crm_leads.stages.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17280,12 +17998,94 @@ Decided under the row lock: `expectedVersion` (the loser of a race gets `409 VER
 | 422    | `STAGE_NOT_FOUND`.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                              | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/{id}/notes` — The live staff notes of a lead
+
+- **operationId**: `listCrmLeadNotes`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. The ONE response that carries the free text staff wrote about a prospect: `GET /leads/{id}` and every write answer without it, and no event, audit row or log ever holds it. Newest first, at most `limit` (200) live notes, so there is no cursor; an erased note (deleted by staff, or erased with the lead) is not listed. Requires `crm_leads.notes.read`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Business scope, the same uniform `404` as a lead that does not exist (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The live notes of the lead.                                                 | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/notes` — Add a staff note to a lead
+
+- **operationId**: `addCrmLeadNote`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. Free text, trimmed, 1 to 2000 characters. The answer carries ids and the time only, never the text, so the stored replay body holds none of it; the audit row carries ids only. `409 LEAD_NOTES_LIMIT_REACHED` once the lead holds 200 live notes. Needs an open lead (`409 LEAD_NOT_OPEN` otherwise) and the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). Requires `crm_leads.notes.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                         | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The note was added.                                                                 | object                                 |
+| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `LEAD_NOT_OPEN`, `LEAD_NOTES_LIMIT_REACHED`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).         | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/crm-leads/leads/{id}/notes/{noteId}` — Erase a staff note
+
+- **operationId**: `eraseCrmLeadNote`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1677. The text is removed for good (there is no restore) and a tombstone stays. A note that is unknown, another lead's, or already erased is one `404`. Needs the tenant switch on (`409 CRM_LEADS_TENANT_DISABLED`). High-risk, audited at warning with ids only. Requires `crm_leads.notes.delete`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `noteId`           | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The note was erased.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`.                                      | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/restore` — Restore a soft-deleted lead
 
 - **operationId**: `restoreCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17314,7 +18114,7 @@ High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in p
 - **operationId**: `addCrmLeadTouch`
 - **Security**: bearerAuth + tenantHeader
 
-The first touch never changes. A replay of the same source key on the same lead answers `200` with `duplicate: true`; the same key already attributed to another lead is `409 SOURCE_KEY_USED` (two leads being one person is a merge, never a side effect). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+The first touch never changes. A replay of the same source key on the same lead answers `200` with `duplicate: true`; the same key already attributed to another lead is `409 SOURCE_KEY_USED` (two leads being one person is a merge, never a side effect). Requires `crm_leads.leads.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, the same uniform `404` as a lead that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17344,7 +18144,7 @@ The first touch never changes. A replay of the same source key on the same lead 
 - **operationId**: `lookupCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-An EXACT keyed-hash match inside this tenant. A POST so the value never sits in a URL. Returns ids only; audited without the value. Requires `crm_leads.leads.read`.
+An EXACT keyed-hash match inside this tenant. A POST so the value never sits in a URL. Returns ids only; audited without the value. Requires `crm_leads.leads.read`. A confined caller finds leads of covered pipelines only (ADR-0181).
 
 **Parameters**
 
@@ -17369,7 +18169,7 @@ An EXACT keyed-hash match inside this tenant. A POST so the value never sits in 
 - **operationId**: `mergeCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Both leads must be open, live and in the same pipeline, at the versions the reviewer saw. Another tenant's lead answers `404`. The absorbed lead is marked `merged`; nothing is moved or deleted, so the merge is undoable within the tenant's window. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Both leads must be open, live and in the same pipeline, at the versions the reviewer saw. Another tenant's lead answers `404`. The absorbed lead is marked `merged`; nothing is moved or deleted, so the merge is undoable within the tenant's window. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, BOTH leads must be covered, or the answer is the `404` a missing lead gets, even when they are in different pipelines (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17392,12 +18192,39 @@ Both leads must be open, live and in the same pipeline, at the versions the revi
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_MISMATCH`, `LEAD_NOT_OPEN`, `VERSION_CONFLICT`, `ABSORBED_LEAD_CONVERTED`, `ABSORBED_LEAD_HAS_MERGES`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                   | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/stage-counts` — Open leads per stage
+
+- **operationId**: `countCrmLeadsByStage`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist.
+
+**Parameters**
+
+| Name                | In     | Required | Type                                     | Description                                                                    |
+| ------------------- | ------ | -------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `X-Correlation-ID`  | header | no       | string                                   |                                                                                |
+| `pipelineId`        | query  | no       | string (uuid)                            |                                                                                |
+| `ownerTenantUserId` | query  | no       | string (uuid)                            |                                                                                |
+| `unassigned`        | query  | no       | boolean                                  | Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`. |
+| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind) | Only leads whose FIRST source touch has this kind.                             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The counts.                                                                 | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/merges/{id}/revert` — Roll a merge back
 
 - **operationId**: `revertCrmLeadMerge`
 - **Security**: bearerAuth + tenantHeader
 
-Within the tenant's undo window the absorbed lead is open again exactly as it was. A second rollback is `409 ALREADY_REVERTED`; after the window `409 UNDO_WINDOW_CLOSED`. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Within the tenant's undo window the absorbed lead is open again exactly as it was. A second rollback is `409 ALREADY_REVERTED`; after the window `409 UNDO_WINDOW_CLOSED`. High-risk, audited at warning. Requires `crm_leads.merges.manage`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope, a merge whose leads are outside the caller's scope answers the same `404` as a merge that does not exist (ADR-0181), also on a replayed `Idempotency-Key`.
 
 **Parameters**
 
@@ -17418,6 +18245,85 @@ Within the tenant's undo window the absorbed lead is open again exactly as it wa
 | 404    | Resource not found.                                                                                       | [`ApiError`](#standard-error-envelope) |
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `ALREADY_REVERTED`, `UNDO_WINDOW_CLOSED`, `ABSORBED_LEAD_CHANGED`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.     | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/milestone-types` — The tenant's milestone types
+
+- **operationId**: `listCrmMilestoneTypes`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. The catalogue of business milestone codes, active and archived, by code (at most `limit` = 200, so no cursor). Configuration like the pipeline catalogue: it holds no lead, so it needs `crm_leads.leads.read` and is not narrowed by business scope (ADR-0181 section 8).
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The milestone types.                                                        | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/milestone-types` — Add a milestone type
+
+- **operationId**: `createCrmMilestoneType`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. A tenant-chosen code (unique per tenant, never changes) and label, and whether recording it needs an evidence reference. Nothing is seeded: the codes are the tenant's data. High-risk (`crm_leads.milestones.configure`): `Idempotency-Key`, audited at warning. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Like the pipeline catalogue it may be prepared while the tenant switch is off. `409 MILESTONE_TYPE_CODE_TAKEN`, `409 MILESTONE_TYPE_LIMIT_REACHED` at 200 types. The catalogue is tenant-wide configuration: a caller confined by business scope (ADR-0181) is refused with the same `403 ACCESS_DENIED` as a caller who lacks the key, before anything is read or written, also on a replayed `Idempotency-Key`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The milestone type was added.                                               | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `MILESTONE_TYPE_CODE_TAKEN`, `MILESTONE_TYPE_LIMIT_REACHED`.      | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PATCH /api/v1/crm-leads/milestone-types/{id}` — Relabel, change the evidence flag of, archive or reactivate a milestone type
+
+- **operationId**: `updateCrmMilestoneType`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1680. The code never changes and a type is never deleted: archiving stops new records and keeps every old one meaningful. `expectedVersion` (`409 VERSION_CONFLICT`) and an `Idempotency-Key` are required. High-risk (`crm_leads.milestones.configure`), audited at warning with the names of the fields that changed; a request that changes nothing writes nothing and audits nothing. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A caller confined by business scope (ADR-0181) gets `403 ACCESS_DENIED` before the id is looked up, so an unknown id and a known one answer alike.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The milestone type.                                                         | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/pipelines` — The tenant's pipelines
 
@@ -17447,7 +18353,7 @@ At most 200, ordered by code. Requires `crm_leads.leads.read`.
 - **operationId**: `createCrmPipeline`
 - **Security**: bearerAuth + tenantHeader
 
-Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
 
 **Parameters**
 
@@ -17499,7 +18405,7 @@ An id of another tenant answers like a missing one. Requires `crm_leads.leads.re
 - **operationId**: `publishCrmPipelineRevision`
 - **Security**: bearerAuth + tenantHeader
 
-Needs the pipeline's `expectedVersion`. A revision that removes a stage some lead is in is refused (`409 STAGES_IN_USE`, naming the stage keys) unless `stageMigrations` maps each such stage to a stage of the new revision; those leads then get a `stage_migrated` transition. A migration never crosses the converted boundary: a converted lead may only be migrated to another converted stage, and a lead that is not converted never into one (`409 CONVERTED_STAGE_MIGRATION_REFUSED`, naming the stage keys); conversions and their reversals are the only way across. An identical definition is `409 REVISION_UNCHANGED`. High-risk, audited at warning. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Needs the pipeline's `expectedVersion`. A revision that removes a stage some lead is in is refused (`409 STAGES_IN_USE`, naming the stage keys) unless `stageMigrations` maps each such stage to a stage of the new revision; those leads then get a `stage_migrated` transition. A migration never crosses the converted boundary: a converted lead may only be migrated to another converted stage, and a lead that is not converted never into one (`409 CONVERTED_STAGE_MIGRATION_REFUSED`, naming the stage keys); conversions and their reversals are the only way across. An identical definition is `409 REVISION_UNCHANGED`. High-risk, audited at warning. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Publishing reads and moves the pipeline's leads, so the pipeline's business scope is decided BEFORE the idempotent runner (ADR-0181): a caller confined to one office never publishes a revision of another office's pipeline nor of a tenant-wide one. Each is the same `404` an unknown pipeline gets (also on a replayed `Idempotency-Key`), with no `STAGES_IN_USE` stage keys and no lead moved.
 
 **Parameters**
 
@@ -17859,7 +18765,7 @@ Rule-versioned follow-up tasks for STAFF keyed by crm_leads events (crm_follow_u
 - **operationId**: `listCrmFollowUpStopSignals`
 - **Security**: bearerAuth + tenantHeader
 
-Oldest first. An unknown lead answers an empty list (this module holds no lead copy and is no existence oracle). Requires `crm_follow_up.tasks.read`.
+Oldest first. A TENANT-WIDE caller keeps the original contract: an unknown lead answers an empty list (this module holds no lead copy). A caller CONFINED to a business scope (ADR-0183) must cover the lead's pipeline: a lead that is uncovered, of a tenant-wide pipeline or missing answers the SAME `404`, never `403`, so a non-empty list can never prove that another brand's lead exists or why it stopped; a covered lead with no signal answers `200` with an empty list. Requires `crm_follow_up.tasks.read`.
 
 **Parameters**
 
@@ -17876,6 +18782,7 @@ Oldest first. An unknown lead answers an empty list (this module holds no lead c
 | 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-follow-up/leads/{leadId}/stop-signals` — Stop all follow-up for a lead
@@ -17883,7 +18790,7 @@ Oldest first. An unknown lead answers an empty list (this module holds no lead c
 - **operationId**: `createCrmFollowUpStopSignal`
 - **Security**: bearerAuth + tenantHeader
 
-Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -17903,6 +18810,7 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 | 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                             | [`ApiError`](#standard-error-envelope) |
 | 409    | Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.              | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
@@ -17911,7 +18819,7 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 - **operationId**: `listCrmFollowUpRules`
 - **Security**: bearerAuth + tenantHeader
 
-At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`.
+At most 200, ordered by code, each with its current immutable revision. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) is listed only the rules whose CURRENT revision filters on a pipeline it covers (`exact` or `descendant`); a tenant-wide rule (no pipeline filter) is never a confined caller's.
 
 **Parameters**
 
@@ -17934,7 +18842,7 @@ At most 200, ordered by code, each with its current immutable revision. Requires
 - **operationId**: `createCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (`422 USER_NOT_FOUND`). A caller CONFINED to a business scope (ADR-0183) may write only a PIPELINE rule over a pipeline it covers, for people who could own that pipeline's work; a tenant-wide rule is for tenant-wide callers (`422 PIPELINE_NOT_FOUND`). High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -17947,22 +18855,22 @@ A fixed assignee or escalation recipient must be an ACTIVE user of this tenant (
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The rule.                                                                       | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `RULE_CODE_TAKEN`, `IDEMPOTENCY_CONFLICT`.                            | [`ApiError`](#standard-error-envelope) |
-| 422    | `USER_NOT_FOUND`.                                                               | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The rule.                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `RULE_CODE_TAKEN`, `IDEMPOTENCY_CONFLICT`.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/rules/{id}` — One rule with every revision
 
 - **operationId**: `getCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`.
+Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's rule, a tenant-wide rule and an id that does not exist (never `403`), and sees only the revisions whose pipeline filter it covers (no count of the hidden ones).
 
 **Parameters**
 
@@ -17987,7 +18895,7 @@ Revisions newest first, at most 200. Requires `crm_follow_up.rules.read`.
 - **operationId**: `archiveCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+The rule creates no new task from now on; tasks it created keep running. A rule is never deleted. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a rule whose current filter it does not cover, decided before the idempotent runner. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18016,7 +18924,7 @@ The rule creates no new task from now on; tasks it created keep running. A rule 
 - **operationId**: `publishCrmFollowUpRevision`
 - **Security**: bearerAuth + tenantHeader
 
-Tasks already created keep the revision that created them. An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Tasks already created keep the revision that created them. A caller CONFINED to a business scope (ADR-0183) must cover the rule's CURRENT filter (else the uniform `404`, decided before the idempotent runner) and the NEW filter (`422 PIPELINE_NOT_FOUND`). An identical definition is `409 REVISION_UNCHANGED`; an archived rule `409 RULE_ARCHIVED`; a stale `expectedVersion` `409 VERSION_CONFLICT`. High-risk (`configure`), audited at warning. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18030,23 +18938,71 @@ Tasks already created keep the revision that created them. An identical definiti
 
 **Responses**
 
-| Status | Description                                                                                  | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The rule with its new current revision.                                                      | object                                 |
-| 400    | Validation error.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                  | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `VERSION_CONFLICT`, `RULE_ARCHIVED`, `REVISION_UNCHANGED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
-| 422    | `USER_NOT_FOUND`.                                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).              | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The rule with its new current revision.                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `VERSION_CONFLICT`, `RULE_ARCHIVED`, `REVISION_UNCHANGED`, `IDEMPOTENCY_CONFLICT`.                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`, or `PIPELINE_NOT_FOUND` (ADR-0183: a caller CONFINED to a business scope named a pipeline filter it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-follow-up/rules/eligible-staff` — List the staff the rule editor may offer as assignee or escalation recipient
+
+- **operationId**: `listCrmFollowUpEligibleStaff`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.configure` and a deployment with follow-up enabled. Returns ONLY people who may be handed follow-up work: an active person holding `crm_follow_up.tasks.update` on a tenant-wide grant and not confined to a business scope (a rule is tenant-wide work). It is never a staff directory: an ineligible colleague is absent, exactly like one who does not exist. Keyset-paginated by display name; the items carry a display name and the tenant user id and nothing else. The rule write still checks that a named user is an active user of the tenant (`422 USER_NOT_FOUND`). With `pipelineId` (ADR-0183) the list is narrowed to the people who could own that pipeline's work (a tenant-wide holder, or someone whose started assignment covers the pipeline's scope); a CONFINED caller naming a pipeline it does not cover gets an empty list.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                |
+| ------------------ | ------ | -------- | ------------- | -------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                            |
+| `pipelineId`       | query  | no       | string (uuid) | Narrow the list to the people eligible for this pipeline's business scope. |
+| `limit`            | query  | no       | integer       |                                                                            |
+| `cursor`           | query  | no       | string        |                                                                            |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                 |
+| ------ | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 200    | One page of eligible staff.                                                     | [`CrmFollowUpEligibleStaffList`](#schema-crmfollowupeligiblestafflist) |
+| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope)                                 |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                 |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                 |
+
+### `GET /api/v1/crm-follow-up/rules/pipeline-options` — List the pipelines the rule editor's trigger filter may name
+
+- **operationId**: `listCrmFollowUpPipelineOptions`
+- **Security**: bearerAuth + tenantHeader
+
+Requires `crm_follow_up.rules.read` (NOT `crm_leads` access) and a deployment with follow-up enabled. Returns the tenant's ACTIVE pipelines as `{ id, code, name }` only (at most 200, ordered by code): no scope, time zone, stages or revision. A caller CONFINED to a business scope (ADR-0183) is offered only the pipelines it covers, never a tenant-wide pipeline.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                     | Schema                                                                   |
+| ------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 200    | The active pipelines.                                                           | [`CrmFollowUpPipelineOptionList`](#schema-crmfollowuppipelineoptionlist) |
+| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope)                                   |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope)                                   |
 
 ### `POST /api/v1/crm-follow-up/rules/simulate` — Dry-run a draft revision against a sample trigger
 
 - **operationId**: `simulateCrmFollowUpRule`
 - **Security**: bearerAuth + tenantHeader
 
-READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`.
+READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due and escalation instants over the draft's calendar, assignee, notices) and, with `leadId`, whether that lead's stop signals or live tasks would block it. Writes no task, action, notice, audit row or event; needs no `Idempotency-Key`; works while the tenant switch is off. Requires `crm_follow_up.rules.read`. A CONFINED caller (ADR-0183) must cover the draft's pipeline filter and the sample trigger's pipeline (`422 PIPELINE_NOT_FOUND`, the same for an uncovered, unknown or absent pipeline), and the sample lead (`404`, the same as a missing lead).
 
 **Parameters**
 
@@ -18058,13 +19014,15 @@ READ-ONLY: evaluates the draft exactly as the consumer would (trigger match, due
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | What would happen.                                                              | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | What would happen.                                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` (ADR-0183: a CONFINED caller named a pipeline it does not cover, none at all, or one that does not exist, all answered alike). | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/settings` — The tenant switch and the hourly notice cap
 
@@ -18094,7 +19052,7 @@ A tenant that never set them is OFF (`enabled: false`, `maxNoticesPerRecipientHo
 - **operationId**: `updateCrmFollowUpSettings`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_follow_up.rules.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`. The switch and the cap are the TENANT's: a caller CONFINED to a business scope (ADR-0183) is refused `403 ACCESS_DENIED` even with the key, decided before the idempotent runner; a tenant-wide caller is unchanged. Reading the settings stays open to every `rules.read` holder (one boolean and a cap the screens already show).
 
 **Parameters**
 
@@ -18120,7 +19078,7 @@ High-risk (`configure`), audited at warning with the previous and new values. Re
 - **operationId**: `listCrmFollowUpTasks`
 - **Security**: bearerAuth + tenantHeader
 
-Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`.
+Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, the overdue queue `overdue=true`, a lead's work `leadId=...`. Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0181 definition; ADR-0183) lists only the tasks of the pipelines it covers (`exact` or `descendant`, never `ancestor`); a task of a tenant-wide pipeline or of an unknown pipeline is never a confined caller's. The page, its `nextCursor` and every count are over that same filtered set, and nothing says how many were hidden.
 
 **Parameters**
 
@@ -18149,7 +19107,7 @@ Ordered by due instant, keyset-paginated. The daily worklist is `assignee=me`, t
 - **operationId**: `getCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `crm_follow_up.tasks.read`.
+Requires `crm_follow_up.tasks.read`. A caller CONFINED to a business scope (ADR-0183) gets the same `404` for another scope's task, a task of a tenant-wide or unknown pipeline and an id that does not exist (never `403`); the scope is decided before the task is read.
 
 **Parameters**
 
@@ -18174,7 +19132,7 @@ Requires `crm_follow_up.tasks.read`.
 - **operationId**: `cancelCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+`manual_cancel`; its pending notices are cancelled. To stop all work on a lead, record a stop signal. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18203,7 +19161,7 @@ Requires `crm_follow_up.tasks.read`.
 - **operationId**: `completeCrmFollowUpTask`
 - **Security**: bearerAuth + tenantHeader
 
-Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Its pending notices are cancelled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. Audited. Requires `crm_follow_up.tasks.update`. A caller CONFINED to a business scope (ADR-0183) gets the uniform `404` for a task it does not cover, decided BEFORE the idempotent runner and the version check, so a replay after the scope was removed answers `404`, never the stored success. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -19352,6 +20310,18 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 }
 ```
 
+### Schema: CrmContactLinkMethod
+
+The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+
+Enum values: `first_party_form`, `reply_to_addressed_message`.
+
+**Example**
+
+```json
+"first_party_form"
+```
+
 ### Schema: CrmContactPointInput
 
 | Field      | Type                                  | Required | Nullable | Description                                       |
@@ -19539,6 +20509,58 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
     "workEndMinute": 1,
     "holidays": ["2026-01-01"]
   }
+}
+```
+
+### Schema: CrmFollowUpEligibleStaffList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "tenantUserId": "00000000-0000-0000-0000-000000000000",
+        "displayName": "string"
+      }
+    ],
+    "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: CrmFollowUpPipelineOptionList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "code": "string",
+        "name": "string"
+      }
+    ]
+  },
+  "meta": "(operation-specific payload)"
 }
 ```
 
@@ -19750,6 +20772,32 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmLeadEligibleOwnerList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "tenantUserId": "00000000-0000-0000-0000-000000000000",
+        "displayName": "string"
+      }
+    ],
+    "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
 ### Schema: CrmLeadsSettingsPatch
 
 | Field            | Type    | Required | Nullable | Description |
@@ -19876,6 +20924,30 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmRecordContactLinkRequest
+
+| Field              | Type                                                   | Required | Nullable | Description                                                                                                               |
+| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                           |
+| `contactRef`       | string                                                 | yes      | no       |                                                                                                                           |
+| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                           |
+| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                           |
+| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5). |
+
+**Example**
+
+```json
+{
+  "leadId": "00000000-0000-0000-0000-000000000000",
+  "channelAccountId": "00000000-0000-0000-0000-000000000000",
+  "contactRef": "string",
+  "method": "first_party_form",
+  "provenanceRef": "string",
+  "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
 ### Schema: CrmReverseConversionRequest
 
 | Field         | Type               | Required | Nullable | Description |
@@ -19891,6 +20963,20 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
   "evidenceRef": "string",
   "reason": "string",
   "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: CrmRevokeContactLinkRequest
+
+| Field    | Type                                                        | Required | Nullable | Description |
+| -------- | ----------------------------------------------------------- | -------- | -------- | ----------- |
+| `reason` | enum(`wrong_person`, `customer_request`, `no_longer_valid`) | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "reason": "wrong_person"
 }
 ```
 
@@ -19926,6 +21012,18 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
   "legalBasis": "consent",
   "occurredAt": "2026-01-01T00:00:00.000Z"
 }
+```
+
+### Schema: CrmSourceKind
+
+The closed list of lead source kinds (ADR-0153 section 4).
+
+Enum values: `website_form`, `inbound_message`, `import`, `manual`, `api`.
+
+**Example**
+
+```json
+"website_form"
 ```
 
 ### Schema: CrmStage
@@ -21241,6 +22339,22 @@ Unparseable entries are refused at issuance. At request time an unreadable entry
 }
 ```
 
+### Schema: MediaDownloadUrlRequest
+
+Every field is optional; an empty body is valid.
+
+| Field        | Type    | Required | Nullable | Description                                                                                                                                                                                     |
+| ------------ | ------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ttlSeconds` | integer | no       | no       | Requested lifetime in seconds. Lowered to the deployment ceiling (default 900) when above it; a missing, zero, negative or non-integer value takes the deployment default (300). Never refused. |
+
+**Example**
+
+```json
+{
+  "ttlSeconds": 1
+}
+```
+
 ### Schema: MediaRightsUpdateRequest
 
 At least one field. `null` clears; an omitted field is left alone.
@@ -21634,9 +22748,9 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 
 | Field     | Type         | Required | Nullable | Description |
 | --------- | ------------ | -------- | -------- | ----------- |
-| `success` | enum(`true`) | no       | no       |             |
-| `data`    | object       | no       | no       |             |
-| `meta`    | object       | no       | no       |             |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
 
 **Example**
 
@@ -21651,6 +22765,90 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
       }
     ],
     "nextCursor": "string"
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: OmnichannelInboxNote
+
+| Field                | Type                                                           | Required | Nullable | Description |
+| -------------------- | -------------------------------------------------------------- | -------- | -------- | ----------- |
+| `id`                 | string (uuid)                                                  | yes      | no       |             |
+| `code`               | [`OmnichannelInboxNoteCode`](#schema-omnichannelinboxnotecode) | yes      | no       |             |
+| `authorTenantUserId` | unknown                                                        | yes      | no       |             |
+| `createdAt`          | string (date-time)                                             | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000000000",
+  "code": "needs_follow_up",
+  "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+  "createdAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: OmnichannelInboxNoteCode
+
+The fixed PLATFORM list of internal-note codes (never free text, never tenant-authored). Held equal to the database CHECK `awcms_inbox_notes_code_check` and to `NOTE_CODES` by tests.
+
+Enum values: `needs_follow_up`, `waiting_on_customer`, `waiting_on_internal_team`, `escalated_to_supervisor`, `callback_requested`, `identity_check_needed`, `duplicate_conversation`, `suspected_spam`, `handed_to_other_team`, `resolved_outside_inbox`.
+
+**Example**
+
+```json
+"needs_follow_up"
+```
+
+### Schema: OmnichannelInboxNoteEnvelope
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "note": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "code": "needs_follow_up",
+      "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+      "createdAt": "2026-01-01T00:00:00.000Z"
+    }
+  },
+  "meta": "(operation-specific payload)"
+}
+```
+
+### Schema: OmnichannelInboxNoteList
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "code": "needs_follow_up",
+        "authorTenantUserId": "00000000-0000-0000-0000-000000000000",
+        "createdAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
   },
   "meta": "(operation-specific payload)"
 }
@@ -24186,7 +25384,7 @@ consumer/subscriber contract in this file).
 }
 ```
 
-### Channels (85)
+### Channels (86)
 
 - `awcms.blog-content.ad.created` — An advertisement was created. Documented contract only; producer is `pages/api/v1/blog/ads/index.ts`'s `blog-content.ad.created` log line.
 - `awcms.blog-content.ad.deleted` — An advertisement was soft-deleted. Documented contract only; producer is `pages/api/v1/blog/ads/[id].ts`'s `blog-content.ad.deleted` log line.
@@ -24244,6 +25442,7 @@ consumer/subscriber contract in this file).
 - `awcms.hr.commission.voided` — A commission accrual was voided (ADR-0132, Issue #1109), in the transaction that voided it: a pending or approved accrual, by the HTTP void route or by `CommissionAccrualPort.void` when the sale it came from was voided, refunded or cancelled. Producer: `hr-commission/application/hr-commission- accrual-ledger.ts`'s `transitionAccrual`. Payload: `accrualId`, `employmentId`, `sourceType`, `ruleKey`, `ruleVersion`, `fromStatus` (`pending` or `approved`), `reasonCode` (a code or null). Never an amount, a source reference, a payment reference or a name. A replayed void publishes nothing.
 - `awcms.inventory.movement.posted` — A stock movement was posted to the append-only inventory ledger and its balance updated, in ONE transaction (ADR-0126, Issue #887). Producer: `inventory/application/inventory-ledger.ts`'s posting core, shared by `postMovement`, `postAdjustment`, `reverseAdjustment` and `postTransfer` (a transfer publishes one event per leg). Published in the same commit as the movement, so a rolled-back posting publishes nothing; a REPLAY of an already-posted source identity publishes nothing either. Ordered per balance (`order_key` = location + item). The payload carries opaque item and source references and decimal-string quantities only — `movementId`, `locationId`, `itemType`, `itemRef`, `unitCode`, `movementType`, `operation`, `quantityDelta`, `balanceAfter`, `sourceType`, `sourceId`, `sourceLine`, `transferId`, `reversesMovementId`. Never the free-text note and never anything identifying a person.
 - `awcms.inventory.stock.low` — A stock balance crossed to or below its low-stock threshold (ADR-0126, Issue #887) — by a movement or by a threshold change. Producer: `inventory/application/inventory-ledger.ts`'s `recordLowStockTransition`. Published ONCE per downward crossing, not on every movement while the balance stays low, and never for the recovery (that is recorded in the signals table the reporting projection reads). Payload: `locationId`, `itemType`, `itemRef`, `onHand`, `threshold`, `movementId` (null when a threshold change caused it).
+- `awcms.omnichannel_inbox.conversation.contact_replied` — A verified INBOUND from a contact was applied to a conversation of the omnichannel inbox projection (ADR-0187 section 2, Issue #1485 O2). Producer (slice S2): the inbox projector, when it applies a verified inbound for the FIRST time; never on a rebuild or a replay, and never for a staff response, an outbound echo or a notice. Payload `OmnichannelInboxContactReplied`: ids only, never a body, a name, a Telegram id or a contact value. The aggregate is the conversation, so one conversation's events keep their order. Consumer: `crm_follow_up` (`crm_follow_up.contact_signals`), which resolves the contact to the leads actively linked to it and stops their staff cadence; the inbox itself learns no lead (it is a System module, ADR-0013). Where no consumer is active the event costs one outbox row.
 - `awcms.procurement.document.finalised` — A procurement document (receive, supplier_return, requisition or transfer) was finalised and its inventory movements posted through the ledger's port (ADR-0128, Issue #888), in one transaction. Producer: `procurement/application/procurement-posting.ts`'s `finaliseDocument`. Published once per document — a replayed finalise posts and publishes nothing. Payload: `documentId`, `documentNo`, `mode`, `supplierId`, `locationId`, `sourceLocationId`, `currencyCode`, `totalCost` (decimal string), `lineCount`, `movementCount`. Never a supplier name, an identifier, a note or a reason.
 - `awcms.procurement.document.reversed` — A finalised procurement document was reversed: compensating inventory movements were posted and the document marked reversed (ADR-0128, Issue #888), in one transaction. Producer: `procurement/application/procurement-posting.ts`'s `reverseDocument`. Same payload shape as `document.finalised`.
 - `awcms.social_publishing.job.failed` — One per-account social publish job failed terminally (ADR-0157, Issue #1145): the retry budget is spent, the provider rejected the content or asked for re-authorisation, the account was revoked or disabled or lost its publish capability, or a degraded account stayed unavailable too long. Producer: the same dispatcher. The envelope `payload` is `SocialJobFailed`: the job, publication and account ids, the provider key, a fixed `failureCode` and the attempt number (0 when no attempt was made). Never a provider message. A failed job does not affect a published sibling.

@@ -92,6 +92,8 @@ import { fetchSidebarArrangement } from "../modules/module-management/applicatio
 import { listModules } from "../modules";
 import { THEME_INIT_SCRIPT_BODY } from "../lib/security/theme-init-script";
 import { resolveAdminIcon, ADMIN_ICON_PATHS } from "../lib/ui/admin-icons";
+import AdminSidebarGroup from "../components/admin/AdminSidebarGroup.astro";
+import { composeTopbarIndicators } from "../modules/module-management/domain/topbar-indicators";
 import {
   APPLE_TOUCH_ICON_PATH,
   WEB_APP_MANIFEST_PATH,
@@ -310,6 +312,19 @@ const navSections = applySidebarTypeOverrides(
 );
 
 /**
+ * Issue #1782 — the topbar indicators modules declared, for THIS viewer only.
+ *
+ * Drawn for a holder of the indicator's `requiredPermission` and for modules the
+ * tenant has not switched off; an empty permission set draws nothing. That is
+ * visibility, not authorization: the count endpoint behind `countPath`
+ * authorizes its own caller, and the poller stops on 401/403/404.
+ */
+const topbarIndicators = composeTopbarIndicators(listModules(), {
+  grantedPermissionKeys: ssr.permissions,
+  tenantDisabledModuleKeys: disabledModuleKeys
+});
+
+/**
  * ADR-0120 — the breadcrumb's middle segment, derived rather than declared.
  *
  * `composeSidebarSections` already knows which section the current path sits
@@ -517,6 +532,36 @@ const accountInitials =
         <div class="admin-topbar-spacer"></div>
 
         <div class="admin-topbar-right">
+          {topbarIndicators.map((indicator) => (
+            <a
+              class="admin-topbar-indicator"
+              href={indicator.href}
+              aria-label={t(indicator.label)}
+              data-topbar-indicator={indicator.id}
+              data-count-path={indicator.countPath}
+              data-label={t(indicator.label)}
+            >
+              <svg
+                class="admin-topbar-indicator-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d={resolveAdminIcon(indicator.icon)} />
+              </svg>
+              <span
+                class="admin-topbar-indicator-count"
+                data-topbar-indicator-count
+                aria-hidden="true"
+                hidden
+              />
+            </a>
+          ))}
           <TenantBadge tenantName={tenantName} ariaLabel={t("Active tenant")} />
           <SyncIndicator
             active={syncActive}
@@ -602,7 +647,48 @@ const accountInitials =
               Section labels take a context: "System" and "General" are also a
               theme mode and a module group, and gettext has no other way to keep
               three different translations of one English word apart. */}
-          <nav aria-label={tx("landmark", "Admin")}>
+          {/* Issue #1780 (amends ADR-0120) — the sidebar tools. Rendered `hidden`
+              and revealed by `lib/ui/admin-sidebar-tools.ts`, so without script
+              the menu is exactly the all-open `<details>` menu below. The
+              filter only hides links ALREADY RENDERED for this caller; it can
+              never show more than the menu does. The empty message sits in a
+              live region so a screen-reader user hears that nothing matched. */}
+          <div class="admin-sidebar-tools" data-sidebar-tools hidden>
+            <label class="visually-hidden" for="admin-sidebar-filter">
+              {t("Filter menu")}
+            </label>
+            <input
+              id="admin-sidebar-filter"
+              class="admin-sidebar-filter"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder={t("Filter menu")}
+              data-sidebar-filter
+            />
+            <div class="admin-sidebar-tools-buttons">
+              <button
+                type="button"
+                class="admin-sidebar-tool"
+                data-sidebar-expand
+              >
+                {t("Show all")}
+              </button>
+              <button
+                type="button"
+                class="admin-sidebar-tool"
+                data-sidebar-collapse
+              >
+                {t("Collapse all")}
+              </button>
+            </div>
+            <div role="status" aria-live="polite">
+              <p class="admin-sidebar-filter-empty" data-sidebar-empty hidden>
+                {t("No menu item matches your filter.")}
+              </p>
+            </div>
+          </div>
+          <nav aria-label={tx("landmark", "Admin")} data-sidebar-nav>
             <ul class="admin-sidebar-groups">
               {navSections.map((section) => (
                 <li>
@@ -615,10 +701,16 @@ const accountInitials =
                         operation and state exposure for free.
 
                         `open` on every section, so the default is the full menu.
-                        Nothing persists the toggle, and a remembered-collapsed
-                        section would hide a screen from someone who does not
-                        know it collapses. */}
-                  <details class="admin-sidebar-group" open>
+                        Amended by Issue #1780: with script, the folds a person
+                        CLOSED are remembered per browser (`localStorage`, closed
+                        keys only), and the fold holding the current page always
+                        opens, so a remembered fold never hides the screen in
+                        use. Without script nothing changes. */}
+                  <details
+                    class="admin-sidebar-group"
+                    open
+                    data-sidebar-key={`type:${section.typeKey}`}
+                  >
                     <summary class="admin-sidebar-group-label">
                       <span class="admin-sidebar-group-label-text">
                         {tx("menu-section", section.label)}
@@ -638,60 +730,7 @@ const accountInitials =
                     </summary>
                     <ul class="admin-sidebar-modules">
                       {section.groups.map((group) => (
-                        <li class="admin-sidebar-module">
-                          {group.moduleLabel !== null && (
-                            <span class="admin-sidebar-module-label">
-                              {t(group.moduleLabel)}
-                            </span>
-                          )}
-                          <ul class="admin-sidebar-links">
-                            {group.entries.map((entry) => (
-                              <li>
-                                <a
-                                  href={entry.path}
-                                  aria-current={
-                                    entry.isCurrent ? "page" : undefined
-                                  }
-                                >
-                                  {/* ADR-0120 — `entry.icon` was a field the
-                                        contract declared, the composition
-                                        checker validated, and NOTHING rendered.
-                                        This is the read that makes it real.
-                                        `resolveAdminIcon` never echoes an
-                                        unknown name back, so a bad descriptor
-                                        value becomes a neutral dot rather than
-                                        attribute content. */}
-                                  <svg
-                                    class="admin-sidebar-icon"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    aria-hidden="true"
-                                    focusable="false"
-                                  >
-                                    <path d={resolveAdminIcon(entry.icon)} />
-                                  </svg>
-                                  <span class="admin-sidebar-link-label">
-                                    {t(entry.label)}
-                                  </span>
-                                  {/* See `ModuleNavigationEntry.badgeCount`
-                                        (module-contract.ts) — an optional
-                                        field nothing populates yet. Rendered
-                                        only when a composed entry actually
-                                        carries one. */}
-                                  {entry.badgeCount !== undefined && (
-                                    <span class="admin-sidebar-count">
-                                      {entry.badgeCount}
-                                    </span>
-                                  )}
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
+                        <AdminSidebarGroup group={group} />
                       ))}
                     </ul>
                   </details>
@@ -933,8 +972,15 @@ const accountInitials =
       // the whole script external. A `<script>` inside a component would be
       // folded and inlined, and the CSP would then refuse it.
       import { initAdminCommandPalette } from "../lib/ui/admin-command-palette";
+      // Issue #1780 (amends ADR-0120). Same cross-chunk reasoning as above.
+      import { initAdminSidebarTools } from "../lib/ui/admin-sidebar-tools";
+      // Issue #1782. The one generic poller behind the declared topbar
+      // indicators; a no-op when the page drew none.
+      import { initAdminTopbarIndicators } from "../lib/ui/admin-topbar-indicators";
 
       initAdminCommandPalette();
+      initAdminSidebarTools();
+      initAdminTopbarIndicators();
 
       const logoutButton = document.getElementById(
         "admin-logout"

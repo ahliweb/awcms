@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+test(readiness): pin the `descriptorProblems` wiring and derive `centralPrivilegeOwners` from one registry (Issue #1749). `checkRuntimeRoleGrants` takes an optional injected `declared` (the default path is now testable): tests drive the DEFAULT policy with a planted descriptor problem, so `descriptorProblems: declared.problems` becoming `[]` is red. `centralPrivilegeOwners()` is derived from the new `centralPrivilegeMatrices()` list instead of a hand-written spread, and a test finds every `*_GRANTS` export of `scripts/security-readiness.ts` and `scripts/lib/*-readiness.ts` by name and requires it registered. Matrices of the NOLOGIN SECURITY DEFINER owner roles (`RETENTION_PROPOSER_`, `PROFILE_ANONYMIZER_`, `EMAIL_SENDERS_VERIFY_`, `SESSION_CONTAINMENT_`, `CRM_LEAD_RETAINER_COLUMN_GRANTS`) are listed in a second registry, `definerOwnerRoleMatrices()`: the sweep still requires every exported `*_GRANTS` matrix to be registered in one of the two, but only runtime-role matrices make their keys central owners (a module legitimately declares the same table for `awcms_app`, as `crm_leads` does). No runtime change.

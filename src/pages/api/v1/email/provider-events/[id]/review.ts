@@ -131,6 +131,26 @@ export const POST = defineTenantRoute<Prepared>({
           );
         }
 
+        if (result.outcome === "ring_unavailable") {
+          return fail(
+            503,
+            "KEY_RING_UNAVAILABLE",
+            "Recipient hash keys are not configured on this deployment."
+          );
+        }
+
+        // An event recorded before the keyed hash whose message has since been
+        // purged: confirming it would write a NEW unkeyed hash into the
+        // suppression list, so it is refused. The operator adds the address by
+        // hand (POST /email/suppressions), which keys it (ADR-0179).
+        if (result.outcome === "address_unavailable") {
+          return fail(
+            409,
+            "ADDRESS_UNAVAILABLE",
+            "The address of this event can no longer be recovered. Add it to the suppression list by hand instead."
+          );
+        }
+
         if (result.outcome === "below_threshold") {
           return fail(
             409,
@@ -162,7 +182,8 @@ export const POST = defineTenantRoute<Prepared>({
             espAccountId: result.event.espAccountId,
             emailMessageId: result.event.emailMessageId,
             suppressionId: result.suppression?.id ?? null,
-            suppressionCreated: result.suppression?.created ?? false
+            suppressionCreated: result.suppression?.created ?? false,
+            cancelledMessages: result.cancelledMessages
           },
           correlationId: context.locals.correlationId
         });

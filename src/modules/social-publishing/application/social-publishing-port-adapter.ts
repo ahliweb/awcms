@@ -25,6 +25,7 @@ import type {
   ArticlePublishedPortResult,
   SocialPublishingPort
 } from "../../_shared/ports/social-publishing-port";
+import { localizePublicLink } from "../../../lib/i18n/public-locale-path";
 import { resolveDeclaredBaseUrl } from "../../../lib/http/site-origin";
 import { log } from "../../../lib/logging/logger";
 import { resolveModuleEnabled } from "../../identity-access/application/auth-context";
@@ -62,7 +63,8 @@ async function buildArticleUrl(
   tx: Bun.SQL,
   tenantId: string,
   slug: string,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  locale?: string | null
 ): Promise<string> {
   const rows = (await tx`
     SELECT tenant_code FROM awcms_tenants WHERE id = ${tenantId}
@@ -76,7 +78,10 @@ async function buildArticleUrl(
     origin = "";
   }
 
-  return `${origin}/blog/${encodeURIComponent(code)}/${encodeURIComponent(slug)}`;
+  return `${origin}${localizePublicLink(
+    `/blog/${encodeURIComponent(code)}/${encodeURIComponent(slug)}`,
+    locale
+  )}`;
 }
 
 export function createSocialPublishingPortAdapter(
@@ -112,7 +117,13 @@ export function createSocialPublishingPortAdapter(
 
     if (accountIds.length === 0) return { jobsCreated: 0 };
 
-    const linkUrl = await buildArticleUrl(tx, tenantId, event.slug, env);
+    const linkUrl = await buildArticleUrl(
+      tx,
+      tenantId,
+      event.slug,
+      env,
+      event.locale
+    );
     const caption = composeArticleCaption(event.title, event.excerpt);
     let media: MediaFacts | null = null;
     let mediaRefused = false;

@@ -135,9 +135,15 @@ export function scanPackHygiene(pack: unknown): HygieneFinding[] {
         findings.push({ rule, path });
       }
     }
-    for (const { rule, re } of PERSONAL_SHAPES) {
-      if (re.test(value)) {
-        findings.push({ rule, path });
+    // A whole SHA-256 hex digest (`contractSha256`, `contentSha256`, any hash a
+    // fixture carries) is not personal data: roughly one digest in forty
+    // contains a run of 16 decimal digits, which the NIK shape would otherwise
+    // flag at random. Secret shapes above still apply to it.
+    if (!SHA256_HEX.test(value)) {
+      for (const { rule, re } of PERSONAL_SHAPES) {
+        if (re.test(value)) {
+          findings.push({ rule, path });
+        }
       }
     }
     if (findNonSyntheticEmails(value).length > 0) {

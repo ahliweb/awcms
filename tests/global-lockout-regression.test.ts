@@ -40,8 +40,14 @@ describe("the counter the login path increments is not tenant-keyed", () => {
   test("failure counts through the PRINCIPAL writer, never the identity columns", async () => {
     const source = await code(LOGIN);
 
-    // The writer that closes #430.
-    expect(source).toContain("recordPrincipalLoginFailure(");
+    // The writer that closes #430, reached through `countLoginFailure` since
+    // #1641 (which adds the lockout's session containment around it).
+    expect(source).toContain("countLoginFailure(");
+    expect(
+      await code(
+        "src/modules/identity-access/application/lockout-containment.ts"
+      )
+    ).toContain("recordPrincipalLoginFailure(");
 
     // And the one it replaced must be gone. `failed_login_count` is now history
     // (sql/113); an UPDATE of it here would mean the tenant-scoped counter is

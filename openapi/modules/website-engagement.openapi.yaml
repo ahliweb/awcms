@@ -31,6 +31,7 @@ paths:
         - Website Engagement
       summary: Submit a website contact request, lead or interaction
       security: []
+      x-awcms-session-free: "A visitor's browser posts a website contact request, lead or interaction. Authenticated by the per-source token in the body and the verified Origin host (ADR-0155), rate-limited per address and per source, with one uniform refusal before the source is proven."
       description: >-
         PUBLIC and unauthenticated by design. Authenticated by the per-source
         token in the body (`sourceToken`, opaque, shown once to the tenant's

@@ -124,7 +124,8 @@ const PAIRS: readonly Pair[] = [
     fg: "color-text-muted",
     bg: "color-surface-3",
     min: AA_NORMAL,
-    renderedBy: "admin.css .admin-table-foot"
+    renderedBy:
+      "admin.css .admin-table-foot, .admin-form-card-footer, .admin-form-card-aside"
   },
   // `--color-text-faint` on `--color-surface-3` is the pair that caught the
   // fourth occurrence: it passed on `--color-surface` and failed here, and
@@ -154,7 +155,8 @@ const PAIRS: readonly Pair[] = [
     fg: "color-primary-contrast",
     bg: "color-primary-strong",
     min: AA_NORMAL,
-    renderedBy: "admin.css .btn-primary, .admin-brand-mark, .admin-avatar"
+    renderedBy:
+      "admin.css .btn-primary, .admin-brand-mark, .admin-avatar; auth.css .auth-brand-panel (lightest gradient point), .auth-brand-panel-tile"
   },
   {
     fg: "color-primary-contrast",

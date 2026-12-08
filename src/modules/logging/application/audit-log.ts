@@ -1,3 +1,13 @@
+import {
+  encodeKeysetCursor,
+  keysetCursorCreatedAtSql
+} from "../../_shared/keyset-pagination";
+import {
+  containsPattern,
+  withDirection,
+  type DirectionalCursor,
+  type PageDirection
+} from "../../_shared/keyset-search";
 import { redactSensitiveAttributes } from "../../_shared/redaction";
 
 export type AuditEventInput = {
@@ -158,48 +168,49 @@ export type ListAuditEventsOptions = {
    * unaffected.
    */
   moduleKey?: string;
+  /** Issue #1727 — exact severity filter. */
+  severity?: "info" | "warning" | "critical";
+  /**
+   * Issue #1727 — search text, matched case-insensitively as a SUBSTRING of
+   * the action, module, resource type, resource id and message. Never the
+   * `attributes` blob (it is JSON, already redacted at write time, and
+   * searching it would turn a list filter into a scan of every payload).
+   * Wildcards in the text are escaped; see `_shared/keyset-search.ts`.
+   */
+  q?: string | null;
   limit?: number;
+  /** Issue #1727 — keyset position and direction of travel. */
+  cursor?: DirectionalCursor | null;
+};
+
+export type AuditEventsPage = {
+  items: AuditEventRecord[];
+  /** Opaque cursor for older events, or `null` when there are none. */
+  nextCursor: string | null;
+  /** Opaque cursor for newer events, or `null` on the first page. */
+  prevCursor: string | null;
 };
 
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 100;
 
-export async function listAuditEvents(
-  tx: Bun.SQL,
-  tenantId: string,
-  options: ListAuditEventsOptions = {}
-): Promise<AuditEventRecord[]> {
-  const limit = Math.min(
-    Math.max(options.limit ?? DEFAULT_LIST_LIMIT, 1),
-    MAX_LIST_LIMIT
-  );
-  const resourceType = options.resourceType ?? null;
-  const moduleKey = options.moduleKey ?? null;
+type AuditRow = {
+  id: string;
+  actor_tenant_user_id: string | null;
+  module_key: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  severity: string;
+  message: string;
+  attributes: Record<string, unknown> | null;
+  correlation_id: string | null;
+  created_at: Date;
+  created_at_cursor: string;
+};
 
-  const rows = (await tx`
-    SELECT id, actor_tenant_user_id, module_key, action, resource_type, resource_id,
-      severity, message, attributes, correlation_id, created_at
-    FROM awcms_audit_events
-    WHERE tenant_id = ${tenantId}
-      AND (${resourceType}::text IS NULL OR resource_type = ${resourceType})
-      AND (${moduleKey}::text IS NULL OR module_key = ${moduleKey})
-    ORDER BY created_at DESC, id DESC
-    LIMIT ${limit}
-  `) as Array<{
-    id: string;
-    actor_tenant_user_id: string | null;
-    module_key: string;
-    action: string;
-    resource_type: string;
-    resource_id: string | null;
-    severity: string;
-    message: string;
-    attributes: Record<string, unknown> | null;
-    correlation_id: string | null;
-    created_at: Date;
-  }>;
-
-  return rows.map((row) => ({
+function toAuditRecord(row: AuditRow): AuditEventRecord {
+  return {
     id: row.id,
     actorTenantUserId: row.actor_tenant_user_id,
     moduleKey: row.module_key,
@@ -211,5 +222,100 @@ export async function listAuditEvents(
     attributes: row.attributes,
     correlationId: row.correlation_id,
     createdAt: row.created_at
-  }));
+  };
+}
+
+/**
+ * One keyset page of the tenant's audit events, newest first.
+ *
+ * Fetches `limit + 1` rows: the extra row is the proof that another page
+ * exists, so `nextCursor`/`prevCursor` are never offered for an empty page
+ * (a `rows.length === limit` test would offer one whenever a list ends exactly
+ * on a page boundary). Going back (`direction: "before"`) reads the same
+ * ordering reversed and flips the rows back, so the page always renders newest
+ * first.
+ */
+export async function listAuditEventsPage(
+  tx: Bun.SQL,
+  tenantId: string,
+  options: ListAuditEventsOptions = {}
+): Promise<AuditEventsPage> {
+  const limit = Math.min(
+    Math.max(options.limit ?? DEFAULT_LIST_LIMIT, 1),
+    MAX_LIST_LIMIT
+  );
+  const resourceType = options.resourceType ?? null;
+  const moduleKey = options.moduleKey ?? null;
+  const severity = options.severity ?? null;
+  const pattern = containsPattern(options.q ?? null);
+  const direction: PageDirection = options.cursor?.direction ?? "after";
+  const cursorCreatedAt = options.cursor
+    ? options.cursor.cursor.createdAt
+    : null;
+  const cursorId = options.cursor ? options.cursor.cursor.id : null;
+  const going = direction === "before";
+
+  const fetched = (await tx`
+    SELECT id, actor_tenant_user_id, module_key, action, resource_type, resource_id,
+      severity, message, attributes, correlation_id, created_at,
+      ${tx.unsafe(keysetCursorCreatedAtSql())} AS created_at_cursor
+    FROM awcms_audit_events
+    WHERE tenant_id = ${tenantId}
+      AND (${resourceType}::text IS NULL OR resource_type = ${resourceType})
+      AND (${moduleKey}::text IS NULL OR module_key = ${moduleKey})
+      AND (${severity}::text IS NULL OR severity = ${severity})
+      AND (
+        ${pattern}::text IS NULL
+        OR action ILIKE ${pattern} ESCAPE '\\'
+        OR module_key ILIKE ${pattern} ESCAPE '\\'
+        OR resource_type ILIKE ${pattern} ESCAPE '\\'
+        OR resource_id ILIKE ${pattern} ESCAPE '\\'
+        OR message ILIKE ${pattern} ESCAPE '\\'
+      )
+      AND (
+        ${cursorCreatedAt}::timestamptz IS NULL
+        OR (created_at, id) ${tx.unsafe(going ? ">" : "<")} (${cursorCreatedAt}::timestamptz, ${cursorId}::uuid)
+      )
+    ORDER BY created_at ${tx.unsafe(going ? "ASC" : "DESC")}, id ${tx.unsafe(going ? "ASC" : "DESC")}
+    LIMIT ${limit + 1}
+  `) as AuditRow[];
+
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  // Newest first, whichever way we travelled.
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+
+  // Going forward: more-after is `hasMore`; more-before exists iff we arrived
+  // by a cursor. Going back: the mirror image.
+  const olderExists = going
+    ? options.cursor !== null && options.cursor !== undefined
+    : hasMore;
+  const newerExists = going
+    ? hasMore
+    : options.cursor !== null && options.cursor !== undefined;
+
+  return {
+    items: rows.map(toAuditRecord),
+    nextCursor:
+      olderExists && last
+        ? encodeKeysetCursor(last.created_at_cursor, last.id)
+        : null,
+    prevCursor:
+      newerExists && first
+        ? withDirection(
+            "before",
+            encodeKeysetCursor(first.created_at_cursor, first.id)
+          )
+        : null
+  };
+}
+
+export async function listAuditEvents(
+  tx: Bun.SQL,
+  tenantId: string,
+  options: ListAuditEventsOptions = {}
+): Promise<AuditEventRecord[]> {
+  return (await listAuditEventsPage(tx, tenantId, options)).items;
 }

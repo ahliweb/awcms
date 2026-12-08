@@ -7,10 +7,11 @@
  * payload MEANS. So this screen deliberately builds only what a platform
  * administrator can act on without domain knowledge:
  *
- * - a filter bar (module key / wizard key / status) that drives the same
- *   `moduleKey`/`wizardKey`/`status` filters `GET /api/v1/form-drafts` accepts,
- * - the bounded newest-first list (the application function caps at 100 rows and
- *   has no cursor — the same bound the JSON route serves),
+ * - search (module, wizard, resource type and id — never the payload) and a
+ *   status filter, with `moduleKey`/`wizardKey` still honoured from the URL as
+ *   removable chips (the same filters `GET /api/v1/form-drafts` accepts),
+ * - the most-recently-updated-first list, paged by keyset in both directions
+ *   (Issue #1727, ADR-0149; `listFormDraftsPage`) — no total, no `OFFSET`,
  * - a collapsed, read-only payload inspector, and
  * - a per-row delete (soft-delete/abandon).
  *
@@ -38,37 +39,64 @@
  * `tests/admin-form-drafts-page-contract.test.ts`.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
-  listFormDrafts,
+  DATA_PAGE_SIZES,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  hasActiveFilters,
+  parseDataPageQuery,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import {
+  decodeDirectionalCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
+import {
+  listFormDraftsPage,
   type FormDraftView
 } from "../../modules/form-drafts/application/form-draft-directory";
 
 const ssr = Astro.locals.ssrContext!;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
 
 /** Mirrors `VALID_STATUSES` in `src/pages/api/v1/form-drafts/index.ts`. */
 const STATUS_OPTIONS = ["draft", "submitted", "abandoned", "expired"] as const;
 type DraftStatus = (typeof STATUS_OPTIONS)[number];
 
-function readFilter(name: string): string {
-  return (Astro.url.searchParams.get(name) ?? "").trim();
-}
-
-const moduleKeyFilter = readFilter("moduleKey");
-const wizardKeyFilter = readFilter("wizardKey");
-const statusRaw = readFilter("status");
-// An unknown `status` is dropped rather than sent on: the endpoint answers a
-// bad value with a 400, and a hand-edited query string must not turn this
-// screen into an error page.
-const statusFilter = (STATUS_OPTIONS as readonly string[]).includes(statusRaw)
-  ? (statusRaw as DraftStatus)
+// ---- Data-page state (ADR-0149) ------------------------------------------
+const PATH = "/admin/form-drafts";
+const SPEC: DataPageSpec = {
+  // `moduleKey`/`wizardKey` are bookmarkable exact filters (they have always
+  // been), shown as removable chips and carried through the search form; free
+  // text goes in the search box, which also matches them.
+  filterKeys: ["status", "moduleKey", "wizardKey"],
+  sortKeys: ["updated"],
+  defaultSort: "updated",
+  defaultDir: "desc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
+const moduleKeyFilter = query.filters.moduleKey ?? "";
+const wizardKeyFilter = query.filters.wizardKey ?? "";
+// An unknown `status` is dropped rather than sent on: a hand-edited query
+// string must not turn this screen into an error page.
+const statusFilter = (STATUS_OPTIONS as readonly string[]).includes(
+  query.filters.status ?? ""
+)
+  ? (query.filters.status as DraftStatus)
   : "";
-const hasFilters =
-  moduleKeyFilter !== "" || wizardKeyFilter !== "" || statusFilter !== "";
+const searchTerm = sanitizeSearchTerm(query.q);
+// Unreadable cursor = newest page, never an error (ADR-0149).
+const pageCursor =
+  query.cursor === null ? null : decodeDirectionalCursor(query.cursor);
 
 const STATUS_VARIANT: Record<DraftStatus, string> = {
   draft: "info",
@@ -100,10 +128,13 @@ const screen = await loadAdminScreen({
   load: async ({ tx, can }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
-    drafts: await listFormDrafts(tx, ssr.tenantId, {
+    page: await listFormDraftsPage(tx, ssr.tenantId, {
       moduleKey: moduleKeyFilter || undefined,
       wizardKey: wizardKeyFilter || undefined,
-      status: statusFilter || undefined
+      status: statusFilter || undefined,
+      q: searchTerm,
+      limit: query.limit,
+      cursor: pageCursor
     }),
     canDelete: await can({
       moduleKey: "form_drafts",
@@ -122,7 +153,11 @@ const canRead = screen.state !== "denied";
 // A pool/circuit-breaker refusal is NOT "there are no drafts" and NOT a denial.
 const loadError = screen.state === "error";
 const drafts: FormDraftView[] =
-  screen.state === "allowed" ? screen.data.drafts : [];
+  screen.state === "allowed" ? screen.data.page.drafts : [];
+const nextCursor =
+  screen.state === "allowed" ? screen.data.page.nextCursor : null;
+const prevCursor =
+  screen.state === "allowed" ? screen.data.page.prevCursor : null;
 const canDelete = screen.state === "allowed" && screen.data.canDelete;
 
 /** Rendered as a short, single-line preview beside the collapsed payload. */
@@ -133,12 +168,35 @@ function payloadSummary(payload: Record<string, unknown>): string {
 }
 
 const columnCount = canDelete ? 7 : 6;
+
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
+  key === "q"
+    ? t("Search: {value}", { value })
+    : key === "status"
+      ? t("Status: {value}", {
+          value: STATUS_LABEL[value as DraftStatus] ?? value
+        })
+      : key === "moduleKey"
+        ? t("Module key: {value}", { value })
+        : t("Wizard key: {value}", { value })
+);
+const summary = filtered
+  ? tn(
+      "{count} draft on this page matches your search and filters",
+      "{count} drafts on this page match your search and filters",
+      drafts.length,
+      { count: drafts.length }
+    )
+  : undefined;
 ---
 
 <AdminLayout title={t("Form drafts")}>
   <Fragment slot="page-description">
     {t(
-      "Server-side scratch state for multi-step forms. Drafts are created by the wizards of other modules \u2014 this screen is for inspecting and clearing them, not for authoring. The newest 100 matching drafts are shown; narrow the list with the filters below. Purged automatically by"
+      "Server-side scratch state for multi-step forms. Drafts are created by the wizards of other modules \u2014 this screen is for inspecting and clearing them, not for authoring. Search or filter the list, and page back through older drafts. Purged automatically by"
     )}
     <code>{t("form-drafts:purge")}</code>.
   </Fragment>
@@ -149,42 +207,39 @@ const columnCount = canDelete ? 7 : 6;
     </p>
   )}
 
-  {canRead && (
-    <form method="get" class="admin-toolbar fade-in-up" id="draft-filter-form">
-      <label for="filter-module-key">{t("Module key")}</label>
-      <input
-        id="filter-module-key"
-        name="moduleKey"
-        type="text"
-        value={moduleKeyFilter}
-        autocomplete="off"
-        placeholder="e.g. blog_content"
-      />
-
-      <label for="filter-wizard-key">{t("Wizard key")}</label>
-      <input
-        id="filter-wizard-key"
-        name="wizardKey"
-        type="text"
-        value={wizardKeyFilter}
-        autocomplete="off"
-        placeholder="e.g. post_composer"
-      />
-
-      <label for="filter-status">{t("Status")}</label>
-      <select id="filter-status" name="status">
-        <option value="" selected={statusFilter === ""}>
-          {t("Any status")}
-        </option>
-        {STATUS_OPTIONS.map((value) => (
-          <option value={value} selected={statusFilter === value}>
-            {STATUS_LABEL[value]}
-          </option>
-        ))}
-      </select>
-
-      <button type="submit">{t("Apply filters")}</button>
-    </form>
+  {canRead && !loadError && (
+    <DataListToolbar
+      action={PATH}
+      idPrefix="form-drafts"
+      landmarkLabel={t("Search form drafts")}
+      searchLabel={t("Search")}
+      searchPlaceholder={t("Module, wizard or resource")}
+      q={query.q}
+      filters={[
+        {
+          name: "status",
+          label: t("Status"),
+          value: statusFilter,
+          allLabel: t("Any status"),
+          options: STATUS_OPTIONS.map((value) => ({
+            value,
+            label: STATUS_LABEL[value]
+          }))
+        }
+      ]}
+      preserve={{
+        ...(query.limit === 25 ? {} : { limit: String(query.limit) }),
+        ...(moduleKeyFilter === "" ? {} : { moduleKey: moduleKeyFilter }),
+        ...(wizardKeyFilter === "" ? {} : { wizardKey: wizardKeyFilter })
+      }}
+      chips={chips}
+      clearHref={clearHref}
+      summary={summary}
+      submitLabel={t("Apply")}
+      clearLabel={t("Clear filters")}
+      chipsLabel={t("Active filters")}
+      removeLabel={(label) => t("Remove filter: {label}", { label })}
+    />
   )}
 
   {canRead && loadError && (
@@ -217,7 +272,7 @@ const columnCount = canDelete ? 7 : 6;
       >
         <table class="data-table data-table--stack" id="form-drafts-table">
           <caption class="sr-only" id="form-drafts-table-caption">
-            {t("Form drafts, newest first, capped at 100 rows.")}
+            {t("Form drafts, most recently updated first")}
           </caption>
           <thead>
             <tr>
@@ -232,25 +287,16 @@ const columnCount = canDelete ? 7 : 6;
           </thead>
           <tbody>
             {drafts.length === 0 ? (
-              <tr>
-                <td class="data-table-empty" colspan={columnCount}>
-                  <div class="empty-state">
-                    <span class="empty-state-icon" aria-hidden="true">
-                      ⌸
-                    </span>
-                    <span class="empty-state-title">
-                      {hasFilters
-                        ? "No drafts match these filters"
-                        : "No form drafts"}
-                    </span>
-                    <span class="empty-state-text">
-                      {hasFilters
-                        ? "Clear or widen the filters above to see more drafts."
-                        : "Drafts appear here as soon as a module's wizard saves one."}
-                    </span>
-                  </div>
-                </td>
-              </tr>
+              <DataEmptyState
+                colspan={columnCount}
+                filtered={filtered}
+                query={query.q}
+                clearHref={clearHref}
+                title={t("No form drafts")}
+                text={t(
+                  "Drafts appear here as soon as a module's wizard saves one."
+                )}
+              />
             ) : (
               drafts.map((draft) => (
                 <tr data-draft-row={draft.id}>
@@ -322,6 +368,16 @@ const columnCount = canDelete ? 7 : 6;
           </tbody>
         </table>
       </div>
+      <KeysetPager
+        prevHref={prevCursor === null ? null : href({ cursor: prevCursor })}
+        nextHref={nextCursor === null ? null : href({ cursor: nextCursor })}
+        shown={drafts.length}
+        limit={query.limit}
+        sizes={DATA_PAGE_SIZES.map((value) => ({
+          value,
+          href: href({ limit: value })
+        }))}
+      />
     </section>
   )}
 </AdminLayout>

@@ -99,12 +99,37 @@ paths:
                     properties:
                       status:
                         type: string
+                        description: "`degraded` only on a supervised node (APP_PROCESS_COUNT above 1) while a sibling process is not up, or before this worker has been told about its siblings. The HTTP status stays 200 (liveness)."
                       service:
                         type: string
                       runtime:
                         type: string
                       moduleCount:
                         type: integer
+                      processes:
+                        type: object
+                        description: Present only on a supervised worker (ADR-0172). Slot numbers and states only, no pid or host.
+                        properties:
+                          reportedBy:
+                            type: integer
+                          configured:
+                            type: integer
+                          up:
+                            type: integer
+                          workers:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                workerId:
+                                  type: integer
+                                state:
+                                  type: string
+                                  enum:
+                                    - starting
+                                    - up
+                                    - restarting
+                                    - unknown
                       generatedAt:
                         type: string
                         format: date-time

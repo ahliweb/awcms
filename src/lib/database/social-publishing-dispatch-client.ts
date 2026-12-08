@@ -24,6 +24,7 @@
  *     not BYPASSRLS (a URL pointing at another login, or a member login that
  *     `SET ROLE`s to it, is refused).
  */
+import { mintingAuthorityNamesIn } from "../security/minting-authority-placement";
 import {
   assertConnectedAsDedicatedRole,
   buildDedicatedRoleClient
@@ -53,6 +54,26 @@ export function assertNoSharedLogins(
   if (present.length > 0) {
     throw new Error(
       `social-publishing:dispatch refuses to run with a shared database login in its environment (${present.join(", ")}): next to the channel key ring it would be broader than the social dispatch role.`
+    );
+  }
+}
+
+/**
+ * ADR-0174 sections 1 and 3 (slice S2): the dispatcher never holds minting
+ * authority. It refuses to start when the Meta app secret (any
+ * `SOCIAL_META_APP_SECRET...` name, a rotation's `_NEXT` included) or the token
+ * job's login is in its environment: with the key ring it holds, either would
+ * put token minting and publish-time decryption in one process (owner
+ * decisions Q5 and Q6). Matched by name, so the value is never read.
+ */
+export function assertNoMintingAuthority(
+  env: Record<string, string | undefined> = process.env
+): void {
+  const present = mintingAuthorityNamesIn(env);
+
+  if (present.length > 0) {
+    throw new Error(
+      `social-publishing:dispatch refuses to run with token-minting authority in its environment (${present.join(", ")}): the dispatcher reads a token to publish and never mints one (ADR-0174).`
     );
   }
 }

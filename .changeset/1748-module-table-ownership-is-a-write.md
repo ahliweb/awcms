@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+security(module-management): "the module owns this table" for `expectedPrivileges` (#1471) and `exemptions` (#1467) no longer rests on the descriptor that names the table (Issue #1748, MEDIUM-1 of the #1624 audit). `scripts/lib/module-exemption-facts.ts` read every source file of the module directory, `module.ts` included, so a module could declare an expectation or a refusal for a core table such as `awcms_sessions` and `db:expected-privileges:check` stayed green. Ownership is now a literal `INSERT INTO` / `UPDATE` / `DELETE FROM` / `MERGE INTO` on the table in the module's own code, outside `module.ts`, with comments removed (a name in the descriptor, a constant, a comment or a read proves nothing); `modules:table-writes:check` already fails when a second module writes the same table. The fact function is renamed `moduleOwnsTable`. No change for any declaration in the tree: the 12 `crm_leads` tables all have write sites. Tooling only; no schema, API or runtime change. The module-management README (en/id) states the new rule.

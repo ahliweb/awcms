@@ -1,4 +1,8 @@
 import { defineModule } from "../_shared/module-contract";
+import {
+  SESSION_RETENTION_MAX_DAYS,
+  SESSION_RETENTION_MIN_DAYS
+} from "./domain/session-retention-windows";
 
 /**
  * Single source of truth for this module's `dataLifecycle` descriptor key,
@@ -9,6 +13,14 @@ import { defineModule } from "../_shared/module-contract";
  */
 export const VISITOR_ANALYTICS_VISIT_EVENTS_LIFECYCLE_KEY =
   "visitor_analytics.visit_events";
+
+/**
+ * The second descriptor of this module (Issue #1686). Same reasoning as the key
+ * above: `purgeVisitorAnalyticsData` checks a legal hold against THIS literal, so
+ * a hold created against the registry entry is the one the purge honours.
+ */
+export const VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY =
+  "visitor_analytics.visitor_sessions";
 
 /**
  * `visitor_analytics` — privacy-first human visitor statistics, ported from
@@ -176,7 +188,7 @@ export const visitorAnalyticsModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Delete/clear visitor analytics data past its retention windows (events, session raw detail, sessions, rollups), per active tenant.",
+        "Delete/clear/anonymise visitor analytics data past its retention windows (events, session raw detail, session anonymisation at 90 days, session deletion at 13 months, rollups), per active tenant.",
       recommendedSchedule: "daily",
       environmentNotes:
         "Runs as the least-privilege awcms_worker role when WORKER_DATABASE_URL is set; pure PostgreSQL, no external provider. Destructive — use --dry-run first.",
@@ -202,7 +214,9 @@ export const visitorAnalyticsModule = defineModule({
       key: "visitor_analytics.visitor_sessions",
       tableName: "awcms_visitor_sessions",
       ownerModuleKey: "visitor_analytics",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
@@ -232,7 +246,9 @@ export const visitorAnalyticsModule = defineModule({
       key: "visitor_analytics.visit_events",
       tableName: "awcms_visit_events",
       ownerModuleKey: "visitor_analytics",
-      subjectColumns: [{ column: "identity_id", references: "identity" }],
+      subjectColumns: [
+        { column: "identity_id", references: "identity", kind: "subject" }
+      ],
       exportable: true,
       erasure: "anonymize",
       rationale:
@@ -281,7 +297,7 @@ export const visitorAnalyticsModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Matches purgeVisitorAnalyticsData's eventsDeleted step exactly (a straight DELETE) — visitor_sessions' separate raw-detail anonymization step is a different table/descriptor, not registered here."
+          "Matches purgeVisitorAnalyticsData's eventsDeleted step exactly (a straight DELETE) — the sessions' own anonymise and delete stages belong to the separate visitor_analytics.visitor_sessions descriptor (Issue #1686)."
       },
       legalHold: {
         applicable: true,
@@ -303,7 +319,63 @@ export const visitorAnalyticsModule = defineModule({
         purgeFunctionRef:
           "src/modules/visitor-analytics/application/retention-purge.ts#purgeVisitorAnalyticsData",
         description:
-          "Deletes/clears four categories of visitor analytics data past their respective retention cutoffs (events, session raw detail, sessions, rollups) — the same function both the scheduled job and the on-demand POST /api/v1/analytics/retention/purge endpoint call. An active legal hold covering visitor_analytics.visit_events (descriptor-scoped or tenant-wide) skips the ENTIRE purge, preserving all analytics data (LegalHoldGuardPort, ADR-0037)."
+          "Deletes/clears five categories of visitor analytics data past their respective retention cutoffs (events, session raw detail, session anonymisation, session deletion, rollups) — the same function both the scheduled job and the on-demand POST /api/v1/analytics/retention/purge endpoint call. An active legal hold covering visitor_analytics.visit_events or visitor_analytics.visitor_sessions (descriptor-scoped or tenant-wide) skips the ENTIRE purge, preserving all analytics data (LegalHoldGuardPort, ADR-0037)."
+      }
+    },
+    {
+      // Issue #1686, owner decision K19 (6 Dec 2026), class "Telemetri": anonymise
+      // the hashes and the address after 90 days, delete the row after 13
+      // months, keep the rollups. This replaces the ledger entry
+      // (`TABLES_PREDATING_THE_RULE`) for `awcms_visitor_sessions`.
+      key: VISITOR_ANALYTICS_VISITOR_SESSIONS_LIFECYCLE_KEY,
+      tableName: "awcms_visitor_sessions",
+      ownerModuleKey: "visitor_analytics",
+      scope: "tenant",
+      cursorColumn: "last_seen_at",
+      retentionClass: "analytics_telemetry",
+      // The DELETE stage. `retentionMinDays` is not a suggestion: it is the
+      // floor `sql/610` enforces on `awcms_worker` (a RESTRICTIVE DELETE policy
+      // on `last_seen_at`), and it equals the default, so a tenant may only keep
+      // MORE than the owner's 13 months. Lowering it needs a migration.
+      retentionMinDays: SESSION_RETENTION_MIN_DAYS,
+      retentionMaxDays: SESSION_RETENTION_MAX_DAYS,
+      defaultRetentionDays: SESSION_RETENTION_MIN_DAYS,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per visitor per area per online window, not per request, so far lower volume than awcms_visit_events; the rows are anonymised at 90 days and deleted at 395. The (tenant, last_seen_at) indexes keep the bounded age-based passes cheap without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Privacy-first telemetry whose identifying columns are erased at 90 days: an archive would preserve exactly what the anonymisation removes. What survives the 13 months is the daily rollup, which is not deleted by this descriptor."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Two stages by the same job, both age-based on last_seen_at. After 90 days of inactivity the row is ANONYMISED in place (keyed hashes, raw address, login snapshot, linked identity and city/region erased; visitor_key_hash is NOT NULL so it becomes 'anonymized:' plus a per-row uuid); after 13 months (395 days) it is hard deleted, but only once no awcms_visit_events row references it. This field names the final stage, the one the dry-run counts. awcms_visitor_daily_rollups is never touched by either stage."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "last_seen_at"],
+          purpose:
+            "awcms_visitor_sessions_tenant_last_seen_idx (sql/050) for the delete pass, and awcms_visitor_sessions_anonymize_idx (sql/610, partial: rows not yet anonymised) for the anonymise pass."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false). A backup taken before the 90-day mark still holds the un-anonymised hashes for as long as that backup is kept: backup retention is the operator's own control, and is not a statement this descriptor can make.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run analytics:purge",
+        purgeFunctionRef:
+          "src/modules/visitor-analytics/application/retention-purge.ts#purgeVisitorAnalyticsData",
+        description:
+          "The same function and job as visitor_analytics.visit_events: step 3 deletes sessions idle for 395 days (those with no remaining event) and step 4 then anonymises sessions idle for 90 days (windows resolved and clamped by domain/session-retention-windows.ts). An active legal hold covering this descriptor, or visitor_analytics.visit_events, or the whole tenant, skips the entire purge (LegalHoldGuardPort, ADR-0037). On the scheduled path awcms_worker is additionally bound by sql/610 (column-level UPDATE, a value guard trigger, a RESTRICTIVE DELETE floor), pinned by security:readiness."
       }
     }
   ]

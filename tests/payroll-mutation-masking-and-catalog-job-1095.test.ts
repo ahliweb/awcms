@@ -365,7 +365,9 @@ describe("the job is a dedicated-role job with the right plumbing", () => {
 
     expect(problems).toEqual([]);
     expect(targets).toContain("payroll:catalog-boundary:job");
-  });
+    // dedicatedRoleTargets traces every job's import closure; its two sibling
+    // tests allow 60 s and 120 s, and 5 s timed out on a busy CI runner.
+  }, 60_000);
 
   test("the runner withholds every shared login from it, and the env-scoped file grants only its own URL", () => {
     const runner = readFileSync("ops/run-job.sh", "utf8");

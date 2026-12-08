@@ -100,7 +100,7 @@ const modes = ["turnstile", "none"] as const;
     "The websites registered to post submissions, the hosts they may post from and how each is protected."
   )}
 >
-  <p class="page-description">
+  <p class="admin-card-hint">
     <a href={PATH} id="website-engagement-back">
       {t("Back to submissions")}
     </a>
@@ -126,7 +126,7 @@ const modes = ["turnstile", "none"] as const;
       <h2 class="admin-section-title" id="website-engagement-sources-title">
         {t("Sources")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "A submission is accepted only with the source's access token and from one of its hosts. The token itself is never shown again after it was created or rotated: only its first characters are listed so you can tell which token a website uses."
         )}
@@ -163,7 +163,7 @@ const modes = ["turnstile", "none"] as const;
           <h3 class="admin-section-title" id="website-engagement-token-title">
             {t("Copy this access token now")}
           </h3>
-          <p class="page-description" id="website-engagement-token-note">
+          <p class="admin-card-hint" id="website-engagement-token-note">
             {t(
               "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."
             )}
@@ -252,8 +252,12 @@ const modes = ["turnstile", "none"] as const;
                 pattern="[a-z][a-z0-9_\-]{1,39}"
                 required
                 autocomplete="off"
+                aria-describedby="website-engagement-source-code-hint"
               />
-              <p class="admin-field-hint">
+              <p
+                class="admin-field-hint"
+                id="website-engagement-source-code-hint"
+              >
                 {t(
                   "Lower-case letters, digits, dashes and underscores. It cannot be changed afterwards."
                 )}
@@ -280,8 +284,12 @@ const modes = ["turnstile", "none"] as const;
                 maxlength="32"
                 required
                 autocomplete="off"
+                aria-describedby="website-engagement-source-consent-hint"
               />
-              <p class="admin-field-hint">
+              <p
+                class="admin-field-hint"
+                id="website-engagement-source-consent-hint"
+              >
                 {t(
                   "The version label of the consent text this website shows next to its form. It is stored with every submission."
                 )}
@@ -316,10 +324,19 @@ const modes = ["turnstile", "none"] as const;
                 </label>
               ))}
             </fieldset>
-            <fieldset>
+            <fieldset
+              aria-describedby={
+                domains.length === 0
+                  ? "website-engagement-source-hosts-hint"
+                  : undefined
+              }
+            >
               <legend>{t("Accepted hosts")}</legend>
               {domains.length === 0 ? (
-                <p class="admin-field-hint">
+                <p
+                  class="admin-field-hint"
+                  id="website-engagement-source-hosts-hint"
+                >
                   {t(
                     "This tenant has no domains yet. A source without hosts refuses every request until you add some."
                   )}

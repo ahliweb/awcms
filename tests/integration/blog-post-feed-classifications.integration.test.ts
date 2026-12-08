@@ -35,6 +35,7 @@ import {
 } from "bun:test";
 
 import {
+  assertRejected,
   getAdminSql,
   getRuntimeSql,
   integrationEnabled,
@@ -208,18 +209,22 @@ suite("build feed carries classifications", () => {
   });
 
   test("an assignment row belonging to ANOTHER tenant never appears", async () => {
-    // `awcms_blog_post_terms`' foreign keys are plain `REFERENCES ... (id)`,
-    // NOT composite on `(tenant_id, id)` — so a row naming this tenant's post
-    // while carrying another tenant's `tenant_id` is insertable at the database
-    // level. It must not reach the feed, and the lookup's own `tenant_id`
-    // predicate is what stops it rather than the foreign key.
+    // Since the composite (tenant_id, id) foreign keys of #1640 phase 2,
+    // `awcms_blog_post_terms` can no longer hold a row naming this tenant's
+    // post under another tenant's `tenant_id`: the database refuses it
+    // (SQLSTATE 23503). The lookup's own `tenant_id` predicate stays as the
+    // second line; the feed must still show nothing for the post.
     const terms = await seedTerms(1);
     const postId = await postIdBySlug("post-1");
 
-    await getAdminSql()`
-      INSERT INTO awcms_blog_post_terms (tenant_id, post_id, term_id)
-      VALUES (${OTHER_TENANT}, ${postId}, ${terms[0]!})
-    `;
+    const rejected = await assertRejected(
+      getAdminSql()`
+        INSERT INTO awcms_blog_post_terms (tenant_id, post_id, term_id)
+        VALUES (${OTHER_TENANT}, ${postId}, ${terms[0]!})
+      `,
+      "cross-tenant blog post term assignment"
+    );
+    expect(String((rejected as { errno?: string }).errno)).toBe("23503");
 
     const page = await readFeed();
     const post = page.items.find((item) => item.slug === "post-1")!;

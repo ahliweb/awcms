@@ -23,9 +23,12 @@
  *
  * The list runs, through `loadLeadList`, the SAME `listLeads` the route uses,
  * for the session's tenant only (RLS and an explicit tenant predicate). The
- * pipeline, stage category and owner filters are pushed to SQL; the source
- * filter and the search run on the loaded rows and match only what the page
- * shows.
+ * pipeline, stage category, owner (a person, or nobody: Issue #1673) and first
+ * source filters are all pushed to SQL; only the free-text search runs on the
+ * loaded rows and matches what the page shows. The stage counts above the table
+ * (Issue #1673) are counted in SQL under the same filters, over the pipelines a
+ * confined viewer covers (ADR-0181 section 5): they cover every lead, not the
+ * loaded 200.
  *
  * ## Paging
  *
@@ -62,7 +65,10 @@ import {
   sliceKeyset,
   type DataPageSpec
 } from "../../lib/ui/admin-data-page";
-import { loadLeadList } from "../../modules/crm-leads/application/screen-loaders";
+import {
+  effectiveLeadListFilters,
+  loadLeadList
+} from "../../modules/crm-leads/application/screen-loaders";
 import {
   SOURCE_KINDS,
   STAGE_CATEGORIES
@@ -108,7 +114,13 @@ const SPEC: DataPageSpec = {
   defaultSort: "created",
   defaultDir: "desc"
 };
-const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const parsedQuery = parseDataPageQuery(Astro.url.searchParams, SPEC);
+// Only the filters the query really applies (Issue #1830, audit L7): an unknown
+// value is dropped by the loader, so it must not show as a chip or a selection.
+const query = {
+  ...parsedQuery,
+  filters: effectiveLeadListFilters(parsedQuery.filters)
+};
 const filtered = hasActiveFilters(query);
 
 const screen = await loadAdminScreen({
@@ -122,7 +134,15 @@ const screen = await loadAdminScreen({
       context: {
         tx,
         tenantId: ssr.tenantId,
-        me: auth.context.tenantUserId
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
       },
       filters: query.filters,
       configureGuard: CONFIGURE_GUARD,
@@ -156,22 +176,19 @@ function ownerText(owner: string | null): string {
   return owner === data?.me ? t("You") : t("Another staff member");
 }
 
-// The source filter and the search run on the loaded rows and match what the
-// page SHOWS: name, stage, category, source and pipeline labels.
+// The search runs on the loaded rows and matches what the page SHOWS: name,
+// stage, category, source and pipeline labels. Every filter is already in SQL.
 const needle = query.q.toLowerCase();
 const matching = leads.filter(
   (lead) =>
-    (query.filters.source === undefined ||
-      query.filters.source === null ||
-      query.filters.source === "" ||
-      lead.sourceKind === query.filters.source) &&
-    (needle === "" ||
-      (lead.displayName ?? "").toLowerCase().includes(needle) ||
-      lead.stageKey.toLowerCase().includes(needle) ||
-      categoryLabel(lead.stageCategory).toLowerCase().includes(needle) ||
-      sourceLabel(lead.sourceKind).toLowerCase().includes(needle) ||
-      pipelineName(lead.pipelineId).toLowerCase().includes(needle))
+    needle === "" ||
+    (lead.displayName ?? "").toLowerCase().includes(needle) ||
+    lead.stageKey.toLowerCase().includes(needle) ||
+    categoryLabel(lead.stageCategory).toLowerCase().includes(needle) ||
+    sourceLabel(lead.sourceKind).toLowerCase().includes(needle) ||
+    pipelineName(lead.pipelineId).toLowerCase().includes(needle)
 );
+const stageCounts = data?.stageCounts ?? null;
 const page = sliceKeyset(matching, {
   sortValue: (lead) =>
     query.sort === "entered"
@@ -197,7 +214,10 @@ const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
       : key === "category"
         ? t("Stage: {value}", { value: categoryLabel(value) })
         : key === "owner"
-          ? t("Owner: {value}", { value: t("Assigned to me") })
+          ? t("Owner: {value}", {
+              value:
+                value === "unassigned" ? t("Unassigned") : t("Assigned to me")
+            })
           : t("Source: {value}", { value: sourceLabel(value) })
 );
 const summary = filtered
@@ -241,7 +261,7 @@ const summary = filtered
       <h2 class="admin-section-title" id="crm-leads-title">
         {t("Leads")}
       </h2>
-      <p class="page-description">
+      <p class="admin-card-hint">
         {t(
           "Newest first. A lead is a prospect, not a customer: the customer record stays with the system that owns it."
         )}
@@ -282,9 +302,24 @@ const summary = filtered
       {data.more && (
         <p class="state-notice" id="crm-leads-truncated">
           {t(
-            "There are more leads than this screen loads. Showing the newest {count}. The pipeline, stage and owner filters cover every lead; the source filter and search cover only these. The API lists the rest.",
+            "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest.",
             { count: leads.length }
           )}
+        </p>
+      )}
+
+      {stageCounts && (
+        <p
+          class="cell-muted"
+          id="crm-leads-stage-counts"
+          data-total={stageCounts.total}
+        >
+          {t("Open leads by stage under these filters:")}{" "}
+          {stageCounts.byCategory.map((row) => (
+            <span data-stage-category={row.category} data-count={row.count}>
+              {categoryLabel(row.category)} {row.count}{" "}
+            </span>
+          ))}
         </p>
       )}
 
@@ -320,7 +355,10 @@ const summary = filtered
             label: t("Owner"),
             value: query.filters.owner ?? "",
             allLabel: t("Anyone"),
-            options: [{ value: "me", label: t("Assigned to me") }]
+            options: [
+              { value: "me", label: t("Assigned to me") },
+              { value: "unassigned", label: t("Unassigned") }
+            ]
           },
           {
             name: "source",

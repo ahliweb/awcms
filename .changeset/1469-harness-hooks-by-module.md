@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(test): integration-harness request hooks registered by modules (#1469, epic #1356). New optional `ModuleDescriptor.harnessHooks` (`{ key, file, paths, reason }[]`; module contract 4.17.0). `tests/integration/harness.ts` now runs request hooks through `tests/integration/harness-request-hooks.ts`: the central `challenge` hook first (moved unchanged, still opted out with `challenge: false`), then module hooks loaded from the module's own `testing/` file, only for declared paths, each opted out by key (`invoke(..., { hooks: { key: false } })`). New gate `harness:hooks:check` (in `bun run check`) enforces the ceiling (`scripts/lib/module-harness-hooks.ts`): file inside the module's own `testing/` directory exporting `harnessRequestHook`, paths of the module's own OpenAPI fragment, unique non-reserved key; the runner merges a hook's fields under the caller's own, gives it a read-only request, and never exposes headers, `locals`, the handler or the database. Nothing declared = only the central hook runs, as before.

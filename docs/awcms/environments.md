@@ -596,7 +596,7 @@ git clone --depth 1 --branch v7.0.1 https://github.com/ahliweb/awcms.git /tmp/aw
 docker run --rm --network container:<db-container> \
   -v /tmp/awcms-migrate:/app -w /app \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  oven/bun:1.3.14-alpine \
+  oven/bun:1.4.5-alpine \
   sh -c "bun install --frozen-lockfile --production && bun run db:migrate"
 ```
 

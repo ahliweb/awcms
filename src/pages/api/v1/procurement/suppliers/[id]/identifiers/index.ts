@@ -75,6 +75,12 @@ export const POST = defineTenantRoute<PostPrepared>({
         return created(result.acknowledgement);
       case "supplier_not_found":
         return fail(404, "RESOURCE_NOT_FOUND", "Supplier not found.");
+      case "protection_unconfigured":
+        return fail(
+          503,
+          "IDENTIFIER_PROTECTION_UNCONFIGURED",
+          "Identifier protection keys are not configured on this deployment."
+        );
       case "supplier_deleted":
         return fail(
           409,

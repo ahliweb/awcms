@@ -136,7 +136,8 @@ describe("ops/run-job.sh compares its host files with the image's", () => {
   mkdirSync(stubDir);
   const runLog = path.join(sandbox, "job-container-started");
 
-  // `ps` finds an app container, `exec` prints its environment, the checksum
+  // `ps` finds an app container, `inspect` prints its environment (the runner
+  // reads it with `docker inspect`, never `docker exec`: Issue #1785), the checksum
   // `run` answers from $STUB_IMAGE_OPS (the directory standing in for the
   // image's /home/bun/app/ops) and the final `run` records that the job
   // container would have started.
@@ -145,7 +146,13 @@ describe("ops/run-job.sh compares its host files with the image's", () => {
     `#!/bin/bash
 case "$1" in
   ps) echo awcms-app-stub ;;
-  exec) printf 'DATABASE_URL=postgres://stub\\n' ;;
+  inspect)
+    case "$*" in
+      *Config.Env*) printf 'DATABASE_URL=postgres://stub\\n' ;;
+      *) echo stub-container-id ;;
+    esac
+    ;;
+  exec) echo "docker exec must not be used to read the environment" >&2; exit 97 ;;
   run)
     if [[ " $* " == *" --entrypoint sha256sum "* ]]; then
       [ -n "\${STUB_IMAGE_FAIL:-}" ] && exit 125

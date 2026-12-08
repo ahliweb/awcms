@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:03c14a9d7311f3ebdb61f0083a145bbb169e38505b183bf0ba4d4553cfa9e7a6 -->
+<!-- i18n-source-hash: sha256:32fa00b186fd4fe38dfdd1304a5cb5832201b5af277064d270b8c6b9cd6719fa -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -144,6 +144,42 @@ satu-instance — validator `capacity-config.ts` yang mendasarinya lolos
 tanpa satu pun di-set (diverifikasi hari ini dengan memanggil validator
 secara langsung; lewat `bun run database:capacity:check` begitu CLI
 wrapper itu ada).
+
+## Proses per instance (`APP_PROCESS_COUNT`, ADR-0172 Keputusan 3.3)
+
+Satu instance `app` boleh menjalankan beberapa proses aplikasi di balik satu port
+(`APP_PROCESS_COUNT`, Issue #1502). Setiap proses membuka pool-nya SENDIRI dan
+punya gerbang work-class-nya SENDIRI, sehingga angka seluruh node adalah hasil kali:
+
+```text
+koneksi app          = instance x APP_PROCESS_COUNT x pool_max      (per jenis klien)
+slot interactive     = instance x APP_PROCESS_COUNT x 8             (ukuran gerbang tetap per proses)
+```
+
+`bun run database:capacity:check` membaca `APP_PROCESS_COUNT` dari environment yang
+sama dengan aplikasi dan mencetak hasil kali yang dihitungnya, per kelas, sebagai
+`instance x proses x pool_max = koneksi` (misalnya `app 1x2x20=40`) di bawah satu
+baris legenda rumus, agar operator dapat mengulangnya dengan tangan. Hanya kelas
+`app` yang dikalikan: skrip `worker` dan pemanggilan `setup` sekali jalan adalah
+proses terpisah yang dihitung dengan jumlah instance-nya sendiri. `APP_PROCESS_COUNT`
+yang rusak menjadi temuan gagal (`app_process_count_invalid`), tidak pernah dibaca
+sebagai 1, karena membacanya sebagai 1 akan menghitung kurang tepat yang sedang
+diperiksa. Pemeriksaan ini tidak membatasi jumlah dengan vCPU mesin lokal (sering
+dijalankan di workstation atau runner CI); batas vCPU ditegakkan di node oleh
+`config:validate` dan boot.
+
+**Keputusan tentang bawaan `DATABASE_POOL_MAX` per proses: tetap 20.** Dasar:
+(1) mengubahnya akan diam-diam mengubah setiap deployment satu-proses, yang tidak
+boleh dilakukan isu ini; (2) gerbang work-class per proses dan tak dapat disetel,
+dan PR #1472 mengukur bahwa gerbang atau pool yang lebih besar hanya mengantrekan
+beban pada batas CPU yang sama (p50 1 dtk pada 800 view/dtk, LOKAL), sehingga pool
+per proses yang lebih kecil bukan kemunduran kinerja jalur permintaan; (3) anggaran
+seluruh node kini diperiksa sebagai hasil kali dan gagal-tertutup, jadi deployment
+yang menyetel `APP_PROCESS_COUNT` di atas 1 harus menurunkan `DATABASE_POOL_MAX`
+sampai hasil kali muat. Dengan bawaan (pool 20, worker 20, setup 20, disetujui 100,
+cadangan 5) N = 2 muat (`2x20 + 20 + 20 = 80 <= 95`) dan N = 3 tidak (`100 > 95`).
+Tinjau ulang keputusan ini setelah pengukuran #1508 dan baseline mirip-produksi
+(#1281) ada.
 
 ## Contoh terkerjakan — menakar untuk scale-out 4 instance
 
@@ -390,8 +426,25 @@ titik), jadi baca bentuknya, bukan angka mutlaknya.
   (p50 27,8 ms) ke 0% (p50 3,3 ms); 450 tampilan/dtk dari 36% ke 11% 5xx.
 - **Tampilan publik yang ditolak kini `503` + `Retry-After`**, bukan `500`, pada
   rute blog dan `/search`.
-- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307, dua
-  transaksi per tampilan) dan menjalankan lebih dari satu proses per node. 2.000
+- **Dua transaksi per tampilan: digabung (Issue #1632).** Kelima rute tampilan
+  HTML (`/blog/{tenant}`, post, kategori, tag, halaman statis) dulu melakukan
+  pencarian `awcms_tenants` autocommit pada checkout pool-nya sendiri, di luar
+  gerbang work-class dan circuit breaker, lalu transaksi `withTenantOrThrow`
+  kedua. `withTenantByCodeOrThrow` kini menjadikan pencarian itu pernyataan
+  pertama dari satu transaksi dan mengikat `app.current_tenant_id` pada
+  pernyataan yang sama, sehingga konteks tempat `fn` berjalan identik. Tenant
+  tak dikenal dan nonaktif tetap satu 404 generik. Efeknya diukur dengan
+  harness, bukan di sini: lihat `docs/awcms/load-testing.md` "Comparing two
+  runs".
+- **307 locale disengaja, tidak dihapus.** Ia hanya terjadi untuk URL TANPA
+  prefiks pada permukaan berprefiks locale (`/blog/{tenant}`,
+  `/blog/{tenant}/{slug}`, ...); tautan dalam halaman, canonical, hreflang,
+  sitemap, dan feed kita sudah menyebut URL berprefiks, sehingga navigasi
+  normal tidak membayarnya. Menghapus lompatan untuk URL tanpa prefiks berarti
+  melayaninya langsung, yaitu keputusan tentang ADR-0098 (kunci cache membawa
+  locale di path), bukan penyetelan performa; diserahkan ke pemilik.
+- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307 untuk URL
+  tanpa prefiks) dan menjalankan lebih dari satu proses per node. 2.000
   rps per node 2 vCPU milik ADR-0161 tak tercapai tanpa cache dengan satu thread;
   ia butuh edge cache atau proses kedua, yang merupakan keputusan arsitektur dan
   tidak diambil di sini.

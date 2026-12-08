@@ -111,6 +111,11 @@ export const LIVE_SESSION_READERS: readonly SessionReaderEntry[] = [
       "Same hazard as the switch, across an organisation boundary: it turns a source-tenant session into access in a partner tenant."
   },
   {
+    file: "src/modules/identity-access/application/end-sessions-everywhere.ts",
+    reason:
+      "#1644: resolves the caller of 'end all my sessions in every tenant' from the token, and (without a principal link) revokes its other sessions here. A stale or idle session must not be the thing that signs the person out everywhere."
+  },
+  {
     file: "src/modules/identity-access/application/password-change.ts",
     reason:
       "Changing the password FROM a session. A session holding a credential that was already replaced elsewhere must not be the thing that replaces it again."
@@ -135,6 +140,11 @@ export const OTHER_SESSION_NAMERS: readonly SessionReaderEntry[] = [
   {
     file: "src/pages/api/v1/auth/logout.ts",
     reason: "Single-session REVOKE, same reasoning as the bulk one."
+  },
+  {
+    file: "src/modules/identity-access/application/current-password.ts",
+    reason:
+      "#1641 per-session re-auth failure budget: charges and resets `reauth_failed_count` on the calling session row and revokes it when the budget is spent. It never decides liveness; its callers resolved the session through a live reader first."
   },
   // The delegated-access store and its expiry job are deliberately ABSENT. Both
   // revoke sessions, but neither names the table in code: the store goes through

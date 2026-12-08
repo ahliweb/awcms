@@ -9,6 +9,7 @@
  * with `{ status: false, reason }` for rejections, so the body decides.
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { WHATSAPP_CIRCUIT_BREAKER_KEY } from "../domain/whatsapp-config";
 import type {
   WhatsappHealthResult,
@@ -96,6 +97,11 @@ export function createFonnteWhatsappProvider(
             failureCode: "network_error"
           };
         }
+
+        recordProviderHttpStatusClass(
+          WHATSAPP_CIRCUIT_BREAKER_KEY,
+          response.status
+        );
 
         if (response.status === 429 || response.status >= 500) {
           breaker.recordFailure(attemptedAt);

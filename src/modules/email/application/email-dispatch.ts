@@ -78,11 +78,12 @@ import {
 } from "../domain/suppression-policy";
 import {
   MAILKETING_V2_UNVERIFIED_WARNING,
+  mailketingV1DeprecationNotice,
   isMailketingTokenHeaderSafe,
   isMailketingV2Verified
 } from "../domain/mailketing-v2-contract";
 import { createMailketingV2Provider } from "../infrastructure/mailketing-v2-provider";
-import { fetchSuppressionIndex } from "./suppression-directory";
+import { fetchSuppressionIndex } from "./suppression-index";
 import {
   renderEmailTemplate,
   type EmailTemplateSource
@@ -1080,6 +1081,17 @@ export async function dispatchEmailQueue(
           tenantId,
           moduleKey: MODULE_KEY,
           warning: MAILKETING_V2_UNVERIFIED_WARNING
+        });
+      }
+
+      const v1Notice = mailketingV1DeprecationNotice(env);
+
+      if (v1Notice !== null) {
+        log("warning", "email.dispatch.mailketing_v1_deprecated", {
+          correlationId,
+          tenantId,
+          moduleKey: MODULE_KEY,
+          warning: v1Notice
         });
       }
 

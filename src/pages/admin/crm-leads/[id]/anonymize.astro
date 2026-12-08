@@ -1,0 +1,429 @@
+---
+/**
+ * Erase a prospect's personal data — the screen of the data-subject erasure
+ * request (Issue #1671, ADR-0153 section 7, ADR-0094).
+ *
+ * ## What it does
+ *
+ * One confirmed action behind `POST /api/v1/crm-leads/leads/{id}/anonymize`
+ * (unchanged): the display name, every contact point and every free-text
+ * reason and note are erased for good. The stage, source touches, transitions
+ * and conversion facts stay, so funnel counts do not change.
+ *
+ * ## What it refuses to do
+ *
+ * - It never shows a contact value, a masked form, a hash or a customer
+ *   reference: only the NUMBER of live contact points, before; only counts and
+ *   links to the leads that were merged into this one, after. The result is
+ *   written into the page as text and the display name is not repeated.
+ * - It is irreversible, so it needs two deliberate acts: tick the box that says
+ *   so, then confirm in the dialog. The request carries an `Idempotency-Key`
+ *   stable per lead, so a retry replays instead of failing.
+ * - A person who HAS an MFA factor is asked for a fresh second-factor code:
+ *   the endpoint answers `STEP_UP_REQUIRED` (conditional step-up, ADR-0058 /
+ *   ADR-0141 section 4, Issue #1761) and the screen then shows an inline code
+ *   field (no browser dialog, ADR-0125), posts the code to
+ *   `/api/v1/auth/mfa/step-up` and retries with the SAME `Idempotency-Key`.
+ * - A person with NO enrolled factor never reaches the form: the permission
+ *   `requiresMfaEnrolment` (ADR-0141, Issue #1868), so the chokepoint refuses
+ *   the render and the page says where to enrol instead of "forbidden".
+ *
+ * Gated by `crm_leads.leads.anonymize` (the permission the endpoint enforces;
+ * its own key since Issue #1868, no longer the soft-delete `leads.delete`). The
+ * tenant switch does not apply: a data subject's request stays answerable after
+ * the controller switched the module off.
+ */
+import AdminLayout from "../../../../layouts/AdminLayout.astro";
+import "../../../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../../lib/i18n";
+import {
+  crmLeadWriteMessages,
+  leadStatusLabel
+} from "../../../../lib/i18n/labels/crm-leads";
+import { uuidOrNull } from "../../../../modules/crm-leads/application/screen-loaders";
+import { loadLeadAnonymize } from "../../../../modules/crm-leads/application/screen-write-loaders";
+
+const ssr = Astro.locals.ssrContext!;
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const LIST_PATH = "/admin/crm-leads";
+const leadId = uuidOrNull(Astro.params.id);
+
+/** The guard of this screen, spelled out as a literal so `admin:screen-coverage:check` sees it. */
+const ANONYMIZE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "leads",
+  action: "anonymize"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: ANONYMIZE_GUARD,
+  load: ({ tx, auth }) =>
+    loadLeadAnonymize({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        // What the business-scope confinement of ADR-0181 asks the chokepoint
+        // with: the SAME actor an endpoint builds, so a screen is never more
+        // generous than the route behind it.
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      },
+      leadId
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/crm-leads/[id]/anonymize.astro: failed to load",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const allowed = screen.state !== "denied";
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const deploymentEnabled = data === null ? true : data.enabled;
+const found = data !== null && data.enabled && data.found ? data : null;
+const notFound = data !== null && data.enabled && !data.found;
+/**
+ * Said ONLY to a caller the chokepoint refused for want of an enrolled MFA
+ * factor (ADR-0141, Issue #1868): the refusal they can fix themselves, so the
+ * page names the way instead of a bare "no permission".
+ */
+const mfaRequired =
+  screen.state === "denied" && screen.code === "MFA_ENROLMENT_REQUIRED";
+const erased = found !== null && found.status === "anonymized";
+
+const messages = {
+  ...crmLeadWriteMessages(t),
+  busy: t("Please wait…"),
+  LEAD_ALREADY_ANONYMIZED: t("This lead is already erased."),
+  fallback: t("Could not erase the lead. Please try again."),
+  confirmErase: t(
+    "Erase this person's data for good? The name and every contact point are removed and this cannot be undone."
+  ),
+  doneContacts: t("Contact points erased: {count}"),
+  doneMerged: t(
+    "Other leads were merged into this one. If they are the same person, erase them too:"
+  ),
+  doneLead: t("Lead {number}"),
+  stepUpPrompt: t(
+    "Enter the current six-digit code from your authenticator app to confirm."
+  ),
+  stepUpEmpty: t(
+    "Enter the code from your authenticator app (or a recovery code), then press the button again."
+  ),
+  STEP_UP_REQUIRED: t(
+    "Enter the current six-digit code from your authenticator app to confirm."
+  ),
+  MFA_ENROLMENT_REQUIRED: t(
+    "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
+  ),
+  MFA_INVALID_CODE: t(
+    "That code is not right. Check it and try again; nothing was erased."
+  ),
+  MFA_LOCKED: t(
+    "Too many wrong codes. The factor is locked for a while; nothing was erased."
+  )
+};
+---
+
+<AdminLayout
+  title={t("Erase a lead's personal data")}
+  description={t(
+    "Anonymise a prospect at their request: the name, every contact point and every reason and note are erased for good."
+  )}
+>
+  <p class="admin-card-hint">
+    {leadId !== null ? (
+      <a href={`${LIST_PATH}/${leadId}`}>{t("Back to the lead")}</a>
+    ) : (
+      <a href={LIST_PATH}>{t("Back to the leads")}</a>
+    )}
+  </p>
+
+  {mfaRequired && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-mfa-required">
+      {t(
+        "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back."
+      )}{" "}
+      <a href="/admin/account">{t("My account")}</a>
+    </p>
+  )}
+
+  {!allowed && !mfaRequired && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-denied">
+      {t("You do not have permission to erase leads.")}
+    </p>
+  )}
+
+  {allowed && loadError && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-error">
+      {t("The lead could not be loaded right now. Please try again later.")}
+    </p>
+  )}
+
+  {allowed && !loadError && !deploymentEnabled && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-disabled">
+      {t("The lead pipeline is switched off on this deployment.")}
+    </p>
+  )}
+
+  {allowed && !loadError && notFound && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-not-found">
+      {t("That lead was not found.")}
+    </p>
+  )}
+
+  {found && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="crm-lead-anonymize-title"
+      id="crm-lead-anonymize"
+      data-lead-id={found.leadId}
+      data-messages={JSON.stringify(messages)}
+    >
+      <h2 class="admin-section-title" id="crm-lead-anonymize-title">
+        {found.displayName ?? t("Unnamed lead")}
+      </h2>
+
+      {erased ? (
+        <p class="state-notice" id="crm-lead-anonymize-already">
+          {t("This lead is already erased.")} (
+          {leadStatusLabel(t, found.status)})
+        </p>
+      ) : (
+        <>
+          <p class="admin-card-hint">
+            {t(
+              "The name, every contact point and every free-text reason and note of this lead are erased for good. The stage, the source touches, the transitions and the conversion facts stay, so funnel counts do not change."
+            )}
+          </p>
+          <p id="crm-lead-anonymize-points">
+            {tn(
+              "{count} contact point will be erased",
+              "{count} contact points will be erased",
+              found.liveContactPoints,
+              { count: found.liveContactPoints }
+            )}
+          </p>
+          {found.deleted && (
+            <p class="cell-muted" id="crm-lead-anonymize-deleted">
+              {t("This lead is deleted; it can still be erased.")}
+            </p>
+          )}
+
+          <p
+            id="crm-lead-anonymize-error-box"
+            class="admin-create-error"
+            role="alert"
+            tabindex="-1"
+            hidden
+          ></p>
+
+          <div class="admin-form" id="crm-lead-anonymize-form">
+            <label class="admin-field">
+              <input
+                type="checkbox"
+                id="crm-lead-anonymize-ack"
+                class="js-erase-ack"
+              />
+              {t("I understand that this cannot be undone.")}
+            </label>
+            <div class="admin-field" id="crm-lead-anonymize-stepup" hidden>
+              <label for="crm-lead-anonymize-stepup-code">
+                {t("Authenticator code")}
+              </label>
+              <input
+                id="crm-lead-anonymize-stepup-code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="12"
+                spellcheck="false"
+              />
+            </div>
+            <button
+              type="button"
+              class="btn btn-danger btn-danger--solid js-lead-anonymize"
+              disabled
+            >
+              {t("Erase personal data")}
+            </button>
+          </div>
+        </>
+      )}
+
+      <div
+        id="crm-lead-anonymize-result"
+        role="status"
+        aria-live="polite"
+        hidden
+      ></div>
+    </section>
+  )}
+</AdminLayout>
+
+<script>
+  import {
+    lockElement,
+    messageBox,
+    onAction,
+    sendJson,
+    sendJsonForData
+  } from "../../../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../../../lib/ui/admin-idempotency-key";
+  import { confirmAction } from "../../../../lib/ui/confirm-dialog-client";
+  import {
+    failureText,
+    readMessages
+  } from "../../../../lib/ui/crm-leads-write-client";
+
+  const error = messageBox("crm-lead-anonymize-error-box");
+  const root = document.getElementById("crm-lead-anonymize");
+  const messages = readMessages("crm-lead-anonymize");
+  const leadId = root?.dataset.leadId ?? "";
+  const base = `/api/v1/crm-leads/leads/${leadId}/anonymize`;
+  const keyFor = createIdempotencyKeySource();
+  const ack = document.getElementById("crm-lead-anonymize-ack");
+  const stepUpBox = document.getElementById("crm-lead-anonymize-stepup");
+  const stepUpInput = document.getElementById(
+    "crm-lead-anonymize-stepup-code"
+  ) as HTMLInputElement | null;
+  const eraseButton =
+    document.querySelector<HTMLButtonElement>(".js-lead-anonymize");
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  // The button stays disabled until the person says they understand.
+  if (ack instanceof HTMLInputElement && eraseButton) {
+    ack.addEventListener("change", () => {
+      eraseButton.disabled = !ack.checked;
+    });
+  }
+
+  function say(template: string | undefined, values: Record<string, string>) {
+    return Object.entries(values).reduce(
+      (text, [key, value]) => text.replace(`{${key}}`, value),
+      template ?? ""
+    );
+  }
+
+  // The result is written as TEXT (and links to bare ids): no name, no contact
+  // value, nothing the response did not already carry as an opaque id or count.
+  function showResult(data: {
+    erasedContactPoints?: number;
+    survivorOfLeadIds?: string[];
+  }) {
+    const box = document.getElementById("crm-lead-anonymize-result");
+    const form = document.getElementById("crm-lead-anonymize-form");
+
+    if (!box) return;
+
+    form?.setAttribute("hidden", "");
+    box.replaceChildren();
+
+    const count = document.createElement("p");
+
+    count.textContent = say(messages.doneContacts, {
+      count: String(data.erasedContactPoints ?? 0)
+    });
+    box.append(count);
+
+    const others = (data.survivorOfLeadIds ?? []).filter((id) => UUID.test(id));
+
+    if (others.length > 0) {
+      const lead = document.createElement("p");
+
+      lead.textContent = messages.doneMerged ?? "";
+      box.append(lead);
+
+      const list = document.createElement("ul");
+
+      others.forEach((id, index) => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+
+        link.href = `/admin/crm-leads/${id}/anonymize`;
+        link.textContent = say(messages.doneLead, {
+          number: String(index + 1)
+        });
+        item.append(link);
+        list.append(item);
+      });
+      box.append(list);
+    }
+
+    box.hidden = false;
+  }
+
+  onAction(".js-lead-anonymize", async (button) => {
+    // The code field appears only after the endpoint asked for a step-up; the
+    // person has already confirmed then, so the dialog is not asked twice.
+    const asking = stepUpBox !== null && !stepUpBox.hidden;
+    const code = asking && stepUpInput ? stepUpInput.value.trim() : "";
+
+    if (asking && code === "") {
+      error.show(messages.stepUpEmpty ?? "");
+      stepUpInput?.focus();
+      return;
+    }
+
+    if (!asking && !(await confirmAction(messages.confirmErase ?? ""))) return;
+
+    error.clear();
+    const unlock = lockElement(button, messages.busy ?? "");
+
+    if (code !== "") {
+      // Six to eight digits is an authenticator code; anything else is offered
+      // to the endpoint as a recovery code (it accepts either).
+      const proof = await sendJson(
+        "POST",
+        "/api/v1/auth/mfa/step-up",
+        /^\d{6,8}$/.test(code) ? { code } : { recoveryCode: code }
+      );
+
+      if (stepUpInput) stepUpInput.value = "";
+
+      if (!proof.ok) {
+        // Wrong or locked code: nothing was erased; keep the field for a retry.
+        error.show(failureText(messages, proof.errorCode));
+        stepUpInput?.focus();
+        unlock();
+        return;
+      }
+    }
+
+    const result = await sendJsonForData<{
+      erasedContactPoints?: number;
+      survivorOfLeadIds?: string[];
+    }>("POST", base, undefined, {
+      "Idempotency-Key": keyFor({ url: base })
+    });
+
+    if (result.ok) {
+      // Stays locked: the action is done and the form is hidden.
+      showResult(result.data ?? {});
+      return;
+    }
+
+    if (result.errorCode === "STEP_UP_REQUIRED" && stepUpBox) {
+      stepUpBox.hidden = false;
+      error.show(messages.stepUpPrompt ?? "");
+      stepUpInput?.focus();
+      unlock();
+      return;
+    }
+
+    error.show(failureText(messages, result.errorCode));
+    unlock();
+  });
+</script>

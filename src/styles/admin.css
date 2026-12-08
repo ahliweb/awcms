@@ -361,6 +361,51 @@
   min-width: 0;
 }
 
+/* Issue #1782 — a module-declared topbar indicator: an icon link with a count
+   badge. The count is also in the link's accessible name (`label: n`), so the
+   badge is decoration (`aria-hidden`) and the state is never colour-only. */
+.admin-topbar-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.admin-topbar-indicator:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+
+.admin-topbar-indicator-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.admin-topbar-indicator-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  border: 1px solid var(--color-danger-on-soft);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .admin-user-menu {
   display: flex;
   align-items: center;
@@ -833,11 +878,11 @@
  * and Space both work, and the open/closed state is exposed to assistive tech
  * without a single attribute of our own).
  *
- * The consequence, stated rather than hidden: open/closed is NOT remembered
- * across navigations, because nothing persists it. Every section ships `open`,
- * so the default state is the full menu — the state an operator would have
- * chosen anyway, and the one that never hides a screen from someone who does
- * not know it collapses.
+ * Every section ships `open`, so the default state is the full menu — the
+ * state an operator would have chosen anyway. Amended by Issue #1780: with
+ * script, the folds a person CLOSED are remembered per browser (closed keys
+ * only; the fold holding the current page always opens), so a remembered fold
+ * never hides the screen in use. Without script, nothing is persisted.
  */
 .admin-sidebar-group-label {
   display: flex;
@@ -906,6 +951,97 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Issue #1780 — the sidebar tools: filter, show all, collapse all. Shown by
+   script (`hidden` until then). The filter's border is `--color-sidebar-text-
+   faint` (5.3:1 on the rail), not the card border: WCAG 1.4.11 asks 3:1 for the
+   edge that locates an input. */
+.admin-sidebar-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  padding: 0 12px 6px;
+}
+
+.admin-sidebar-filter {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--color-sidebar-text-faint);
+  border-radius: var(--radius-md);
+  background: var(--color-sidebar-surface);
+  color: var(--color-sidebar-text-strong);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.admin-sidebar-filter::placeholder {
+  color: var(--color-sidebar-text-faint);
+}
+
+.admin-sidebar-tools-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.admin-sidebar-tool {
+  flex: 1;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--color-sidebar-card-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-sidebar-text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.admin-sidebar-tool:hover {
+  color: var(--color-sidebar-text-strong);
+  background: var(--color-sidebar-active);
+}
+
+.admin-sidebar-filter-empty {
+  margin: 0;
+  padding: 2px 4px;
+  font-size: var(--fs-xs);
+  color: var(--color-sidebar-text);
+}
+
+/* Issue #1779 — a declared section is a nested fold under the menu type. */
+.admin-sidebar-subgroup-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--color-sidebar-text-faint);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-sidebar-subgroup-label::-webkit-details-marker {
+  display: none;
+}
+
+.admin-sidebar-subgroup-label:hover {
+  color: var(--color-sidebar-text);
+}
+
+.admin-sidebar-subgroup-label-text {
+  flex: 1;
+}
+
+.admin-sidebar-subgroup:not([open])
+  > .admin-sidebar-subgroup-label
+  .admin-sidebar-caret {
+  transform: rotate(-90deg);
 }
 
 /* Sign-out pinned to the bottom, above the version line. */
@@ -1610,6 +1746,13 @@
   margin: var(--sp-1) 0 0;
 }
 
+/* In the wrapping filter-strip form a hint takes its own full-width line. */
+.admin-create-form > .admin-card-hint,
+.admin-create-form > .admin-field-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* Vertical counterpart to `.admin-create-form`: one control per row, because
    these are settings a reader works down rather than a filter strip. */
 .admin-form {
@@ -1700,18 +1843,95 @@
 }
 
 /* Checkbox rows read left-to-right; the column stack above would put the box
-   on its own line above its own label. */
-.admin-checkbox {
+   on its own line above its own label. Scoped under `.admin-form` /
+   `.admin-field` because `.admin-form label` (0,1,1) outranks a bare
+   `.admin-checkbox` (0,1,0) and kept the column direction (Issue #1722).
+   `flex-start` pins the box to the first line of a wrapping description. */
+.admin-checkbox,
+.admin-form .admin-checkbox,
+.admin-field .admin-checkbox {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-2);
   color: var(--color-text);
 }
 
-.admin-checkbox input {
+.admin-form .admin-checkbox input,
+.admin-field .admin-checkbox input {
   width: auto;
   min-height: 0;
   flex: 0 0 auto;
+  margin-top: 0.2em;
+}
+
+/*
+ * Choice list (Issue #1724): a fieldset of checkbox rows that replaces
+ * `<select multiple>`. Rows reuse `.admin-checkbox` (scoped above so they sit
+ * beside their text inside `.admin-form`). The item area scrolls once the list
+ * is long, and every row is still a real checkbox, so the scroll region is
+ * keyboard reachable through its own controls.
+ */
+.admin-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-choice-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.admin-choice-list-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-choice-list-group > legend {
+  padding: 0;
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--color-text-muted);
+}
+
+.admin-choice-list-item {
+  word-break: break-word;
+}
+
+.admin-choice-list-hint {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
+}
+
+.admin-choice-list-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.admin-choice-list-status {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--color-text-muted);
 }
 
 .admin-actions {
@@ -1874,6 +2094,203 @@
 .btn-danger:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/*
+ * `.admin-form` is a flex column, so a direct-child button stretches to the
+ * full form width. Issue #1723: a button sits at the end of the form instead,
+ * and a submit that forgot its button class still reads as a primary button
+ * rather than a full-width grey browser control. The explicit class is the
+ * contract (tests/admin-button-classes-contract.test.ts); this is the net.
+ */
+.admin-form > .btn,
+.admin-form > .btn-primary,
+.admin-form > .btn-secondary,
+.admin-form > .btn-danger,
+.admin-form > button[type="submit"] {
+  align-self: flex-end;
+}
+
+/* Row actions (Issue #1728): one small primary action, the rest in a "more"
+   menu with the destructive items last. `nowrap` keeps the cell on one line. */
+.admin-row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: var(--sp-2);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.admin-row-primary {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+}
+
+.admin-row-menu {
+  display: inline-flex;
+}
+
+.admin-row-menu-list {
+  inset: auto;
+  min-width: 11rem;
+  margin: 0;
+  padding: var(--sp-1);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-row-menu-list:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-row-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  background: transparent;
+  color: var(--color-text);
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.admin-row-menu-item:hover,
+.admin-row-menu-item:focus-visible {
+  background: var(--color-surface-2);
+}
+
+.admin-row-menu-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.admin-row-menu-item--danger {
+  color: var(--color-danger);
+}
+
+.admin-row-menu-item--danger:hover,
+.admin-row-menu-item--danger:focus-visible {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+}
+
+/* Form card (Issue #1726): a titled card with a footer for the action, and an
+   optional aside that explains what the action does. One column until there is
+   room for both. */
+.admin-form-card-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+  margin-bottom: var(--sp-5);
+}
+
+@media (min-width: 56rem) {
+  .admin-form-card-layout--aside {
+    grid-template-columns: minmax(0, 42rem) minmax(0, 20rem);
+  }
+}
+
+.admin-form.admin-form-card {
+  max-width: 42rem;
+  gap: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-form-card-title {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+}
+
+.admin-form-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+}
+
+.admin-form-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  background: var(--color-surface-3);
+  border-top: 1px solid var(--color-border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.admin-form-card-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.admin-form-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.admin-form-card-aside {
+  padding: var(--sp-4) var(--sp-5);
+  background: var(--color-surface-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
+}
+
+.admin-form-card-aside h3 {
+  margin: 0 0 var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-base);
+}
+
+.admin-form-card-aside p {
+  margin: 0 0 var(--sp-2);
+}
+
+.admin-form
+  > button[type="submit"]:not([class*="btn"]):not([class*="module-toggle"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-strong);
+  color: var(--color-primary-contrast);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.admin-form
+  > button[type="submit"]:not([class*="btn"]):not(
+    [class*="module-toggle"]
+  ):hover:not(:disabled) {
+  background: var(--color-primary-hover);
 }
 
 .btn-small {
@@ -2277,6 +2694,7 @@
 }
 
 .admin-sidebar-group,
+.admin-sidebar-subgroup,
 .admin-sidebar-module {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);

@@ -57,6 +57,8 @@ export const siteProfileModule = defineModule({
   navigation: [
     {
       labelKey: "admin.layout.nav_site_profile",
+      label: "Site profile",
+      icon: "gear",
       path: "/admin/site-profile",
       order: 70,
       requiredPermission: "site_profile.profile.read"

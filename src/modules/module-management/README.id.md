@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:55c5a7d2b15a17c389f17b18b5417c09294c11c9a3d6ba6ba813fee1182cc4e3 -->
+<!-- i18n-source-hash: sha256:43271dcb61f781cb5271f15a75444c60a249db9e318d9f1d2344ef0d19e37920 -->
 
 # Module Management
 
@@ -46,6 +46,138 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   registry. `tests/admin-navigation-registry.test.ts` mengikat deklarasi ke
   sistem berkas dalam dua arah.
 
+  **Label dan ikon pada deskriptor (Issue #1462, kontrak 4.12.0).** Entri
+  `navigation` boleh membawa `label` (teks Inggris, sekaligus msgid gettext-nya)
+  dan `icon` (glyph yang dimiliki `ADMIN_ICON_PATHS`), sehingga modul yang
+  menambah layar tidak lagi mengedit tabel pusat `SIDEBAR_LABELS` /
+  `DEFAULT_SIDEBAR_ICONS`. Kedua sumber dibaca selama masa transisi; tabel pusat
+  menang bila memiliki kuncinya, dan tes registry gagal pada pertentangan, label
+  kosong, entri tanpa kedua sumber, glyph tak dikenal, atau label deklarasi yang
+  tak ada di `locales/`. Sudah dipindah: `form_drafts`, `site_search`,
+  `newsletter`, `site_profile` (sidebar ter-render identik byte). Tanpa
+  deklarasi, tabel pusat menentukan, persis seperti sebelumnya.
+
+  **Layar yang masih tertunda, di deskriptor (Issue #1463, kontrak 4.13.0).**
+  Modul boleh mendeklarasikan `screensPending: [{ permission, reason }]` untuk
+  permission miliknya yang belum punya layar admin, tanpa mengedit ledger pusat
+  `scripts/admin-screen-coverage-ledger.ts`. `admin:screen-coverage:check`
+  membaca keduanya dengan aturan shrink-only yang sama. Plafon pusat: hanya
+  permission yang dideklarasikan modul itu sendiri, alasan tidak kosong, tanpa
+  duplikat, tanpa tumpang tindih dengan ledger pusat, dan tidak pernah sebuah
+  keputusan `DELIBERATELY_UNSCREENED`. Sudah dipindah: `comments` (3) dan
+  `form_drafts` (2).
+
+  **Urutan registry di deskriptor (Issue #1465, kontrak 4.14.0).** Modul boleh
+  mendeklarasikan `registerAfter: "<kunci modul>"` alih-alih bergantung pada
+  posisinya di `src/modules/index.ts`. Registry dasar = `positionalModules` +
+  `anchoredModules` (urutan array tak berarti, dijaga alfabetis), diselesaikan
+  `orderByRegisterAfter` di `_shared/module-registry-order.ts`: pengikut
+  mendarat tepat setelah blok jangkarnya, jangkar boleh berjangkar, dan
+  deklarasi yang tak terselesaikan ditaruh paling akhir tanpa melempar (load
+  modul tidak pernah memvalidasi). `modules:dag:check` gagal pada jangkar tak
+  dikenal, diri sendiri, atau kosong, dan pada siklus. Sudah dipindah:
+  `telegram_engagement`, `crm_follow_up`, `omnichannel_inbox`; urutan hasilnya
+  tidak berubah.
+
+  **Environment di deskriptor (Issue #1466, kontrak 4.15.0).** Modul boleh
+  mendeklarasikan `environment: { rules, exampleFragment, computedReads,
+jobScoped }` untuk variabel miliknya, tanpa mengedit aturan pusat
+  `validate-env`, `.env.example`, `COMPUTED_ENV_READS`, dan `JOB_SCOPED`.
+  `config:validate` menerapkan aturan deklarasi sesudah aturan pusat;
+  `config:env:coverage:check` menerima nama fragmen sebagai terdokumentasi dan
+  membaca computed read deklarasi; `jobs:env-allowlist` menggabungkan scoping job
+  deklarasi ke berkas `ops/awcms-jobs.env-*` ter-generate (identik byte untuk yang
+  dipindah). Plafon pusat, ditegakkan `jobs:env-allowlist:check` lewat
+  `scripts/lib/module-environment.ts`: deskriptor hanya MENAMBAH atau
+  MEMPERSEMPIT. Aturan harus nama baru, tidak pernah `required`, dan dibaca kode
+  modul itu sendiri; nama mirip-secret di fragmen hanya sebagai placeholder
+  ber-komentar; computed read berada di berkas modul sendiri dan harus tetap
+  cocok dengan kode; scoping job hanya boleh mempersempit secret yang dibaca
+  modul itu ke skrip yang ada, dan tidak boleh menyentuh nama yang sudah
+  diklasifikasi `JOB_SCOPED`/`WEB_ONLY`/`TOOLING_ONLY`/`GLOBAL_SECRETS`. Daftar
+  terlarang global dan kelas job peran-khusus tetap pusat. Sudah dipindah:
+  scoping job `push_delivery` (3 secret) dan dua aturan, dua aturan bukti DNS
+  sender milik `email`, dan dua aturan pertukaran token milik
+  `social_publishing` (saklar Facebook dan id aplikasi Meta). Login role-khusus
+  (`EMAIL_SENDERS_VERIFY_DATABASE_URL`, `SOCIAL_TOKEN_DATABASE_URL`), aturan
+  proses platform (`APP_PROCESS_COUNT`, `APP_SHUTDOWN_TIMEOUT_MS`), dan setiap
+  aturan lintas-variabel tetap di `scripts/lib/env-rules.ts` /
+  `scripts/validate-env.ts`.
+
+  **Penolakan beralasan di deskriptor (Issue #1467, kontrak 4.16.0).** Modul
+  boleh mendeklarasikan `exemptions: { boundedByDesign, noSubjectData,
+grantReaders }` untuk tabel dan berkas miliknya, tanpa mengedit
+  `BOUNDED_BY_DESIGN` (`data-lifecycle:table-coverage:check`), `NO_SUBJECT_DATA`
+  (`subject-data:coverage:check`) dan `GRANT_READERS`
+  (`access:grant-readers:check`). Tiap gerbang membaca daftar pusat ditambah
+  deklarasi, dan mencetak masalah deklarasi itu sendiri. Plafon pusat,
+  `scripts/lib/module-exemptions.ts`: tabel harus ada di `sql/` dan DITULIS
+  kode modul itu sendiri (`INSERT INTO` / `UPDATE` / `DELETE FROM` literal di
+  luar `module.ts`, komentar dibuang, identifier utuh: deskriptor yang menyebut
+  sebuah tabel bukan bukti ia memilikinya, Issue #1748); pembaca grant harus berkas yang ada
+  di direktori modul sendiri; alasan harus sesubstantif batas pusat (120 / 60 /
+  60 karakter); satu entri muncul sekali dan tidak mengulang entri atau baris
+  ledger pusat; dan `identity_access`, pemilik model grant, tidak boleh
+  mendeklarasikan pembaca grant. Daftar tabel grant, tabel pensiun, dan
+  kelonggaran `tableName` deskriptor tetap pusat. Sudah dipindah: `crm_leads` (5
+  bounded, 2 tanpa-subjek); daftar gabungan identik dengan sebelumnya. Tanpa
+  deklarasi, hanya daftar pusat yang berlaku.
+
+  **Hook request harness di deskriptor (Issue #1469, kontrak 4.17.0).** Modul
+  yang rutenya sendiri butuh sesuatu ditambahkan ke setiap request tes integrasi
+  (mis. bukti terselesaikan) mendeklarasikan `harnessHooks: [{ key, file, paths,
+reason }]`, tanpa menambah baris `await` di `invoke` pada
+  `tests/integration/harness.ts`. `file` adalah `src/modules/<key>/testing/*.ts`
+  yang mengekspor `harnessRequestHook`; harness memuatnya sesudah hook `challenge`
+  pusat, menjalankannya hanya untuk path yang dideklarasikan, dan setiap hook
+  punya opt-out per kunci (`invoke(..., { hooks: { "kunci": false } })`). Plafon
+  pusat, `harness:hooks:check` lewat `scripts/lib/module-harness-hooks.ts`: berkas
+  berada di direktori `testing/` modul sendiri dan mengekspor fungsinya; path
+  adalah path literal fragmen OpenAPI modul sendiri; kunci unik dan bukan kunci
+  pusat yang dicadangkan (`challenge`); runner memberi hook deskripsi request
+  baca-saja dan menggabungkan hasilnya DI BAWAH field body milik pemanggil (tanpa
+  header, `locals`, handler, maupun database). Belum ada modul yang
+  mendeklarasikannya; hook challenge yang ada pindah ke runner yang sama tanpa
+  perubahan. Tanpa deklarasi, hanya hook pusat yang berjalan.
+
+  **Setelan migrasi di deskriptor (Issue #1470, kontrak 4.18.0).** Modul yang
+  migrasinya sendiri membaca setelan sesi non-tenant dengan `current_setting(...)`
+  mendeklarasikan `migrationSettings: [{ name, reason }]`, tanpa mengedit
+  allow-list di `tests/migration-tenant-guc-consistency.test.ts`. Gerbang (tes itu)
+  mengizinkan daftar pusat ditambah setiap deklarasi valid. Plafon pusat,
+  `scripts/lib/module-migration-settings.ts`: nama harus
+  `awcms.<kunci_modul_ini>.<setelan>` (satu segmen huruf kecil, jadi modul hanya
+  bisa menambah setelan yang terikat padanya), tidak pernah GUC tenant, `app.*`,
+  atau tiruan `tenant`; satu migrasi di `sql/` harus benar-benar membacanya
+  (deklarasi basi gagal); tidak mengulang entri pusat; alasan nyata. GUC tenant dan
+  entri pusat (`transaction_isolation`, `awcms.realtime_wake` yang tidak terikat
+  modul) tetap pusat. Belum ada modul yang mendeklarasikannya. Tanpa deklarasi,
+  hanya daftar pusat yang berlaku.
+
+  **Hak `awcms_app` yang dipersempit di deskriptor (Issue #1471, kontrak 4.19.0,
+  ditinjau keamanan).** Modul boleh mendeklarasikan `expectedPrivileges: [{ table,
+appMay, reason }]` untuk tabel tenant-scoped (FORCE RLS) miliknya yang hak
+  `awcms_app`-nya LEBIH SEDIKIT dari default empat verba, tanpa mengedit peta pusat
+  `RETIRED_TENANT_TABLE_PRIVILEGES` di `scripts/security-readiness.ts`.
+  `security:readiness` menggabungkan entri valid ke perbandingan yang sama terhadap
+  database termigrasi (himpunan tepat, dua arah, plus pemeriksaan
+  TRUNCATE/TRIGGER/REFERENCES dan tingkat-kolom) dan gagal tertutup pada entri tak
+  valid; `db:expected-privileges:check` memvalidasi tanpa database. Deklarasi
+  adalah EKSPEKTASI, bukan pemberian hak: hak tetap hanya datang dari migrasi, dan
+  tidak ada field untuk role selain `awcms_app`, sehingga `awcms_worker`, role
+  setup, dan semua job role-khusus tak terjangkau. Plafon pusat,
+  `scripts/lib/module-expected-privileges.ts`: tabel ada, ber-FORCE RLS, dan
+  DITULIS kode modul itu sendiri (fakta kepemilikan yang sama dengan `exemptions`:
+  tulis literal di luar `module.ts`, Issue #1748); bukan RLS-free (`GLOBAL_TABLE_FORBIDDEN_PRIVILEGES`
+  tetap pusat) dan bukan milik matriks pusat mana pun
+  (`RETIRED_TENANT_TABLE_PRIVILEGES`, `WORKER_ROLE_GRANTS`, matriks setup, dispatch,
+  dan credential-report): entri pusat selalu menang, dan juga di-spread terakhir
+  saat penggabungan; `appMay` himpunan tak kosong dari
+  SELECT/INSERT/UPDATE/DELETE yang LEBIH SEMPIT dari keempatnya; alasan nyata; satu
+  deklarasi per tabel. Sudah dipindah: `crm_leads` (12 tabel), peta gabungan
+  identik byte dengan sebelumnya; pin audit/ledger dan semua entri pusat lain tetap
+  pusat. Tanpa deklarasi, hanya matriks pusat yang berlaku.
+
   Diport dari `domain/sidebar-menu.ts` milik awcms-micro **dikurangi lapisan
   override per tenant** — tabel `sidebar_menu_types`/`sidebar_menu_items` dan
   editor admin di sana membolehkan tenant mengurutkan ulang, menyembunyikan,
@@ -53,6 +185,9 @@ Diport dan diadaptasi dari modul module-management awcms-mini.
   inkremen terpisah; model di sini adalah bawaan yang di atasnya override
   tersebut diterapkan, jadi ia datang tanpa kerja ulang.
 
+- **Seksi sidebar** (`ModuleNavigationEntry.sectionLabelKey` / `sectionLabel` / `sectionScope`, kontrak `4.20.0`, Issue #1779) — modul menamai lipatan berlabel tempat tiap entri berada; entri satu modul yang menyebut satu seksi dirender sebagai satu lipatan, dan `sectionScope: "shared"` menghimpun entri beberapa modul pada satu tipe menu menjadi satu. Hanya presentasi (izin, rute, guard tidak berubah); `tests/sidebar-sections.test.ts` membuktikan path yang terlihat identik sebelum dan sesudah pengelompokan.
+- **Menu platform ("Sistem")** (Issue #1781) — `tenant_admin`, `tenant_domain`, `idn_admin_regions`, `identity_access`, `profile_identity`, `logging`, `domain_event_runtime`, `reporting`, `data_lifecycle`, `form_drafts`, `module_management`, `sync_storage`, `workflow` dan `email` mendeklarasikan entrinya ke enam seksi bersama yang tetap (`_shared/platform-sidebar-sections.ts`: Tenant & organisasi, Pengguna & akses, Log & audit, Data & privasi, Modul, menu & sinkronisasi, Email) dan berada di tipe menu `system`; shell menempatkan keenamnya tepat setelah Dasbor sistem / Akun saya. `tests/sidebar-system-sections.test.ts` mengunci judul, urutan, penempatan tiap path, dan bahwa pengelompokan tidak mengubah path yang terlihat untuk setiap himpunan izin.
+- **Indikator topbar** (`ModuleDescriptor.topbarIndicators`, kontrak `4.21.0`, Issue #1782) — modul mendeklarasikan ikon topbar berhitungan (`key`, `labelKey`/`label`, `icon`, `href`, `countPath`, `requiredPermission`, `order`); shell menggambarnya hanya untuk pemegang izin dan satu poller generik membaca `data.count` dari `countPath`. Visibilitas, bukan otorisasi: endpoint hitungan wajib mengotorisasi sendiri pemanggilnya (default-deny). `domain/topbar-indicators.ts` memuat aturan bentuk (dijalankan `modules:compose:check` sebagai `invalid_topbar_indicator`) dan komposernya. Belum ada modul base yang mendeklarasikannya.
 - **Preset modul** (`domain/module-presets.ts`, `application/module-presets.ts`)
   — profil bernama (`minimal`, `website`, `news_portal`, `back_office`) yang
   sebuah tenant bisa dibawa KE sana dalam satu aksi. Sebuah preset MENGAKTIFKAN

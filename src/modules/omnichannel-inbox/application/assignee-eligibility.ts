@@ -38,7 +38,13 @@ export async function assigneeEligibility(
   tenantUserId: string,
   conversationScope: ScopeRef | null,
   now: Date,
-  hierarchy: BusinessScopeHierarchyPort
+  hierarchy: BusinessScopeHierarchyPort,
+  /**
+   * The tenant-wide key that qualifies the person. Defaults to the assignee
+   * key; the daily-summary recipient check passes `conversations.assign` so
+   * both answer "who covers this scope" with the SAME confinement rules.
+   */
+  permissionKey: string = ASSIGNEE_PERMISSION_KEY
 ): Promise<Eligibility> {
   const users = (await tx`
     SELECT status FROM awcms_tenant_users
@@ -54,7 +60,7 @@ export async function assigneeEligibility(
       tx,
       tenantId,
       tenantUserId,
-      ASSIGNEE_PERMISSION_KEY
+      permissionKey
     ))
   ) {
     return { eligible: false, reason: "permission_missing" };

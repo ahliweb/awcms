@@ -226,7 +226,10 @@ export function initAdminCommandPalette(): void {
    * Ctrl+K inside a text input keeps whatever meaning the platform gives it.
    */
   document.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) {
+    // Chrome's autofill dispatches a `keydown` with no `key` (#1732).
+    const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+
+    if (key !== "k" || !(event.metaKey || event.ctrlKey)) {
       return;
     }
 

@@ -264,7 +264,7 @@ const messageColumns = canCancel ? 8 : 7;
         )}
 
         <div id="push-live" aria-live="polite">
-          <p class="page-description" id="push-device-state">
+          <p class="admin-card-hint" id="push-device-state">
             {t("Checking this browser\u2026")}
           </p>
 
@@ -342,7 +342,7 @@ const messageColumns = canCancel ? 8 : 7;
           </div>
         </div>
 
-        <p class="page-description" id="push-offline-note">
+        <p class="admin-card-hint" id="push-offline-note">
           {t(
             "Push needs the device to reach its push service over the internet. It is not available on an offline or LAN-only deployment, and a notification can be delayed or dropped by the operating system."
           )}
@@ -425,7 +425,7 @@ const messageColumns = canCancel ? 8 : 7;
           </div>
         </div>
 
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t("Oldest still waiting:")}{" "}
           <strong data-push-time="oldestPendingAt">
             {formatTimestamp(summary?.oldestPendingAt ?? null)}
@@ -536,7 +536,7 @@ const messageColumns = canCancel ? 8 : 7;
           <span class="count-pill">{attempts.length}</span>
         </h2>
 
-        <p class="page-description">
+        <p class="admin-card-hint">
           {t(
             "Successes as well as failures. A provider that started answering slowly, or one that changed which endpoints it accepts, is a pattern across both \u2014 a failures-only list answers &quot;what broke&quot; and never &quot;since when&quot;."
           )}

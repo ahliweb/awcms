@@ -11,6 +11,7 @@
  * impossible). The index is a PROJECTION of public content only — it is never an
  * authorization source.
  */
+import { localizePublicLink } from "../../../lib/i18n/public-locale-path";
 import { buildPrefixTsQuery } from "../domain/search-query";
 import {
   renderSafeSnippet,
@@ -197,7 +198,7 @@ export async function searchSiteContent(
     items: pageRows.map((row) => ({
       resourceType: row.resource_type,
       resourceId: row.resource_id,
-      url: row.url,
+      url: localizePublicLink(row.url, options.locale),
       title: row.title,
       snippet: renderSafeSnippet(row.snippet ?? ""),
       locale: row.locale,
@@ -480,7 +481,7 @@ export async function suggestSiteContent(
   return rows.map((row) => ({
     resourceType: row.resource_type,
     resourceId: row.resource_id,
-    url: row.url,
+    url: localizePublicLink(row.url, options.locale),
     title: row.title,
     locale: row.locale
   }));

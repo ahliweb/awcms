@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3af3aaac12fcfafcf33b567a31f4b48655e28dccea571d0985e64d282ec8b8ee -->
+<!-- i18n-source-hash: sha256:d62d0bef8196b1b58ece2dc2a0f9274e93e7acb446b0774839aba616a3674eb8 -->
 
 # visitor_analytics
 
@@ -53,8 +53,65 @@ justru itulah sebabnya ia menjadi modul tersendiri.
 - **Siklus hidup berbasis retensi.** Ini adalah baris bervolume tinggi yang mirip
   log (tanpa soft delete). Purge retensi (`application/retention-purge.ts`)
   menghapus event yang melewati `eventRetentionDays`, membersihkan detail mentah
-  sesi yang melewati `rawDetailRetentionDays`, menghapus sesi yatim, dan menghapus
+  sesi yang melewati `rawDetailRetentionDays`, **menghapus sesi yang menganggur
+  13 bulan, menganonimkan sesi yang menganggur 90 hari** (di bawah), dan menghapus
   rollup yang melewati `rollupRetentionDays`.
+
+## Retensi sesi (Issue #1686, keputusan pemilik K19, 6 Des 2026)
+
+`awcms_visitor_sessions` berkelas "Telemetri" pada tabel retensi epik #1397:
+**anonimkan hash dan alamat setelah 90 hari, hapus baris setelah 13 bulan,
+pertahankan rollup.** Tabel ini terdaftar sebagai deskriptor `dataLifecycle`
+`visitor_analytics.visitor_sessions` yang terdelegasi (yang kedua milik modul ini,
+di samping `visitor_analytics.visit_events`); pelaksananya `bun run analytics:purge`
+yang sudah ada, bukan job baru.
+
+| Tahap         | Kapan (menganggur = sejak `last_seen_at`)                                                                           | Yang terjadi                                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detail mentah | `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` (bawaan 30)                                                           | `ip_address` dan `login_identifier_snapshot` dijadikan NULL (perilaku lama; hanya terisi bila opt-in)                                                                                                                        |
+| Hapus         | `VISITOR_ANALYTICS_SESSION_RETENTION_DAYS` (bawaan 395 = 13 bulan; lantai 395, batas atas 730)                      | baris dihapus, hanya bila tak ada baris `awcms_visit_events` yang merujuknya                                                                                                                                                 |
+| Anonimkan     | `VISITOR_ANALYTICS_SESSION_ANONYMIZE_AFTER_DAYS` (bawaan 90; lantai 90, tak pernah lebih lambat dari jendela hapus) | `visitor_key_hash`, `ip_hash`, `user_agent_hash`, `ip_address`, `login_identifier_snapshot`, `identity_id`, `city`, `region` dihapus dalam SATU pernyataan; `visitor_key_hash` NOT NULL sehingga menjadi `anonymized:<uuid>` |
+
+Yang tetap pada baris teranonimkan sampai dihapus: `area`, `browser_*`, `os_name`,
+`device_type`, `is_human`, `bot_reason`, `country_code`, `timezone`, stempel waktu.
+`awcms_visitor_daily_rollups` **tidak pernah disentuh** tahap-tahap ini (diuji).
+Baris teranonimkan dikenali dari datanya (awalan `anonymized:`), bukan dari kolom
+penanda yang bisa berselisih dengannya.
+
+- **Lantai basis data untuk `awcms_worker` (`sql/610`).** UPDATE worker pada tabel
+  ini hanya per kolom (tak bisa menulis `last_seen_at`, usia yang menjadi dasar
+  setiap lantai); `awcms_visitor_sessions_worker_guard` hanya membolehkan alamat
+  mentah dan snapshot dihapus, dan hash/identitas/city/region hanya dengan
+  menganonimkan seluruh baris setelah menganggur 90 hari, dengan `visitor_key_hash` persis `anonymized:` ditambah uuid huruf kecil (awalan saja akan menjadi kanal tulis terselubung); kebijakan DELETE
+  RESTRICTIVE menolak baris yang menganggur kurang dari 395 hari. Dipin persis dan
+  diprobe oleh `security:readiness`. Variabel env jendela dijepit ke batas yang
+  sama (`domain/session-retention-windows.ts`), sehingga salah konfigurasi menjadi
+  perilaku yang dinyatakan, bukan job yang gagal. `awcms_app` (endpoint purge
+  on-demand, penghapusan subjek) tidak terikat guard worker.
+- **Event dan detail mentah mengikuti jendela anonimisasi (Issue #1767).**
+  `awcms_visit_events` membawa `ip_hash`, `user_agent_hash`, `identity_id`, geo
+  dan tautan ke sesinya, sehingga `VISITOR_ANALYTICS_EVENT_RETENTION_DAYS` dan
+  `VISITOR_ANALYTICS_RAW_DETAIL_RETENTION_DAYS` tidak boleh melebihi jendela
+  anonimisasi EFEKTIF (bawaan 90, atau `SESSION_ANONYMIZE_AFTER_DAYS` yang
+  diperpanjang operator, yang sendiri dibatasi jendela hapus). Nilai yang lebih
+  besar **ditolak `config:validate`** dengan pesan yang menyebut batasnya, dan
+  purge membatasinya lagi (`resolveEventRetentionWindows`), sehingga angka absurd
+  tak pernah sampai ke `make_interval`. `ROLLUP_RETENTION_DAYS` adalah data
+  agregat dan tidak dibatasi di sini. Deployment yang nilainya di atas batas
+  wajib menurunkannya; tidak ada migrasi.
+- **Legal hold.** Hold pada `visitor_analytics.visitor_sessions` atau
+  `visitor_analytics.visit_events`, atau hold se-tenant, melewatkan seluruh purge.
+- **Jam.** Tahap sesi membandingkan dengan jam basis data, bukan `now` aplikasi.
+- **Kegagalan satu tenant tidak lagi menghentikan yang lain.** `analytics:purge`
+  menghitung dan menamai tenant yang purge-nya melempar, melanjutkan sisanya, dan
+  berakhir `partial` (exit non-nol). Dulu ia melempar ulang pada yang pertama.
+- **Di luar cakupan / terbuka.** Cadangan yang dibuat sebelum hari ke-90 menyimpan
+  hash selama operator menyimpan cadangan itu. `country_code` dan `timezone`
+  dipertahankan pada baris teranonimkan sebagai data kasar; menghapus `city`/
+  `region` juga melampaui "hash/IP" harfiah pemilik dan ditandai sebagai keputusan
+  terbuka. Komputasi rollup untuk `--date` isi-ulang lebih tua dari 90 hari akan
+  menghitung sesi teranonimkan sebagai pengunjung berbeda. Deskriptor
+  `awcms_visit_events` tidak berubah (90 hari).
 
 ## Skema (migrasi 049 / 050 / 051)
 
@@ -145,10 +202,11 @@ tanpa permukaan CSP.
   (`visitor_analytics.visit_events`, terdelegasi) dan gerbang `LegalHoldGuardPort`
   DITAMBAHKAN KEMBALI. Legal hold aktif yang mencakup
   `visitor_analytics.visit_events` (ber-scope deskriptor atau se-tenant)
-  melewatkan **seluruh** purge — event DAN langkah 2-4 (pembersihan detail mentah
-  sesi, penghapusan sesi, penghapusan rollup) — mempertahankan semua data
-  analitik. Ini sengaja lebih luas dari awcms-micro (yang hanya menggerbangi
-  DELETE event): langkah 2-4 juga menghancurkan data yang relevan untuk litigasi
+  melewatkan **seluruh** purge — event DAN langkah 2-5 (pembersihan detail mentah
+  sesi, penghapusan sesi, anonimisasi sesi, penghapusan rollup) — mempertahankan
+  semua data analitik. Sejak Issue #1686 hold pada `visitor_analytics.visitor_sessions`
+  berefek sama. Ini sengaja lebih luas dari awcms-micro (yang hanya menggerbangi
+  DELETE event): langkah 2-5 juga menghancurkan data yang relevan untuk litigasi
   (IP/snapshot login, agregat), jadi terlalu-mempertahankan di bawah sebuah hold
   adalah default yang aman. Adapter konkretnya disuntikkan di dua composition root
   (`POST /api/v1/analytics/retention/purge` dan `scripts/visitor-analytics-purge.ts`).

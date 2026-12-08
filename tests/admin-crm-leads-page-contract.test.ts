@@ -61,6 +61,11 @@ describe("the screens gate on keys that really exist", () => {
     expect(literalGuard(detail, "READ_GUARD")).toEqual(G.readLeads);
     expect(literalGuard(detail, "MOVE_GUARD")).toEqual(G.moveLeads);
     expect(literalGuard(detail, "ASSIGN_GUARD")).toEqual(G.assignLeads);
+    // The staff notes section (Issue #1677): each control's guard is the one of
+    // the endpoint behind it.
+    expect(literalGuard(detail, "NOTES_READ_GUARD")).toEqual(G.readNotes);
+    expect(literalGuard(detail, "NOTES_CREATE_GUARD")).toEqual(G.createNotes);
+    expect(literalGuard(detail, "NOTES_DELETE_GUARD")).toEqual(G.deleteNotes);
     expect(literalGuard(settings, "CONFIGURE_GUARD")).toEqual(
       G.configurePipelines
     );
@@ -74,7 +79,13 @@ describe("the screens gate on keys that really exist", () => {
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    const seed = read("sql/343_awcms_crm_leads_permissions.sql");
+    const seed =
+      read("sql/343_awcms_crm_leads_permissions.sql") +
+      read("sql/465_awcms_contact_link_evidence_permissions.sql") +
+      read("sql/791_awcms_crm_lead_notes_permissions.sql") +
+      read("sql/801_awcms_crm_milestones_permissions.sql") +
+      read("sql/811_awcms_crm_extensions_permissions.sql") +
+      read("sql/960_awcms_crm_leads_anonymize_permission.sql");
 
     for (const guard of Object.values(G)) {
       expect(
@@ -92,6 +103,9 @@ describe("the screens gate on keys that really exist", () => {
       [`${base}/leads/[id]/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/leads/[id]/move.ts`, "CRM_LEADS_GUARDS.moveLeads"],
       [`${base}/leads/[id]/assign.ts`, "CRM_LEADS_GUARDS.assignLeads"],
+      [`${base}/leads/[id]/notes/index.ts`, "CRM_LEADS_GUARDS.readNotes"],
+      [`${base}/leads/[id]/notes/index.ts`, "CRM_LEADS_GUARDS.createNotes"],
+      [`${base}/leads/[id]/notes/[noteId].ts`, "CRM_LEADS_GUARDS.deleteNotes"],
       [`${base}/pipelines/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/pipelines/[id]/index.ts`, "CRM_LEADS_GUARDS.readLeads"],
       [`${base}/settings.ts`, "CRM_LEADS_GUARDS.configurePipelines"]
@@ -134,6 +148,9 @@ describe("the screens gate on keys that really exist", () => {
   test("a control is shown only when the chokepoint allows its permission", () => {
     expect(detail).toContain("moveGuard: MOVE_GUARD");
     expect(detail).toContain("assignGuard: ASSIGN_GUARD");
+    expect(detail).toContain("read: NOTES_READ_GUARD");
+    expect(detail).toContain("create: NOTES_CREATE_GUARD");
+    expect(detail).toContain("delete: NOTES_DELETE_GUARD");
     expect(list).toContain("configureGuard: CONFIGURE_GUARD");
     expect(loaders).toContain("await can(input.moveGuard)");
     expect(loaders).toContain("await can(input.assignGuard)");
@@ -263,13 +280,40 @@ describe("the actions", () => {
     expect(detail).toContain("transitionGuardLabel(");
   });
 
-  test("'assign to another person' has no endpoint behind it and is DISABLED with its reason", () => {
+  test("'assign to another person' is a picker over the eligible-owners endpoint, never a raw id box (#1672)", () => {
+    const script = detail.slice(detail.indexOf("<script>"));
+
+    // The list comes from the endpoint that applies the owner rule.
+    expect(script).toContain("/eligible-owners");
+    expect(script).toContain("nextCursor");
+    // The pick goes through the SAME assign call (Idempotency-Key +
+    // expectedVersion), not a second write path.
+    expect(script).toMatch(/\.js-lead-assign-selected[\s\S]*assign\(/);
+    // Names are written as text, never as markup.
+    expect(script).toContain("option.textContent = item.displayName");
+    expect(script).not.toContain("innerHTML");
+    // The control follows the same writable gate as the other owner buttons.
     expect(detail).toMatch(
-      /<button[^>]*\sdisabled\s[^>]*aria-describedby="crm-lead-assign-other-why"/
+      /js-lead-load-owners[\s\S]{0,120}disabled=\{!writable\}/
     );
-    expect(detail).toContain('id="crm-lead-assign-other-why"');
-    // No control posts an arbitrary owner id.
+    // No control lets a person type an arbitrary owner id.
     expect(detail).not.toMatch(/name="owner/);
+    expect(detail).not.toContain("crm-lead-assign-other-why");
+  });
+
+  test("the eligible-owners route is gated on `assign`, person-only, and reads through the shared directory (#1672)", () => {
+    const route = read(
+      "src/pages/api/v1/crm-leads/leads/[id]/eligible-owners.ts"
+    );
+    const assign = read("src/pages/api/v1/crm-leads/leads/[id]/assign.ts");
+
+    expect(route).toContain("CRM_LEADS_GUARDS.assignLeads");
+    expect(route).toContain("mutationRefusal(");
+    expect(route).toContain("listEligibleStaff(");
+    expect(route).toContain("OWNER_ELIGIBILITY_PERMISSION_KEY");
+    // The write endpoint re-checks with the SAME predicate and key.
+    expect(assign).toContain("isEligibleStaffMember(");
+    expect(assign).toContain("OWNER_ELIGIBILITY_PERMISSION_KEY");
   });
 
   test("a lead that cannot be written (tenant switch off, not open) disables the writes", () => {

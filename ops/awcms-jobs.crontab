@@ -26,8 +26,9 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # ACTIVE — the first run costs no more than any later run.
 # ===========================================================================
 
-# visitor_analytics — Delete/clear visitor analytics data past its retention
-# windows (events, session raw detail, sessions, rollups), per active tenant.
+# visitor_analytics — Delete/clear/anonymise visitor analytics data past its
+# retention windows (events, session raw detail, session anonymisation at 90
+# days, session deletion at 13 months, rollups), per active tenant.
 45 3 * * * /usr/bin/flock -n $AWCMS_LOCK/analytics-purge.lock $AWCMS_RUN_JOB analytics:purge >> $AWCMS_JOB_LOG/analytics-purge.log 2>&1
 
 # visitor_analytics — Recompute the previous day's awcms_visitor_daily_rollups
@@ -89,10 +90,24 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # sends anything to a lead.
 * * * * * /usr/bin/flock -n $AWCMS_LOCK/crm-follow-up-dispatch.lock $AWCMS_RUN_JOB crm-follow-up:dispatch >> $AWCMS_JOB_LOG/crm-follow-up-dispatch.log 2>&1
 
+# crm_follow_up — Delete whole CLOSED follow-up tasks (actions, then
+# notifications, then the task) that have been closed for the retention window
+# (default and minimum 365 days, owner decision K19.8), for every tenant
+# (legal-hold gated, bounded batches). Never deletes an open or escalated
+# task, a stop signal, a rule or a revision.
+45 4 * * * /usr/bin/flock -n $AWCMS_LOCK/crm-follow-up-retention-purge.lock $AWCMS_RUN_JOB crm-follow-up:retention:purge >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log 2>&1
+
 # data_lifecycle — Archive (where applicable) and purge rows past retention
 # for every registered generic-execution descriptor; record a dry-run backlog
 # snapshot for every delegated (existing-adopter) descriptor.
 30 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-archive-purge.lock $AWCMS_RUN_JOB data-lifecycle:archive-purge >> $AWCMS_JOB_LOG/data-lifecycle-archive-purge.log 2>&1
+
+# data_lifecycle — Opens a pending_approval erasure request (origin
+# retention_sweep, scope account_class) for each account inactive for more
+# than 90 days, the 'Identitas & akun' class of epic #1397 (Issue #1834).
+# ERASES NOTHING: a human checker decides each request through the ordinary
+# ADR-0094 decide endpoint, which re-checks that the account is still due.
+45 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-retention-anonymization-propose.lock $AWCMS_RUN_JOB data-lifecycle:retention-anonymization:propose >> $AWCMS_JOB_LOG/data-lifecycle-retention-anonymization-propose.log 2>&1
 
 # domain_event_runtime — Delete settled (`delivered`/`skipped`) delivery rows
 # past their retention window, never dead-lettered ones and never a row a
@@ -162,10 +177,13 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # bounded batches, recording each purge as its own audit event.
 0 3 * * * /usr/bin/flock -n $AWCMS_LOCK/logs-audit-purge.lock $AWCMS_RUN_JOB logs:audit:purge >> $AWCMS_JOB_LOG/logs-audit-purge.log 2>&1
 
-# media_library — Reconcile awcms_news_media_objects metadata against the real
-# R2 bucket contents; clean up expired pending uploads and
-# grace-period-expired orphans in bounded, race-safe batches (dry-run
-# supported).
+# media_library — Purge soft-deleted, unreferenced registry rows past 180 days
+# (a pure database step, Issue #1819), with its own time budget, then
+# reconcile awcms_news_media_objects metadata against the real R2 bucket
+# contents; clean up expired pending uploads and grace-period-expired orphans
+# in bounded, race-safe batches (dry-run supported). The bytes of a purged row
+# are kept 30 days after the PURGE (tombstone) before the R2 step may delete
+# them.
 0 2 * * * /usr/bin/flock -n $AWCMS_LOCK/news-media-reconcile.lock $AWCMS_RUN_JOB news-media:reconcile >> $AWCMS_JOB_LOG/news-media-reconcile.log 2>&1
 
 # omes_control — Poll the GitHub REST API for every tenant's configured
@@ -178,8 +196,10 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # Telegram consent changes and website withdrawals of the last 48 hours that
 # the projection has not applied yet, unassign assignees who are no longer
 # eligible (deactivated, permission lost, confinement no longer covering the
-# conversation), stamp SLA breaches once and notify each affected assignee
-# through the e-mail outbox. Database-only: no provider call.
+# conversation), stamp SLA breaches once, notify each affected assignee and,
+# once per tenant per UTC day, tell the people who may assign how many
+# unassigned conversations are breached (counts only, within the scopes each
+# covers) through the e-mail outbox. Database-only: no provider call.
 */5 * * * * /usr/bin/flock -n $AWCMS_LOCK/omnichannel-inbox-sla.lock $AWCMS_RUN_JOB omnichannel-inbox:sla >> $AWCMS_JOB_LOG/omnichannel-inbox-sla.log 2>&1
 
 # hr_commission — Reads the catalog of the DEPLOYED database once a day and
@@ -220,10 +240,10 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # authoritative backbone.
 */15 * * * * /usr/bin/flock -n $AWCMS_LOCK/site-search-reconcile.lock $AWCMS_RUN_JOB site-search:reconcile >> $AWCMS_JOB_LOG/site-search-reconcile.log 2>&1
 
-# social_publishing — Drain the due social publish queue (claim lease,
-# per-account fair share and daily cap, account re-check, provider call
-# outside any transaction, retry/backoff, per-account circuit breaker) for
-# every active tenant.
+# social_publishing — Verify Telegram channels' bot rights (Issue #1157), then
+# drain the due social publish queue (claim lease, per-account fair share and
+# daily cap, account re-check, provider call outside any transaction,
+# retry/backoff, per-account circuit breaker) for every active tenant.
 */2 * * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-dispatch.lock $AWCMS_RUN_JOB social-publishing:dispatch >> $AWCMS_JOB_LOG/social-publishing-dispatch.log 2>&1
 
 # social_publishing — Delete whole social publications (attempts, then jobs,
@@ -232,6 +252,25 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # (legal-hold gated, bounded batches). Never deletes a waiting job, a job
 # awaiting reconciliation or a publication awaiting approval.
 35 4 * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-retention-purge.lock $AWCMS_RUN_JOB social-publishing:retention:purge >> $AWCMS_JOB_LOG/social-publishing-retention-purge.log 2>&1
+
+# social_publishing — Finish OAuth hand-offs (ADR-0174 slice S2): claim the
+# oldest pending hand-off (code and verifier decrypted then deleted, so a code
+# is exchanged at most once), exchange it with the provider outside any
+# transaction, derive one least-privilege connection per Facebook Page and
+# discard the user token, or fail it; fail hand-offs a crashed run left
+# claimed; revoke Page connections no account claimed within 24 hours, for
+# every active tenant.
+* * * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-token-exchange.lock $AWCMS_RUN_JOB social-publishing:token-exchange >> $AWCMS_JOB_LOG/social-publishing-token-exchange.log 2>&1
+
+# social_publishing — Keep live social connections ahead of token expiry
+# (ADR-0174 slice S3): select the active connections whose token expires
+# inside the refresh window (14 days by default), nearest expiry first, lease
+# each (one winner), refresh through the connector with no transaction open
+# and a per-provider circuit breaker, enforce the per-provider scope
+# allow-list, and swap the tokens atomically (insert the new, repoint and
+# delete the old in one statement); back off hourly or end the grant on
+# failure with an audit row of closed values, for every active tenant.
+17 * * * * /usr/bin/flock -n $AWCMS_LOCK/social-publishing-token-refresh.lock $AWCMS_RUN_JOB social-publishing:token-refresh >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log 2>&1
 
 # sync_storage — Drain the due object sync upload queue (claim-lease,
 # retry/backoff, circuit breaker) for every active tenant.
@@ -294,6 +333,39 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # never run on this deployment. Uncomment ONE at a time, after running it with
 # --dry-run and reading the counts. The reason is on every entry.
 # ===========================================================================
+
+# crm_leads — Anonymises an unconverted lead with no stage change for 12
+# months and a lost/disqualified lead 6 months after it closed (exactly what
+# the data subject's erasure does: name, contact points, contact-link
+# references, reasons, notes, extension values, milestone evidence), and
+# erases the free text of a converted lead 90 days after it converted; a
+# converted lead itself is never anonymised or deleted (ADR-0153 O4, Issue
+# #1682, ADR-0189). AUTONOMOUS by the owner's decision of 6 and 8 December
+# 2026: there is no checker. A tenant may shorten a window and never lengthen
+# it; a legal hold on the tenant or on a crm_leads descriptor pauses the whole
+# run.
+#   FIRST RUN: The clock is the lead's own stage_entered_at, a fact set long
+#   ago, so every lead already older than its window (12 months unconverted, 6
+#   months lost/disqualified, 90 days since conversion for the free text of a
+#   converted lead) is due on the first pass and is anonymised at once and
+#   irreversibly. Owner decision of 2026-12-08 (the same as #1843): the operator
+#   reviews `--dry-run` per production tenant first, then enables the crontab
+#   line.
+# 20 4 * * * /usr/bin/flock -n $AWCMS_LOCK/crm-leads-retention-sweep.lock $AWCMS_RUN_JOB crm-leads:retention:sweep >> $AWCMS_JOB_LOG/crm-leads-retention-sweep.log 2>&1
+
+# data_lifecycle — Anonymises, 90 days after a soft delete, the names of a
+# profile and the five value columns of an identifier that no account owns
+# (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the
+# owner's decision of 7 December 2026: the permissioned, audited soft delete
+# is the human act and there is no checker. A profile an account refers to is
+# never touched (the account's approved erasure of ADR-0184 covers it), and a
+# legal hold reaching the profile_identity class pauses the whole run.
+#   FIRST RUN: The clock is deleted_at, a fact a person set long ago, so a
+#   profile or identifier soft-deleted more than 90 days before the release is
+#   due on the first pass and is overwritten at once and irreversibly. Owner
+#   decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per
+#   production tenant first, then enables the crontab line.
+# 50 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1
 
 # ===========================================================================
 # NOT SCHEDULED — structurally operator-run. Listed so that the absence is a

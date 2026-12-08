@@ -189,6 +189,21 @@ describe("hygiene scanner (negative cases)", () => {
     expect(rulesFor(value)).toContain(rule);
   });
 
+  test("a SHA-256 digest that happens to contain a 16-digit run is not personal data", () => {
+    // A 64-hex digest such as `contractSha256` contains a run of 16 decimal
+    // digits about once in 40 contracts; it is a hash, not a NIK, and flagging
+    // it made `api:fixtures:check` fail at random on unrelated PRs.
+    const digest = `${"ab".repeat(16)}6201012345678901${"cd".repeat(8)}`;
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(rulesFor(digest)).not.toContain("pii-nik-shape");
+    expect(scanPackHygiene({ contractSha256: digest })).toEqual([]);
+  });
+
+  test("the same 16-digit run outside a whole digest is still refused", () => {
+    const notADigest = `${"ab".repeat(16)}6201012345678901${"cd".repeat(8)}0`;
+    expect(rulesFor(notADigest)).toContain("pii-nik-shape");
+  });
+
   test("anchored secret-shaped values are found by path, not value", () => {
     const findings = scanPackHygiene({
       operations: { y: { token: SYNTHETIC_AWS_KEY_ID } }

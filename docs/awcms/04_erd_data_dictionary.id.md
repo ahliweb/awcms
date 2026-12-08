@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](04_erd_data_dictionary.md)
 
-<!-- i18n-source-hash: sha256:5f858b9c443098de4fb7fbe26bb3ed6499e5e96e2ae0c90e2f51c4f7880f8f2c -->
+<!-- i18n-source-hash: sha256:367808db0f0c7adcd7a5c953280e829ea42a3560c0163075a638afacd5d67c79 -->
 
 # Bagian 4 — ERD dan Data Dictionary Detail
 
@@ -152,7 +152,9 @@ Constraint: unique `(tenant_id, identifier_type, value_hash)`.
 
 **Terimplementasi** (`sql/112`, [ADR-0085](../adr/0085-one-human-one-credential-many-tenants.md)). Satu baris per **manusia**, ber-kunci alamat email ter-normalisasi. **GLOBAL — tanpa `tenant_id`, tanpa RLS**; yang menggantikan RLS adalah empat kontrol yang ditegakkan (hak DB dipersempit tanpa `DELETE`, invarian bentuk-baca lewat `bun run identity:principal-access:check`, `password_hash` tak pernah meninggalkan modul store, dan batas otorisasi yang tidak bergerak). Kalimat yang membuat ketiadaan RLS itu bisa dipertahankan: **principal adalah fakta AUTENTIKASI, tidak pernah fakta OTORISASI** — memegangnya tidak memberi apa pun, dan setiap permission tetap di-resolve lewat `awcms_tenant_users` di bawah FORCE RLS.
 
-Kolom penting: `email_normalized` (unik), `password_hash`, `failed_login_count`, `locked_until`.
+Kolom penting: `email_normalized` (unik), `password_hash`, `failed_login_count`, `locked_until`, `webauthn_user_handle`.
+
+`webauthn_user_handle` (`sql/551`, Issue #1608, ADR-0168 A11): `user.id` WebAuthn manusia ini, sehingga UUID principal tidak pernah meninggalkan server. 32 byte acak yang dibangkitkan database saat INSERT (nilai yang dikirim ditimpa), `NOT NULL`, unik, `octet_length BETWEEN 32 AND 64`, tidak pernah berubah sesudahnya (trigger, bagi semua role), di-backfill untuk setiap principal yang ada, hanya terbaca oleh runtime. Ia milik principal, bukan milik kredensial, karena setiap kredensial satu akun harus membawa handle yang sama.
 
 ### `awcms_principal_mfa_factors`
 
@@ -169,6 +171,20 @@ Constraint: unique parsial `(principal_id, factor_type) WHERE status <> 'disable
 **Terimplementasi** (`sql/114`, ADR-0087). Backup code sekali-pakai milik principal, konstruksi sha256 yang sama dengan `sql/024`. Kolom penting: `principal_id`, `code_hash`, `used_at`. Sejak `sql/442` (ADR-0168 A1) kode tidak bergantung pada tipe faktor: `factor_id` beserta `ON DELETE CASCADE`-nya sudah dihapus, sebuah kode dapat dipakai selama principal punya faktor aktif apa pun, dan set-nya diganti saat enrolment faktor pertama dan saat regenerate, serta dihapus hanya bila tak ada faktor tersisa.
 
 Constraint: unique `(principal_id, code_hash)` — **bukan** `code_hash` global, karena tabrakan 40-bit antara dua manusia yang tak berhubungan akan muncul sebagai 23505 → 500, dan error itu sendiri sinyal lintas-akun yang samar.
+
+### `awcms_principal_passkeys`
+
+**Terimplementasi, belum ada pemanggil** (`sql/472`, [ADR-0168](../adr/0168-passkeys-webauthn-are-a-principal-owned-phishing-resistant-factor-that-yields-aal2-with-self-implemented-attestation-none-verification.id.md) slice S2b). Passkey (kredensial WebAuthn) milik **manusia**, seperti faktor MFA di atas. **GLOBAL — tanpa `tenant_id`, tanpa RLS**, di atas empat kontrol pengganti yang sama; `awcms_app` memegang `SELECT` dan `INSERT`/`UPDATE` tingkat kolom saja, tanpa `DELETE`.
+
+Kolom penting: `principal_id`, `credential_id` (unik global, termasuk baris yang dicabut), `public_key` (COSE, tidak pernah dikembalikan API), `cose_alg` (−7/−8/−257), `sign_count`, `backup_eligible`/`backup_state`, `rp_id`, `label`, `gate_eligible_at` (cool-down pemulihan, A2), `revoked_at`/`revoked_reason`, `clone_suspected_at`, `disabled_by_tenant_id`.
+
+Trigger penjaga: `sign_count` tidak pernah turun, `gate_eligible_at` hanya diperpanjang, kecurigaan klon tidak pernah dihapus, baris yang dicabut dibekukan, cap waktu berasal dari jam database.
+
+Sejak `sql/550` (Issue #1608): paling banyak **10 aktif** (tidak revoked) kredensial per principal, lewat trigger BEFORE INSERT yang mengunci baris principal (`FOR NO KEY UPDATE`) sebelum menghitung, sehingga registrasi bersamaan mengantre; dan owner guard sesi/handoff juga menolak kredensial revoked atau diduga clone pada baris baru.
+
+### `awcms_passkey_challenges`
+
+**Terimplementasi, belum ada pemanggil** (`sql/472`, ADR-0168 S2b). Satu percobaan seremoni passkey di satu tenant: **tenant-scoped, FORCE RLS**. Kolom penting: `identity_id`, `session_id`, `mfa_challenge_id`, `purpose` (`register`/`authenticate`/`step_up`), `challenge_hash` (SHA-256, 32 byte, unik), `expires_at` (paling lama 15 menit setelah `created_at`), `consumed_at`. Sekali-pakai dan selain itu tak dapat diubah (trigger penjaga); dibersihkan mesin data-lifecycle berdasarkan `expires_at`. Sejak `sql/550` (Issue #1608) `awcms_worker` hanya boleh DELETE challenge yang sudah kedaluwarsa lebih dari satu hari (policy DELETE RESTRICTIVE khusus worker, di-AND dengan policy tenant).
 
 ### `awcms_identity_mfa_factors` / `awcms_identity_mfa_recovery_codes`
 

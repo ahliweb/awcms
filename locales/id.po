@@ -86,6 +86,19 @@ msgstr "Jejak navigasi"
 msgid "Active tenant"
 msgstr "Tenant aktif"
 
+#. Sidebar tools (Issue #1780): filter box, show all, collapse all, empty result
+msgid "Filter menu"
+msgstr "Saring menu"
+
+msgid "Show all"
+msgstr "Tampilkan semua"
+
+msgid "Collapse all"
+msgstr "Tutup semua"
+
+msgid "No menu item matches your filter."
+msgstr "Tidak ada item menu yang cocok dengan saringan Anda."
+
 msgid "Sync active"
 msgstr "Sinkronisasi aktif"
 
@@ -153,9 +166,28 @@ msgctxt "menu-section"
 msgid "General"
 msgstr "Umum"
 
+#. Sidebar section headings of the platform menu (SIDEBAR_SHARED_SECTION_LABELS; "Email" below is shared with the Email link)
+msgid "Tenant & organisation"
+msgstr "Tenant & organisasi"
+
+msgid "Users & access"
+msgstr "Pengguna & akses"
+
+msgid "Logs & audit"
+msgstr "Log & audit"
+
+msgid "Data & privacy"
+msgstr "Data & privasi"
+
+msgid "Modules, menus & sync"
+msgstr "Modul, menu & sinkronisasi"
+
 #. Sidebar links (SIDEBAR_LABELS nav entries)
 msgid "Dashboard"
 msgstr "Dasbor"
+
+msgid "System dashboard"
+msgstr "Dasbor sistem"
 
 msgid "Tenants"
 msgstr "Tenant"
@@ -185,7 +217,7 @@ msgid "Email templates"
 msgstr "Templat email"
 
 msgid "Email suppression"
-msgstr "Penyaringan email"
+msgstr "Penahanan email"
 
 msgid "Audit trail"
 msgstr "Jejak audit"
@@ -201,6 +233,9 @@ msgstr "Siklus hidup data"
 
 msgid "Subject requests"
 msgstr "Permintaan subjek data"
+
+msgid "Subject requests (platform)"
+msgstr "Permintaan subjek data (platform)"
 
 msgid "Region datasets"
 msgstr "Dataset wilayah"
@@ -738,7 +773,7 @@ msgid "Address"
 msgstr "Alamat"
 
 msgid "Addresses this tenant will not send to. A suppressed address receives nothing — including password resets — so an account can look broken when it is only unreachable. This is where to check, and where to undo it."
-msgstr "Alamat yang tidak akan dikirimi oleh tenant ini. Alamat yang disaring tidak menerima apa pun — termasuk reset kata sandi — sehingga sebuah akun bisa tampak rusak padahal ia hanya tak terjangkau. Di sinilah tempat memeriksanya, dan tempat membatalkannya."
+msgstr "Alamat yang tidak akan dikirimi oleh tenant ini. Alamat yang ditahan tidak menerima apa pun — termasuk reset kata sandi — sehingga sebuah akun bisa tampak rusak padahal ia hanya tak terjangkau. Di sinilah tempat memeriksanya, dan tempat membatalkannya."
 
 msgid "A delegation lets the delegate decide on the delegator's behalf while it is in effect. It never widens what the delegate may decide beyond the delegator's own eligibility."
 msgstr "Delegasi membuat penerima delegasi bisa memutuskan atas nama pemberi delegasi selama ia berlaku. Ia tidak pernah melebarkan apa yang boleh diputuskan penerima melampaui kelayakan pemberi delegasi sendiri."
@@ -1055,6 +1090,9 @@ msgstr "Memeriksa peramban ini…"
 msgid "Choose an account…"
 msgstr "Pilih akun…"
 
+msgid "Choose at least one permission."
+msgstr "Pilih setidaknya satu izin."
+
 msgid "Choose one of the reviewed, built-in themes and configure it by data — design tokens, layout slots, media asset ids, section order and nav placement. There is no uploaded code and no raw CSS: every value is validated against the theme's own declared grammar before it can reach the published stylesheet. The lifecycle is draft → validate → preview → publish, with rollback and retire moving the live pointer only; published versions are immutable."
 msgstr "Pilih salah satu tema bawaan yang sudah ditinjau dan konfigurasikan lewat data — token desain, slot tata letak, id aset media, urutan seksi, dan penempatan navigasi. Tidak ada kode yang diunggah dan tidak ada CSS mentah: setiap nilai divalidasi terhadap tata bahasa yang dideklarasikan tema itu sendiri sebelum bisa mencapai stylesheet terbit. Siklus hidupnya draf → validasi → pratinjau → terbitkan, dengan rollback dan pensiun hanya memindahkan penunjuk aktif; versi terbit bersifat tak-berubah."
 
@@ -1161,7 +1199,7 @@ msgid "Could not load the sidebar configuration right now."
 msgstr "Tidak dapat memuat konfigurasi menu samping saat ini."
 
 msgid "Could not load the suppression list. Please try again."
-msgstr "Tidak dapat memuat daftar penyaringan. Silakan coba lagi."
+msgstr "Tidak dapat memuat daftar penahanan. Silakan coba lagi."
 
 msgid "Could not save these settings. Please try again."
 msgstr "Tidak dapat menyimpan pengaturan ini. Silakan coba lagi."
@@ -2324,6 +2362,9 @@ msgstr "{rows} baris di {tables} tabel. {unanswered} tabel tidak tercakup, {with
 msgid "Withheld columns:"
 msgstr "Kolom yang ditahan:"
 
+msgid "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:"
+msgstr "Catatan yang hanya menyebut orang ini sebagai pembuat, pengirim, peninjau, atau pengubahnya. Catatan itu milik orang lain, sehingga hanya id, stempel yang cocok, dan tanggalnya yang ditampilkan:"
+
 msgid "Not covered by this answer"
 msgstr "Tidak tercakup oleh jawaban ini"
 
@@ -2346,7 +2387,7 @@ msgid "Nothing has been decided or recorded against this instance yet — or the
 msgstr "Belum ada yang diputuskan atau dicatat pada instance ini — atau id itu tidak menamai instance mana pun."
 
 msgid "Nothing is suppressed. Every address this tenant sends to can receive mail."
-msgstr "Tidak ada yang disaring. Setiap alamat yang dikirimi tenant ini bisa menerima surel."
+msgstr "Tidak ada yang ditahan. Setiap alamat yang dikirimi tenant ini bisa menerima surel."
 
 msgid "Nothing is waiting for a decision."
 msgstr "Tidak ada yang menunggu keputusan."
@@ -2927,6 +2968,27 @@ msgstr "Diminta pada"
 msgid "Requested by"
 msgstr "Diminta oleh"
 
+msgid "What approving writes"
+msgstr "Yang ditulis persetujuan"
+
+msgid "table(s)"
+msgstr "tabel"
+
+msgid "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+msgstr "Hanya baris yang MILIK orang itu yang ditulis; baris yang sekadar mereka buat atau sunting dibiarkan."
+
+msgid "anonymise"
+msgstr "anonimkan"
+
+msgid "delete"
+msgstr "hapus"
+
+msgid "revoke"
+msgstr "cabut"
+
+msgid "Retention sweep (automatic)"
+msgstr "Sapuan retensi (otomatis)"
+
 msgid "Request erasure"
 msgstr "Ajukan penghapusan"
 
@@ -3384,16 +3446,16 @@ msgid "Summary"
 msgstr "Ringkasan"
 
 msgid "Suppress address"
-msgstr "Saring alamat"
+msgstr "Tahan alamat"
 
 msgid "Suppress an address — or check one"
-msgstr "Saring sebuah alamat — atau periksa satu"
+msgstr "Tahan sebuah alamat — atau periksa satu"
 
 msgid "Suppressed"
-msgstr "Disaring"
+msgstr "Ditahan"
 
 msgid "Suppressed addresses"
-msgstr "Alamat yang disaring"
+msgstr "Alamat yang ditahan"
 
 msgid "Suspend"
 msgstr "Suspensi"
@@ -3525,7 +3587,7 @@ msgid "The Indonesia administrative-region hierarchy (province, regency/city, di
 msgstr "Hierarki wilayah administratif Indonesia (provinsi, kabupaten/kota, kecamatan, desa) yang dibaca formulir alamat dan laporan kewilayahan. Versi diimpor saat deploy; tepat satu disajikan pada satu waktu, ke setiap tenant."
 
 msgid "The list below shows masked addresses only, so it cannot be searched. Submitting an address that is already suppressed does not add a second entry — it tells you it is already there, which is how to answer \"why is this person not getting our mail?\"."
-msgstr "Daftar di bawah hanya menampilkan alamat yang disamarkan, jadi ia tidak bisa dicari. Mengirimkan alamat yang sudah disaring tidak menambah entri kedua — ia memberi tahu Anda bahwa alamat itu sudah ada, dan begitulah cara menjawab \"kenapa orang ini tidak menerima surel kami?\"."
+msgstr "Daftar di bawah hanya menampilkan alamat yang disamarkan, jadi ia tidak bisa dicari. Mengirimkan alamat yang sudah ditahan tidak menambah entri kedua — ia memberi tahu Anda bahwa alamat itu sudah ada, dan begitulah cara menjawab \"kenapa orang ini tidak menerima surel kami?\"."
 
 msgid "Theme"
 msgstr "Tema"
@@ -3948,7 +4010,7 @@ msgid "You do not have permission to view the sidebar configuration."
 msgstr "Anda tidak punya izin untuk melihat konfigurasi menu samping."
 
 msgid "You do not have permission to view the suppression list."
-msgstr "Anda tidak punya izin untuk melihat daftar penyaringan."
+msgstr "Anda tidak punya izin untuk melihat daftar penahanan."
 
 msgid "You do not have permission to view the tenant directory."
 msgstr "Anda tidak punya izin untuk melihat direktori tenant."
@@ -4573,7 +4635,7 @@ msgid "Subscribers"
 msgstr "Pelanggan"
 
 msgid "Suppress"
-msgstr "Tangguhkan"
+msgstr "Tahan"
 
 msgid "Consent"
 msgstr "Persetujuan"
@@ -5789,16 +5851,16 @@ msgid "The override stops applying at the next decision."
 msgstr "Override berhenti berlaku pada keputusan berikutnya."
 
 msgid "Suppress {email}?"
-msgstr "Tangguhkan {email}?"
+msgstr "Tahan {email}?"
 
 msgid "Why is this address being suppressed? A suppressed address cannot be re-subscribed, including by the person who owns it."
-msgstr "Mengapa alamat ini ditangguhkan? Alamat yang ditangguhkan tidak dapat berlangganan ulang, termasuk oleh pemiliknya sendiri."
+msgstr "Mengapa alamat ini ditahan? Alamat yang ditahan tidak dapat berlangganan ulang, termasuk oleh pemiliknya sendiri."
 
 msgid "Recorded on the subscriber's audit row."
 msgstr "Dicatat pada baris audit subscriber."
 
 msgid "Could not suppress the subscriber. Please try again."
-msgstr "Tidak dapat menangguhkan subscriber. Silakan coba lagi."
+msgstr "Tidak dapat menahan subscriber. Silakan coba lagi."
 
 msgid "Disable module \"{name}\"?"
 msgstr "Nonaktifkan modul \"{name}\"?"
@@ -6084,6 +6146,9 @@ msgstr "Menunggu penukaran"
 
 msgid "Filter by status"
 msgstr "Saring berdasarkan status"
+
+msgid "Filter the list"
+msgstr "Saring daftar"
 
 msgid "{count} selected"
 msgstr "{count} dipilih"
@@ -7641,16 +7706,16 @@ msgid "Record opt-out"
 msgstr "Catat opt-out"
 
 msgid "Suppressed numbers"
-msgstr "Nomor yang ditekan"
+msgstr "Nomor yang ditahan"
 
 msgid "The list shows masked numbers only, so it cannot be searched. Submitting a number that is already suppressed does not add a second entry — it tells you it is already there."
-msgstr "Daftar hanya menampilkan nomor yang disamarkan, sehingga tidak dapat dicari. Mengirim nomor yang sudah ditekan tidak menambah entri kedua — Anda akan diberi tahu bahwa nomor itu sudah ada."
+msgstr "Daftar hanya menampilkan nomor yang disamarkan, sehingga tidak dapat dicari. Mengirim nomor yang sudah ditahan tidak menambah entri kedua — Anda akan diberi tahu bahwa nomor itu sudah ada."
 
 msgid "Suppress number"
-msgstr "Tekan nomor"
+msgstr "Tahan nomor"
 
 msgid "Nothing is suppressed."
-msgstr "Tidak ada yang ditekan."
+msgstr "Tidak ada yang ditahan."
 
 msgid "A number removed here can receive messages from the next send onwards; messages already cancelled are not resent."
 msgstr "Nomor yang dihapus di sini dapat menerima pesan mulai pengiriman berikutnya; pesan yang sudah dibatalkan tidak dikirim ulang."
@@ -9314,6 +9379,9 @@ msgstr "Sisa {remaining}"
 msgid "{remaining} of {limit} remaining"
 msgstr "Sisa {remaining} dari {limit}"
 
+msgid "{shown} of {total} shown"
+msgstr "{shown} dari {total} ditampilkan"
+
 msgid "Channel account"
 msgstr "Akun kanal"
 
@@ -9813,6 +9881,48 @@ msgstr "Bangun ulang sekarang"
 msgid "Rebuild the conversation list"
 msgstr "Bangun ulang daftar percakapan"
 
+msgid "A callback was requested"
+msgstr "Pelanggan meminta dihubungi kembali"
+
+msgid "Add note"
+msgstr "Tambah catatan"
+
+msgid "Duplicate of another conversation"
+msgstr "Duplikat percakapan lain"
+
+msgid "Escalated to a supervisor"
+msgstr "Dieskalasi ke supervisor"
+
+msgid "Handed to another team"
+msgstr "Diserahkan ke tim lain"
+
+msgid "Identity check needed"
+msgstr "Perlu verifikasi identitas"
+
+msgid "Internal notes"
+msgstr "Catatan internal"
+
+msgid "Needs a follow-up"
+msgstr "Perlu ditindaklanjuti"
+
+msgid "No notes yet."
+msgstr "Belum ada catatan."
+
+msgid "Notes are marks chosen from a fixed list. They hold no text, are never sent to the customer and cannot be edited or removed."
+msgstr "Catatan adalah penanda yang dipilih dari daftar tetap. Tidak berisi teks, tidak pernah dikirim ke pelanggan, dan tidak dapat diubah atau dihapus."
+
+msgid "Resolved outside the inbox"
+msgstr "Diselesaikan di luar inbox"
+
+msgid "Suspected spam"
+msgstr "Diduga spam"
+
+msgid "Waiting on an internal team"
+msgstr "Menunggu tim internal"
+
+msgid "Waiting on the customer"
+msgstr "Menunggu pelanggan"
+
 msgid "Record that I answered"
 msgstr "Catat bahwa saya sudah menjawab"
 
@@ -10046,7 +10156,7 @@ msgid "Email senders could not be loaded right now. Please try again later."
 msgstr "Pengirim email tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 
 msgid "Email suppression list"
-msgstr "Daftar penekanan email"
+msgstr "Daftar penahanan email"
 
 msgid "Held: sender verification is out of date"
 msgstr "Ditahan: verifikasi pengirim kedaluwarsa"
@@ -11049,8 +11159,11 @@ msgstr "Pindahkan ke"
 msgid "Move lead"
 msgstr "Pindahkan prospek"
 
-msgid "Not available yet: there is no list of the people eligible to own a lead. They can assign the lead to themselves."
-msgstr "Belum tersedia: belum ada daftar orang yang berhak memiliki prospek. Mereka dapat menugaskan prospek ke diri sendiri."
+msgid "Loading the people who can own this lead…"
+msgstr "Memuat orang yang dapat memiliki prospek ini…"
+
+msgid "Nobody else is eligible to own this lead."
+msgstr "Tidak ada orang lain yang berhak memiliki prospek ini."
 
 msgid "Stage history"
 msgstr "Riwayat tahap"
@@ -11180,6 +11293,67 @@ msgstr[0] "{count} sentuhan sumber (yang pertama tidak dapat diubah)"
 msgid "{count} conversion"
 msgid_plural "{count} conversions"
 msgstr[0] "{count} konversi"
+
+msgid "Erase a lead's personal data"
+msgstr "Hapus data pribadi prospek"
+
+msgid "Anonymise a prospect at their request: the name, every contact point and every reason and note are erased for good."
+msgstr "Anonimkan prospek atas permintaannya: nama, setiap titik kontak, serta setiap alasan dan catatan dihapus untuk selamanya."
+
+msgid "You do not have permission to erase leads."
+msgstr "Anda tidak memiliki izin untuk menghapus data prospek."
+
+msgid "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back."
+msgstr "Menghapus data pribadi prospek memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu, lalu kembali ke sini."
+
+msgid "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
+msgstr "Menghapus data pribadi memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu di akun Anda; tidak ada yang dihapus."
+
+msgid "This lead is already erased."
+msgstr "Prospek ini sudah dihapus datanya."
+
+msgid "Could not erase the lead. Please try again."
+msgstr "Tidak dapat menghapus data prospek. Silakan coba lagi."
+
+msgid "Erase this person's data for good? The name and every contact point are removed and this cannot be undone."
+msgstr "Hapus data orang ini untuk selamanya? Nama dan setiap titik kontak dihapus dan ini tidak dapat dibatalkan."
+
+msgid "Contact points erased: {count}"
+msgstr "Titik kontak yang dihapus: {count}"
+
+msgid "Other leads were merged into this one. If they are the same person, erase them too:"
+msgstr "Prospek lain pernah digabung ke prospek ini. Jika orangnya sama, hapus juga datanya:"
+
+msgid "Lead {number}"
+msgstr "Prospek {number}"
+
+msgid "The name, every contact point and every free-text reason and note of this lead are erased for good. The stage, the source touches, the transitions and the conversion facts stay, so funnel counts do not change."
+msgstr "Nama, setiap titik kontak, serta setiap alasan dan catatan teks bebas prospek ini dihapus untuk selamanya. Tahap, titik sumber, transisi, dan fakta konversi tetap ada, sehingga hitungan corong tidak berubah."
+
+msgid "This lead is deleted; it can still be erased."
+msgstr "Prospek ini sudah dihapus; datanya tetap dapat dihapus permanen."
+
+msgid "I understand that this cannot be undone."
+msgstr "Saya mengerti bahwa ini tidak dapat dibatalkan."
+
+msgid "Erase personal data"
+msgstr "Hapus data pribadi"
+
+msgid "Enter the code from your authenticator app (or a recovery code), then press the button again."
+msgstr "Masukkan kode dari aplikasi autentikator Anda (atau kode pemulihan), lalu tekan tombol lagi."
+
+msgid "That code is not right. Check it and try again; nothing was erased."
+msgstr "Kode itu tidak tepat. Periksa dan coba lagi; tidak ada yang dihapus."
+
+msgid "Too many wrong codes. The factor is locked for a while; nothing was erased."
+msgstr "Terlalu banyak kode salah. Faktor dikunci untuk sementara; tidak ada yang dihapus."
+
+msgid "Erase this person's personal data (data-subject request)"
+msgstr "Hapus data pribadi orang ini (permintaan subjek data)"
+
+msgid "{count} contact point will be erased"
+msgid_plural "{count} contact points will be erased"
+msgstr[0] "{count} titik kontak akan dihapus"
 
 msgid "Pipeline settings"
 msgstr "Pengaturan pipeline"
@@ -11636,8 +11810,8 @@ msgstr "Kosongkan filter agar cocok dengan apa saja. Peristiwa prospek ditugaska
 msgid "The task"
 msgstr "Tugasnya"
 
-msgid "The person's id. They must be an active user of this organisation."
-msgstr "ID orangnya. Ia harus pengguna aktif organisasi ini."
+msgid "Only people who can work follow-up tasks are listed."
+msgstr "Hanya orang yang dapat mengerjakan tugas tindak lanjut yang ditampilkan."
 
 msgid "Due after (working time)"
 msgstr "Jatuh tempo setelah (waktu kerja)"
@@ -11657,8 +11831,8 @@ msgstr "Eskalasi setelah, jam"
 msgid "Escalates after, minutes"
 msgstr "Eskalasi setelah, menit"
 
-msgid "Optional: the person's id. Blank still escalates the task, but no escalation notice is sent."
-msgstr "Opsional: ID orangnya. Bila kosong tugas tetap dieskalasi, tetapi tidak ada pemberitahuan eskalasi yang dikirim."
+msgid "Optional. Blank still escalates the task, but no escalation notice is sent."
+msgstr "Opsional. Bila kosong tugas tetap dieskalasi, tetapi tidak ada pemberitahuan eskalasi yang dikirim."
 
 msgid "Notify when assigned"
 msgstr "Beri tahu saat ditugaskan"
@@ -11678,8 +11852,20 @@ msgstr "Satu tanggal per baris, berformat YYYY-MM-DD."
 msgid "Sample event for the simulation"
 msgstr "Peristiwa contoh untuk simulasi"
 
-msgid "Pipeline id"
-msgstr "ID pipeline"
+msgid "Loading the list…"
+msgstr "Memuat daftar…"
+
+msgid "Could not load the list. Please try again."
+msgstr "Tidak dapat memuat daftar. Silakan coba lagi."
+
+msgid "Nobody is available to pick."
+msgstr "Tidak ada orang yang dapat dipilih."
+
+msgid "There is no active pipeline."
+msgstr "Tidak ada pipeline aktif."
+
+msgid "Saved selection"
+msgstr "Pilihan tersimpan"
 
 msgid "Stage category"
 msgstr "Kategori tahap"
@@ -11907,7 +12093,7 @@ msgid "Review"
 msgstr "Tinjauan"
 
 msgid "Confirm into suppression"
-msgstr "Konfirmasi ke daftar supresi"
+msgstr "Konfirmasi ke daftar penahanan"
 
 msgid "Older events"
 msgstr "Peristiwa lebih lama"
@@ -11919,7 +12105,7 @@ msgid "Back to the newest"
 msgstr "Kembali ke yang terbaru"
 
 msgid "Confirming adds the recipient to the suppression list as a provider report, which never blocks security mail such as a password reset. Dismissing records that you did nothing. A decision is final."
-msgstr "Mengonfirmasi menambahkan penerima ke daftar supresi sebagai laporan penyedia, yang tidak pernah memblokir email keamanan seperti reset kata sandi. Mengabaikan mencatat bahwa Anda tidak melakukan apa pun. Keputusan bersifat final."
+msgstr "Mengonfirmasi menambahkan penerima ke daftar penahanan sebagai laporan penyedia, yang tidak pernah memblokir email keamanan seperti reset kata sandi. Mengabaikan mencatat bahwa Anda tidak melakukan apa pun. Keputusan bersifat final."
 
 msgid "Email queue"
 msgstr "Antrean email"
@@ -11931,10 +12117,10 @@ msgid "This account already has a callback address. Issuing a new one stops the 
 msgstr "Akun ini sudah punya alamat callback. Menerbitkan yang baru menghentikan yang sekarang seketika. Lanjutkan?"
 
 msgid "Add this recipient to the suppression list? Mail to them will be skipped from now on (security mail is not affected)."
-msgstr "Tambahkan penerima ini ke daftar supresi? Email kepadanya akan dilewati mulai sekarang (email keamanan tidak terpengaruh)."
+msgstr "Tambahkan penerima ini ke daftar penahanan? Email kepadanya akan dilewati mulai sekarang (email keamanan tidak terpengaruh)."
 
 msgid "Dismiss this report? It will be recorded as reviewed and nothing will be suppressed."
-msgstr "Abaikan laporan ini? Laporan akan dicatat sebagai sudah ditinjau dan tidak ada yang disupresi."
+msgstr "Abaikan laporan ini? Laporan akan dicatat sebagai sudah ditinjau dan tidak ada yang ditahan."
 
 msgid "That did not work. Please try again."
 msgstr "Itu tidak berhasil. Silakan coba lagi."
@@ -12036,7 +12222,7 @@ msgid "The test email was queued. Its result appears on the email queue once the
 msgstr "Email uji dimasukkan ke antrean. Hasilnya muncul di antrean email setelah dispatcher mengirimnya."
 
 msgid "Sends one fixed test message through a sender that is ready, to your own login address or to an address on this tenant's test-recipient list. It goes through the queue like any other message, so suppression and the sender checks still apply, and its result appears on the email queue."
-msgstr "Mengirim satu pesan uji tetap lewat pengirim yang siap, ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini. Pesan ini lewat antrean seperti pesan lain, sehingga penekanan (suppression) dan pemeriksaan pengirim tetap berlaku, dan hasilnya muncul di antrean email."
+msgstr "Mengirim satu pesan uji tetap lewat pengirim yang siap, ke alamat login Anda sendiri atau ke alamat dalam daftar penerima uji tenant ini. Pesan ini lewat antrean seperti pesan lain, sehingga penahanan dan pemeriksaan pengirim tetap berlaku, dan hasilnya muncul di antrean email."
 
 msgid "You do not have permission to send a test email."
 msgstr "Anda tidak memiliki izin untuk mengirim email uji."
@@ -12067,6 +12253,43 @@ msgstr "Masukkan alamat email yang valid."
 
 msgid "Too many test emails were sent recently. Try again later."
 msgstr "Terlalu banyak email uji dikirim belakangan ini. Coba lagi nanti."
+
+msgid "The address was added to the test-recipient list."
+msgstr "Alamat ditambahkan ke daftar penerima uji."
+
+msgid "The address was removed from the test-recipient list."
+msgstr "Alamat dihapus dari daftar penerima uji."
+
+msgid "Test-recipient list"
+msgstr "Daftar penerima uji"
+
+msgid "Addresses, besides a person's own login address, that a test email may be sent to. Only a hash and a masked form are stored, so an address cannot be read back; remove one and add it again to change it. Every change is audited."
+msgstr "Alamat, selain alamat login seseorang sendiri, yang boleh menerima email uji. Hanya hash dan bentuk tersamar yang disimpan sehingga alamat tidak dapat dibaca kembali; hapus lalu tambahkan lagi untuk mengubahnya. Setiap perubahan diaudit."
+
+msgid "No address has been added yet."
+msgstr "Belum ada alamat yang ditambahkan."
+
+msgid "Add an address"
+msgstr "Tambah alamat"
+
+msgid "Add to the list"
+msgstr "Tambahkan ke daftar"
+
+msgid "The test-recipient list could not be changed. Please try again."
+msgstr "Daftar penerima uji tidak dapat diubah. Silakan coba lagi."
+
+msgid "The test-recipient list is full. Remove an address before adding another."
+msgstr "Daftar penerima uji penuh. Hapus satu alamat sebelum menambah yang lain."
+
+msgid "Remove {recipient} from the test-recipient list? A test email can no longer be sent to it."
+msgstr "Hapus {recipient} dari daftar penerima uji? Email uji tidak dapat lagi dikirim ke alamat itu."
+
+msgid "That address is no longer on the list. Reload the page."
+msgstr "Alamat itu tidak lagi ada di daftar. Muat ulang halaman."
+
+msgid "{count} address on the list"
+msgid_plural "{count} addresses on the list"
+msgstr[0] "{count} alamat di daftar"
 
 #. Lead write screens (Issue #1166)
 msgid "A contact point to revoke is no longer part of this lead. Reload the page and try again."
@@ -12376,3 +12599,799 @@ msgstr "Anda tidak memiliki izin untuk meninjau penggabungan."
 
 msgid "You may read this lead's conversions but not record or reverse one."
 msgstr "Anda dapat membaca konversi prospek ini tetapi tidak dapat mencatat atau membaliknya."
+
+msgid "Account type"
+msgstr "Jenis akun"
+
+msgid "Add a person"
+msgstr "Tambah orang"
+
+msgid "Add person"
+msgstr "Tambah orang"
+
+msgid "A granted capability needs an evidence kind and a reference."
+msgstr "Kemampuan yang diberikan memerlukan jenis bukti dan referensi."
+
+msgid "An owner answers for the account and can change who has access. An operator uses it. A viewer only sees it."
+msgstr "Pemilik bertanggung jawab atas akun dan dapat mengubah siapa yang punya akses. Operator memakainya. Pelihat hanya melihatnya."
+
+msgid "A reference only: a review id, a contract number or the hash of the granted scope list. Never paste a token or a password here; it is shown in the table above."
+msgstr "Hanya referensi: id tinjauan, nomor kontrak, atau hash daftar scope yang diberikan. Jangan pernah menempelkan token atau kata sandi di sini; isinya tampil di tabel di atas."
+
+msgid "Assigned people"
+msgstr "Orang yang ditugaskan"
+
+msgid "Assigned people only"
+msgstr "Hanya orang yang ditugaskan"
+
+msgid "Assigned people only: only the people listed below, and administrators who may assign people, can see this account."
+msgstr "Hanya orang yang ditugaskan: hanya orang yang tercantum di bawah, dan administrator yang boleh menugaskan orang, yang dapat melihat akun ini."
+
+msgid "Back to edit"
+msgstr "Kembali ke penyuntingan"
+
+msgid "Check what will be recorded, then confirm."
+msgstr "Periksa apa yang akan dicatat, lalu konfirmasi."
+
+msgid "Choose a capability"
+msgstr "Pilih kemampuan"
+
+msgid "Choose a capability first."
+msgstr "Pilih kemampuan terlebih dahulu."
+
+msgid "Choose an account type"
+msgstr "Pilih jenis akun"
+
+msgid "Choose an account type first."
+msgstr "Pilih jenis akun terlebih dahulu."
+
+msgid "Choose a person"
+msgstr "Pilih orang"
+
+msgid "Choose a person first."
+msgstr "Pilih orang terlebih dahulu."
+
+msgid "Confirm and record"
+msgstr "Konfirmasi dan catat"
+
+msgid "Could not change who can see the account. Please try again."
+msgstr "Tidak dapat mengubah siapa yang dapat melihat akun. Silakan coba lagi."
+
+msgid "Could not change who has access. Please try again."
+msgstr "Tidak dapat mengubah siapa yang punya akses. Silakan coba lagi."
+
+msgid "Could not record the capability. Please try again."
+msgstr "Tidak dapat mencatat kemampuan. Silakan coba lagi."
+
+msgid "Could not register the account. Please try again."
+msgstr "Tidak dapat mendaftarkan akun. Silakan coba lagi."
+
+msgid "Could not remove the person. Please try again."
+msgstr "Tidak dapat menghapus orang itu. Silakan coba lagi."
+
+msgid "{count} person"
+msgid_plural "{count} people"
+msgstr[0] "{count} orang"
+
+msgid "Enter the identity and a display name."
+msgstr "Isi identitas dan nama tampilan."
+
+msgid "Evidence kind"
+msgstr "Jenis bukti"
+
+msgid "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
+msgstr "Untuk akun yang membawa kredensialnya sendiri (kunci perangkat atau token), tanpa masuk ke penyedia. Mendaftar mencatat akun sebagai tertunda: akun belum terhubung sampai konektor memverifikasinya. Kredensial tidak diisi di sini; tulis di halaman akun itu sendiri, yang hanya dapat ditulis."
+
+msgid "Make a person an owner of the account before restricting it to its assigned people."
+msgstr "Jadikan seseorang pemilik akun sebelum membatasinya hanya untuk orang yang ditugaskan."
+
+msgid "More people are eligible than this list shows. Showing the first {count} by name."
+msgstr "Lebih banyak orang yang memenuhi syarat daripada yang ditampilkan daftar ini. Menampilkan {count} pertama menurut nama."
+
+msgid "Nobody else is eligible: a person must be active, hold the permission to view channel accounts, and cover this account's business scope."
+msgstr "Tidak ada orang lain yang memenuhi syarat: seseorang harus aktif, memegang izin melihat akun kanal, dan mencakup lingkup bisnis akun ini."
+
+msgid "Nobody is assigned. Only administrators who may assign people can see this account."
+msgstr "Belum ada yang ditugaskan. Hanya administrator yang boleh menugaskan orang yang dapat melihat akun ini."
+
+msgid "None needed for this decision"
+msgstr "Tidak diperlukan untuk keputusan ini"
+
+msgid "not available"
+msgstr "tidak tersedia"
+
+msgid "Not available"
+msgstr "Tidak tersedia"
+
+msgid "Opening this account to the whole tenant widens who can send as it. Type {name} to confirm."
+msgstr "Membuka akun ini untuk seluruh tenant memperluas siapa yang dapat mengirim sebagai akun ini. Ketik {name} untuk mengonfirmasi."
+
+msgid "Open to the whole tenant: anyone who holds the permission can see and use this account."
+msgstr "Terbuka untuk seluruh tenant: siapa pun yang memegang izin dapat melihat dan memakai akun ini."
+
+msgid "Operator"
+msgstr "Operator"
+
+msgid "People with access"
+msgstr "Orang yang punya akses"
+
+msgid "Record capability evidence"
+msgstr "Catat bukti kemampuan"
+
+msgid "Record evidence"
+msgstr "Catat bukti"
+
+msgid "Recording a capability does not make it usable by itself: every use is re-checked against what the provider offers, the evidence, the account status and its authorisation. A capability the provider does not offer is listed but cannot be chosen. This is recorded in the audit trail."
+msgstr "Mencatat kemampuan tidak membuatnya dapat dipakai dengan sendirinya: setiap pemakaian diperiksa ulang terhadap apa yang ditawarkan penyedia, bukti, status akun, dan otorisasinya. Kemampuan yang tidak ditawarkan penyedia tetap tercantum tetapi tidak dapat dipilih. Ini dicatat di jejak audit."
+
+msgid "Register account"
+msgstr "Daftarkan akun"
+
+msgid "Register a token or device account"
+msgstr "Daftarkan akun token atau perangkat"
+
+msgid "Role of {name}"
+msgstr "Peran {name}"
+
+msgid "Save role"
+msgstr "Simpan peran"
+
+msgid "Save visibility"
+msgstr "Simpan keterlihatan"
+
+msgid "Since"
+msgstr "Sejak"
+
+msgid "That identity is not in the form this account type uses."
+msgstr "Identitas itu bukan dalam bentuk yang dipakai jenis akun ini."
+
+msgid "That is already the current setting."
+msgstr "Itu sudah menjadi pengaturan saat ini."
+
+msgid "That person is not in this tenant."
+msgstr "Orang itu tidak ada di tenant ini."
+
+msgid "The account was registered. It stays pending until a connector verifies it. Store its credential below if it needs one."
+msgstr "Akun didaftarkan. Akun tetap tertunda sampai konektor memverifikasinya. Simpan kredensialnya di bawah bila diperlukan."
+
+msgid "The capability was recorded. Recording it does not make it usable by itself; the row below shows whether it is usable now."
+msgstr "Kemampuan dicatat. Pencatatan tidak membuatnya dapat dipakai dengan sendirinya; baris di bawah menunjukkan apakah kini dapat dipakai."
+
+msgid "The last owner of an assigned account cannot be removed or demoted. Make another person an owner first."
+msgstr "Pemilik terakhir akun yang ditugaskan tidak dapat dihapus atau diturunkan. Jadikan orang lain pemilik terlebih dahulu."
+
+msgid "The person no longer has access to this account."
+msgstr "Orang itu tidak lagi punya akses ke akun ini."
+
+msgid "The person's role on this account was changed."
+msgstr "Peran orang itu pada akun ini diubah."
+
+msgid "The person was added to this account."
+msgstr "Orang itu ditambahkan ke akun ini."
+
+msgid "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+msgstr "Pengenal akun ini dari penyedia sendiri (id perangkat, id bot, atau alamat pengirim). Ini bukan kredensial. Identitas yang sudah didaftarkan tenant lain ditolak."
+
+msgid "This account has more assigned people than this screen loads. The API lists the rest."
+msgstr "Akun ini punya lebih banyak orang yang ditugaskan daripada yang dimuat layar ini. API mencantumkan sisanya."
+
+msgid "This account type cannot be registered like that."
+msgstr "Jenis akun ini tidak dapat didaftarkan seperti itu."
+
+msgid "This capability cannot be recorded for this account: the provider does not offer it, or a restricted one needs a contract reference or written authorisation."
+msgstr "Kemampuan ini tidak dapat dicatat untuk akun ini: penyedia tidak menawarkannya, atau yang dibatasi memerlukan referensi kontrak atau otorisasi tertulis."
+
+msgid "This capability is restricted by the provider: only a contract reference or a written authorisation can unlock it."
+msgstr "Kemampuan ini dibatasi oleh penyedia: hanya referensi kontrak atau otorisasi tertulis yang dapat membukanya."
+
+msgid "This external account is already registered."
+msgstr "Akun eksternal ini sudah terdaftar."
+
+msgid "Type the account name to confirm"
+msgstr "Ketik nama akun untuk mengonfirmasi"
+
+msgid "Unavailable person"
+msgstr "Orang tidak tersedia"
+
+msgid "Viewer"
+msgstr "Pelihat"
+
+msgid "Who can see it"
+msgstr "Siapa yang dapat melihatnya"
+
+msgid "Who can see this account was changed."
+msgstr "Siapa yang dapat melihat akun ini diubah."
+
+msgid "Who may see and operate this account. This is additive to permissions: a person still needs the permission for each action. Changes are recorded in the audit trail."
+msgstr "Siapa yang boleh melihat dan mengoperasikan akun ini. Ini bersifat tambahan terhadap izin: seseorang tetap memerlukan izin untuk setiap tindakan. Perubahan dicatat di jejak audit."
+
+msgid "One or more chosen accounts cannot be used by you for publishing."
+msgstr "Satu atau lebih akun yang dipilih tidak dapat Anda pakai untuk menerbitkan."
+
+msgid "None of the chosen accounts can publish this right now. Check each account's status, its publish capability and the provider's limits."
+msgstr "Tidak satu pun akun yang dipilih dapat menerbitkan ini saat ini. Periksa status tiap akun, kemampuan terbitnya, dan batas penyedianya."
+
+msgid "That image cannot be used. It must be a verified JPEG, PNG or WebP of this organisation, at most 10 MB, with a known rights status."
+msgstr "Gambar itu tidak dapat dipakai. Harus berupa JPEG, PNG, atau WebP terverifikasi milik organisasi ini, paling besar 10 MB, dengan status hak yang diketahui."
+
+msgid "The link must be a plain https address on a named host."
+msgstr "Tautan harus berupa alamat https biasa pada nama host yang jelas."
+
+msgid "Please check the form: a title, a caption and at least one account are required, and a time must be in the future."
+msgstr "Periksa formulir: judul, keterangan, dan setidaknya satu akun wajib diisi, dan waktu harus di masa depan."
+
+msgid "Social publishing is switched off on this deployment."
+msgstr "Penerbitan sosial dimatikan pada deployment ini."
+
+msgid "You may not publish."
+msgstr "Anda tidak boleh menerbitkan."
+
+msgid "Choose at least one account."
+msgstr "Pilih setidaknya satu akun."
+
+msgid "Could not save the publication. Please try again."
+msgstr "Penerbitan tidak dapat disimpan. Silakan coba lagi."
+
+msgid "New publication"
+msgstr "Penerbitan baru"
+
+msgid "Write one piece of content and choose the connected accounts it is published to."
+msgstr "Tulis satu konten dan pilih akun terhubung tempat konten itu diterbitkan."
+
+msgid "Back to the publications"
+msgstr "Kembali ke daftar penerbitan"
+
+msgid "You do not have permission to publish to social accounts."
+msgstr "Anda tidak memiliki izin untuk menerbitkan ke akun sosial."
+
+msgid "Social publishing is switched off on this deployment, so nothing can be published."
+msgstr "Penerbitan sosial dimatikan pada deployment ini, sehingga tidak ada yang dapat diterbitkan."
+
+msgid "Content and accounts"
+msgstr "Konten dan akun"
+
+msgid "This organisation requires approval. The publication waits until someone other than you approves it."
+msgstr "Organisasi ini mewajibkan persetujuan. Penerbitan menunggu sampai orang selain Anda menyetujuinya."
+
+msgid "This organisation does not require approval. The publication is released as soon as it is saved, at the time you choose."
+msgstr "Organisasi ini tidak mewajibkan persetujuan. Penerbitan dilepas begitu disimpan, pada waktu yang Anda pilih."
+
+msgid "At most {max} characters. It is never shortened to fit a provider; an account whose provider cannot carry it is refused."
+msgstr "Paling banyak {max} karakter. Keterangan tidak pernah dipotong agar muat di penyedia; akun yang penyedianya tidak dapat memuatnya ditolak."
+
+msgid "Link (optional)"
+msgstr "Tautan (opsional)"
+
+msgid "Image id from the media library (optional)"
+msgstr "ID gambar dari pustaka media (opsional)"
+
+msgid "The id of a verified image of this organisation (JPEG, PNG or WebP, at most 10 MB, rights status known). Its alt text and credit are copied with it."
+msgstr "ID gambar terverifikasi milik organisasi ini (JPEG, PNG, atau WebP, paling besar 10 MB, status hak diketahui). Teks alternatif dan kredit gambar ikut disalin."
+
+msgid "Publish to"
+msgstr "Terbitkan ke"
+
+msgid "There is no connected account you may use. Connect one under Channel accounts first."
+msgstr "Tidak ada akun terhubung yang boleh Anda pakai. Hubungkan satu akun di Akun kanal terlebih dahulu."
+
+msgid "Not available: the account is {status}."
+msgstr "Tidak tersedia: akun berstatus {status}."
+
+msgid "Not available: there is no publishing connector for this provider on this deployment."
+msgstr "Tidak tersedia: tidak ada konektor penerbitan untuk penyedia ini pada deployment ini."
+
+msgid "More accounts exist than this form lists. Channel accounts shows all of them."
+msgstr "Ada lebih banyak akun daripada yang ditampilkan formulir ini. Akun kanal menampilkan semuanya."
+
+msgid "Not before (optional)"
+msgstr "Tidak sebelum (opsional)"
+
+msgid "Your local time. It must be in the future and within a year. Nothing goes out before it, and nothing before the publication is approved."
+msgstr "Waktu lokal Anda. Harus di masa depan dan dalam satu tahun. Tidak ada yang terbit sebelum waktu itu, dan tidak ada yang terbit sebelum penerbitan disetujui."
+
+msgid "Save publication"
+msgstr "Simpan penerbitan"
+
+msgid "You cannot approve a publication you created."
+msgstr "Anda tidak dapat menyetujui penerbitan yang Anda buat sendiri."
+
+msgid "This publication is no longer in a state that allows that. Reload the page."
+msgstr "Penerbitan ini tidak lagi dalam keadaan yang mengizinkan hal itu. Muat ulang halaman."
+
+msgid "An account has already been tried, so the time can no longer change."
+msgstr "Sebuah akun sudah dicoba, sehingga waktu tidak dapat diubah lagi."
+
+msgid "That account has already published; it cannot be retried."
+msgstr "Akun itu sudah menerbitkan; tidak dapat dicoba ulang."
+
+msgid "That account is not in a state that can be retried."
+msgstr "Akun itu tidak dalam keadaan yang dapat dicoba ulang."
+
+msgid "Confirm that you checked the account before retrying an unknown outcome."
+msgstr "Konfirmasikan bahwa Anda sudah memeriksa akun sebelum mencoba ulang hasil yang tidak diketahui."
+
+msgid "That account has used all its attempts."
+msgstr "Akun itu sudah memakai seluruh percobaannya."
+
+msgid "That request was already used for a different change. Reload the page."
+msgstr "Permintaan itu sudah dipakai untuk perubahan lain. Muat ulang halaman."
+
+msgid "That publication or account is no longer available."
+msgstr "Penerbitan atau akun itu tidak tersedia lagi."
+
+msgid "Please check the value: a time must be in the future and within a year."
+msgstr "Periksa nilainya: waktu harus di masa depan dan dalam satu tahun."
+
+msgid "You may not do that."
+msgstr "Anda tidak boleh melakukan itu."
+
+msgid "Approve this publication? Its content is final, and it goes out to every chosen account as soon as its time arrives."
+msgstr "Setujui penerbitan ini? Kontennya final, dan terbit ke setiap akun yang dipilih begitu waktunya tiba."
+
+msgid "Cancel this publication? Accounts that have not published stop. Accounts that already published keep their post: it is not recalled."
+msgstr "Batalkan penerbitan ini? Akun yang belum menerbitkan berhenti. Akun yang sudah menerbitkan tetap memiliki kiriman itu: tidak ditarik kembali."
+
+msgid "Retry this account now?"
+msgstr "Coba ulang akun ini sekarang?"
+
+msgid "The outcome for this account is unknown, so the post may already exist. Retry only if you checked the account and it is not there. Retry anyway?"
+msgstr "Hasil untuk akun ini tidak diketahui, jadi kiriman mungkin sudah ada. Coba ulang hanya jika Anda sudah memeriksa akun dan kiriman itu tidak ada. Tetap coba ulang?"
+
+msgid "Remove the time? The publication may then go out as soon as it is approved."
+msgstr "Hapus waktu? Penerbitan kemudian dapat terbit begitu disetujui."
+
+msgid "Choose a time first."
+msgstr "Pilih waktu terlebih dahulu."
+
+msgid "Social publication"
+msgstr "Penerbitan sosial"
+
+msgid "The content, the per-account results and the actions of one social publication."
+msgstr "Konten, hasil per akun, dan tindakan satu penerbitan sosial."
+
+msgid "You do not have permission to view social publications."
+msgstr "Anda tidak memiliki izin untuk melihat penerbitan sosial."
+
+msgid "The publication could not be loaded right now. Please try again later."
+msgstr "Penerbitan tidak dapat dimuat saat ini. Silakan coba lagi nanti."
+
+msgid "That publication was not found."
+msgstr "Penerbitan itu tidak ditemukan."
+
+msgid "approval was not required"
+msgstr "persetujuan tidak diwajibkan"
+
+msgid "Started when: {trigger}"
+msgstr "Dimulai saat: {trigger}"
+
+msgid "Scheduled for"
+msgstr "Dijadwalkan untuk"
+
+msgid "As soon as approved"
+msgstr "Begitu disetujui"
+
+msgid "Refused because"
+msgstr "Ditolak karena"
+
+msgid "Content to review"
+msgstr "Konten untuk ditinjau"
+
+msgid "This is the content as it will be published. It is a snapshot and cannot be edited. To change it, cancel this publication and write a new one."
+msgstr "Inilah konten sebagaimana akan diterbitkan. Ini adalah salinan beku dan tidak dapat disunting. Untuk mengubahnya, batalkan penerbitan ini dan tulis yang baru."
+
+msgid "No link"
+msgstr "Tanpa tautan"
+
+msgid "Image"
+msgstr "Gambar"
+
+msgid "No image"
+msgstr "Tanpa gambar"
+
+msgid "Open the image"
+msgstr "Buka gambar"
+
+msgid "Image address not shown"
+msgstr "Alamat gambar tidak ditampilkan"
+
+msgid "{kb} KB"
+msgstr "{kb} KB"
+
+msgid "Alt text"
+msgstr "Teks alternatif"
+
+msgid "No alt text recorded"
+msgstr "Teks alternatif tidak tercatat"
+
+msgid "Not available: you created this publication, so someone else must approve it."
+msgstr "Tidak tersedia: Anda yang membuat penerbitan ini, jadi orang lain harus menyetujuinya."
+
+msgid "Not before"
+msgstr "Tidak sebelum"
+
+msgid "Your local time, in the future and within a year. Nothing goes out before it."
+msgstr "Waktu lokal Anda, di masa depan dan dalam satu tahun. Tidak ada yang terbit sebelum waktu itu."
+
+msgid "Set time"
+msgstr "Atur waktu"
+
+msgid "Remove time"
+msgstr "Hapus waktu"
+
+msgid "Reason for cancelling (optional)"
+msgstr "Alasan pembatalan (opsional)"
+
+msgid "Cancel publication"
+msgstr "Batalkan penerbitan"
+
+msgid "One row per account. A failed account never changes one that already published."
+msgstr "Satu baris per akun. Akun yang gagal tidak pernah mengubah akun yang sudah menerbitkan."
+
+msgid "Result"
+msgstr "Hasil"
+
+msgid "This publication has no account jobs."
+msgstr "Penerbitan ini tidak memiliki pekerjaan akun."
+
+msgid "{used} of {max}"
+msgstr "{used} dari {max}"
+
+msgid "held {count} times"
+msgstr "ditahan {count} kali"
+
+msgid "Open the post"
+msgstr "Buka kiriman"
+
+msgid "That account cannot be used for publishing by you, or its provider cannot publish."
+msgstr "Akun itu tidak dapat Anda pakai untuk menerbitkan, atau penyedianya tidak dapat menerbitkan."
+
+msgid "This organisation already has the maximum number of publish rules."
+msgstr "Organisasi ini sudah memiliki jumlah maksimum aturan penerbitan."
+
+msgid "Please check the values and try again."
+msgstr "Periksa nilainya lalu coba lagi."
+
+msgid "You may not change this."
+msgstr "Anda tidak boleh mengubah ini."
+
+msgid "Switch automatic publishing on? Articles that match an enabled rule will be shared to the connected accounts without a person writing each post."
+msgstr "Nyalakan penerbitan otomatis? Artikel yang cocok dengan aturan aktif akan dibagikan ke akun terhubung tanpa seseorang menulis tiap kiriman."
+
+msgid "Switch automatic publishing off? No article is shared by itself until it is switched on again."
+msgstr "Matikan penerbitan otomatis? Tidak ada artikel yang dibagikan dengan sendirinya sampai dinyalakan lagi."
+
+msgid "Require approval? New publications wait for someone other than their creator to approve them."
+msgstr "Wajibkan persetujuan? Penerbitan baru menunggu orang selain pembuatnya untuk menyetujuinya."
+
+msgid "Stop requiring approval? New publications are released without a second person. Publications already waiting stay waiting."
+msgstr "Hentikan kewajiban persetujuan? Penerbitan baru dilepas tanpa orang kedua. Penerbitan yang sudah menunggu tetap menunggu."
+
+msgid "Disable this rule? Future article events stop queueing for that account. Publications already queued are not touched; cancel them separately."
+msgstr "Nonaktifkan aturan ini? Peristiwa artikel berikutnya berhenti diantrekan untuk akun itu. Penerbitan yang sudah diantrekan tidak disentuh; batalkan secara terpisah."
+
+msgid "Choose an account."
+msgstr "Pilih sebuah akun."
+
+msgid "Social publishing rules"
+msgstr "Aturan penerbitan sosial"
+
+msgid "Which connected accounts an article event is shared to, and the organisation's two publishing switches."
+msgstr "Akun terhubung mana yang menjadi tujuan peristiwa artikel, dan dua sakelar penerbitan organisasi."
+
+msgid "You do not have permission to view the publishing rules."
+msgstr "Anda tidak memiliki izin untuk melihat aturan penerbitan."
+
+msgid "Switches"
+msgstr "Sakelar"
+
+msgid "Automatic publishing"
+msgstr "Penerbitan otomatis"
+
+msgid "Switch off"
+msgstr "Matikan"
+
+msgid "Switch on"
+msgstr "Nyalakan"
+
+msgid "When on, an article that matches an enabled rule is shared to those accounts. When off, only a publication written by a person is shared."
+msgstr "Saat menyala, artikel yang cocok dengan aturan aktif dibagikan ke akun-akun itu. Saat mati, hanya penerbitan yang ditulis seseorang yang dibagikan."
+
+msgid "Required"
+msgstr "Wajib"
+
+msgid "Stop requiring"
+msgstr "Hentikan kewajiban"
+
+msgid "Require approval"
+msgstr "Wajibkan persetujuan"
+
+msgid "When required, a new publication waits for someone other than its creator to approve it. Changing this does not release a publication that is already waiting."
+msgstr "Bila wajib, penerbitan baru menunggu orang selain pembuatnya untuk menyetujuinya. Mengubah ini tidak melepas penerbitan yang sudah menunggu."
+
+msgid "A rule points an article event at one account. It never grants anything: the account's own publish capability is checked again every time."
+msgstr "Aturan mengarahkan peristiwa artikel ke satu akun. Aturan tidak pernah memberi izin: kemampuan terbit akun itu sendiri diperiksa lagi setiap kali."
+
+msgid "Changed"
+msgstr "Diubah"
+
+msgid "No rule yet. Without a rule, an article is never shared by itself."
+msgstr "Belum ada aturan. Tanpa aturan, artikel tidak pernah dibagikan dengan sendirinya."
+
+msgid "Add a rule"
+msgstr "Tambah aturan"
+
+msgid "Choose an account"
+msgstr "Pilih akun"
+
+msgid "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
+msgstr "Menambah aturan yang dinonaktifkan akan menyalakannya lagi. Apakah akun boleh menerbitkan ditentukan saat artikel diantrekan, bukan sekarang."
+
+msgid "Approval: {value}"
+msgstr "Persetujuan: {value}"
+
+msgid "Social publishing"
+msgstr "Penerbitan sosial"
+
+msgid "What was shared to connected social accounts, how each account went, and what is waiting for approval."
+msgstr "Apa yang dibagikan ke akun sosial terhubung, bagaimana hasil tiap akun, dan apa yang menunggu persetujuan."
+
+msgid "The publications could not be loaded right now. Please try again later."
+msgstr "Penerbitan tidak dapat dimuat saat ini. Silakan coba lagi nanti."
+
+msgid "Social publishing is switched off on this deployment, so nothing is queued or published."
+msgstr "Penerbitan sosial dimatikan pada deployment ini, sehingga tidak ada yang diantrekan atau diterbitkan."
+
+msgid "Publications"
+msgstr "Penerbitan"
+
+msgid "Newest first. Open a publication to review its content, approve it, change when it goes out, or retry an account that failed."
+msgstr "Terbaru lebih dulu. Buka sebuah penerbitan untuk meninjau kontennya, menyetujuinya, mengubah kapan terbit, atau mencoba ulang akun yang gagal."
+
+msgid "There are more publications than this screen loads. Showing the {count} newest. The approval filter covers every publication; search covers only these. The API lists the rest."
+msgstr "Ada lebih banyak penerbitan daripada yang dimuat layar ini. Menampilkan {count} yang terbaru. Filter persetujuan mencakup semua penerbitan; pencarian hanya mencakup ini. API menampilkan sisanya."
+
+msgid "Search publications"
+msgstr "Cari penerbitan"
+
+msgid "Any approval state"
+msgstr "Status persetujuan apa pun"
+
+msgid "Publication"
+msgstr "Penerbitan"
+
+msgid "No publications"
+msgstr "Belum ada penerbitan"
+
+msgid "A publication appears here when an article is published to a connected account, or when someone writes one by hand."
+msgstr "Penerbitan muncul di sini saat artikel diterbitkan ke akun terhubung, atau saat seseorang menulisnya secara manual."
+
+msgid "{published} of {total} published"
+msgstr "{published} dari {total} terbit"
+
+msgid "Refused"
+msgstr "Ditolak"
+
+msgid "Needs a check"
+msgstr "Perlu diperiksa"
+
+msgid "Publishing"
+msgstr "Sedang terbit"
+
+msgid "Partly published"
+msgstr "Terbit sebagian"
+
+msgid "Outcome unknown"
+msgstr "Hasil tidak diketahui"
+
+msgid "An article is published"
+msgstr "Artikel diterbitkan"
+
+msgid "A scheduled article goes live"
+msgstr "Artikel terjadwal tayang"
+
+msgid "An editor chooses to share it"
+msgstr "Editor memilih membagikannya"
+
+msgid "An article"
+msgstr "Sebuah artikel"
+
+msgid "Written by hand"
+msgstr "Ditulis manual"
+
+msgid "Text"
+msgstr "Teks"
+
+msgid "Video"
+msgstr "Video"
+
+msgid "Short video"
+msgstr "Video pendek"
+
+msgid "Story"
+msgstr "Cerita"
+
+msgid "Up to {count} account per publication."
+msgid_plural "Up to {count} accounts per publication."
+msgstr[0] "Hingga {count} akun per penerbitan."
+
+msgid "The publication was saved, but {count} chosen account was refused and has no job. Nothing was sent to another account."
+msgid_plural "The publication was saved, but {count} chosen accounts were refused and have no job. Nothing was sent to another account."
+msgstr[0] "Penerbitan disimpan, tetapi {count} akun yang dipilih ditolak dan tidak memiliki pekerjaan. Tidak ada yang dikirim ke akun lain."
+
+msgid "{count} publication matches your search and filters"
+msgid_plural "{count} publications match your search and filters"
+msgstr[0] "{count} penerbitan cocok dengan pencarian dan filter Anda"
+
+msgid "{count} publication"
+msgid_plural "{count} publications"
+msgstr[0] "{count} penerbitan"
+
+msgid "Publishing rules"
+msgstr "Aturan penerbitan"
+
+msgid "What happens next"
+msgstr "Apa yang terjadi selanjutnya"
+
+msgid "The invitation is sent to the address you enter. While it is pending you can send it again or revoke it from the list below."
+msgstr "Undangan dikirim ke alamat yang Anda masukkan. Selama masih tertunda, Anda dapat mengirimnya lagi atau mencabutnya dari daftar di bawah."
+
+msgid "The token is shown once, after you issue it."
+msgstr "Token ditampilkan sekali, setelah Anda menerbitkannya."
+
+msgid "The token is shown once, on this page, and cannot be fetched again. If it leaks, revoke the credential from the list below."
+msgstr "Token ditampilkan sekali, di halaman ini, dan tidak dapat diambil lagi. Jika bocor, cabut kredensial dari daftar di bawah."
+
+msgid "Registering a tenant as a partner makes it eligible to be engaged. Nobody can be engaged until one is registered."
+msgstr "Mendaftarkan tenant sebagai mitra membuatnya dapat dilibatkan. Tidak ada yang dapat dilibatkan sebelum ada yang terdaftar."
+
+msgid "A suppressed address receives no mail from this tenant. Suppress it again and you are told it is already on the list."
+msgstr "Alamat yang disupresi tidak menerima surel dari tenant ini. Jika Anda menyupresinya lagi, Anda diberi tahu bahwa alamat itu sudah ada di daftar."
+
+msgid "Engage a partner"
+msgstr "Libatkan mitra"
+
+msgid "Approve delegated access"
+msgstr "Setujui akses terdelegasi"
+
+msgid "This lead already has the most notes it can hold. Erase one first."
+msgstr "Prospek ini sudah memiliki catatan sebanyak yang dapat ditampung. Hapus salah satu terlebih dahulu."
+
+msgid "Erase this note? Its text is removed for good and cannot be restored."
+msgstr "Hapus catatan ini? Teksnya dihapus untuk selamanya dan tidak dapat dipulihkan."
+
+msgid "Staff notes are internal free text. They are erased for good when the lead is anonymised."
+msgstr "Catatan staf adalah teks bebas internal. Catatan dihapus untuk selamanya saat prospek dianonimkan."
+
+msgid "Add a note"
+msgstr "Tambahkan catatan"
+
+msgid "Erase note"
+msgstr "Hapus catatan"
+
+msgid "{count} note"
+msgid_plural "{count} notes"
+msgstr[0] "{count} catatan"
+
+msgid "More actions for {name}"
+msgstr "Aksi lainnya untuk {name}"
+
+msgid "Open leads by stage under these filters:"
+msgstr "Prospek terbuka per tahap dengan filter ini:"
+
+msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
+msgstr "Prospek lebih banyak daripada yang dimuat layar ini. Menampilkan {count} terbaru. Filter dan hitungan di atas mencakup semua prospek; pencarian hanya mencakup yang dimuat. API menampilkan sisanya."
+
+msgid "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
+msgstr "Izinkan email ke alamat ini lagi? Pengiriman ke alamat ini dihentikan karena pantulan atau pengaduan."
+
+msgid "Allow WhatsApp messages to this number again? Delivery to it was stopped on purpose."
+msgstr "Izinkan pesan WhatsApp ke nomor ini lagi? Pengiriman ke nomor ini sengaja dihentikan."
+
+msgid "Deactivate this user? They can no longer sign in until you activate them again."
+msgstr "Nonaktifkan pengguna ini? Ia tidak dapat masuk sampai Anda mengaktifkannya lagi."
+
+msgid "Disconnect this sign-in provider? You can connect it again later."
+msgstr "Putuskan penyedia masuk ini? Anda dapat menghubungkannya lagi nanti."
+
+msgid "Reject this registration request? The person is not given an account."
+msgstr "Tolak permintaan pendaftaran ini? Orang tersebut tidak diberi akun."
+
+msgid "Remove this person from the account? They can no longer operate it."
+msgstr "Keluarkan orang ini dari akun? Ia tidak dapat lagi mengoperasikannya."
+
+msgid "Remove this role from the user? They lose its permissions at their next request."
+msgstr "Cabut peran ini dari pengguna? Ia kehilangan izinnya pada permintaan berikutnya."
+
+msgid "Remove this user from the group? Their access through the group ends."
+msgstr "Keluarkan pengguna ini dari grup? Akses lewat grup berakhir."
+
+msgid "Reset the sidebar to the default arrangement? Your saved order and hidden items are discarded."
+msgstr "Kembalikan bilah samping ke susunan bawaan? Urutan tersimpan dan item tersembunyi Anda dibuang."
+
+msgid "Revoke this access? The delegated actor loses it at their next request."
+msgstr "Cabut akses ini? Aktor yang diberi delegasi kehilangannya pada permintaan berikutnya."
+
+msgid "Revoke this credential? Anything that uses it stops working immediately, and it cannot be restored."
+msgstr "Cabut kredensial ini? Semua yang memakainya langsung berhenti bekerja, dan tidak dapat dipulihkan."
+
+msgid "Revoke this invitation? The link stops working and the person can no longer sign up with it."
+msgstr "Cabut undangan ini? Tautannya berhenti berfungsi dan orang tersebut tidak dapat lagi mendaftar dengannya."
+
+msgid "Sever this partnership? The partner loses the access this engagement gave it."
+msgstr "Putuskan kemitraan ini? Mitra kehilangan akses yang diberikan keterlibatan ini."
+
+msgid "Sign out everywhere else? Every other device must sign in again."
+msgstr "Keluar di semua tempat lain? Setiap perangkat lain harus masuk lagi."
+
+msgid "Sign this device out? It must sign in again."
+msgstr "Keluarkan perangkat ini? Ia harus masuk lagi."
+
+msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
+msgstr "Keluarkan pengguna ini di semua tempat? Setiap sesi aktif berakhir dan ia harus masuk lagi."
+
+msgid "Showing {count} row"
+msgid_plural "Showing {count} rows"
+msgstr[0] "Menampilkan {count} baris"
+
+msgid "{count} event on this page matches your search and filters"
+msgid_plural "{count} events on this page match your search and filters"
+msgstr[0] "{count} peristiwa di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Severity: {value}"
+msgstr "Tingkat: {value}"
+
+msgid "Resource type: {value}"
+msgstr "Jenis sumber daya: {value}"
+
+msgid "Search audit events"
+msgstr "Cari peristiwa audit"
+
+msgid "Action, module, resource or message"
+msgstr "Aksi, modul, sumber daya, atau pesan"
+
+msgid "All severities"
+msgstr "Semua tingkat"
+
+msgid "No audit events yet"
+msgstr "Belum ada peristiwa audit"
+
+msgid "High-risk actions are recorded here as they happen."
+msgstr "Aksi berisiko tinggi dicatat di sini saat terjadi."
+
+msgid "{count} invitation on this page matches your search and filters"
+msgid_plural "{count} invitations on this page match your search and filters"
+msgstr[0] "{count} undangan di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Search invitations"
+msgstr "Cari undangan"
+
+msgid "Name or role"
+msgstr "Nama atau peran"
+
+msgid "{count} draft on this page matches your search and filters"
+msgid_plural "{count} drafts on this page match your search and filters"
+msgstr[0] "{count} draf di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Module key: {value}"
+msgstr "Kunci modul: {value}"
+
+msgid "Wizard key: {value}"
+msgstr "Kunci wizard: {value}"
+
+msgid "Server-side scratch state for multi-step forms. Drafts are created by the wizards of other modules — this screen is for inspecting and clearing them, not for authoring. Search or filter the list, and page back through older drafts. Purged automatically by"
+msgstr "Keadaan sementara sisi server untuk formulir bertahap. Draf dibuat oleh wizard modul lain — layar ini untuk memeriksa dan membersihkannya, bukan untuk menulis. Cari atau saring daftarnya, dan telusuri draf yang lebih lama. Dibersihkan otomatis oleh"
+
+msgid "Search form drafts"
+msgstr "Cari draf formulir"
+
+msgid "Module, wizard or resource"
+msgstr "Modul, wizard, atau sumber daya"
+
+msgid "Form drafts, most recently updated first"
+msgstr "Draf formulir, yang terakhir diperbarui lebih dulu"
+
+msgid "No form drafts"
+msgstr "Belum ada draf formulir"
+
+msgid "Drafts appear here as soon as a module's wizard saves one."
+msgstr "Draf muncul di sini begitu wizard sebuah modul menyimpannya."

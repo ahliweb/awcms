@@ -3,6 +3,7 @@ import {
   SAMPLE_RECORDED_EVENT_TYPE,
   SAMPLE_RECORDED_EVENT_VERSION
 } from "./domain/event-type-registry";
+import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
  * Lifecycle descriptor key (Issue #468). Exported so
@@ -129,6 +130,8 @@ export const domainEventRuntimeModule = defineModule({
     {
       labelKey: "admin.layout.nav_domain_events",
       path: "/admin/domain-events",
+      sectionLabelKey: PLATFORM_SECTION_AUDIT,
+      sectionScope: "shared",
       order: 78,
       requiredPermission: "domain_event_runtime.consumers.read"
     }
@@ -196,14 +199,25 @@ export const domainEventRuntimeModule = defineModule({
       tableName: "awcms_domain_events",
       ownerModuleKey: "domain_event_runtime",
       subjectColumns: [
-        { column: "actor_tenant_user_id", references: "tenant_user" },
-        { column: "actor_profile_id", references: "profile" }
+        {
+          column: "actor_tenant_user_id",
+          references: "tenant_user",
+          kind: "actor"
+        },
+        { column: "actor_profile_id", references: "profile", kind: "actor" }
       ],
       exportable: true,
       // The event log is the spine other modules replay from. Deleting rows
       // would rewrite history for every consumer, and anonymising the actor
       // stamps is unnecessary once the identity itself is anonymised.
       erasure: "severed_with_subject_row",
+      actorRowColumns: [
+        "event_type",
+        "event_version",
+        "aggregate_type",
+        "aggregate_id",
+        "producer_module"
+      ],
       rationale:
         "The append-only record of what happened in the tenant, with this person named as the actor behind it. `payload` is the business event and can be about somebody else entirely, so it is held back while the fact of their action is not.",
       redactedColumns: ["payload"]
@@ -212,7 +226,9 @@ export const domainEventRuntimeModule = defineModule({
       key: "domain_event_runtime.domain_event_replays",
       tableName: "awcms_domain_event_replays",
       ownerModuleKey: "domain_event_runtime",
-      subjectColumns: [{ column: "requested_by", references: "tenant_user" }],
+      subjectColumns: [
+        { column: "requested_by", references: "tenant_user", kind: "subject" }
+      ],
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:

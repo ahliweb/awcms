@@ -22,6 +22,8 @@
  */
 import { enqueueAnnouncement } from "./announcement-directory";
 import { enqueueDirectAddressEmail } from "./direct-address-notification";
+import { isEmailRecipientRingAvailable } from "../domain/email-recipient-hash";
+import { logRecipientRingUnavailable } from "./recipient-ring-guard";
 import { SECURITY_MAIL_GRANT } from "./security-mail-grant";
 import type {
   AuthAddressNotificationRequest,
@@ -36,6 +38,14 @@ export function createEmailAuthNotificationAdapter(): AuthNotificationPort {
       tx: Bun.SQL,
       request: AuthNotificationRequest
     ): Promise<AuthNotificationResult> {
+      // No recipient-hash ring: nothing is queued and the requester learns
+      // nothing (Issue #1663, ADR-0179); the operator reads the error log.
+      if (!isEmailRecipientRingAvailable()) {
+        logRecipientRingUnavailable(request.tenantId);
+
+        return { enqueued: false };
+      }
+
       const result = await enqueueAnnouncement(
         tx,
         request.tenantId,
@@ -64,6 +74,12 @@ export function createEmailAuthNotificationAdapter(): AuthNotificationPort {
       tx: Bun.SQL,
       request: AuthAddressNotificationRequest
     ): Promise<AuthNotificationResult> {
+      if (!isEmailRecipientRingAvailable()) {
+        logRecipientRingUnavailable(request.tenantId);
+
+        return { enqueued: false };
+      }
+
       return enqueueDirectAddressEmail(
         tx,
         request.tenantId,

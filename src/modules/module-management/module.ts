@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { PLATFORM_SECTION_PLATFORM } from "../_shared/platform-sidebar-sections";
 
 export const moduleManagementModule = defineModule({
   key: "module_management",
@@ -25,6 +26,8 @@ export const moduleManagementModule = defineModule({
     {
       labelKey: "admin.layout.nav_modules",
       path: "/admin/modules",
+      sectionLabelKey: PLATFORM_SECTION_PLATFORM,
+      sectionScope: "shared",
       order: 31,
       requiredPermission: "module_management.tenant_modules.read"
     },
@@ -36,6 +39,8 @@ export const moduleManagementModule = defineModule({
       // either.
       labelKey: "admin.layout.nav_sidebar_menu",
       path: "/admin/sidebar-menu",
+      sectionLabelKey: PLATFORM_SECTION_PLATFORM,
+      sectionScope: "shared",
       order: 33,
       requiredPermission: "module_management.navigation.read"
     }

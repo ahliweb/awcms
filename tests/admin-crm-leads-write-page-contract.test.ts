@@ -132,7 +132,20 @@ describe("each screen gates on the permission of the endpoint behind its control
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    const seed = read("sql/343_awcms_crm_leads_permissions.sql");
+    // The catalogue is seeded by five migrations: the lead pipeline (sql/343),
+    // the contact-link evidence follow-up (sql/465, Issue #1500), the staff
+    // notes (sql/791, Issue #1677) and the milestone configuration (sql/801,
+    // Issue #1680) and the extension configuration (sql/811, Issue #1679).
+    const seed = [
+      "sql/343_awcms_crm_leads_permissions.sql",
+      "sql/465_awcms_contact_link_evidence_permissions.sql",
+      "sql/791_awcms_crm_lead_notes_permissions.sql",
+      "sql/801_awcms_crm_milestones_permissions.sql",
+      "sql/811_awcms_crm_extensions_permissions.sql",
+      "sql/960_awcms_crm_leads_anonymize_permission.sql"
+    ]
+      .map(read)
+      .join("\n");
 
     for (const guard of Object.values(CRM_LEADS_GUARDS)) {
       expect(
@@ -216,7 +229,7 @@ describe("the screens read through the module's loaders and print no secret", ()
       );
     }
 
-    expect(loaders.match(/if \(!isCrmLeadsEnabled\(\)\)/g)).toHaveLength(5);
+    expect(loaders.match(/if \(!isCrmLeadsEnabled\(\)\)/g)).toHaveLength(6);
   });
 
   test("only the masked view is rendered; nothing decrypts or hashes", () => {

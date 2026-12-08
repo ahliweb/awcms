@@ -213,7 +213,9 @@ const hasFilter = typeFilter !== undefined;
         ))}
       </select>
 
-      <button type="submit">{t("Apply filter")}</button>
+      <button class="btn-secondary" type="submit">
+        {t("Apply filter")}
+      </button>
     </form>
   )}
 
@@ -419,7 +421,7 @@ const hasFilter = typeFilter !== undefined;
         />
 
         <div class="admin-form-actions">
-          <button type="submit" id="term-edit-submit">
+          <button class="btn-primary" type="submit" id="term-edit-submit">
             {t("Save term")}
           </button>
           <a class="quick-link" href={linkWith({ edit: null })}>
@@ -488,7 +490,7 @@ const hasFilter = typeFilter !== undefined;
         />
 
         <div class="admin-form-actions">
-          <button type="submit" id="term-create-submit">
+          <button class="btn-primary" type="submit" id="term-create-submit">
             {t("Create term")}
           </button>
         </div>

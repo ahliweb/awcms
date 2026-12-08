@@ -360,6 +360,8 @@ describe("no CSV writer in src/ keeps its own copy of the rule", () => {
       "declares the format type",
     "src/modules/data-lifecycle/domain/subject-data-plan.ts": "prose only",
     "src/modules/_shared/module-contract.ts": "declares the format type",
+    "src/lib/ui/admin-form-client.ts":
+      "sends a caller-built text/csv request body (#1746); writes no cells",
     "src/lib/i18n/catalogs/id.generated.ts": "generated catalogue"
   };
 

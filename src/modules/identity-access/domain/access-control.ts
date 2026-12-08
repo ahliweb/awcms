@@ -98,6 +98,15 @@ export type AccessAction =
   | "rebuild"
   | "analyze"
   | "export"
+  // Bulk write (Issue #1746): `import` is the write-side counterpart of
+  // `export`. A bulk create/overwrite from an uploaded file deserves the same
+  // weight as a bulk read (high-risk). No module in this repo seeds it; a
+  // downstream module may declare one.
+  | "import"
+  // Anonymising erasure of a data subject's record (Issue #1868): irreversible,
+  // so it is high-risk and its permissions may declare `requiresMfaEnrolment`
+  // (ADR-0141). Distinct from `delete`, which is a reversible soft delete.
+  | "anonymize"
   // MFA administration (Issue #184): `reset` disables another user's factor
   // (high-risk); `configure` sets the tenant MFA enforcement policy.
   | "reset"
@@ -175,6 +184,11 @@ export type AccessAction =
   // self-attest it cleared for publication. Classified HIGH-RISK below: see
   // that Set's own comment for why.
   | "adjudicate_rights"
+  // Media library (ADR-0186, Issue #1745, `sql/891`): `download` mints a
+  // short-lived bearer link to the bytes of a PRIVATE media object. Distinct
+  // from `read` (the metadata bar, satisfiable by a machine credential on a
+  // public-facing surface). HIGH-RISK below.
+  | "download"
   // OMES Control Center (`omes_control`, ADR-0122, Issue ahliweb/omes#198):
   // `register` enrolls a new host server (`servers.register`, distinct from
   // `create` since it also seeds the `offline` fleet-inventory row that a
@@ -382,6 +396,10 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "revoke",
   "rebuild",
   "export",
+  // `import` — the bulk-write counterpart of `export` (Issue #1746).
+  "import",
+  // Issue #1868: irreversible erasure of personal data.
+  "anonymize",
   "archive",
   // Data lifecycle (ADR-0037): releasing a legal hold removes a data-protection
   // safeguard — see the `AccessAction` union's own comment for `release`.
@@ -396,6 +414,10 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   // e.g. "the same subject may not both edit routine credit fields and
   // adjudicate rights" — without a second code change.
   "adjudicate_rights",
+  // Media library (ADR-0186): a bearer link that serves private bytes; a leaked
+  // link is valid until its TTL ends and cannot be revoked. Marking it makes
+  // the action-time SoD check available without a second code change.
+  "download",
   // OMES Control Center (Issue ahliweb/omes#198): `register` enrolls a new
   // host into the tenant's fleet inventory and `operate` applies/reconciles/
   // rolls a deployment forward — both irreversible-in-effect host-facing

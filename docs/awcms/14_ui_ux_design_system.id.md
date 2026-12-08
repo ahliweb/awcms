@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:12ca2999ed49c78b524915fe7fd4216ff7558319f5218f0870b78f5f6fe99246 -->
+<!-- i18n-source-hash: sha256:27ccfe434dfaa03f5409b10023b3ff86a32fd616d7a76124818de7cdfb0b3f39 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -292,6 +292,181 @@ flowchart TD
 
 Item menu difilter oleh permission efektif user (RBAC/ABAC). Menu tanpa akses disembunyikan, tetapi endpoint tetap dilindungi ABAC.
 
+## Profil peran admin, templat halaman, dan aturan layar
+
+> **Status bagian ini.** Bagian ini menetapkan standar yang mengikat setiap
+> layar admin ([epik #1786](https://github.com/ahliweb/awcms/issues/1786),
+> keputusan pemilik 7 Desember 2026, standar lintas-portofolio internal). Apa
+> yang sudah dikerjakan kode ditulis sebagai fakta; yang belum ditandai
+> **Target** beserta isu pelacaknya. Target bukan klaim.
+
+### Dua profil peran dalam satu shell
+
+Hanya ada **satu** shell admin (`/admin/*`, `AdminLayout.astro`). Ia menampilkan
+salah satu dari dua profil menu menurut apa yang boleh dilakukan principal yang
+masuk:
+
+| Profil                | Siapa                   | Menu                                                                                                                                                                  |
+| --------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Owner / platform**  | `owner`, admin platform | Menu **System** dalam enam seksi tetap (tenant dan organisasi, pengguna dan akses, log dan audit, data dan privasi, modul/menu/sinkronisasi, email), lalu menu domain |
+| **Admin operasional** | Staf tenant             | **Menu domain dikelompokkan menurut jenis** (ringkasan, data induk, program, verifikasi, impor/ekspor, dan seterusnya). Menu System tidak muncul tanpa izin System    |
+
+Aturan yang berlaku untuk keduanya:
+
+- **Izin menentukan yang tampil.** Menu disaring menurut izin efektif, sehingga
+  admin operasional tanpa izin System tidak pernah melihat seksi System. Ini
+  hanya penyajian: **otorisasi tetap di server** (`authorizeInTransaction`,
+  default deny, RLS). Menyembunyikan entri tidak pernah menggantikan
+  pemeriksaan di belakangnya.
+- **Satu shell, bukan dua produk.** Layar buatan modul domain dan layar bawaan
+  platform tampak sama bagi operator: kepala halaman, templat, dan aturan di
+  bawah sama.
+- **Nama seksi untuk entri domain berasal dari deskriptor modul, bukan dari
+  shell.** Shell tidak memuat nama seksi khusus produk.
+
+Posisi kode hari ini: shell, navigasi tersaring izin, seksi sidebar yang
+dapat dilipat, dan seksi sidebar yang dideklarasikan deskriptor
+(`sectionLabelKey`, `sectionLabel`, `sectionScope`, kontrak modul `4.20.0`,
+[#1779](https://github.com/ahliweb/awcms/issues/1779), di bawah) sudah ada,
+dan menu System tampil dalam enam seksi tetap yang dideklarasikan modul platform
+([#1781](https://github.com/ahliweb/awcms/issues/1781), di bawah), dengan alat
+sidebar (saring menu, tampilkan semua, ciutkan semua, lipatan tertutup diingat,
+[#1780](https://github.com/ahliweb/awcms/issues/1780), di bawah), dan slot
+indikator topbar yang dideklarasikan deskriptor modul (`topbarIndicators`,
+kontrak modul `4.21.0`, [#1782](https://github.com/ahliweb/awcms/issues/1782),
+di bawah) (lihat _Admin shell_ di bawah). Belum ada modul yang mendeklarasikan
+indikator.
+
+### Seksi sidebar yang dideklarasikan modul (Issue #1779)
+
+Modul mengelompokkan entri sidebar-nya ke dalam lipatan berlabel dengan mendeklarasikan `sectionLabelKey` pada tiap `ModuleNavigationEntry` (kontrak modul `4.20.0`), dengan `sectionLabel` opsional (teks Inggris, sekaligus msgid gettext) dan `sectionScope: "shared"`. Entri satu modul yang menyebut seksi yang sama dirender sebagai SATU lipatan (`<details class="admin-sidebar-subgroup">`, terbuka secara bawaan) di bawah tipe menu modul itu; dengan `sectionScope: "shared"`, entri BEBERAPA modul pada tipe menu yang sama yang menyebut seksi yang sama dirender sebagai satu lipatan. Modul yang tidak mendeklarasikan seksi dirender persis seperti sebelumnya. Shell tidak membawa kode khusus produk: `AdminSidebarGroup.astro` menggambar apa pun yang dideklarasikan deskriptor.
+
+Pengelompokan hanya presentasi. Ia tidak mengubah `requiredPermission`, rute, guard, atau filter modul-tenant, dan `tests/sidebar-sections.test.ts` membuktikan, untuk sebaran himpunan izin, bahwa himpunan path yang terlihat identik sebelum dan sesudah pengelompokan. Lipatan yang semua entrinya tersaring dibuang, tidak pernah tampil sebagai judul kosong.
+
+**Menu platform ("Sistem") (Issue #1781).** Profil owner/platform adalah menu Sistem, tampil dalam enam seksi tetap di setiap deployment: **Tenant & organisasi**, **Pengguna & akses**, **Log & audit**, **Data & privasi**, **Modul, menu & sinkronisasi** dan **Email**, dalam urutan itu, dengan **Dasbor sistem** dan **Akun saya** di atasnya. Modul platform mendeklarasikan sendiri entrinya ke seksi-seksi ini (`sectionLabelKey` dari `src/modules/_shared/platform-sidebar-sections.ts` dengan `sectionScope: "shared"`), sehingga tidak ada deployment yang perlu peta path-ke-seksi; modul platform berada di tipe menu `system`, dan keenam seksi berperingkat tepat setelah grup inti, tetap alih-alih diturunkan dari `order` tiap entri. Label unik pada satu rail, jadi entri platform yang akan sama labelnya dengan entri produk diberi kualifikasi: "System dashboard" (entri `/admin`) dan "Subject requests (platform)".
+
+**Alat sidebar dan lipatan yang diingat (Issue #1780, mengamandemen ADR-0120).** Di atas rail, dengan skrip: penyaring menu, "Tampilkan semua" dan "Tutup semua"; setiap seksi adalah lipatan. Penyaring membuka setiap lipatan yang memuat kecocokan dan memberi tahu bila tidak ada yang cocok; ia hanya menyembunyikan tautan yang sudah dirender untuk penampil, jadi tak pernah menampilkan lebih dari menu. Lipatan yang **ditutup** pengguna diingat per browser di `localStorage` (kunci `awcms:admin-sidebar:closed:v1`, hanya kunci tertutup, tak pernah dikirim ke server, tanpa data pribadi); lipatan yang memuat halaman aktif selalu terbuka, dan selama penyaring berisi teks tidak ada yang disimpan. Alat dikirim `hidden` dan setiap akses storage dijaga, jadi tanpa skrip atau storage menu tetap menu `<details>` terbuka-semua. Lipatan seksi dan tipe membawa `data-sidebar-key`.
+
+### Indikator topbar yang dideklarasikan modul (Issue #1782)
+
+Modul dapat menaruh ikon berhitungan di topbar dengan mendeklarasikan `topbarIndicators` pada deskriptornya (kontrak modul `4.21.0`): `key`, `labelKey` (+ `label`, teks Inggris), `icon`, `href` (path admin), `countPath` (path GET `/api/v1/...` satu-origin tanpa query string), `requiredPermission` (izin yang dideklarasikan modul) dan `order` opsional. Shell menggambar tautan ikon berlencana hitungan untuk setiap indikator yang izinnya dipegang penampil (himpunan izin kosong tidak menggambar apa pun), dan SATU poller generik (`src/lib/ui/admin-topbar-indicators.ts`) menanyakan satu angka ke tiap `countPath`: sekali semenit, tidak pernah saat tab tersembunyi, satu penyegaran saat tab terlihat lagi, back-off eksponensial setelah kegagalan, dan berhenti untuk indikator yang endpoint-nya menjawab 401/403/404.
+
+Ikon yang tergambar adalah visibilitas, bukan otorisasi. Endpoint `countPath` WAJIB mengotorisasi sendiri pemanggilnya (default-deny, konteks tenant, `authorizeInTransaction`) dan menjawab persis `{ "success": true, "data": { "count": <bilangan bulat tak-negatif> } }`; poller tidak membaca yang lain dan mengabaikan body yang bukan hitungan bersih. Nama aksesibel tautan adalah `label` pada nol dan `label: n` selain itu, sehingga status tidak pernah hanya warna; lencana tidak menampilkan apa pun pada nol dan `99+` di atas 99. `modules:compose:check` menolak deklarasi yang salah (`invalid_topbar_indicator`), dan `tests/topbar-indicators.test.ts` mengunci aturannya. Belum ada modul base yang mendeklarasikan indikator; slot dikirim sebagai kontrak, poller, dan tes.
+
+### Enam templat halaman
+
+Setiap layar admin memakai salah satu templat ini. Templat menentukan kerangka;
+isi mengikuti komponen.
+
+| Templat                          | Kapan                                                           | Kerangka                                                                                                                                                          | Komponen                                                                                |
+| -------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **T1 Register**                  | Daftar catatan yang dicari, disaring, lalu dibuka               | Kepala halaman, KPI hanya bila ada keadaan yang diawasi, satu kartu rata: segmen status berjumlah, bilah saring, tabel, paging, lalu keadaan kosong / tanpa hasil | `DataListToolbar`, tabel, `SortableHeader`, `KeysetPager`, `DataEmptyState`, aksi baris |
+| **T2 Formulir dan pengaturan**   | Satu himpunan nilai yang disimpan sekaligus                     | Kepala halaman, satu kartu formulir per himpunan (sekitar 760 px, atau utama plus samping dengan kartu aturan), zona berisiko paling akhir                        | Kartu formulir, isian, daftar pilihan, bilah simpan pengaturan (ADR-0125)               |
+| **T3 Detail / profil**           | Satu catatan dengan banyak aspek                                | Kepala dengan status, kelas sensitivitas, dan provenans, banner (revisi, pembatasan), tab, satu kartu per aspek                                                   | Tab, nilai tersamar, lencana sensitivitas, linimasa                                     |
+| **T4 Wizard bertahap**           | Membuat catatan dalam beberapa langkah, atau impor              | Stepper, satu kartu formulir per langkah, ringkasan samping, bilah bawah lengket di ponsel                                                                        | Stepper, kartu formulir, unggah berkas                                                  |
+| **T5 Master-detail / matriks**   | Memilih satu entri lalu menyunting rinciannya; antrean tinjauan | Daftar kiri (cari, jumlah, `aria-current`), kartu formulir kanan (matriks atau panel tinjauan), zona berisiko                                                     | Daftar pilihan, tabel matriks, dialog konfirmasi (ADR-0125)                             |
+| **T6 Dasbor, laporan, dan peta** | Agregat dan lapisan spasial                                     | KPI berlabel jenis hitungan, grafik plus tabel setara, kartu sekunder                                                                                             | Kartu statistik, grafik, batang cakupan                                                 |
+
+**Kepala halaman (semua templat).** Dimiliki shell (lihat _Admin shell_):
+remah roti, `<h1>` sekali, satu kalimat tujuan yang menyebut batas atau
+akibatnya, dan paling banyak dua aksi halaman di kanan (sekunder lalu satu
+primer).
+
+Posisi kode hari ini: T1 dibangun dari primitif data-page ADR-0149, dan
+`/admin/users` adopter pertamanya. Templat lain ada sebagai layar, belum
+sebagai komponen bersama; kesesuaian setiap layar dengan templatnya adalah
+**Target** seiring isu aturan di bawah mendarat.
+
+### Empat belas aturan layar wajib
+
+Sebuah layar selesai bila keempat belas butir ini benar.
+
+1. **Satu primer.** Paling banyak satu `.btn-primary` per kartu atau dialog,
+   paling kanan.
+2. **Tidak ada tombol bawaan browser.** Setiap `<button>` membawa kelas tombol
+   (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`,
+   `.btn-small`, atau tombol ikon). Label berupa kata kerja plus objek.
+3. **Formulir berada dalam kartu formulir.** Kepala, isi, lalu bilah aksi di
+   kaki kartu. Tombol tidak pernah direntangkan selebar kolom.
+4. **Daftar pilihan, tidak pernah `<select multiple>`.** Satu ya/tidak yang
+   berakibat berupa baris kotak centang yang menyebut akibatnya dan tidak
+   pernah dicentang dari awal. `CheckboxChoiceList.astro` adalah komponen
+   bersamanya.
+5. **Petunjuk melekat pada isiannya.** `.admin-field-hint` / galat di bawah
+   isian, dihubungkan dengan `aria-describedby`. Kalimat untuk seluruh formulir
+   masuk ke kepala kartu. `page-description` hanya untuk kepala halaman.
+6. **Pencarian dan paging keyset pada setiap daftar**, ukuran halaman 10 / 25 /
+   50 (pola ADR-0149), termasuk daftar di menu System.
+7. **Empat keadaan:** memuat (kerangka), kosong (penjelasan plus aksi), tanpa
+   hasil (berbeda dari kosong, dengan "Hapus pencarian"), dan galat (banner,
+   coba lagi, id korelasi).
+8. **Aksi baris.** Satu kata kerja sekunder, sisanya di bawah "Lainnya". Aksi
+   destruktif diletakkan terakhir dan membuka dialog konfirmasi dengan alasan
+   wajib. Tidak ada tombol merah padat di dalam baris.
+9. **Aksi berisiko paling akhir, di zona berisiko, dan perubahan hak meminta
+   step-up.** Apa pun yang mengubah hak (peran, izin, kredensial) memerlukan
+   step-up baru.
+10. **Hanya baca terlihat.** Principal yang tidak berhak menyunting mendapat
+    fieldset nonaktif dan satu kalimat yang menyebut izin yang kurang. Tidak
+    ada yang disembunyikan diam-diam, dan server tetap menolak.
+11. **Nilai pribadi tersamar dan berlabel sensitivitas.** Email tampil sebagai
+    `pe•••@example.test`; membuka nilai lengkap tercatat di jejak audit.
+12. **360 px tanpa gulir mendatar.** Tabel menumpuk dengan `data-label`, dan
+    aksi akhir alur berada di bilah bawah.
+13. **Kata tidak bergeser arti, dan label menu unik.** Tidak ada dua entri menu
+    dengan label sama.
+14. **Token saja.** Warna, ukuran, radius, dan bayangan berasal dari token di
+    _Design tokens_. Pola baru masuk ke token lebih dulu, dalam perubahan yang
+    sama.
+
+Posisi kode hari ini: aturan 5 (kelasnya ada), 6 (pola data-page, diadopsi di
+`/admin/users`), 7 (_State pattern wajib_), 12 (e2e responsive-360), dan 14
+(`design:token-contrast:check`) punya gerbang atau primitif bersama. **Target,
+belum benar di semua layar:**
+
+| Aturan                         | Pekerjaan terbuka                                                         |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| 3 kartu formulir               | [#1726](https://github.com/ahliweb/awcms/issues/1726) (D5)                |
+| 2 kelas tombol                 | [#1723](https://github.com/ahliweb/awcms/issues/1723) (D2)                |
+| 4 baris kotak centang ya/tidak | [#1722](https://github.com/ahliweb/awcms/issues/1722) (D1)                |
+| 4 tanpa `<select multiple>`    | [#1724](https://github.com/ahliweb/awcms/issues/1724) (D3)                |
+| 5 petunjuk melekat pada isian  | [#1725](https://github.com/ahliweb/awcms/issues/1725) (D4)                |
+| 6 pencarian dan paging         | [#1727](https://github.com/ahliweb/awcms/issues/1727) (D6, daftar System) |
+| 8 aksi baris                   | [#1728](https://github.com/ahliweb/awcms/issues/1728) (D7)                |
+
+Aturan 9, 10, 11, dan 13 hari ini ditegakkan layar demi layar lewat tinjauan;
+belum ada gerbang yang mengukurnya, dan tidak ada yang diklaim.
+
+### Dasar aksesibilitas dan kualitas
+
+WCAG 2.2 AA (lihat _Aksesibilitas_), ISO 9241-110 (kesesuaian tugas, menjelaskan
+diri, toleran kesalahan), ISO 9241-210 (desain berpusat manusia), dan
+_interaction capability_ ISO/IEC 25010 (dapat dikenali, dapat dipelajari,
+melindungi dari kesalahan pengguna).
+
+### Daftar periksa audit statis
+
+Untuk setiap layar di `src/pages/admin/**`, jawab ya atau tidak dan ajukan
+cacat untuk setiap tidak. Audit membaca sumber, tidak merender, jadi pastikan
+temuan di layar sebelum memperbaikinya.
+
+- [ ] Templat disebut (T1-T6) dan kerangkanya cocok.
+- [ ] Tidak ada `<h1>` sendiri; judul lewat `AdminLayout`.
+- [ ] Paling banyak satu `.btn-primary` per kartu atau dialog.
+- [ ] Setiap `<button>` berkelas tombol (`grep` `<button` tanpa `class`).
+- [ ] Setiap formulir berada dalam kartu formulir dengan bilah aksi kaki.
+- [ ] Tidak ada `<select multiple>` (`grep -rn "select[^>]*multiple" src/pages/admin`).
+- [ ] Tidak ada `page-description` di dalam formulir; petunjuk memakai `.admin-field-hint` dengan `aria-describedby`.
+- [ ] Setiap daftar punya pencarian dan paging keyset (10/25/50).
+- [ ] Keadaan memuat, kosong, tanpa hasil, dan galat semuanya ada.
+- [ ] Aksi baris: satu kata kerja sekunder, destruktif terakhir, dengan alasan.
+- [ ] Zona berisiko paling akhir; perubahan hak memerlukan step-up.
+- [ ] Keadaan hanya baca terlihat dan menyebut izinnya.
+- [ ] Nilai pribadi tersamar dan berlabel.
+- [ ] Tidak ada gulir mendatar di 360 px.
+- [ ] Tidak ada dua entri menu berlabel sama.
+- [ ] Tidak ada warna atau ukuran literal di luar token.
+
 ## Layout shell
 
 ### Auth screen (login) — split panel, mobile-first
@@ -329,6 +504,7 @@ Aturan pola (sudah diimplementasikan — ikuti, jangan regresi):
 - **Select kustom**: caret digambar via CSS (`.auth-select::after`, trik border), bukan `data:` URI SVG — tetap CSP-safe; native `<select>` tetap dipakai.
 - **Entrance kartu** `@keyframes auth-card-rise` = `transform`-saja (translateY), BUKAN utility `.fade-in-up` yang dari `opacity:0` (lihat §Motion — hindari flag kontras axe pada teks utama). Sertakan guard reduced-motion lokal.
 - **CSP ketat (single-owner)**: `tokens.css`/`motion.css` + `<style>` scoped semua di-emit sebagai `<link>` eksternal same-origin (`build.inlineStylesheets: "never"`, `astro.config.mjs`); script login = modul yang di-bundle (bukan `is:inline`); satu-satunya `is:inline` `<script src>` adalah loader Cloudflare Turnstile, dan hanya saat `isTurnstileRequired()` (`src/lib/security/turnstile.ts`).
+- **Dokumen XML punya CSP sendiri (Issue #1798).** Respons ber-`Content-Type` `application/xml`, `text/xml` atau `application/*+xml` (sitemap dan feed blog; tidak pernah `image/svg+xml`) membawa `XML_DOCUMENT_CSP` (`default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`) sebagai ganti kebijakan halaman, karena penampil XML bawaan peramban menggambar pohonnya dengan gaya inline dan kebijakan halaman memblokirnya. `'unsafe-inline'` hanya ada pada kebijakan itu; HTML dan JSON tetap memakai kebijakan halaman yang tidak memilikinya. Pilihan dibuat oleh `documentKindForContentType` di `src/lib/security/security-headers.ts`, yang tetap satu-satunya pemilik CSP.
 - **i18n**: string di kelima layar ini masih bahasa Inggris literal. Itu celah nyata yang tersisa, bukan rencana yang menunggu tooling — katalognya sudah ada (§Internationalization) dan `i18n:screens:check` mencakup `/admin/*`, bukan halaman auth publik, jadi tak ada yang mengukurnya. Menerjemahkannya berarti menambahkan kalimat-kalimatnya ke `locales/*.po` lalu membungkusnya; kerjakan sekali jalan per halaman, dan sebaiknya kelimanya sekaligus agar pilihan katanya konsisten.
 
 ### Admin shell (desktop-first, responsive drawer di bawah `--bp-md`)
@@ -652,3 +828,16 @@ flowchart LR
 - Semua string melalui i18n; angka/mata uang/tanggal terformat lokal.
 - Data sensitif tampil ter-mask sesuai role.
 - Soft-deleted resource tidak muncul di list/search default; archive filter dan restore hanya muncul bila permission efektif mengizinkan.
+
+## Anggaran aset klien: jatah per-modul (Issue #1461)
+
+`build:asset-budget:check` menilai audiens APP (admin, auth, landing) terhadap `APP_BUDGET_BYTES` **ditambah** `clientAssetAllowance` yang dideklarasikan modul terdaftar pada deskriptornya (kontrak modul `4.11.0`):
+
+```ts
+clientAssetAllowance: {
+  appBytes: 5_360,
+  reason: "Skrip layar manajemen sumber: buat, ubah, jeda, rotasi ... (#1477)."
+}
+```
+
+Modul yang mengirim skrip layar mendeklarasikan sendiri ruangnya di sini alih-alih mengedit angka pusat, sehingga cabang paralel tidak lagi bertabrakan pada satu angka. Jatah hanya pernah **menambah** ruang, hanya untuk audiens APP, dan di bawah plafon pusat yang tidak bisa digeser deskriptor: paling banyak `MODULE_ASSET_ALLOWANCE_CEILING_BYTES` per modul dan `TOTAL_MODULE_ASSET_ALLOWANCE_CEILING_BYTES` jika dijumlahkan. Angka non-bilangan-bulat, angka melebihi plafon, atau alasan yang kosong menggagalkan gerbang dan tidak dihitung; bila jumlahnya melewati plafon, tak satu pun jatah dihitung. Anggaran READER, FONT, dan per-berkas tidak terpengaruh. Deployment yang tidak mendeklarasikan apa pun dinilai oleh anggaran pusat saja.

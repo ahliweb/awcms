@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](10_template_kode_coding_standard.md)
 
-<!-- i18n-source-hash: sha256:27d8692fb672a4afe1ce27baad6a3cb39bb7b24659bf0507033b36cee308b864 -->
+<!-- i18n-source-hash: sha256:f875143fcb44915529de0069bbba6ea20607c301bb0e03e91145e3c328fd4531 -->
 
 # Bagian 10 — Template Implementasi Kode dan Coding Standard
 
@@ -353,6 +353,7 @@ export type AccessRequest = {
     | "cancel"
     | "approve"
     | "export"
+    | "import"
     | "send"
     | "configure"
     | "analyze"
@@ -397,6 +398,7 @@ Aturan:
 - `retry` — retry manual entri antrian (sync/object queue, mis. retry pengiriman batch pajak/Coretax yang gagal), bukan aksi destruktif; tidak masuk `HIGH_RISK_ACTIONS`.
 - `sync` — sinkronisasi descriptor code → registry database, idempoten/non-destruktif; tidak masuk `HIGH_RISK_ACTIONS`.
 - `enable`/`disable` — toggle ketersediaan modul per-tenant, reversibel dan tidak menghapus data; tidak masuk `HIGH_RISK_ACTIONS`. Guard bersama (`authorizeInTransaction`) juga wajib menolak `403 MODULE_DISABLED` untuk permintaan apa pun ke modul yang dinonaktifkan tenant tsb, terlepas dari action-nya.
+- `import` — tulis massal dari berkas unggahan (padanan sisi-tulis `export`); MASUK `HIGH_RISK_ACTIONS` (cek SoD saat aksi, privileged bagi kebijakan MFA tenant) dan tidak pernah masuk plafon tulis kredensial mesin. Endpoint tetap memiliki step-up dan `Idempotency-Key`-nya sendiri. Tidak ada modul base yang men-seed permission `import`.
 - `check` — memicu health check eksplisit (read-mostly, bounded); tidak masuk `HIGH_RISK_ACTIONS`.
 
 ## Audit helper

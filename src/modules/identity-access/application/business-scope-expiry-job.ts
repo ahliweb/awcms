@@ -59,7 +59,8 @@ import {
 import {
   iterateTenantsInBatches,
   fetchActiveTenants,
-  type BatchPassResult
+  type BatchPassResult,
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 
@@ -199,6 +200,7 @@ export type BusinessScopeExpiryResult = {
   assignmentsExpired: number;
   exceptionsExpired: number;
   tenantsHitPassLimit: string[];
+  failedTenants: TenantBatchFailure[];
 };
 
 /**
@@ -300,7 +302,8 @@ export async function runBusinessScopeExpiry(
       tenantsChecked: tenants.length,
       assignmentsExpired,
       exceptionsExpired,
-      tenantsHitPassLimit: []
+      tenantsHitPassLimit: [],
+      failedTenants: []
     };
   }
 
@@ -333,6 +336,10 @@ export async function runBusinessScopeExpiry(
     tenantsChecked: assignmentOutcome.tenants.length,
     assignmentsExpired: assignmentOutcome.totalCount,
     exceptionsExpired: exceptionOutcome.totalCount,
-    tenantsHitPassLimit: [...tenantsHitPassLimit]
+    tenantsHitPassLimit: [...tenantsHitPassLimit],
+    failedTenants: [
+      ...assignmentOutcome.failedTenants,
+      ...exceptionOutcome.failedTenants
+    ]
   };
 }

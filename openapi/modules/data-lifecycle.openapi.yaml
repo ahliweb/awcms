@@ -327,7 +327,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Export everything this tenant holds about a data subject
-      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export."
+      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0)."
       operationId: dataLifecycleSubjectExport
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -479,7 +479,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Approve (and execute) or reject a pending erasure (checker half)
-      description: "ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key."
+      description: "ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it."
       operationId: dataLifecycleSubjectEraseDecide
       parameters:
         - name: id
@@ -530,7 +530,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT)."
+          description: "The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT)."
           content:
             application/json:
               schema:
@@ -581,6 +581,16 @@ components:
         requestedBy:
           type: string
           format: uuid
+          nullable: true
+          description: "The maker. NULL only when origin is retention_sweep (Issue #1834): the 90-day sweep has no person to name, and the table's CHECK allows a NULL maker for that origin and no other."
+        origin:
+          type: string
+          enum: [manual, retention_sweep]
+          description: "`manual` is a person's request (requestedBy names them). `retention_sweep` was opened by the scheduled 90-day anonymisation proposer, which erases nothing: a human checker decides it like any other erasure."
+        scope:
+          type: string
+          enum: [full, account_class]
+          description: "How much an approval executes. `full` is the whole ADR-0094 plan. `account_class` is only the identity_access and profile_identity descriptors (the 'Identitas & akun' class); always the scope of a retention_sweep request."
         requestedAt:
           type: string
           format: date-time
@@ -626,6 +636,20 @@ components:
             type: string
         rows:
           type: array
+          description: Rows that ARE the subject's (matched through a subject column), every column except `redactedColumns`.
+          items:
+            type: object
+            additionalProperties: true
+        actorStampedRows:
+          type: array
+          description: >-
+            Rows that only NAME the subject as an actor (created_by,
+            invited_by, reviewed_by, ...) and belong to somebody else. METADATA
+            only: the row id, the matched stamp, the row's timestamps and the
+            descriptor's allow-listed `actorRowColumns`; never a name, address
+            or free text of the other party. A row that also matches through a
+            subject column is in `rows`, once. Empty when the table has none.
+            Counts toward the same row cap as `rows`.
           items:
             type: object
             additionalProperties: true

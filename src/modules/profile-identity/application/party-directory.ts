@@ -254,6 +254,24 @@ export async function softDeleteParty(
  * — so a deleted profile's identifiers stayed live and there is nothing to
  * re-insert.
  */
+/**
+ * Restoring a profile whose names were anonymised (Issue #1843, ADR-0188).
+ *
+ * The autonomous 90-day job overwrites `display_name` and `legal_name` of a
+ * profile that stayed soft-deleted. That cannot be undone, and a restore would
+ * bring back a LIVE profile called "[erased]" that every screen then shows.
+ * The restore is refused with this stable code (the route answers 409
+ * `PROFILE_ANONYMIZED`) instead.
+ */
+export class ProfileAnonymizedError extends Error {
+  readonly code = "PROFILE_ANONYMIZED";
+
+  constructor() {
+    super("The profile was anonymised and cannot be restored.");
+    this.name = "ProfileAnonymizedError";
+  }
+}
+
 export async function restoreParty(
   tx: Bun.SQL,
   tenantId: string,
@@ -267,12 +285,23 @@ export async function restoreParty(
         restored_at = now(), restored_by = ${actorTenantUserId},
         updated_by = ${actorTenantUserId}, updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${profileId} AND deleted_at IS NOT NULL
+      AND display_name IS DISTINCT FROM '[erased]'
     RETURNING id, tenant_id, profile_type, display_name, legal_name, status,
       verification_status, risk_level, merged_into_profile_id, created_at, updated_at,
       created_by, updated_by, deleted_at, deleted_by, delete_reason, restored_at, restored_by
   `) as PartyRow[];
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    const erased = await tx`
+      SELECT 1 FROM awcms_profiles
+      WHERE tenant_id = ${tenantId} AND id = ${profileId}
+        AND deleted_at IS NOT NULL AND display_name = '[erased]'
+    `;
+
+    if (erased.length > 0) throw new ProfileAnonymizedError();
+
+    return null;
+  }
 
   const record = toRecord(rows[0]!);
 

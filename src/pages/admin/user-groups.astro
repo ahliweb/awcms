@@ -20,6 +20,7 @@
  * authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -207,20 +208,31 @@ const colCount = canMutate ? 6 : 5;
                         {t("Managed externally")}
                       </span>
                     ) : (
-                      <>
-                        {canUpdate && (
-                          <button
-                            type="button"
-                            data-action="rename"
-                            data-group-id={group.id}
-                            data-group-name={group.groupName}
-                          >
-                            {t("Rename")}
-                          </button>
-                        )}
+                      <RowActions
+                        menuId={`user-group-menu-${group.id}`}
+                        label={t("More actions for {name}", {
+                          name: group.groupName
+                        })}
+                        menu={canAssign}
+                      >
+                        <Fragment slot="primary">
+                          {canUpdate && (
+                            <button
+                              class="btn-secondary admin-row-primary"
+                              type="button"
+                              data-action="rename"
+                              data-group-id={group.id}
+                              data-group-name={group.groupName}
+                            >
+                              {t("Rename")}
+                            </button>
+                          )}
+                        </Fragment>
                         {canAssign && (
                           <button
+                            class="admin-row-menu-item"
                             type="button"
+                            role="menuitem"
                             data-action="add-member"
                             data-group-id={group.id}
                           >
@@ -229,14 +241,19 @@ const colCount = canMutate ? 6 : 5;
                         )}
                         {canAssign && group.memberCount > 0 && (
                           <button
+                            class="admin-row-menu-item admin-row-menu-item--danger"
                             type="button"
+                            role="menuitem"
                             data-action="remove-member"
+                            data-confirm={t(
+                              "Remove this user from the group? Their access through the group ends."
+                            )}
                             data-group-id={group.id}
                           >
                             {t("Remove member")}
                           </button>
                         )}
-                      </>
+                      </RowActions>
                     )}
                   </td>
                 )}
@@ -256,6 +273,7 @@ const colCount = canMutate ? 6 : 5;
   // targets. The import forces Astro to bundle this EXTERNAL — an import-free
   // script would be inlined, and inline scripts are blocked by this app's CSP.
   import {
+    confirmButtonAction,
     field,
     messageBox,
     mutateAndReload,
@@ -263,6 +281,9 @@ const colCount = canMutate ? 6 : 5;
     onSubmit,
     sendJson
   } from "../../lib/ui/admin-form-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   const actionError = messageBox("user-groups-action-error");
   const createError = messageBox("user-group-create-error");
@@ -315,6 +336,8 @@ const colCount = canMutate ? 6 : 5;
           : "Tenant user id to remove"
       );
       if (tenantUserId === null || tenantUserId.trim().length === 0) return;
+      if (action === "remove-member" && !(await confirmButtonAction(button)))
+        return;
 
       await mutateAndReload(
         button,
