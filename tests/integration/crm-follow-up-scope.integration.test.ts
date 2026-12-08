@@ -51,6 +51,7 @@ import {
   emptyValues,
   simulateBody
 } from "../../src/lib/ui/crm-follow-up-rule-form";
+import { MAX_COVERED_PIPELINES } from "../../src/modules/crm-leads/application/lead-scope";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
@@ -1836,10 +1837,25 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
     });
 
     test("LOW-5: the revision history is judged revision by revision, not by the capped covered set (a revision on a pipeline beyond the cap is still shown)", async () => {
-      // MAX_COVERED_PIPELINES + a margin of pipelines all under the region.
+      // An office and a viewer of their OWN. More than MAX_COVERED_PIPELINES
+      // pipelines under one office make a list's covered set a TRUNCATION (the
+      // lowest ids, which are random UUIDs), so no other test's caller may sit
+      // under it: this used to put 27 pipelines under office A and made every
+      // later answer of `confA` depend on where `pipe.a`'s random id fell (the
+      // flaky rollback-switch test of #1813).
+      const capOffice = (await admin()`
+        INSERT INTO awcms_offices (tenant_id, office_code, office_name)
+        VALUES (${world.tenantId}, 'branch-cap', 'branch-cap') RETURNING id
+      `) as { id: string }[];
+      const capViewer = await seedCaller(
+        world.tenantId,
+        world.owner.tenantUserId,
+        "conf-cap",
+        { keys: KEYS, assignments: [{ officeId: capOffice[0]!.id }] }
+      );
       const created: string[] = [];
 
-      for (let n = 0; n < 27; n += 1) {
+      for (let n = 0; n < MAX_COVERED_PIPELINES + 2; n += 1) {
         const res = await call(createPipeline, {
           method: "POST",
           path: "/api/v1/crm-leads/pipelines",
@@ -1847,7 +1863,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
             code: `cap-${n}`,
             name: `Cap ${n}`,
             timeZone: "Asia/Jakarta",
-            scope: { type: "office", id: world.office.a },
+            scope: { type: "office", id: capOffice[0]!.id },
             definition: PIPELINE_DEFINITION
           },
           token: world.owner.token
@@ -1857,9 +1873,11 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
         created.push(res.body.data.id);
       }
 
-      // The caller covers office A, so it covers all of them, but a list sees
-      // only the first 25 by id: the highest id is beyond the cap.
-      const beyond = [...created, world.pipe.a].sort().at(-1)!;
+      // The viewer covers all of them, but a list sees only the first 25 by id:
+      // the highest id is beyond the cap.
+      const sortedIds = [...created].sort();
+      const beyond = sortedIds.at(-1)!;
+      const inside = sortedIds[0]!;
       const rule = await newRule(
         world.tenantId,
         world.owner.tenantUserId,
@@ -1870,7 +1888,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
         method: "POST",
         path: `${FU}/rules/${rule}/revisions`,
         params: { id: rule },
-        body: { expectedVersion: 1, definition: wire(created[0]!) },
+        body: { expectedVersion: 1, definition: wire(inside) },
         token: world.wide.token
       });
 
@@ -1879,7 +1897,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
       const seen = await call(getRuleRoute, {
         path: `${FU}/rules/${rule}`,
         params: { id: rule },
-        token: world.confA.token
+        token: capViewer.token
       });
 
       expect(seen.status).toBe(200);
