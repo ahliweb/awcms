@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:31460e308bd2b2921e3bba55e4b5a0fd04526b836206e1c2590abe0223da73ac -->
+<!-- i18n-source-hash: sha256:ffae9664bfae383f6a67205401641400863509de1723468b9e2c733e5e6934d1 -->
 
 # AWCMS — Project State & Continuation
 
