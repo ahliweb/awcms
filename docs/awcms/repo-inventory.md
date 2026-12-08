@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 359   |
+| Migrations                          | 363   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1122  |
+| Test files                          | 1125  |
 | Route files                         | 739   |
 | ADR                                 | 376   |
 
@@ -422,8 +422,12 @@
 | 355 | `sql/870_awcms_media_registry_retention.sql`                           |
 | 356 | `sql/880_awcms_account_deactivation_clock.sql`                         |
 | 357 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
-| 358 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
-| 359 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
+| 358 | `sql/890_awcms_news_media_objects_visibility.sql`                      |
+| 359 | `sql/891_awcms_media_library_media_download_permission.sql`            |
+| 360 | `sql/892_awcms_media_visibility_set_once.sql`                          |
+| 361 | `sql/893_awcms_social_source_media_state_private.sql`                  |
+| 362 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
+| 363 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
 
 ### Tables & Row-Level Security
 
@@ -727,9 +731,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 805        |
+| `(root)`      | 806        |
 | `e2e`         | 35         |
-| `integration` | 280        |
+| `integration` | 282        |
 | `unit`        | 2          |
 
 ### Routes
