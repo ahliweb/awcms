@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4beb0f4c04e4019a295b854427422afa2208f07ec4a37cc46cdf0d16c367793a -->
+<!-- i18n-source-hash: sha256:a4f7ebc16d713ec8a990399b3959ae90ecfe4159e74c971bff3ab1a2402e4d7a -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-184 target menjalankan berkas di `scripts/`; 76 di antaranya
+185 target menjalankan berkas di `scripts/`; 77 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -75,6 +75,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `changesets:policy:check`                        | `changeset-policy-check.ts`                         | —    |
 | `channel-accounts:oauth-state:sweep`             | `channel-accounts-oauth-state-sweep.ts`             | —    |
 | `channel-accounts:secrets:rekey`                 | `channel-accounts-secrets-rekey.ts`                 | —    |
+| `check:agent-doc-tables`                         | `check-agent-doc-tables.mjs`                        | ✅   |
 | `check:astro-frontmatter:check`                  | `astro-frontmatter-typecheck.ts`                    | ✅   |
 | `check:astro-scripts:check`                      | `astro-script-typecheck.ts`                         | ✅   |
 | `check:docs`                                     | `check-docs.mjs`                                    | ✅   |
