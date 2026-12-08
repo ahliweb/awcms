@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](knowledge-graph.md)
 
-<!-- i18n-source-hash: sha256:5f8a2ea0ebf9921a4887788d2d9894d6403e3a98cfd57569655a591b4c0eb0a9 -->
+<!-- i18n-source-hash: sha256:8ddf77c79e6bf4f593fffb5e83fd1476c6525b22b400c3f734fc5451ef29f5e4 -->
 
 # Knowledge graph (`graphify-out/`)
 
@@ -12,7 +12,7 @@ menghasilkan temuan yang terdengar meyakinkan dan salah.
 
 | Berkas                                                                    | Isi                                                | Ter-track?                                              |
 | ------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
-| `graph.json`                                                              | graf mentah (~12 MB) — sumber yang di-query        | ✅                                                      |
+| `graph.json`                                                              | graf mentah (~62 MB) — sumber yang di-query        | ✅                                                      |
 | `GRAPH_REPORT.md`                                                         | laporan audit: god node, komunitas, hyperedge, gap | ✅                                                      |
 | `manifest.json`, `cost.json`                                              | state inkremental + akumulasi token                | ✅                                                      |
 | `.graphify_labels.json`                                                   | nama komunitas + signature-nya                     | ❌ (aturan borongan `graphify-out/.*`)                  |
@@ -21,7 +21,7 @@ menghasilkan temuan yang terdengar meyakinkan dan salah.
 
 Perbarui dengan `/graphify . --update` (inkremental; hanya berkas berubah yang
 diekstrak ulang). Angka untuk artefak yang saat ini ter-commit:
-**12700 node, 32735 edge, 749 komunitas**.
+**41973 node, 102998 edge, 2026 komunitas**.
 
 `bun run graph:artifacts:check` mengikat dokumen ini pada angka tersebut, dan
 pada kolom ter-track/tidak di atas — keduanya ditulis benar lalu menjadi salah
@@ -61,10 +61,10 @@ kebenaran state tetap kode — graf adalah peta, bukan wilayahnya.
 ### 2. Cohesion rendah ≠ modul yang perlu dipecah
 
 `GRAPH_REPORT.md` menyarankan memecah komunitas ber-cohesion rendah. Komunitas
-terbesar (`Tenant Authorization Chokepoint`, 422 node di `graph.json`, cohesion
-**0.02**) tampak seperti kandidat utama. Ia bukan.
+terbesar (`Tenant Authorization Chokepoint & Route Handlers`, 974 node di
+`graph.json`, cohesion **0.01**) tampak seperti kandidat utama. Ia bukan.
 
-Isinya **371 node dari `src/pages/api/` di 110 berkas rute** (138 berkas sumber
+Isinya **757 node dari `src/pages/api/` di 193 berkas rute** (276 berkas sumber
 berbeda seluruhnya), plus `withTenant`, `authorizeInTransaction`, `fail`, dan
 `ok`. Itu bukan subsistem yang membengkak — itu bentuk fan-out dari sebuah
 **chokepoint yang memang disengaja** (ADR-0003/ADR-0004: setiap rute terproteksi
@@ -74,8 +74,9 @@ Memecahnya berarti merusak properti keamanan yang paling ingin dipertahankan rep
 ini.
 
 > **Baca ukuran per-komunitas dari `graph.json`, bukan dari laporan.** Baris
-> `Nodes (N)` di laporan berbeda dengan `graph.json` pada 340 dari 510 komunitas
-> yang dirender, selalu ke bawah (komunitas 0: 322 di laporan, 422 di graf).
+> `Nodes (N)` di laporan berbeda dengan `graph.json` pada 708 dari 1374 komunitas
+> yang dirender dengan baris `Nodes (N)`, selalu ke bawah (komunitas 0: 775 di
+> laporan, 974 di graf).
 > Angka Summary-nya MEMANG sepakat, dan `graph:artifacts:check` mengikat keduanya
 > — tetapi angka per-komunitas adalah render dari pandangan tersaring laporan itu
 > sendiri, sedangkan `graph.json` yang benar-benar dibaca `graphify query` dan
@@ -87,7 +88,7 @@ hanya berbagi satu hub, itu artefak — bukan utang desain.
 
 ## Gap yang memang noise
 
-§Knowledge Gaps melaporkan 4189 node "terisolasi" (≤1 koneksi). Sebagian besar
+§Knowledge Gaps melaporkan 16439 node "terisolasi" (≤1 koneksi). Sebagian besar
 adalah kunci `package.json`, `$schema`, entri katalog, dan simbol daun — **bukan**
 komponen tak terdokumentasi. Jangan perlakukan angka itu sebagai backlog.
 
