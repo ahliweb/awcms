@@ -40,8 +40,14 @@ interface Props {
   /** `null` when there is no next page. */
   nextHref: string | null;
   /** 1-based position of the first/last row shown; `from` is 0 for no rows. */
-  from: number;
-  to: number;
+  from?: number;
+  to?: number;
+  /**
+   * Issue #1727 — for a SQL-backed list that cannot know its position (no
+   * `COUNT(*)`, and a keyset cursor is not an offset). Pass this INSTEAD of
+   * `from`/`to`: the range then says how many rows are on this page.
+   */
+  shown?: number;
   total?: number;
   totalIsApproximate?: boolean;
   limit: DataPageSize;
@@ -55,22 +61,29 @@ const {
   nextHref,
   from,
   to,
+  shown,
   total,
   totalIsApproximate = false,
   limit,
   sizes,
   label
 } = Astro.props;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tn } = getTranslatorFor(Astro.locals.locale);
 
 const range =
-  to === 0
-    ? t("No rows to show")
-    : total === undefined
-      ? t("Showing {from}–{to}", { from, to })
-      : totalIsApproximate
-        ? t("Showing {from}–{to} of about {total}", { from, to, total })
-        : t("Showing {from}–{to} of {total}", { from, to, total });
+  from === undefined || to === undefined
+    ? (shown ?? 0) === 0
+      ? t("No rows to show")
+      : tn("Showing {count} row", "Showing {count} rows", shown ?? 0, {
+          count: shown ?? 0
+        })
+    : to === 0
+      ? t("No rows to show")
+      : total === undefined
+        ? t("Showing {from}–{to}", { from, to })
+        : totalIsApproximate
+          ? t("Showing {from}–{to} of about {total}", { from, to, total })
+          : t("Showing {from}–{to} of {total}", { from, to, total });
 ---
 
 <nav class="data-pager" aria-label={label ?? t("Pagination")}>

@@ -13328,3 +13328,32 @@ msgstr "Keluarkan perangkat ini? Ia harus masuk lagi."
 
 msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
 msgstr "Keluarkan pengguna ini di semua tempat? Setiap sesi aktif berakhir dan ia harus masuk lagi."
+
+msgid "Showing {count} row"
+msgid_plural "Showing {count} rows"
+msgstr[0] "Menampilkan {count} baris"
+
+msgid "{count} event on this page matches your search and filters"
+msgid_plural "{count} events on this page match your search and filters"
+msgstr[0] "{count} peristiwa di halaman ini cocok dengan pencarian dan filter Anda"
+
+msgid "Severity: {value}"
+msgstr "Tingkat: {value}"
+
+msgid "Resource type: {value}"
+msgstr "Jenis sumber daya: {value}"
+
+msgid "Search audit events"
+msgstr "Cari peristiwa audit"
+
+msgid "Action, module, resource or message"
+msgstr "Aksi, modul, sumber daya, atau pesan"
+
+msgid "All severities"
+msgstr "Semua tingkat"
+
+msgid "No audit events yet"
+msgstr "Belum ada peristiwa audit"
+
+msgid "High-risk actions are recorded here as they happen."
+msgstr "Aksi berisiko tinggi dicatat di sini saat terjadi."

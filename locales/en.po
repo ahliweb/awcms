@@ -13394,3 +13394,34 @@ msgstr ""
 
 msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
 msgstr ""
+
+msgid "Showing {count} row"
+msgid_plural "Showing {count} rows"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} event on this page matches your search and filters"
+msgid_plural "{count} events on this page match your search and filters"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Severity: {value}"
+msgstr ""
+
+msgid "Resource type: {value}"
+msgstr ""
+
+msgid "Search audit events"
+msgstr ""
+
+msgid "Action, module, resource or message"
+msgstr ""
+
+msgid "All severities"
+msgstr ""
+
+msgid "No audit events yet"
+msgstr ""
+
+msgid "High-risk actions are recorded here as they happen."
+msgstr ""

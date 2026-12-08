@@ -8,7 +8,13 @@ import {
   authorizeInTransaction,
   resolveAuthInputs
 } from "../../../../modules/identity-access/application/access-guard";
-import { listAuditEvents } from "../../../../modules/logging/application/audit-log";
+import {
+  decodeDirectionalCursor,
+  parseSearchTerm
+} from "../../../../modules/_shared/keyset-search";
+import { listAuditEventsPage } from "../../../../modules/logging/application/audit-log";
+
+const SEVERITIES = ["info", "warning", "critical"] as const;
 
 const READ_GUARD = {
   moduleKey: "logging",
@@ -46,16 +52,53 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     );
     if (!auth.allowed) return auth.denied;
 
-    const items = await listAuditEvents(tx, tenantId, {
+    // Issue #1727 — `q`, `severity` and `cursor` are validated AFTER the
+    // authorization decision, so a caller who may not read the audit trail learns
+    // nothing about this endpoint's query shape. A malformed cursor is a 400, not
+    // "page 1": silently showing the newest page is how cursor bugs go unnoticed.
+    const search = parseSearchTerm(url.searchParams.get("q"));
+    if (!search.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        search.reason === "too_long"
+          ? "q must be at most 100 characters."
+          : "q contains characters that are not allowed."
+      );
+    }
+
+    const severityParam = url.searchParams.get("severity");
+    const severity = SEVERITIES.find((value) => value === severityParam);
+    if (severityParam !== null && severity === undefined) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "severity must be one of info, warning, critical."
+      );
+    }
+
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor =
+      cursorParam === null ? null : decodeDirectionalCursor(cursorParam);
+    if (cursorParam !== null && cursor === null) {
+      return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
+    }
+
+    const page = await listAuditEventsPage(tx, tenantId, {
       resourceType: url.searchParams.get("resourceType") ?? undefined,
+      severity,
+      q: search.term,
+      cursor,
       limit
     });
 
     return ok({
-      items: items.map((item) => ({
+      items: page.items.map((item) => ({
         ...item,
         createdAt: item.createdAt.toISOString()
-      }))
+      })),
+      nextCursor: page.nextCursor,
+      prevCursor: page.prevCursor
     });
   });
 };
