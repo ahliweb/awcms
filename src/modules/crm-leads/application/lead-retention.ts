@@ -29,8 +29,11 @@ export const LEAD_RETENTION_PLATFORM_LIMITS = {
 } as const;
 
 export type LeadRetentionCounts = {
+  /** Every lead anonymised, the merged ones included. */
   leadsAnonymized: number;
   convertedTextsErased: number;
+  /** Of `leadsAnonymized`, the leads that were MERGED away (their undo window closed). */
+  mergedAnonymized: number;
 };
 
 /** One pass for one tenant: at most `limit` leads of each kind. */
@@ -40,13 +43,18 @@ export async function sweepLeadRetention(
   limit: number
 ): Promise<LeadRetentionCounts> {
   const rows = (await tx`
-    SELECT leads_anonymized, converted_texts_erased
+    SELECT leads_anonymized, converted_texts_erased, merged_anonymized
     FROM awcms_crm_lead_retention_sweep(${tenantId}, ${limit})
-  `) as { leads_anonymized: number; converted_texts_erased: number }[];
+  `) as {
+    leads_anonymized: number;
+    converted_texts_erased: number;
+    merged_anonymized: number;
+  }[];
 
   return {
     leadsAnonymized: Number(rows[0]?.leads_anonymized ?? 0),
-    convertedTextsErased: Number(rows[0]?.converted_texts_erased ?? 0)
+    convertedTextsErased: Number(rows[0]?.converted_texts_erased ?? 0),
+    mergedAnonymized: Number(rows[0]?.merged_anonymized ?? 0)
   };
 }
 
@@ -62,12 +70,28 @@ export async function countDueLeadRetention(
     GROUP BY action
   `) as { action: string; n: number }[];
 
+  const plain = Number(rows.find((row) => row.action === "anonymize")?.n ?? 0);
+  const merged = Number(
+    rows.find((row) => row.action === "anonymize_merged")?.n ?? 0
+  );
+
   return {
-    leadsAnonymized: Number(
-      rows.find((row) => row.action === "anonymize")?.n ?? 0
-    ),
+    leadsAnonymized: plain + merged,
     convertedTextsErased: Number(
       rows.find((row) => row.action === "erase_text")?.n ?? 0
-    )
+    ),
+    mergedAnonymized: merged
   };
+}
+
+/** Read-only, whether a legal hold is pausing the tenant's retention (so a dry run that counts 0 can say why). */
+export async function isLeadRetentionHeld(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT awcms_crm_lead_retention_held(${tenantId}) AS held
+  `) as { held: boolean }[];
+
+  return rows[0]?.held === true;
 }

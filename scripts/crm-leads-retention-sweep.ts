@@ -48,13 +48,16 @@ async function main() {
 
           console.log(
             `crm-leads:retention:sweep complete — correlationId=${ctx.correlationId} ` +
-              `tenants=${sweep.tenantsChecked} leadsAnonymized=${sweep.leadsAnonymized} convertedTextsErased=${sweep.convertedTextsErased}` +
+              `tenants=${sweep.tenantsChecked} leadsAnonymized=${sweep.leadsAnonymized} convertedTextsErased=${sweep.convertedTextsErased} mergedAnonymized=${sweep.mergedAnonymized}` +
               (ctx.dryRun
                 ? " (dry-run: nothing was written" +
                   (sweep.tenantsCountCapped.length > 0
                     ? `; ${sweep.tenantsCountCapped.length} tenant(s) hit the per-tenant counting cap, so the count is a lower bound`
                     : "") +
                   ")"
+                : "") +
+              (sweep.tenantsHeld.length > 0
+                ? ` (NOTE: ${sweep.tenantsHeld.length} tenant(s) are paused by a legal hold, so their count is 0 by the hold, not because nothing is due)`
                 : "") +
               (hitPassLimit
                 ? ` (WARNING: ${sweep.tenantsHitPassLimit.length} tenant(s) still had leads due after the pass-count safety bound)`
@@ -72,6 +75,8 @@ async function main() {
               tenantsChecked: sweep.tenantsChecked,
               leadsAnonymized: sweep.leadsAnonymized,
               convertedTextsErased: sweep.convertedTextsErased,
+              mergedAnonymized: sweep.mergedAnonymized,
+              tenantsHeld: sweep.tenantsHeld.length,
               tenantsHitPassLimit: sweep.tenantsHitPassLimit.length,
               failedTenants: sweep.failedTenants.length
             },

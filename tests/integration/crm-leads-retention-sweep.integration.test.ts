@@ -82,6 +82,7 @@ import { LEAD_REFERRERS } from "../../src/modules/crm-leads/domain/lead-retentio
 import {
   CRM_LEAD_RETAINER_FLOOR_POLICIES,
   CRM_LEAD_RETENTION_FUNCTIONS,
+  CRM_LEADS_LIFECYCLE_COUNT_FUNCTION,
   checkCrmLeadRetainerPrivileges,
   pinDefinerFunction,
   pinPolicyExpression,
@@ -192,6 +193,9 @@ type LeadSpec = {
   age: Age;
   status?: "open" | "merged" | "anonymized";
   withText?: boolean;
+  /** A merged lead points at its survivor and was last written this many days ago (the merge time). */
+  mergedInto?: string;
+  updatedDaysAgo?: number;
 };
 
 type Seeded = {
@@ -224,13 +228,15 @@ async function lead(spec: LeadSpec): Promise<Seeded> {
       INSERT INTO awcms_crm_leads
         (tenant_id, pipeline_id, revision_id, stage_key, stage_category,
          stage_entered_at, display_name, status, anonymized_at,
-         external_customer_ref, merged_into_lead_id)
+         external_customer_ref, merged_into_lead_id, updated_at, updated_by)
       VALUES (${tenant}, ${pipeline}, ${revision}, ${spec.category}, ${spec.category},
               now() - ${spec.age.base}::interval - ${spec.age.delta}::interval,
               ${spec.status === "anonymized" ? null : `Prospect ${counter}`},
               ${spec.status ?? "open"},
               ${spec.status === "anonymized" ? tx`now()` : null},
-              ${spec.category === "converted" ? `cust-${counter}` : null}, NULL)
+              ${spec.category === "converted" ? `cust-${counter}` : null},
+              ${spec.mergedInto ?? null},
+              now() - make_interval(days => ${spec.updatedDaysAgo ?? 0}::int), ${user})
       RETURNING id
     `) as { id: string }[];
     const id = rows[0]!.id;
@@ -500,6 +506,15 @@ async function runAsWorker(
   return { leads: done.leadsAnonymized, texts: done.convertedTextsErased };
 }
 
+async function runAsWorkerFull(tenant: string, limit = 100) {
+  return withTenantOrThrow(
+    getWorkerRoleSql(),
+    tenant,
+    (tx) => sweepLeadRetention(tx, tenant, limit),
+    { workClass: "maintenance" }
+  );
+}
+
 async function dueAsWorker(tenant: string) {
   return withTenantOrThrow(
     getWorkerRoleSql(),
@@ -709,23 +724,82 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       }
     });
 
-    test("a merged lead is outside the sweep", async () => {
+    test("a merged lead is anonymised only once its undo window is closed AND its clock is past, and is counted apart", async () => {
       if (!workerReady()) return;
 
       const survivor = await lead({ category: "working", age: ago("1 month") });
-      const absorbed = await lead({
+      const inWindow = await lead({
         category: "working",
-        age: ago("30 months")
+        age: ago("30 months"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 29
+      });
+      const young = await lead({
+        category: "working",
+        age: ago("2 months"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 40
+      });
+      const old = await lead({
+        category: "working",
+        age: ago("13 months"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 31
+      });
+      const closed = await lead({
+        category: "lost",
+        age: ago("7 months"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 31
       });
 
-      await getAdminSql()`
-        UPDATE awcms_crm_leads
-        SET status = 'merged', merged_into_lead_id = ${survivor.id}
-        WHERE id = ${absorbed.id}
-      `;
+      expect((await dueAsWorker(T1)).mergedAnonymized).toBe(2);
 
-      expect(await runAsWorker(T1)).toEqual({ leads: 0, texts: 0 });
-      expect((await leadRow(absorbed.id)).status).toBe("merged");
+      const done = await runAsWorkerFull(T1);
+
+      expect(done).toEqual({
+        leadsAnonymized: 2,
+        convertedTextsErased: 0,
+        mergedAnonymized: 2
+      });
+      expect((await leadRow(old.id)).status).toBe("anonymized");
+      expect((await leadRow(closed.id)).status).toBe("anonymized");
+      expect((await leadRow(old.id)).display_name).toBeNull();
+      expect((await remains(old)).point.value_encrypted).toBeNull();
+      expect((await leadRow(inWindow.id)).status).toBe("merged");
+      expect((await leadRow(young.id)).status).toBe("merged");
+      expectUntouched({ ...(await remains(survivor)) });
+      expect(await runAsWorkerFull(T1)).toEqual({
+        leadsAnonymized: 0,
+        convertedTextsErased: 0,
+        mergedAnonymized: 0
+      });
+    });
+
+    test("merging a stale lead into a fresh one does not extend its retention: the absorbed lead is swept on its own clock", async () => {
+      if (!workerReady()) return;
+
+      const fresh = await lead({ category: "working", age: ago("1 day") });
+      const stale = await lead({
+        category: "working",
+        age: ago("14 months"),
+        status: "merged",
+        mergedInto: fresh.id,
+        updatedDaysAgo: 45
+      });
+
+      await runAsWorker(T1);
+
+      expectAnonymised(
+        await remains(stale).then((r) => ({
+          ...r,
+          lead: { ...r.lead, status: r.lead.status }
+        }))
+      );
     });
   });
 
@@ -760,7 +834,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       expect(await runAsWorker(T1)).toEqual({ leads: 0, texts: 0 });
       expect(await dueAsWorker(T1)).toEqual({
         leadsAnonymized: 0,
-        convertedTextsErased: 0
+        convertedTextsErased: 0,
+        mergedAnonymized: 0
       });
     });
 
@@ -853,7 +928,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
         expect(await runAsWorker(T1)).toEqual({ leads: 0, texts: 0 });
         expect(await dueAsWorker(T1)).toEqual({
           leadsAnonymized: 0,
-          convertedTextsErased: 0
+          convertedTextsErased: 0,
+          mergedAnonymized: 0
         });
         expectUntouched(await remains(due));
         expect((await remains(converted)).transition.reason).not.toBeNull();
@@ -1371,7 +1447,10 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
     });
 
     test("the readiness pins hold: both functions, the eighteen floors, and the behavioural probe with its positive control", async () => {
-      for (const pin of CRM_LEAD_RETENTION_FUNCTIONS) {
+      for (const pin of [
+        ...CRM_LEAD_RETENTION_FUNCTIONS,
+        CRM_LEADS_LIFECYCLE_COUNT_FUNCTION
+      ]) {
         expect(await pinDefinerFunction(getAdminSql(), pin)).toBeNull();
       }
 
@@ -1416,6 +1495,253 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       );
 
       expect(error.message).toContain("lifecycle descriptors");
+    });
+  });
+
+  describe("audit follow-ups of PR #1874", () => {
+    test("a suspended tenant is swept too (the obligation does not depend on the tenant status), by the real run and counted by the dry run", async () => {
+      if (!workerReady()) return;
+
+      const due = await lead({ category: "lost", age: ago("7 months") });
+
+      await getAdminSql()`UPDATE awcms_tenants SET status = 'suspended' WHERE id = ${T1}`;
+
+      const controller = new AbortController();
+      const dry = await runLeadRetention(getWorkerRoleSql(), {
+        dryRun: true,
+        signal: controller.signal
+      } as never);
+
+      expect(dry.leadsAnonymized).toBe(1);
+      expectUntouched(await remains(due));
+
+      const real = await runLeadRetention(getWorkerRoleSql(), {
+        dryRun: false,
+        signal: controller.signal
+      } as never);
+
+      expect(real.leadsAnonymized).toBe(1);
+      expect(real.failedTenants).toEqual([]);
+      expectAnonymised(await remains(due));
+    });
+
+    test("the audit row of a pass carries mergedAnonymized", async () => {
+      if (!workerReady()) return;
+
+      const survivor = await lead({ category: "working", age: ago("1 day") });
+
+      await lead({
+        category: "working",
+        age: ago("14 months"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 40
+      });
+      await lead({ category: "lost", age: ago("7 months") });
+
+      const controller = new AbortController();
+
+      await runLeadRetention(getWorkerRoleSql(), {
+        dryRun: false,
+        signal: controller.signal
+      } as never);
+
+      const audits = (await getAdminSql()`
+        SELECT attributes::text AS attributes FROM awcms_audit_events
+        WHERE tenant_id = ${T1} AND action = 'crm_leads.lead.retention_swept'
+      `) as { attributes: string }[];
+      const attributes = JSON.parse(audits[0]!.attributes);
+
+      expect(attributes.leadsAnonymized).toBe(2);
+      expect(attributes.mergedAnonymized).toBe(1);
+    });
+
+    test("a revocation with no person needs the erasure: the CHECK refuses it on a live contact reference", async () => {
+      const seeded = await lead({ category: "working", age: ago("1 month") });
+
+      await assertRejected(
+        getAdminSql()`
+          UPDATE awcms_contact_link_evidence
+          SET revoked_at = now(), revoke_reason = 'lead_anonymized'
+          WHERE id = ${seeded.link}
+        `,
+        "a person-less revocation that did not erase the contact reference"
+      );
+    });
+
+    test("the owner role cannot back-date a person-less revocation (the floor binds revoked_at = now())", async () => {
+      const due = await lead({ category: "lost", age: ago("7 months") });
+
+      await asOwnerRole(T1, async (tx) => {
+        await assertRejected(
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_contact_link_evidence
+                 SET contact_ref = NULL, erased_at = now(),
+                     revoked_at = now() - interval '2 years',
+                     revoke_reason = 'lead_anonymized'
+                 WHERE lead_id = ${due.id}`
+          ),
+          "a back-dated revocation"
+        );
+      });
+    });
+
+    test("the sweep leaves no staff stamp on the rows it writes (updated_by is NULL), and the owner role cannot write one", async () => {
+      if (!workerReady()) return;
+
+      const due = await lead({ category: "lost", age: ago("7 months") });
+
+      expect(await runAsWorker(T1)).toEqual({ leads: 1, texts: 0 });
+
+      const stamps = (await getAdminSql()`
+        SELECT l.updated_by AS lead_by, e.updated_by AS ext_by
+        FROM awcms_crm_leads l, awcms_crm_lead_extensions e
+        WHERE l.id = ${due.id} AND e.id = ${due.extension}
+      `) as { lead_by: string | null; ext_by: string | null }[];
+
+      expect(stamps[0]).toEqual({ lead_by: null, ext_by: null });
+
+      const other = await lead({ category: "lost", age: ago("7 months") });
+
+      await asOwnerRole(T1, async (tx) => {
+        await assertRejected(
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized',
+                   anonymized_at = now(), updated_at = now(), updated_by = ${users[T1]!}
+                 WHERE id = ${other.id}`
+          ),
+          "a staff stamp written by the sweep role"
+        );
+      });
+    });
+
+    test("the lower bound of a window holds in both layers even with the CHECK dropped", async () => {
+      if (!workerReady()) return;
+
+      const fresh = await lead({ category: "working", age: ago("2 days") });
+      const sentinel = new Error("rollback");
+
+      try {
+        await getAdminSql().begin(async (tx) => {
+          for (const name of [
+            "retention_unconverted_check",
+            "retention_closed_check",
+            "retention_converted_text_check"
+          ]) {
+            await tx.unsafe(
+              `ALTER TABLE awcms_crm_leads_settings DROP CONSTRAINT awcms_crm_leads_settings_${name}`
+            );
+          }
+
+          await tx`
+            INSERT INTO awcms_crm_leads_settings
+              (tenant_id, retention_unconverted_months, retention_closed_months,
+               retention_converted_text_days)
+            VALUES (${T1}, 0, 0, 0)
+          `;
+          await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+
+          expect(
+            (await tx`SELECT lead_id FROM awcms_crm_lead_retention_due(${T1}, 100)`) as unknown[]
+          ).toHaveLength(0);
+
+          await tx.unsafe(`SET LOCAL ROLE ${ROLE}`);
+
+          const seen = (await tx`SELECT id FROM awcms_crm_leads`) as {
+            id: string;
+          }[];
+
+          expect(seen.map((row) => row.id)).not.toContain(fresh.id);
+
+          throw sentinel;
+        });
+      } catch (error) {
+        if (error !== sentinel) throw error;
+      }
+    });
+
+    test("a legal hold that appears mid-sweep rolls the whole pass back (40001), never a half erasure", async () => {
+      if (!workerReady()) return;
+
+      const due = await lead({ category: "lost", age: ago("7 months") });
+      const sentinel = new Error("rollback");
+      let failure: Error | undefined;
+
+      try {
+        await getAdminSql().begin(async (tx) => {
+          // Simulates a hold placed by another session between the due list
+          // and the last write: the first contact-point write inserts one.
+          await tx.unsafe(`
+            CREATE FUNCTION pg_temp.drop_hold() RETURNS trigger LANGUAGE plpgsql
+            SECURITY DEFINER AS $f$
+            BEGIN
+              INSERT INTO awcms_data_lifecycle_legal_holds
+                (tenant_id, descriptor_key, scope_description, reason,
+                 authority_reference, requested_by)
+              VALUES (NEW.tenant_id, 'crm_leads.leads', 'x', 'reason long enough', 'r-1',
+                      '${users[T1]!}');
+              RETURN NEW;
+            END $f$
+          `);
+          await tx.unsafe(`
+            CREATE TRIGGER zz_drop_hold AFTER UPDATE ON awcms_crm_lead_contact_points
+            FOR EACH ROW EXECUTE FUNCTION pg_temp.drop_hold()
+          `);
+          await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+          await tx.unsafe("SET LOCAL ROLE awcms_worker");
+
+          failure = await assertRejected(
+            tx.savepoint(
+              (sp) =>
+                sp`SELECT * FROM awcms_crm_lead_retention_sweep(${T1}, 10)`
+            ),
+            "a sweep that lost its legal hold race"
+          );
+          throw sentinel;
+        });
+      } catch (error) {
+        if (error !== sentinel) throw error;
+      }
+
+      expect((failure as { errno?: string }).errno).toBe("40001");
+      expectUntouched(await remains(due));
+    });
+
+    test("the dry run reports the tenants a legal hold is pausing, so a 0 is not read as 'nothing due'", async () => {
+      if (!workerReady()) return;
+
+      await lead({ category: "lost", age: ago("7 months") });
+      await hold(T1, "crm_leads.leads");
+
+      const controller = new AbortController();
+      const dry = await runLeadRetention(getWorkerRoleSql(), {
+        dryRun: true,
+        signal: controller.signal
+      } as never);
+
+      expect(dry.leadsAnonymized).toBe(0);
+      expect(dry.tenantsHeld).toEqual([T1]);
+    });
+
+    test("a permissive policy that widens the tenant isolation on a table the role reaches is a finding", async () => {
+      const sentinel = new Error("rollback");
+      let findings: string[] = [];
+
+      try {
+        await getAdminSql().begin(async (tx) => {
+          await tx.unsafe(
+            "CREATE POLICY zz_widen ON awcms_crm_lead_notes AS PERMISSIVE FOR SELECT USING (true)"
+          );
+          findings = await checkCrmLeadRetainerPrivileges(tx);
+          throw sentinel;
+        });
+      } catch (error) {
+        if (error !== sentinel) throw error;
+      }
+
+      expect(findings.join(" ")).toContain("zz_widen");
     });
   });
 

@@ -52,8 +52,8 @@ COMMENT ON COLUMN awcms_crm_leads_settings.retention_converted_text_days IS
 
 -- The sweep revokes a contact link and erases its contact reference with no
 -- person to stamp (`revoked_by`): the stamp is required for a human revocation
--- and may be NULL only for the erasure code `lead_anonymized`, which is the
--- code the erasure writes. The sweep anonymises the lead, so it writes the same
+-- and may be NULL only for the erasure code `lead_anonymized` ON A ROW WHOSE
+-- CONTACT REFERENCE IS ERASED, the code and the state the erasure writes. The sweep anonymises the lead, so it writes the same
 -- code (and the OpenAPI enum of the reason does not change).
 ALTER TABLE awcms_contact_link_evidence
   DROP CONSTRAINT awcms_contact_link_evidence_revocation_check;
@@ -63,7 +63,12 @@ ALTER TABLE awcms_contact_link_evidence
       (revoked_at IS NULL) = (revoke_reason IS NULL)
       AND (
         (revoked_at IS NULL) = (revoked_by IS NULL)
-        OR (revoked_by IS NULL AND revoke_reason = 'lead_anonymized')
+        OR (
+          revoked_by IS NULL
+          AND revoke_reason = 'lead_anonymized'
+          AND erased_at IS NOT NULL
+          AND contact_ref IS NULL
+        )
       )
     );
 

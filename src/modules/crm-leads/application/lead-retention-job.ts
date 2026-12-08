@@ -16,12 +16,16 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   iterateTenantsInBatches,
-  fetchActiveTenants,
   type BatchPassResult,
-  type TenantBatchFailure
+  type TenantBatchFailure,
+  type TenantRow
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
-import { countDueLeadRetention, sweepLeadRetention } from "./lead-retention";
+import {
+  countDueLeadRetention,
+  isLeadRetentionHeld,
+  sweepLeadRetention
+} from "./lead-retention";
 
 const CRM_LEADS_MODULE_KEY = "crm_leads";
 
@@ -31,10 +35,23 @@ const RETENTION_BATCH_LIMIT = 100;
 /** A dry run counts at most this many leads per kind per tenant, and says so when it hits it. */
 const DRY_RUN_LIMIT = 1000;
 
+/**
+ * EVERY tenant, whatever its status: an erasure that is owed does not depend on
+ * the tenant being `active` (a suspended tenant still holds its prospects'
+ * personal data). `awcms_tenants` has no RLS, so a plain read is safe.
+ */
+async function fetchRetentionTenants(sql: Bun.SQL): Promise<TenantRow[]> {
+  return (await sql`SELECT id FROM awcms_tenants ORDER BY id`) as TenantRow[];
+}
+
 export type LeadRetentionResult = {
   tenantsChecked: number;
   leadsAnonymized: number;
   convertedTextsErased: number;
+  /** Of `leadsAnonymized`, the merged-away leads. */
+  mergedAnonymized: number;
+  /** Dry run only: tenants a legal hold is pausing, so a count of 0 is not read as "nothing due". */
+  tenantsHeld: string[];
   tenantsHitPassLimit: string[];
   failedTenants: TenantBatchFailure[];
   aborted: boolean;
@@ -45,7 +62,7 @@ export type LeadRetentionResult = {
 async function retentionPass(
   sql: Bun.SQL,
   tenantId: string,
-  totals: { anonymized: number; texts: number },
+  totals: { anonymized: number; texts: number; merged: number },
   batchLimit: number
 ): Promise<BatchPassResult> {
   return withTenantOrThrow(
@@ -61,10 +78,11 @@ async function retentionPass(
           action: "crm_leads.lead.retention_swept",
           resourceType: "lead",
           severity: "warning",
-          message: `${done.leadsAnonymized} lead(s) past their retention window were anonymised and the free text of ${done.convertedTextsErased} converted lead(s) was erased.`,
+          message: `${done.leadsAnonymized} lead(s) past their retention window (${done.mergedAnonymized} of them merged away) were anonymised and the free text of ${done.convertedTextsErased} converted lead(s) was erased.`,
           attributes: {
             leadsAnonymized: done.leadsAnonymized,
-            convertedTextsErased: done.convertedTextsErased
+            convertedTextsErased: done.convertedTextsErased,
+            mergedAnonymized: done.mergedAnonymized
           }
         });
       }
@@ -79,6 +97,7 @@ async function retentionPass(
     // Totals are summed only after the tenant transaction COMMITTED.
     totals.anonymized += result.leadsAnonymized;
     totals.texts += result.convertedTextsErased;
+    totals.merged += result.mergedAnonymized;
 
     return { count: result.count };
   });
@@ -97,9 +116,11 @@ export async function runLeadRetention(
   options: LeadRetentionOptions = {}
 ): Promise<LeadRetentionResult> {
   if (ctx.dryRun) {
-    const tenants = await fetchActiveTenants(sql);
+    const tenants = await fetchRetentionTenants(sql);
     let leadsAnonymized = 0;
     let convertedTextsErased = 0;
+    let mergedAnonymized = 0;
+    const tenantsHeld: string[] = [];
     let aborted = false;
     const tenantsCountCapped: string[] = [];
 
@@ -109,15 +130,21 @@ export async function runLeadRetention(
         break;
       }
 
-      const due = await withTenantOrThrow(
+      const { due, held } = await withTenantOrThrow(
         sql,
         tenant.id,
-        (tx) => countDueLeadRetention(tx, tenant.id, DRY_RUN_LIMIT),
+        async (tx) => ({
+          due: await countDueLeadRetention(tx, tenant.id, DRY_RUN_LIMIT),
+          held: await isLeadRetentionHeld(tx, tenant.id)
+        }),
         { workClass: "maintenance" }
       );
 
+      if (held) tenantsHeld.push(tenant.id);
+
       leadsAnonymized += due.leadsAnonymized;
       convertedTextsErased += due.convertedTextsErased;
+      mergedAnonymized += due.mergedAnonymized;
 
       if (
         due.leadsAnonymized >= DRY_RUN_LIMIT ||
@@ -131,6 +158,8 @@ export async function runLeadRetention(
       tenantsChecked: tenants.length,
       leadsAnonymized,
       convertedTextsErased,
+      mergedAnonymized,
+      tenantsHeld,
       tenantsHitPassLimit: [],
       failedTenants: [],
       aborted,
@@ -138,7 +167,7 @@ export async function runLeadRetention(
     };
   }
 
-  const totals = { anonymized: 0, texts: 0 };
+  const totals = { anonymized: 0, texts: 0, merged: 0 };
   const outcome = await iterateTenantsInBatches(
     sql,
     (tenantId) =>
@@ -148,13 +177,19 @@ export async function runLeadRetention(
         totals,
         options.batchLimit ?? RETENTION_BATCH_LIMIT
       ),
-    { signal: ctx.signal, maxPasses: options.maxPasses }
+    {
+      signal: ctx.signal,
+      maxPasses: options.maxPasses,
+      tenants: await fetchRetentionTenants(sql)
+    }
   );
 
   return {
     tenantsChecked: outcome.tenants.length,
     leadsAnonymized: totals.anonymized,
     convertedTextsErased: totals.texts,
+    mergedAnonymized: totals.merged,
+    tenantsHeld: [],
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),
