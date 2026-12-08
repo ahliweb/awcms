@@ -95,6 +95,29 @@ export const BOUNDED_BY_DESIGN: readonly {
   table: string;
   reason: string;
 }[] = [
+  // Issue #1693 (epic #1397): three REASONED REFUSALS "for now", unlike every
+  // other entry here: the tables are NOT bounded and each reason says so. They
+  // sit on the central list because `moduleOwnsTable` maps the module key
+  // `workflow` to `src/modules/workflow/`, which does not exist (the directory
+  // is `workflow-approval`), so the module cannot declare them itself. Owner
+  // decision of 7 December 2026: record the 24-month policy, delete nothing,
+  // decide the purge in Issue #1818 (ADR-0185). Remove these three entries when
+  // that purge slice (S5) replaces them with a delegated descriptor.
+  {
+    table: "awcms_workflow_instances",
+    reason:
+      "Issue #1693, class 'Workflow' (owner decision 2026-12-06, refusal 'for now' recorded 2026-12-07). NOT bounded: one row per started approval, so growth follows business activity of every tenant with no ceiling. Policy decided by the owner: 24 months after the instance completes (ADR-0185 reads it as the default for a resource with no longer obligation; HR attendance corrections and procurement documents get a longer floor, 120 months). NOT automated: no code deletes an instance and the database refuses it for every role (sql/252, append-only invariant of Issue #999). The purge path (one terminal instance and its whole tree, per ADR-0185) is Issue #1818 and is built in slices; until its S5 the policy is a recorded decision, not a running clock. The jsonb column facts has PII status unknown and is HELD whole until sampling (owner decision), no column decision is taken here."
+  },
+  {
+    table: "awcms_workflow_delegations",
+    reason:
+      "Issue #1693, class 'Workflow' (owner decision 2026-12-06, refusal 'for now' recorded 2026-12-07). NOT bounded: one row per delegation a delegator authors (createWorkflowDelegation), with no ceiling in time. The table has no instance, so 'after the instance completes' has no clock here; ADR-0185 section 8 proposes COALESCE(revoked_at, effective_to) + 24 months, only for a revoked or ended delegation and only while no surviving on-behalf-of decision matches its window. NOT automated: no code deletes a delegation and no clock runs; the delete path is Issue #1818 slice S4. The row names two people by tenant_user_id (delegator, delegate) and carries a free-text reason; a subject erasure severs the ids through the ADR-0094 descriptor and leaves the reason."
+  },
+  {
+    table: "awcms_workflow_task_assignments",
+    reason:
+      "Issue #1693, class 'Workflow' (owner decision 2026-12-06, refusal 'for now' recorded 2026-12-07). NOT bounded: at least one row per task of every instance, so growth follows approvals with no ceiling. The row names the person asked to decide (tenant_user_id, and reassigned_to_tenant_user_id) and has no completion time of its own: it follows its task and its instance, so its retention is the instance's 24 months after completion (ADR-0185 section 1: the unit of purge is a whole terminal instance, never a slice of one table). NOT automated: no code deletes an assignment, and the database refuses a DELETE for every role except the table owner and superuser (sql/301); the purge, with the whole tree deleted in one transaction, is Issue #1818. Until then a subject erasure severs the ids (ADR-0094) and the rows stay."
+  },
   {
     table: "awcms_abac_policy_versions",
     reason:
@@ -438,10 +461,7 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_visitor_daily_rollups",
   "awcms_workflow_decisions",
   "awcms_workflow_definitions",
-  "awcms_workflow_delegations",
-  "awcms_workflow_instances",
   "awcms_workflow_join_arrivals",
-  "awcms_workflow_task_assignments",
   "awcms_workflow_tasks"
 ];
 

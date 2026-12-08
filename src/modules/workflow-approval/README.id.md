@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:889648941c723d4f96de540f9cde7eb0c38c3e9af31a04c6091a4e40d3c8fd2b -->
+<!-- i18n-source-hash: sha256:670c13ca37a1aca264e795d844f1ae41509374eb1157b6cc1accfb7cabd50c33 -->
 
 # Workflow Approval
 
@@ -59,6 +59,14 @@ Sebuah registry kode-sumber statis yang sudah ditinjau — mencerminkan `DOMAIN_
 **Gerbang status terminal (Issue #152)** — UPDATE node `end` dikondisikan dengan `AND status = 'pending'` (gerbang yang sama dipakai `cancelWorkflowInstance`) dan di-rollback bila tidak mencocokkan apa pun, sehingga keputusan yang sedang berlangsung tidak pernah bisa menghidupkan kembali instance yang telah dibatalkan.
 
 Tercakup oleh `tests/workflow-approval-concurrency.test.ts`, yang menggerakkan transaksi bertumpang tindih sungguhan terhadap PostgreSQL sungguhan (opt-in lewat `WORKFLOW_TEST_DATABASE_URL`; dilewati bila tidak).
+
+## Retensi baris workflow (Issue #1693, epik #1397)
+
+Keputusan pemilik 6 Desember 2026, kelas "Workflow": **24 bulan setelah instance selesai**, dengan penolakan dicatat **untuk sementara** oleh pemilik pada 7 Desember 2026 dan jalur purge diputuskan di Issue #1818 ([ADR-0185](../../../docs/adr/0185-workflow-instances-are-purged-whole-24-months-after-completion-by-one-definer-function-bound-to-a-purge-role-a-referencer-catalogue-and-a-clock-no-writer-can-set.id.md), Diterima). `awcms_workflow_instances`, `awcms_workflow_delegations` dan `awcms_workflow_task_assignments` masing-masing membawa penolakan beralasan di daftar pusat `BOUNDED_BY_DESIGN` pada `scripts/data-lifecycle-table-coverage-check.ts` (modul tidak dapat mendeklarasikannya sendiri: pemeriksaan kepemilikan memetakan kunci `workflow` ke direktori yang tidak ada) dan telah keluar dari ledger retensi warisan (83 menjadi 80).
+
+**Entri ini mencatat kebijakan, bukan purge.** Berbeda dari kebanyakan entri `boundedByDesign`, ketiga tabel TIDAK terbatas: ia tumbuh bersama setiap persetujuan, dan tiap alasan menyatakannya. Tidak ada kode yang menghapus baris satu pun dari ketiganya dan database menolaknya (`sql/252`, `sql/301`); tidak ada jam yang berjalan; tidak ada yang dihapus. Purge (satu instance terminal beserta seluruh pohonnya per transaksi, fungsi definer terikat role purge, katalog pereferensi, `completed_at` yang tidak dapat ditulis penulis mana pun) dibangun Issue #1818 per irisan; saat irisan S5 membuatnya nyata, ketiga entri ini diganti deskriptor delegated, seperti yang dilakukan `media_library`. `awcms_workflow_decisions`, `_tasks`, `_join_arrivals` dan `_definitions` tetap di ledger (tanpa kolom pribadi); `facts` (jsonb, status PII tidak diketahui) ditahan utuh sampai sampling. `tests/workflow-retention-refusals.test.ts` memerah bila `DELETE` salah satu dari ketiganya muncul di `src/` atau `scripts/`.
+
+**Poin terbuka untuk maintainer (dicatat, tidak diputuskan di sini).** ADR-0185 bagian 11 menyatakan entri ledger tabel workflow menyusut "di irisan yang membuat tiap purge nyata". Keputusan pemilik pada #1693 (7 Desember 2026) adalah penolakan beralasan dan keluar dari ledger sekarang. Perubahan ini mengikuti keputusan pemilik; ADR-0185 bagian 11 tidak diedit.
 
 ## Imutabilitas (Issue #999, `sql/252`, ADR-0144)
 
