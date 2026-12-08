@@ -70,9 +70,16 @@ import { GENERATED_BUNDLES } from "./lib/generated-bundles";
 const ROOT = path.resolve(import.meta.dir, "..");
 // Paths come from the shared registry (Issue #1853): the SAST gate excludes this
 // bundle's OUTPUT from OpenGrep and requires this SOURCE to stay scanned.
-const BUNDLE = GENERATED_BUNDLES.find(
-  (b) => b.buildScript === "build:preview-overlay"
-)!;
+const BUNDLE = (() => {
+  const b = GENERATED_BUNDLES.find(
+    (x) => x.buildScript === "build:preview-overlay"
+  );
+  if (!b)
+    throw new Error(
+      'scripts/lib/generated-bundles.ts has no entry with buildScript "build:preview-overlay"'
+    );
+  return b;
+})();
 const ENTRYPOINT = path.join(ROOT, BUNDLE.source);
 const OUTPUT = path.join(ROOT, BUNDLE.output);
 const OUTPUT_LABEL = BUNDLE.output;
@@ -102,7 +109,7 @@ async function readPinnedBunVersion(): Promise<string> {
  */
 const BANNER = [
   "/* GENERATED — do not edit.",
-  " * Source: src/lib/ui/blog-preview-overlay.ts",
+  ` * Source: ${BUNDLE.source}`,
   " * Rebuild: bun run build:preview-overlay",
   " * Gated by: bun run build:preview-overlay:check (Issue #592)",
   " */"

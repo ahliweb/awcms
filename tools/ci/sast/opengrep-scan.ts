@@ -443,6 +443,10 @@ export function bundleExcludes(
           `${nama}: ${label} "${path}" harus path berkas eksplisit relatif (tanpa glob/direktori/..)`
         );
     }
+    if (!out.includes("/"))
+      masalah.push(
+        `${nama}: keluaran harus memuat direktori ("/"); nama polos membuat --exclude mengambang ke semua direktori`
+      );
     if (masalah.some((m) => m.startsWith(nama))) continue;
     const adaFile = (r: string) => {
       try {
@@ -482,10 +486,51 @@ export function bundleExcludes(
       masalah.push(
         `${nama}: sumber ${src} tidak ikut dipindai (dikecualikan oleh "${oleh}")`
       );
+    // Spanduk saja bisa dipalsukan tangan: entri sah hanya bila ada pemeriksaan kesetaraan byte
+    // (`<buildScript>:check`) yang berjalan dalam rantai `check` (job wajib).
+    masalah.push(...masalahPemeriksaanBuild(root, b, nama));
     excludes.push(out);
     bundles.push(b);
   }
   return { excludes, masalah, bundles };
+}
+
+/** Entri registry wajib punya skrip build, skrip `:check`, dan `:check` itu ada di rantai `check` di package.json. */
+export function masalahPemeriksaanBuild(
+  root: string,
+  b: GeneratedBundle,
+  nama: string
+): string[] {
+  let scripts: Record<string, unknown>;
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8")
+    ) as {
+      scripts?: Record<string, unknown>;
+    };
+    scripts = pkg.scripts ?? {};
+  } catch {
+    return [
+      `${nama}: package.json tidak terbaca (skrip build tidak dapat diverifikasi)`
+    ];
+  }
+  const m: string[] = [];
+  const cek = `${b.buildScript}:check`;
+  if (typeof scripts[b.buildScript] !== "string")
+    m.push(`${nama}: skrip package.json "${b.buildScript}" tidak ada`);
+  if (typeof scripts[cek] !== "string")
+    m.push(`${nama}: skrip package.json "${cek}" tidak ada`);
+  const rantai = typeof scripts.check === "string" ? scripts.check : "";
+  const re = new RegExp(
+    "(^|&&\\s*)bun run " +
+      cek.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&") +
+      "(\\s*&&|$)"
+  );
+  if (!re.test(rantai))
+    m.push(
+      `${nama}: "bun run ${cek}" tidak ada di rantai "check" (pemeriksaan kesetaraan byte tidak berjalan di job wajib)`
+    );
+  return m;
 }
 
 /** Bukti dari keluaran mesin: tiap sumber bundle TERPINDAI dan tiap keluarannya TIDAK. Larik kosong = lolos. */

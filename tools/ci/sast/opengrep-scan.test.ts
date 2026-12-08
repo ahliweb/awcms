@@ -1111,9 +1111,20 @@ describe("pengecualian bundle ter-build (Issue #1853)", () => {
     banner?: string;
     sumber?: boolean;
     keluaran?: boolean;
+    scripts?: Record<string, string>;
   }): string {
     const root = mkdtempSync(join(tmpdir(), "bundle-excl-"));
     dirsToClean.push(root);
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        scripts: opsi.scripts ?? {
+          "build:x": "bun x",
+          "build:x:check": "bun x --check",
+          check: "bun run lint && bun run build:x:check && bun run test"
+        }
+      })
+    );
     if (opsi.sumber !== false) {
       mkdirSync(join(root, dirname(SRC)), { recursive: true });
       writeFileSync(join(root, SRC), "export const a = 1;\n");
@@ -1220,6 +1231,59 @@ describe("pengecualian bundle ter-build (Issue #1853)", () => {
     expect(bundleExcludes(rr, [], rantai).masalah.join()).toContain(
       "adalah keluaran terdaftar"
     );
+  });
+
+  test("MUTASI: spanduk palsu + buildScript tak ada di package.json memerah", () => {
+    const r = bundleExcludes(
+      fixture({ scripts: { check: "bun run lint" } }),
+      [],
+      [{ source: SRC, output: OUT, buildScript: "nope:does-not-exist" }]
+    );
+    expect(r.masalah.join()).toContain(
+      'skrip package.json "nope:does-not-exist" tidak ada'
+    );
+    expect(r.masalah.join()).toContain('"nope:does-not-exist:check" tidak ada');
+  });
+
+  test("MUTASI: :check ada tetapi tidak di rantai check memerah", () => {
+    const r = bundleExcludes(
+      fixture({
+        scripts: {
+          "build:x": "a",
+          "build:x:check": "b",
+          check: "bun run lint && bun run build:x:check-other"
+        }
+      }),
+      [],
+      reg
+    );
+    expect(r.masalah.join()).toContain("tidak ada di rantai");
+    const r2 = bundleExcludes(
+      fixture({
+        scripts: { "build:x": "a", "build:x:check": "b", check: "bun run lint" }
+      }),
+      [],
+      reg
+    );
+    expect(r2.masalah.join()).toContain("tidak ada di rantai");
+  });
+
+  test("MUTASI: tanpa package.json memerah", () => {
+    const root = fixture({});
+    rmSync(join(root, "package.json"));
+    expect(bundleExcludes(root, [], reg).masalah.join()).toContain(
+      "package.json tidak terbaca"
+    );
+  });
+
+  test("MUTASI: keluaran tanpa direktori (--exclude mengambang) memerah", () => {
+    const r = bundleExcludes(
+      fixture({}),
+      [],
+      [{ source: SRC, output: "sw.js", buildScript: "build:x" }]
+    );
+    expect(r.masalah.join()).toContain('memuat direktori ("/")');
+    expect(r.excludes).toEqual([]);
   });
 
   test("root tanpa kedua berkas: dilewati", () => {

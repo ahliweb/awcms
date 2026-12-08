@@ -149,7 +149,9 @@ new. Owner decision of 9 December 2026: exclude the bundle, scan the source.
 - **Explicit per file**, never a glob or a directory: `public/js/` also holds hand-written scripts that stay scanned.
 - **The scan fails closed** (before OpenGrep runs) unless, for each entry: the output is a real file whose banner says `GENERATED` and `Source: <that exact source>`; the source exists, is not another entry's output, and is not excluded by `DEFAULT_EXCLUDES`, a `--exclude` flag or another bundle exclusion. After the run it also fails unless the engine's own `paths.scanned` list contains the source and not the output.
 - **Unchanged:** gitleaks, `bun audit` and the shrink-only baseline rules (agents never add baseline entries, EKS-21). The 8 stale baseline entries this issue named were removed with `baseline --rapikan` (deletions only).
-- Adding a bundle: add it to the registry; the gate then checks its banner and source.
+- **Entry requirements:** besides the banner, every entry needs a `package.json` script `buildScript` AND `<buildScript>:check`, and `bun run <buildScript>:check` must be in the `check` chain, so a registered bundle is always byte-compared with a fresh build of its source in the required job. The output path must contain a `/` (OpenGrep v2.1.0 treats a bare name as a floating pattern matching in every directory).
+- **Adding a registry entry is equivalent to adding a baseline entry:** it requires human review, and an agent must not do it to get its own PR through (EKS-21).
+- The `State coverage` step of `keamanan.yml` lists the excluded bundles, read from the same registry.
 
 ### Retiring CodeQL (ADR-0173) — owner action
 
