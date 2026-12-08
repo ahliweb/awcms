@@ -1390,7 +1390,7 @@ suite(
                 ${fields.eventId ?? null}, ${fields.sequence ?? null}::bigint,
                 ${fields.by ?? null}, now())`;
 
-      test("the stop CHECK: inbound_event needs an event, a sequence, no author, and kind reply_received only", async () => {
+      test("the stop CHECK: inbound_event needs an event, a sequence, no author, and a reply or consent kind only (sql/971 widened it; the consent kinds are exercised in crm-follow-up-consent-stop)", async () => {
         const lead = crypto.randomUUID();
         const event = crypto.randomUUID();
 
@@ -1422,7 +1422,7 @@ suite(
           },
           {
             source: "inbound_event",
-            kind: "consent_withdrawn",
+            kind: "manual",
             eventId: crypto.randomUUID(),
             sequence: "5"
           },

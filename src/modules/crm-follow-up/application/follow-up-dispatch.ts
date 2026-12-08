@@ -51,6 +51,11 @@ import {
   type RuleDefinition
 } from "../domain/rule-definition";
 import { nextWorkingInstant } from "../domain/working-calendar";
+import {
+  countPendingConsentStops,
+  sweepConsentWithdrawals,
+  type ConsentSweepDeps
+} from "./consent-withdrawal-sweep";
 import { fetchSettings, isActiveForTenant } from "./settings-directory";
 import {
   isActiveTenantUser,
@@ -68,6 +73,10 @@ export const DEFER_MINUTES = 15;
 
 export type DispatchPass = {
   count: number;
+  /** Stops newly recorded by the consent sweep (ADR-0187 slice S3). */
+  stopped: number;
+  /** Consent events whose handling failed and stays pending for the next pass. */
+  stopFailed: number;
   escalated: number;
   enqueued: number;
   cancelled: number;
@@ -78,6 +87,8 @@ export type DispatchPass = {
 
 const EMPTY_PASS: DispatchPass = {
   count: 0,
+  stopped: 0,
+  stopFailed: 0,
   escalated: 0,
   enqueued: 0,
   cancelled: 0,
@@ -480,18 +491,33 @@ export async function runFollowUpDispatchPass(
   tx: Bun.TransactionSQL,
   tenantId: string,
   port: WorkflowNotificationPort,
-  now: Date = new Date()
+  now: Date = new Date(),
+  contactStop?: ConsentSweepDeps
 ): Promise<DispatchPass> {
   if (!(await isActiveForTenant(tx, tenantId))) return { ...EMPTY_PASS };
 
   const pass: DispatchPass = { ...EMPTY_PASS };
+
+  // BEFORE the escalation and the notices (ADR-0187 slice S3): a consent
+  // withdrawal recorded before this pass is applied before any notice of the
+  // same pass is handed over, because the dispatch re-check reads the stop.
+  if (contactStop) {
+    const swept = await sweepConsentWithdrawals(tx, tenantId, contactStop);
+
+    pass.stopped = swept.stopped;
+    pass.stopFailed = swept.failed;
+  }
 
   pass.escalated = await escalateDueTasks(tx, tenantId, now);
   await dispatchDueNotices(tx, tenantId, port, now, pass);
   // Deferred notices are not "work done": counting them would make the batch
   // loop spin on a notice that waits for working hours.
   pass.count =
-    pass.escalated + pass.enqueued + pass.cancelled + pass.suppressed;
+    pass.stopped +
+    pass.escalated +
+    pass.enqueued +
+    pass.cancelled +
+    pass.suppressed;
 
   return pass;
 }
@@ -500,9 +526,14 @@ export async function runFollowUpDispatchPass(
 export async function countDueFollowUpWork(
   tx: Sql,
   tenantId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  contactStop?: ConsentSweepDeps
 ): Promise<number> {
   if (!(await isActiveForTenant(tx, tenantId))) return 0;
+
+  const owedStops = contactStop
+    ? await countPendingConsentStops(tx, tenantId, contactStop.leadPort)
+    : 0;
 
   const rows = (await tx`
     SELECT
@@ -515,7 +546,7 @@ export async function countDueFollowUpWork(
           AND scheduled_at <= ${now}) AS n
   `) as { n: number | string }[];
 
-  return Number(rows[0]?.n ?? 0);
+  return Number(rows[0]?.n ?? 0) + owedStops;
 }
 
 export type FollowUpDispatchJobResult = {
@@ -529,6 +560,8 @@ export type FollowUpDispatchJobResult = {
 
 function zeroTotals(): FollowUpDispatchJobResult["totals"] {
   return {
+    stopped: 0,
+    stopFailed: 0,
     escalated: 0,
     enqueued: 0,
     cancelled: 0,
@@ -546,7 +579,8 @@ export async function runCrmFollowUpDispatch(
   sql: Sql,
   ctx: Pick<JobContext, "dryRun"> & Partial<Pick<JobContext, "signal">>,
   port: WorkflowNotificationPort,
-  now: () => Date = () => new Date()
+  now: () => Date = () => new Date(),
+  contactStop?: ConsentSweepDeps
 ): Promise<FollowUpDispatchJobResult> {
   if (!isCrmFollowUpEnabled()) {
     return {
@@ -566,7 +600,7 @@ export async function runCrmFollowUpDispatch(
       totals.enqueued += await withTenantOrThrow(
         sql,
         tenant.id,
-        (tx) => countDueFollowUpWork(tx, tenant.id, now()),
+        (tx) => countDueFollowUpWork(tx, tenant.id, now(), contactStop),
         { workClass: "maintenance" }
       );
     }
@@ -589,7 +623,8 @@ export async function runCrmFollowUpDispatch(
         const pass = await withTenantOrThrow(
           sql,
           tenantId,
-          (tx) => runFollowUpDispatchPass(tx, tenantId, port, now()),
+          (tx) =>
+            runFollowUpDispatchPass(tx, tenantId, port, now(), contactStop),
           { workClass: "maintenance" }
         );
 

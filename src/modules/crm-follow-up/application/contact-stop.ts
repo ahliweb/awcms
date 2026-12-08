@@ -7,6 +7,10 @@
  * with the tenant context set). It performs no access check: it is system code
  * behind a descriptor-declared consumer, not an HTTP surface.
  *
+ * Since slice S3 the kind may also be `consent_withdrawn` or `sender_blocked`
+ * (the consent sweep, `consent-withdrawal-sweep.ts`): the same write path, the
+ * same ordering rule, the same audit row (only its source code differs).
+ *
  * ## What it guarantees
  *
  * - Contact to lead only through `CrmLeadPort.listLeadIdsLinkedToContact`
@@ -49,8 +53,12 @@ import { recordStopSignal } from "./task-engine";
 const CONTACT_REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const SEQUENCE_PATTERN = /^[1-9][0-9]{0,18}$/;
 
-/** Where the audit row says the stop came from (a code, never a contact value). */
+/**
+ * Where the audit row says the stop came from (a code, never a contact value):
+ * the inbox for a reply, the consent module for a withdrawal or a block.
+ */
 export const CONTACT_STOP_AUDIT_SOURCE = "omnichannel_inbox";
+export const CONSENT_STOP_AUDIT_SOURCE = "telegram_engagement";
 export const CONTACT_STOP_AUDIT_ACTION = "crm_follow_up.stop_signal.recorded";
 
 export class ContactStopInputError extends Error {
@@ -144,10 +152,16 @@ export async function recordContactStop(
         resourceType: "crm_follow_up_lead",
         resourceId: leadId,
         severity: "warning",
-        message: "Follow-up stop signal recorded from an inbound reply.",
+        message:
+          request.kind === "reply_received"
+            ? "Follow-up stop signal recorded from an inbound reply."
+            : "Follow-up stop signal recorded from a withdrawn consent or a blocked sender.",
         attributes: {
           kind: request.kind,
-          source: CONTACT_STOP_AUDIT_SOURCE,
+          source:
+            request.kind === "reply_received"
+              ? CONTACT_STOP_AUDIT_SOURCE
+              : CONSENT_STOP_AUDIT_SOURCE,
           sourceEventId: request.sourceEventId.toLowerCase(),
           cancelledTasks: stop.cancelledTaskIds.length,
           cancelledNotifications: stop.cancelledNotifications,
