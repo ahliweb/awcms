@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d8687369afc72614663c136a633b5fd10702cddd80283755c03796998afb21f5 -->
+<!-- i18n-source-hash: sha256:a383685a880cb9ed5c4c6d706f20b6cdfbfcaebb605231e910c9bdc84125517c -->
 
 # Profile Identity
 
@@ -70,6 +70,17 @@ login). `tenant_admin/application/platform-bootstrap.ts` **tidak** lewat sini
 (pengecualian ber-alasan di gate: wizard sekali-jalan yang membuat tenant →
 office → profil → identity → role dalam SATU transaksi, sebelum modul mana pun
 bisa dipanggil lewat permukaan normalnya).
+
+`neutraliseLoginIdentifierDisplayNames` (berkas yang sama, Issue #1901) adalah
+separuh penulisan dari backfill JIT SSO (`identity_access`,
+`bun run identity-access:sso-jit-display-name:backfill`): JIT dulu menyimpan
+email login sebagai `display_name`. Pemanggil memilih profilnya; `UPDATE`-nya
+sendiri menegaskan ulang bahwa nama masih sama dengan login identifier
+(case-fold, trim) dan profil tak pernah diedit (`updated_at = created_at`),
+sehingga penggantian nama di antara SELECT pemanggil dan penulisan tak pernah
+ditimpa. Ia hanya menulis `display_name` dan `updated_at`, dengan placeholder
+dari pemanggil, dan mengembalikan id yang ia tulis ulang supaya pemanggil
+mengaudit persis itu.
 
 ## Retensi (Issue #1688, epik #1397)
 
