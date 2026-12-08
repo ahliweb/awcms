@@ -66,6 +66,9 @@ describe("temporary credentials retention (Issue #1833)", () => {
       expect(descriptor!.cursorColumn).toBe("expires_at");
       expect(descriptor!.defaultRetentionDays).toBe(30);
       expect(descriptor!.retentionMinDays).toBe(30);
+      // #1837: the ceiling equals the floor — the SQL floor is 30 days and no
+      // larger window is reachable, so a larger number would only mislead.
+      expect(descriptor!.retentionMaxDays).toBe(30);
       expect(descriptor!.deletion.mode).toBe("hard_delete");
       expect(descriptor!.archive.archivable).toBe(false);
     });

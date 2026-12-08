@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9a19f6537c46e60991610e8f3047d8f44fa3ed22772335491ed5e80c48cde67d -->
+<!-- i18n-source-hash: sha256:770b5e7b2e4b4d1df20194c2cdbc5a4ba87aef4cfc072897856addc0fd5586ba -->
 
 # Identity & Access
 
@@ -37,7 +37,8 @@ Keputusan pemilik 6 Desember 2026, kelas "Kredensial sementara": **hapus 30 hari
 - **Hanya baris kedaluwarsa, per tenant, dalam batch.** Mesin menghapus `WHERE tenant_id = ? AND expires_at < now - 30 hari`, yang tertua dulu, 5000 baris per putaran, putaran diulang sampai habis; kredensial aktif tidak pernah dipilih.
 - **Database menahan garisnya saat mesin dilewati.** `awcms_worker` memegang `DELETE` dan `SELECT` per kolom `id, tenant_id, expires_at` pada tiap tabel (tidak pernah `token_hash`, `challenge_token_hash`, `code_hash`, `state_hash`, `nonce` atau `code_verifier`), tanpa `INSERT` dan tanpa `UPDATE`, dan terikat kebijakan RESTRICTIVE `FOR DELETE` `<tabel>_worker_retention_floor` (`expires_at < now() - interval '30 days'`, jam database). `security:readiness` mem-pin keempat kebijakan itu pada ekspresi kanoniknya yang persis dan memprobanya sebagai worker pada baris bertanggal mundur (`DELETE` tanpa syarat, kontrol positif, baris tenant lain).
 - **Tidak ada yang bergantung pada baris ini.** Tidak ada foreign key yang merujuk keempat tabel; `awcms_session_handoff_codes.issued_by_session_id` dan `awcms_passkey_challenges.session_id` / `.mfa_challenge_id` memang referensi lunak. RLS FORCE, kebijakan isolasi tenant, dan hak role runtime tidak berubah; perilaku sesi, MFA, dan OIDC tidak berubah.
-- **Keputusan terbuka (dicatat, tidak ditebak):** bila pemilik ingin sesi yang dicabut dihapus 30 hari setelah `revoked_at` dan bukan `expires_at`, diperlukan kolom "berakhir pada" tersimpan di tabel sesi yang panas (menulis ulang tabel dan pin baru) atau fungsi purge tersendiri; pilihan sekarang condong menyimpan baris sedikit lebih lama, tidak pernah menghapusnya lebih awal.
+- **Diputuskan (pemilik, 8 Desember 2026, #1837 F3): sesi yang dicabut lebih awal tetap dipurge pada `expires_at + 30 hari`**, bukan `revoked_at + 30 hari`. Tanpa kolom baru dan tanpa fungsi purge sendiri: `revoked_at` bukan umur yang stabil, dan baris yang dicabut sudah ditolak setiap lookup. Yang tersimpan selama itu (hash token, pseudonim IP, label browser) karenanya disimpan paling lama sebesar umur sesi ditambah 30 hari.
+- **Batas itu hanya sebaik plafon umur sesi (#1837 F2).** `AUTH_SESSION_TTL_MIN` dibatasi 10080 menit (7 hari, `MAX_SESSION_TTL_MIN`): `bun run config:validate` menolak nilai lebih besar saat start, dan di runtime nilai lebih besar kembali ke default 120 menit dengan peringatan, sehingga kasus terburuk sesi yang berakhir adalah 7 + 30 hari, tidak pernah tak terbatas dan tidak pernah "tidak dipurge karena `expires_at` bertahun-tahun lagi". Kedua angka dipin bersama oleh `tests/validate-env.test.ts`. Keempat descriptor membawa `retentionMaxDays: 30` (sama dengan batas bawah dan default): lantai SQL `sql/860` adalah 30 hari dan angkanya bukan tuas, jadi batas atas yang lebih besar hanya menyesatkan.
 
 ## Access-management reads (admin, read-only — Issue #166)
 
