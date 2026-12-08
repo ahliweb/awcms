@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:8b24f28a8b0621ab4feece3c3244d8f2a067502b415212fb6aabd809ec00a2af -->
+<!-- i18n-source-hash: sha256:1fced190ad41f40201e71c04d4221d7942daa14d342128d134ec006331a6c658 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -125,7 +125,7 @@ Bagian ini mencatat apa yang dibangun S1 dan tafsir pemilik atas bagian 4 sampai
 - **Kegagalan tidak ditelan (bagian 6, dikoreksi).** Draf pertama mengisolasi tiap lead dalam savepoint dan mempertahankan penghentian lead lain sambil membuang yang gagal, sehingga delivery `delivered` dengan penghentian hilang selamanya. S1 melempar ulang: delivery di-rollback, diulang dengan backoff dan di-dead-letter menurut aturan runtime, dan pengulangan aman karena setiap tulis idempoten pada `(tenant, source event, kind, lead)`. Savepoint juga tidak diperlukan: kontak aktif tertaut ke paling banyak satu lead per akun kanal (`awcms_contact_link_evidence_live_contact_key`). Mutasi "buang savepoint per-lead" di bagian 8 diganti "telan kegagalan", yang harus memerah.
 - **Payload diikat ke event sumbernya.** `sourceKind` harus cocok dengan jenis event sumber, event sumber harus diproduksi modul pemilik amplop itu, dan akun kanal serta referensi kontak harus yang dibawa event sumber (submission website tidak punya akun sendiri, jadi tidak ada yang diklaim). Event yang ditolak dicatat pada warning (tenant, id event, alasan) dan tidak diulang.
 - **Huruf besar-kecil referensi kontak.** Referensi berbentuk uuid dibandingkan tanpa peka huruf pada pencarian, karena tautan adalah bukti yang tak dapat diubah dan tak bisa ditulis ulang; tautan tidak dikanonisasi saat ditulis, agar jalur tulis `crm_leads` tidak tersentuh.
-- **Stempel pipeline ADR-0183 tidak diterapkan di S1**: kolomnya belum ada. Irisan lanjutan ADR-0183 mem-backfill menurut id lead dan harus menstempel sumber `inbound_event` juga.
+- **Stempel pipeline ADR-0183**: dibuat oleh DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, sql/750, setelah #1813 merged); consumer tidak menulis `pipeline_id`. Diuji, termasuk mutasi "lewati stempel" (trigger dimatikan).
 
 ## Keputusan pemilik (2026-12-08)
 

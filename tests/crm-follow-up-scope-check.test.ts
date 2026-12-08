@@ -29,7 +29,8 @@ import {
   collectScan,
   collectModuleSources,
   findBoundaryProblems,
-  findImportBoundaryProblems
+  findImportBoundaryProblems,
+  isComposedPortAdapter
 } from "../scripts/crm-follow-up-scope-check";
 import {
   findScopeProblems,
@@ -284,5 +285,36 @@ describe("the per-path helper rule (audit LOW-1 of #1876)", () => {
       "leads/[leadId]/stop-signals.ts#GET",
       "leads/[leadId]/stop-signals.ts#POST"
     ]);
+  });
+});
+
+describe("the one reasoned exception: the consumer's composition root (Issue #1485 O2)", () => {
+  const adapter = "../crm-leads/application/crm-lead-port-adapter";
+
+  test("module.ts may import the CrmLeadPort adapter, and only that", () => {
+    const at = (file: string, spec: string) =>
+      findImportBoundaryProblems([
+        { file, source: `const x = await import("${spec}");` }
+      ]);
+
+    expect(
+      isComposedPortAdapter("src/modules/crm-follow-up/module.ts", adapter)
+    ).toBe(true);
+    expect(at("src/modules/crm-follow-up/module.ts", adapter)).toEqual([]);
+
+    // The scope adapter, lead-scope and any other crm_leads file stay findings.
+    for (const spec of [
+      "../crm-leads/application/crm-lead-scope-port-adapter",
+      "../crm-leads/application/lead-scope",
+      "../crm-leads/application/crm-lead-port-adapter-extra",
+      "../crm-leads/module"
+    ]) {
+      expect(at("src/modules/crm-follow-up/module.ts", spec)).toHaveLength(1);
+    }
+
+    // The same specifier anywhere else in crm_follow_up is a finding.
+    expect(
+      at("src/modules/crm-follow-up/application/contact-stop.ts", adapter)
+    ).toHaveLength(1);
   });
 });

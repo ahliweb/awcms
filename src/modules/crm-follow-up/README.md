@@ -76,7 +76,7 @@ A stop for `reply_received` no longer needs a person. `crm_follow_up` **provides
 - **Module state.** As for the lead stops: recorded whenever the deployment switch is on, even while Module Management or the tenant switch is off, so a stop still wins when it is switched back on.
 - **Grants.** `awcms_worker` gains READ-only column grants (`sql/970`): `awcms_contact_link_evidence (lead_id, channel_account_id, contact_ref, revoked_at, erased_at)` and `awcms_crm_leads (tenant_id, id, status, deleted_at)`. Never the method, the provenance, the author, a name or a contact point; never a write. `security:readiness` pins both.
 - **Lag.** A reply reaches the cadence after the projection and the dispatcher have run; until then a due notice can still go out and the dispatch re-check cannot see the reply (it reads stops, not the inbox). Accepted and stated (ADR-0187 section 6).
-- **Open decision** (the ADR-0187 section "Implementation, slice S1" records the rest): the pipeline stamp of ADR-0183 section 1 (`pipeline_id` on stop signals) is not stamped here because the column does not exist yet; the ADR-0183 follow-up slice backfills by lead id and must stamp the `inbound_event` source too.
+- **Scope.** The stop is stamped with the lead's pipeline by the DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, ADR-0183, sql/750); the consumer writes no `pipeline_id`, and a confined caller of another brand never sees the stop (tested, and the "skip the stamp" mutation turns red). The ADR-0187 section "Implementation, slice S1" records the rest.
 
 ## Pickers in the rule editor (Issue #1486)
 

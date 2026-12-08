@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:743264400fd34f6c7ff7517d342c9c5202522e487e51473c8a8f63aa64d50016 -->
+<!-- i18n-source-hash: sha256:40c19d38563d57963ec9600291df973068e971303ca0725a2c3e1f89d7a3a9c1 -->
 
 # `crm_follow_up`
 
@@ -78,7 +78,7 @@ Sinyal berhenti `reply_received` tidak lagi membutuhkan orang. `crm_follow_up` *
 - **Status modul.** Seperti penghentian lead: dicatat selama saklar deployment menyala, bahkan saat Module Management atau saklar tenant mati, sehingga penghentian tetap menang ketika dinyalakan kembali.
 - **Grant.** `awcms_worker` mendapat grant kolom BACA-saja (`sql/970`): `awcms_contact_link_evidence (lead_id, channel_account_id, contact_ref, revoked_at, erased_at)` dan `awcms_crm_leads (tenant_id, id, status, deleted_at)`. Tidak pernah method, provenance, penulis, nama, atau titik kontak; tidak pernah tulis. `security:readiness` memin keduanya.
 - **Jeda.** Balasan sampai ke cadence setelah proyeksi dan dispatcher berjalan; sebelum itu notifikasi yang jatuh tempo masih bisa terkirim dan pengecekan ulang dispatch tidak melihat balasan (ia membaca penghentian, bukan inbox). Diterima dan dinyatakan (ADR-0187 bagian 6).
-- **Keputusan terbuka** (bagian "Implementasi, irisan S1" di ADR-0187 mencatat sisanya): stempel pipeline ADR-0183 bagian 1 (`pipeline_id` pada sinyal berhenti) tidak diisi di sini karena kolomnya belum ada; irisan lanjutan ADR-0183 mem-backfill menurut id lead dan harus menstempel sumber `inbound_event` juga.
+- **Scope.** Penghentian dicap pipeline lead oleh DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, ADR-0183, sql/750); consumer tidak menulis `pipeline_id`, dan pemanggil terkurung brand lain tidak pernah melihatnya (diuji, dan mutasi "lewati stempel" memerah). Bagian "Implementasi, irisan S1" di ADR-0187 mencatat sisanya.
 
 ## Pemilih di editor aturan (Issue #1486)
 

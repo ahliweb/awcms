@@ -226,6 +226,23 @@ export function findBoundaryProblems(
   return problems;
 }
 
+/**
+ * The ONE reasoned exception to the import boundary (Issue #1485 O2, ADR-0187):
+ * a descriptor-declared consumer has no route above it to compose the provider's
+ * adapter, so `module.ts` -- the composition root of `crm_follow_up`'s consumers,
+ * like `hr_workforce`'s and `booking`'s -- lazily imports `crm_leads`' CrmLeadPort
+ * ADAPTER (ids only, read-only `listLeadIdsLinkedToContact`) and nothing else.
+ * It is exact on both sides: this one file, this one specifier. The scope adapter,
+ * `lead-scope`, any other `crm_leads` file, and any other `crm_follow_up` file
+ * stay findings, and the table-name rule is untouched.
+ */
+export function isComposedPortAdapter(file: string, spec: string): boolean {
+  return (
+    /(?:^|\/)src\/modules\/crm-follow-up\/module\.ts$/.test(file) &&
+    /^(?:\.\.\/)+crm-leads\/application\/crm-lead-port-adapter$/.test(spec)
+  );
+}
+
 /** Import specifiers are strings, so the import rule reads the printed code WITHOUT blanking them. */
 export function findImportBoundaryProblems(
   files: readonly { file: string; source: string }[]
@@ -235,6 +252,8 @@ export function findImportBoundaryProblems(
 
   for (const { file, source } of files) {
     for (const spec of transpiler.scanImports(source).map((i) => i.path)) {
+      if (isComposedPortAdapter(file, spec)) continue;
+
       if (/(?:^|\/)crm-leads(?:\/|$)/.test(spec)) {
         problems.push({
           handler: file,
