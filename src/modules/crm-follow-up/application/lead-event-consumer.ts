@@ -122,7 +122,8 @@ export async function handleLeadSignal(
         tenantId,
         facts,
         eventId,
-        now
+        now,
+        event.eventSequence
       );
       return { handled: true, kind: facts.kind };
     }
@@ -149,7 +150,8 @@ export async function handleLeadSignal(
             occurredAt: instant(payload.assignedAt, event.occurredAt)
           },
           eventId,
-          now
+          now,
+          event.eventSequence
         );
       }
 

@@ -290,7 +290,7 @@ suite(
       }
     });
 
-    test("the worker role reads two metadata columns (tenant, cursor) and nothing else", async () => {
+    test("the worker role reads seven columns (tenant, cursor, and the five of the contact-to-lead lookup, sql/970) and nothing else", async () => {
       if (!workerRoleActivated) {
         console.warn("SKIP awcms_worker grant assertion: role not activated.");
         return;
@@ -312,12 +312,23 @@ suite(
 
       expect(counted[0]!.n).toBe(1);
 
+      // sql/970 (Issue #1485 O2, ADR-0187): the lookup columns, read-only.
+      const lookup = (await asWorker(
+        `SELECT lead_id, channel_account_id, contact_ref, revoked_at, erased_at
+         FROM awcms_contact_link_evidence WHERE tenant_id = '${TENANT_A}'`
+      )) as { lead_id: string }[];
+
+      expect(lookup).toHaveLength(1);
+      expect(lookup[0]!.lead_id).toBe(leadId);
+
       for (const statement of [
         "SELECT id FROM awcms_contact_link_evidence",
-        "SELECT contact_ref FROM awcms_contact_link_evidence",
-        "SELECT lead_id FROM awcms_contact_link_evidence",
+        "SELECT method FROM awcms_contact_link_evidence",
         "SELECT provenance_ref FROM awcms_contact_link_evidence",
+        "SELECT occurred_at FROM awcms_contact_link_evidence",
         "SELECT recorded_by FROM awcms_contact_link_evidence",
+        "SELECT revoked_by FROM awcms_contact_link_evidence",
+        "SELECT revoke_reason FROM awcms_contact_link_evidence",
         "SELECT * FROM awcms_contact_link_evidence",
         `UPDATE awcms_contact_link_evidence SET revoked_at = now() WHERE id = '${evidenceId}'`
       ]) {

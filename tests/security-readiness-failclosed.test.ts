@@ -333,7 +333,7 @@ describeOrSkip(
       expect((await checkRuntimeRoleGrants()).status).toBe("pass");
     });
     test("state (d3): a table whose narrowing is DECLARED ON A DESCRIPTOR is compared exactly, both ways, against the real database (Issue #1471)", async () => {
-      // `awcms_crm_leads` is narrowed by `crm_leads.expectedPrivileges`, not by the
+      // `awcms_crm_pipelines` is narrowed by `crm_leads.expectedPrivileges`, not by the
       // central map. The declaration alone proves nothing: widening it, or
       // narrowing it past what it declares, must turn the gate red on the REAL
       // table, and the grants are restored in `finally`.
@@ -341,7 +341,7 @@ describeOrSkip(
 
       await sql.unsafe(`DROP TABLE IF EXISTS ${PROBE_TABLE}`);
 
-      const table = "awcms_crm_leads";
+      const table = "awcms_crm_pipelines";
       const policy = defaultRuntimeRoleGrantsPolicy();
 
       // Declared by the descriptor and NOT present in the central map.
@@ -359,7 +359,7 @@ describeOrSkip(
           ["TRUNCATE", "TRUNCATE"],
           ["TRIGGER", "TRIGGER"],
           ["REFERENCES", "REFERENCES"],
-          ["REFERENCES (display_name)", "column-level REFERENCES"]
+          ["REFERENCES (name)", "column-level REFERENCES"]
         ] as const) {
           await sql.unsafe(`GRANT ${grant[0]} ON ${table} TO awcms_app`);
 

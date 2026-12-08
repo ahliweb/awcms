@@ -1895,6 +1895,15 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.24.0` (Issue #1485 O2, ADR-0187) — `DomainEventForHandler`
+ * (`_shared/domain-event-consumer-contract.ts`, the event a descriptor-declared
+ * consumer's `handle` receives) gained the REQUIRED field `eventSequence`: the
+ * event's `event_sequence` as a decimal string (monotone INSERTION order, never
+ * a clock; visible at COMMIT, so a consumer must not assume it has seen every
+ * lower value). MINOR: the dispatcher always supplies it, so no existing
+ * consumer changes; but code that CONSTRUCTS a `DomainEventForHandler` (a test,
+ * a replay tool) must now supply it, which is why it is recorded here.
+ *
  * `4.23.0` (Issue #1845) — added the optional
  * `SubjectDataDescriptor.actorRowColumns` and gave `SubjectDataColumn.kind` an
  * EXPORT meaning: a row that matches only through `actor` columns is returned as
@@ -2016,7 +2025,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.23.0";
+export const MODULE_CONTRACT_VERSION = "4.24.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

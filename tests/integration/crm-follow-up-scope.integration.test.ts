@@ -69,6 +69,7 @@ import {
   createTasksForTrigger,
   recordStopSignal
 } from "../../src/modules/crm-follow-up/application/task-engine";
+import { recordContactStop } from "../../src/modules/crm-follow-up/application/contact-stop";
 import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
@@ -1268,6 +1269,54 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
 
       expect(unknownForWide.status).toBe(200);
       expect(unknownForWide.body.data.items).toEqual([]);
+    });
+
+    test("an `inbound_event` stop written by the contact-stop consumer path is stamped with the lead's pipeline BY THE DATABASE, and a caller confined to the other brand never sees it (ADR-0187 section 6)", async () => {
+      const lead = await newLead(world.owner, world.pipe.b, "Replied B");
+      const source = crypto.randomUUID();
+
+      // The consumer's own write path; the port is given the lead directly so
+      // the test is about the stamp, not the link lookup.
+      const result = await inTenant(world.tenantId, (tx) =>
+        recordContactStop(
+          tx,
+          world.tenantId,
+          {
+            channelAccountId: crypto.randomUUID(),
+            contactRef: "contact:scope-stamp",
+            kind: "reply_received",
+            sourceEventId: source,
+            sourceSequence: "7",
+            occurredAt: new Date()
+          },
+          { leadPort: { listLeadIdsLinkedToContact: async () => [lead] } }
+        )
+      );
+
+      expect(result).toMatchObject({ leads: 1, stopped: 1 });
+
+      const row = (await admin()`
+        SELECT pipeline_id, source FROM awcms_crm_follow_up_stop_signals
+        WHERE tenant_id = ${world.tenantId} AND lead_id = ${lead}
+      `) as { pipeline_id: string | null; source: string }[];
+
+      expect(row).toHaveLength(1);
+      expect(row[0]).toMatchObject({
+        source: "inbound_event",
+        pipeline_id: world.pipe.b
+      });
+
+      // The other brand sees the uniform 404; the lead's own brand sees the stop.
+      const missing = await get(world.confA.token, crypto.randomUUID());
+
+      expect(shape(await get(world.confA.token, lead))).toEqual(shape(missing));
+
+      const own = await get(world.confB.token, lead);
+
+      expect(own.status).toBe(200);
+      expect(own.body.data.items.map((s: any) => s.kind)).toEqual([
+        "reply_received"
+      ]);
     });
 
     test("POST: an uncovered lead is the same 404 as a missing one and writes NOTHING (the other brand's tasks stay open)", async () => {

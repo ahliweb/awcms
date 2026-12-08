@@ -307,3 +307,60 @@ export async function severContactLinksOfLead(
 
   return erased.length;
 }
+
+/**
+ * The leads ACTIVELY linked to one contact (Issue #1485 O2, ADR-0187 section 3):
+ * the answer behind `CrmLeadPort.listLeadIdsLinkedToContact`. Ids only.
+ *
+ * A link counts only if it is neither revoked nor erased AND its lead is open
+ * (not merged, not anonymised) and not soft-deleted, in THIS tenant (the
+ * composite tenant key, plus the explicit predicates, plus FORCE RLS). The
+ * match is the exact `(channel_account_id, contact_ref)` pair of a recorded
+ * link, which `awcms_contact_link_evidence_live_contact_key` makes unique among
+ * live rows. Runs as the dispatcher's `awcms_worker` role on the column-level
+ * grants of sql/970 (no method, no provenance, no author, no lead name).
+ */
+export const MAX_LEADS_PER_CONTACT = 50;
+
+const UUID_SHAPE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A uuid-shaped reference (a Telegram contact) is compared case-insensitively:
+ * the producers emit it lowercase, but a link recorded with another spelling
+ * would otherwise never match and the contact's replies would stop nothing
+ * (Issue #1485 L-5). Any other reference is compared exactly. Links are NOT
+ * rewritten (the evidence row is immutable by design), so the lookup tolerates
+ * the spelling instead; the unique live-contact index still bounds the work to
+ * the (tenant, channel account) prefix.
+ */
+export async function listLeadIdsLinkedToContact(
+  tx: Sql,
+  tenantId: string,
+  channelAccountId: string,
+  contactRef: string
+): Promise<string[]> {
+  const canonical = UUID_SHAPE.test(contactRef)
+    ? contactRef.toLowerCase()
+    : null;
+  const rows = (await tx`
+    SELECT e.lead_id
+    FROM awcms_contact_link_evidence e
+    JOIN awcms_crm_leads l
+      ON l.tenant_id = e.tenant_id AND l.id = e.lead_id
+    WHERE e.tenant_id = ${tenantId}
+      AND e.channel_account_id = ${channelAccountId}
+      AND (
+        (${canonical}::text IS NULL AND e.contact_ref = ${contactRef})
+        OR lower(e.contact_ref) = ${canonical}::text
+      )
+      AND e.revoked_at IS NULL
+      AND e.erased_at IS NULL
+      AND l.status = 'open'
+      AND l.deleted_at IS NULL
+    ORDER BY e.lead_id
+    LIMIT ${MAX_LEADS_PER_CONTACT}
+  `) as { lead_id: string }[];
+
+  return rows.map((row) => row.lead_id);
+}

@@ -258,6 +258,12 @@ The `inbox.status.progress` reads run once per tick per stream, so their cost is
 
 The cost of the counts follows the active work (`awcms_inbox_conversations_active_work_idx`), not the retention window; the changes read follows its page (`awcms_inbox_conversations_progress_idx`). Two controls drop each index and assert the budget is then exceeded (without the partial index the counts read scans the whole table: 50,000 heap tuples), so the budget is not vacuous. Lower `INBOX_PLAN_ROWS` to run it faster locally; the budget is stated relative to `A`, but the controls and the 300/400 ceilings assume at least a few thousand rows.
 
+## Derived event for the CRM follow-up stop (Issue #1485 O2, ADR-0187)
+
+The projection will emit ONE body-free event, `awcms.omnichannel_inbox.conversation.contact_replied` (version 1.0), when it applies a verified inbound for the first time, so that `crm_follow_up` can stop the staff cadence of the lead linked to that contact. The inbox reads no `crm_*` table and learns no lead: the event costs one outbox row where nothing consumes it (ADR-0013: a System module emits, a domain module consumes). Payload: ids only, `sourceKind`, `channelAccountId`, `contactRef` (the opaque reference the source event already carries), `sourceEventId` (the inbound envelope event it was derived from; the consumer orders by THAT event's `event_sequence`) and `inboundAt`; never a body, a name, a Telegram id or a contact value. Never on a rebuild or a replay; never for a staff response, an outbound echo or a notice.
+
+**Status: declared (slice S1), emitted in slice S2.** The type is registered, listed in `events.publishes` and in the AsyncAPI channel so the consumer's subscription validates; the projector emits nothing yet. S2 also verifies, with a test as the dispatcher role, that the projector's own transaction may append (the claim is already verified for the dispatcher role itself: see the ADR-0187 S1 report).
+
 ## Follow-ups
 
 - An outbound "reply queued" event from the channel modules to replace the

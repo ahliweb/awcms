@@ -445,6 +445,8 @@ describe("the contract version records the addition", () => {
     // 4.23.0 (Issue #1845) adds `SubjectDataDescriptor.actorRowColumns` and gives
     // `kind` an EXPORT meaning: an actor-only row is exported as metadata, and the
     // registry gate requires an exportable descriptor to classify its columns.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.23.0");
+    // 4.24.0 (Issue #1485 O2) adds the required `DomainEventForHandler.eventSequence`;
+    // nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.24.0");
   });
 });

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:1d10676ee7829ac6c2f5e06f83184b07fb9b8d0494beb63f30b86c4f3f463a48 -->
+<!-- i18n-source-hash: sha256:1fced190ad41f40201e71c04d4221d7942daa14d342128d134ec006331a6c658 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -113,6 +113,19 @@ Tes terikat role login sebagai role worker sungguhan, bukan superuser.
 - **Tautan salah.** `contact_link_evidence` yang salah menghentikan cadence yang salah. Pencabutan adalah obatnya dan daftar metode tautan sengaja tertutup.
 - **Volume event.** Satu event per pesan inbound menambah baris outbox bahkan di tempat tak ada lead; aturan retensi log event berlaku dan pemancaran dilewati bila tak ada consumer `crm_follow_up` yang aktif untuk deployment.
 - **Urutan ketergantungan.** Menunggu rantai scope crm; mengirim lebih dulu berarti menstempel stop tanpa kolom pipeline yang ditambahkan ADR-0183.
+
+## Implementasi, irisan S1 (dicatat 2026-12-08, setelah audit independen PR #1873)
+
+Bagian ini mencatat apa yang dibangun S1 dan tafsir pemilik atas bagian 4 sampai 6 pada 8 Desember 2026. Bila berbeda dari teks di atas, **bagian ini yang berlaku**.
+
+- **Penghentian bersifat permanen sejak AWAL cadence lead (tafsir bagian 5 dan O3).** Awal adalah `source_event_sequence` terkecil di antara task lead, diturunkan (tidak disimpan): sequence task dicap saat INSERT, trigger menolak perubahan sesudahnya, hanya role dispatcher yang menambah task, dan purge retensi hanya menghapus task tertutup setelah satu jendela penuh sejak ditutup, sementara penghentian memblokir setiap task berikutnya, sehingga yang tersisa tidak pernah lebih akhir dari penghentian. Belum ada task, atau ada task tanpa sequence, berarti TAK DIKETAHUI, dan tak diketahui berarti "penghentian berlaku" (fail closed). Penghentian yang berlaku mengenai SEMUA task lead dan setiap event pemicu berikutnya, selaras dengan penghentian staf. Ini menggantikan perbandingan per-task pada draf pertama bagian 4, yang membiarkan task dari event pemicu berikutnya setelah balasan tidak terblokir.
+- **Balasan yang berurutan sebelum awal tidak menulis apa pun.** Pesan yang membuat lead berurutan sebelum task pertama lead, sehingga bila awal sudah diketahui ia tidak menulis baris penghentian maupun audit (`ignored` pada hasil port). Bila diproses sebelum awal diketahui, barisnya ada tetapi tidak berlaku: predikat mengabaikan penghentian yang berurutan sebelum awal.
+- **Satu predikat.** `awcms_crm_follow_up_stop_applies` (sql/970) satu-satunya pernyataan aturan; guard insert task, pengecekan saat membuat, pengecekan ulang dispatch, dan simulasi semuanya memanggilnya.
+- **Urutan adalah urutan PENYISIPAN, bukan urutan commit.** `event_sequence` adalah identity: ditetapkan saat INSERT, terlihat saat COMMIT. Dua transaksi yang tumpang-tindih dapat commit terbalik dari sequence-nya (ADR-0077). Jendelanya selama transaksi penambah event berjalan (milidetik); ia hanya berpengaruh untuk balasan dan event lead pembuka cadence yang jatuh di dalamnya, dan tak dapat ditutup tanpa menserialkan penulis. Dinyatakan, tidak disembunyikan.
+- **Kegagalan tidak ditelan (bagian 6, dikoreksi).** Draf pertama mengisolasi tiap lead dalam savepoint dan mempertahankan penghentian lead lain sambil membuang yang gagal, sehingga delivery `delivered` dengan penghentian hilang selamanya. S1 melempar ulang: delivery di-rollback, diulang dengan backoff dan di-dead-letter menurut aturan runtime, dan pengulangan aman karena setiap tulis idempoten pada `(tenant, source event, kind, lead)`. Savepoint juga tidak diperlukan: kontak aktif tertaut ke paling banyak satu lead per akun kanal (`awcms_contact_link_evidence_live_contact_key`). Mutasi "buang savepoint per-lead" di bagian 8 diganti "telan kegagalan", yang harus memerah.
+- **Payload diikat ke event sumbernya.** `sourceKind` harus cocok dengan jenis event sumber, event sumber harus diproduksi modul pemilik amplop itu, dan akun kanal serta referensi kontak harus yang dibawa event sumber (submission website tidak punya akun sendiri, jadi tidak ada yang diklaim). Event yang ditolak dicatat pada warning (tenant, id event, alasan) dan tidak diulang.
+- **Huruf besar-kecil referensi kontak.** Referensi berbentuk uuid dibandingkan tanpa peka huruf pada pencarian, karena tautan adalah bukti yang tak dapat diubah dan tak bisa ditulis ulang; tautan tidak dikanonisasi saat ditulis, agar jalur tulis `crm_leads` tidak tersentuh.
+- **Stempel pipeline ADR-0183**: dibuat oleh DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, sql/750, setelah #1813 merged); consumer tidak menulis `pipeline_id`. Diuji, termasuk mutasi "lewati stempel" (trigger dimatikan).
 
 ## Keputusan pemilik (2026-12-08)
 
