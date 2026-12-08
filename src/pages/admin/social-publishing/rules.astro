@@ -23,6 +23,7 @@
  * An account the viewer may not see is "Another account", never a name.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminFormCard from "../../../components/AdminFormCard.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -350,52 +351,47 @@ const messages = {
       </section>
 
       {view.canConfigureRules && (
-        <section
-          class="admin-section fade-in-up"
-          aria-labelledby="social-rules-add-title"
+        <AdminFormCard
+          formId="social-rules-add-form"
+          headingId="social-rules-add-title"
+          title={t("Add a rule")}
         >
-          <h2 class="admin-section-title" id="social-rules-add-title">
-            {t("Add a rule")}
-          </h2>
-          <form id="social-rules-add-form" class="admin-form">
-            <label class="field-label" for="social-rules-trigger">
-              {t("When")}
-            </label>
-            <select
-              class="field-input"
-              id="social-rules-trigger"
-              name="trigger"
-            >
-              {SOCIAL_PUBLISH_TRIGGERS.map((trigger) => (
-                <option value={trigger}>{triggerLabel(t, trigger)}</option>
-              ))}
-            </select>
-            <label class="field-label" for="social-rules-account">
-              {t("Publish to")}
-            </label>
-            <select
-              class="field-input"
-              id="social-rules-account"
-              name="accountId"
-            >
-              <option value="">{t("Choose an account")}</option>
-              {view.accounts.map((account) => (
-                <option value={account.id}>
-                  {account.displayName} (
-                  {channelProviderLabel(t, account.provider)})
-                </option>
-              ))}
-            </select>
-            <p class="cell-muted">
-              {t(
-                "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
-              )}
-            </p>
+          <label class="field-label" for="social-rules-trigger">
+            {t("When")}
+          </label>
+          <select class="field-input" id="social-rules-trigger" name="trigger">
+            {SOCIAL_PUBLISH_TRIGGERS.map((trigger) => (
+              <option value={trigger}>{triggerLabel(t, trigger)}</option>
+            ))}
+          </select>
+          <label class="field-label" for="social-rules-account">
+            {t("Publish to")}
+          </label>
+          <select
+            class="field-input"
+            id="social-rules-account"
+            name="accountId"
+            aria-describedby="social-rules-account-hint"
+          >
+            <option value="">{t("Choose an account")}</option>
+            {view.accounts.map((account) => (
+              <option value={account.id}>
+                {account.displayName} (
+                {channelProviderLabel(t, account.provider)})
+              </option>
+            ))}
+          </select>
+          <p class="admin-field-hint" id="social-rules-account-hint">
+            {t(
+              "Adding a rule that was disabled turns it back on. Whether the account may publish is decided when an article is queued, not now."
+            )}
+          </p>
+          <Fragment slot="actions">
             <button class="btn btn-primary" type="submit">
               {t("Add rule")}
             </button>
-          </form>
-        </section>
+          </Fragment>
+        </AdminFormCard>
       )}
     </>
   )}

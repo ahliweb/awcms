@@ -17,15 +17,18 @@ const CARDED: Record<string, string[]> = {
     "engage-partner-form",
     "approve-grant-form"
   ],
-  "src/pages/admin/email-suppression.astro": ["add-suppression-form"]
+  "src/pages/admin/email-suppression.astro": ["add-suppression-form"],
+  // Issue #1796.
+  "src/pages/admin/social-publishing/rules.astro": ["social-rules-add-form"],
+  "src/pages/admin/subject-requests.astro": ["subject-erase-form"]
 };
 
 describe("Issue #1726: System create/edit forms are form cards", () => {
   for (const [file, formIds] of Object.entries(CARDED)) {
     test(`${file} renders its form through AdminFormCard`, async () => {
       const source = await readFile(file, "utf8");
-      expect(source).toContain(
-        'import AdminFormCard from "../../components/AdminFormCard.astro"'
+      expect(source).toMatch(
+        /import AdminFormCard from "(\.\.\/)+components\/AdminFormCard\.astro"/
       );
       for (const id of formIds) {
         expect(source).toContain(`formId="${id}"`);
