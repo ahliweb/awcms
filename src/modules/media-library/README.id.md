@@ -388,6 +388,40 @@ celah:
   Rendering them shows a policy-violating image one more time, to the person
   removing it.
 
+### Objek privat di layar ini (ADR-0186 irisan S4)
+
+- **Kolom visibilitas** (`Publik` / `Privat`) pada setiap baris, sebagai teks di
+  samping warna pil, dengan label tabel bertumpuk untuk tata letak sempit. Kelas
+  baris yang sudah ada tetap ditampilkan walau deployment ini tidak dapat
+  melayani media privat.
+- **Tidak ada yang bisa disalin.** Baris privat tidak punya `publicUrl`, dan
+  halaman tidak mencetak URL maupun nama bucket untuk baris MANA PUN, sehingga
+  tidak ada kontrol salin-URL yang perlu disembunyikan. Penghitung "Tidak bisa
+  dirujuk secara publik" memakai `isNewsMediaObjectSafeForPublicReference`,
+  sehingga objek privat ikut dihitung.
+- **Aksi Unduh** pada baris privat yang hidup dan `verified`. Ia hanya dirender
+  bila pemanggil memegang `media_library.media.download` (diputuskan oleh
+  chokepoint, `can(...)`, seperti setiap flag lain di layar) DAN deployment punya
+  bucket privat yang siap (`evaluatePrivateMediaReadiness`). Ia petunjuk, bukan
+  gerbang: endpoint pencetak yang memutuskan, dan penolakan (403, 404, 409, 429, 503) diungkapkan sebagai penolakan lewat satu kalimat tetap yang diterjemahkan
+  server per kategori. Separuh browser (`src/lib/ui/media-download-client.ts`)
+  mencetak tautan, mengikutinya hanya bila `http(s)`, memakainya sekali pada
+  anchor sekali-pakai (diklik dan dilepas dalam tick yang sama; tanda tangan
+  menetapkan `Content-Disposition: attachment`) dan tidak pernah menuliskannya ke
+  halaman, penyimpanan, pesan, atau konsol. Panggilan ini **tanpa
+  `Idempotency-Key`** (tidak mengubah state resource; pengulangan mencetak
+  tautan baru, seperti dinyatakan operasi OpenAPI endpoint). Pemanggil yang satu-
+  satunya aksinya Unduh tetap mendapat kolom Aksi.
+- **Pilihan visibilitas unggah** di samping input berkas, hanya bila media privat
+  siap. Defaultnya Publik, menyatakan bahwa pilihan tidak dapat diubah, dan 503
+  `MEDIA_PRIVATE_UNAVAILABLE` dari server diungkapkan (diterjemahkan) sebagai
+  "bukan untuk diulang". Selain nilai persis `private` dikirim sebagai `public`.
+- **i18n.** Setiap string baru ada di `locales/en.po` dan `id.po`; pesan klien
+  sampai ke skrip sebagai atribut `data-msg-*` (skrip klien tidak dapat
+  menerjemahkan).
+- **Tidak dibangun di sini:** filter visibilitas pada daftar, dan "salin tautan"
+  per baris untuk objek publik (halaman ini tidak pernah punya).
+
 ## Not ported to this base (deferred, additive)
 
 Responsive `srcset` render (micro step 5b) and the PDF media type (step 5c).
@@ -628,7 +662,7 @@ yang cuma membetulkan salah ketik pada kredit, akan ikut mensyaratkan
 di-disable untuk pemanggil yang tidak punya `adjudicate_rights`, jadi tidak
 ada yang diundang mengubah keputusan yang akan ditolak endpoint.
 
-## Objek privat ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md), Isu #1745) — irisan S1, S2 dan S3
+## Objek privat ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md), Isu #1745) — irisan S1, S2, S3 dan S4
 
 Registri punya dua kelas objek, dipilih saat baris dibuat dan **tidak pernah
 berubah** (trigger `sql/892` menolak setiap perubahan `visibility`, untuk semua
@@ -650,7 +684,8 @@ Yang dikirim S1, dan yang tidak:
   tidak pernah sampai ke sana). `security:readiness` mem-pin kolom, tiga CHECK,
   dan trigger secara persis, dan memprobenya dalam transaksi yang di-rollback.
 - **Berikutnya:** sesi unggah dengan `visibility`, reconcile dan purge lintas dua
-  bucket (S3, di bawah); lencana dan aksi unduh `/admin/media` (S4).
+  bucket (S3, di bawah); lencana dan aksi unduh `/admin/media` (S4, di bagian
+  `/admin/media` di atas).
 
 ### Irisan S2 — tautan unduh
 

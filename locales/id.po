@@ -2479,9 +2479,6 @@ msgstr "Hanya tipe cakupan yang bisa DISELESAIKAN oleh suatu modul yang diterima
 msgid "Only for an address you have already proven belongs to this person. It mints an account with no evidence its holder controls the address."
 msgstr "Hanya untuk alamat yang sudah Anda buktikan milik orang ini. Ia mencetak akun tanpa bukti bahwa pemegangnya menguasai alamat itu."
 
-msgid "Only verified and attached objects resolve"
-msgstr "Hanya objek terverifikasi dan terlampir yang terselesaikan"
-
 msgid "On this page"
 msgstr "Di halaman ini"
 
@@ -13441,3 +13438,43 @@ msgstr "Nama, atau identifier login lengkap"
 
 msgid "The full login identifier"
 msgstr "Identifier login lengkap"
+
+#. /admin/media — private objects (ADR-0186 slice S4)
+msgid "Preparing…"
+msgstr "Menyiapkan…"
+
+msgid "The download has started. The link is short-lived and is not kept on this page."
+msgstr "Unduhan telah dimulai. Tautannya berumur pendek dan tidak disimpan di halaman ini."
+
+msgid "You do not have permission to download private media (media_library.media.download)."
+msgstr "Anda tidak berhak mengunduh media privat (media_library.media.download)."
+
+msgid "This object is not available for download. It may have been deleted, or it is not verified yet."
+msgstr "Objek ini tidak tersedia untuk diunduh. Mungkin sudah dihapus, atau belum diverifikasi."
+
+msgid "This object is public and has its own address, so there is nothing to download through a private link."
+msgstr "Objek ini publik dan punya alamatnya sendiri, jadi tidak ada yang perlu diunduh lewat tautan privat."
+
+msgid "Too many download links were requested. Try again in a minute."
+msgstr "Terlalu banyak tautan unduhan diminta. Coba lagi satu menit lagi."
+
+msgid "Private media is not available on this deployment. This needs an administrator."
+msgstr "Media privat tidak tersedia di deployment ini. Ini perlu ditangani administrator."
+
+msgid "Could not create the download link. Please try again."
+msgstr "Tautan unduhan tidak dapat dibuat. Silakan coba lagi."
+
+msgid "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry."
+msgstr "Media privat tidak tersedia di deployment ini, jadi tidak ada yang diunggah. Ini perlu ditangani administrator, bukan diulang."
+
+msgid "A public image is served from a permanent address. A private file has no address: it can be downloaded only by people who hold media.download, and it cannot be used in published content. The choice cannot be changed after the upload."
+msgstr "Gambar publik dilayani dari alamat tetap. Berkas privat tidak punya alamat: hanya dapat diunduh oleh orang yang memegang media.download, dan tidak dapat dipakai dalam konten yang diterbitkan. Pilihan ini tidak dapat diubah setelah unggah."
+
+msgid "A private object has no address. Its file is reachable only through a short-lived download link, minted when you press Download, and only by people who hold media.download."
+msgstr "Objek privat tidak punya alamat. Berkasnya hanya dapat dijangkau lewat tautan unduhan berumur pendek, yang dibuat saat Anda menekan Unduh, dan hanya oleh orang yang memegang media.download."
+
+msgid "Download {label}"
+msgstr "Unduh {label}"
+
+msgid "Only public objects that are verified or attached resolve"
+msgstr "Hanya objek publik yang terverifikasi atau terlampir yang terselesaikan"

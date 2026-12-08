@@ -103,6 +103,56 @@ describe("uploadMediaBytes — the happy path", () => {
     expect(declared).toBe(4);
   });
 
+  test("ADR-0186: the class travels with the session request; absent is public", async () => {
+    const seen: string[] = [];
+    const transport = transportFor([], {
+      async createSession(input) {
+        seen.push(input.visibility);
+
+        return { ok: true, data: SESSION, errorCode: null };
+      }
+    });
+
+    await uploadMediaBytes(FILE, transport);
+    await uploadMediaBytes(FILE, transport, () => {}, "private");
+    await uploadMediaBytes(FILE, transport, () => {}, "public");
+
+    expect(seen).toEqual(["public", "private", "public"]);
+  });
+
+  test("ADR-0186: a 503 MEDIA_PRIVATE_UNAVAILABLE on the session is named as not retryable and nothing is sent", async () => {
+    const calls: Calls = [];
+    const outcome = await uploadMediaBytes(
+      FILE,
+      transportFor(calls, {
+        async createSession() {
+          calls.push("createSession");
+
+          return {
+            ok: false,
+            data: null,
+            errorCode: "MEDIA_PRIVATE_UNAVAILABLE"
+          };
+        }
+      }),
+      () => {},
+      "private"
+    );
+
+    expect(outcome).toEqual({
+      ok: false,
+      step: "session",
+      errorCode: "MEDIA_PRIVATE_UNAVAILABLE"
+    });
+    expect(calls).toEqual(["createSession"]);
+    expect(
+      describeUploadFailure({
+        step: "session",
+        errorCode: "MEDIA_PRIVATE_UNAVAILABLE"
+      })
+    ).toContain("not a retry");
+  });
+
   test("reports progress to the caller", async () => {
     const seen: number[] = [];
 
@@ -448,7 +498,8 @@ describe("uploadMediaFile — compression before the session", () => {
       {
         fileName: "IMG_0001.webp",
         mimeType: "image/webp",
-        byteSize: Math.floor(1.2 * MIB)
+        byteSize: Math.floor(1.2 * MIB),
+        visibility: "public"
       }
     ]);
     // And the bytes put to storage are exactly what was claimed.
@@ -499,7 +550,12 @@ describe("uploadMediaFile — compression before the session", () => {
 
     expect(outcome).toEqual({ ok: true, objectId: "obj-1", compression: null });
     expect(claimed.createSession).toEqual([
-      { fileName: "small.jpg", mimeType: "image/jpeg", byteSize: 900_000 }
+      {
+        fileName: "small.jpg",
+        mimeType: "image/jpeg",
+        byteSize: 900_000,
+        visibility: "public"
+      }
     ]);
     expect(loaded).toBe(false);
     expect(compressing).toBe(false);
@@ -610,7 +666,12 @@ describe("uploadMediaFile — compression before the session", () => {
 
     expect(outcome.ok).toBe(true);
     expect(claimed.createSession).toEqual([
-      { fileName: "big.jpg", mimeType: "image/jpeg", byteSize: 5 * MIB }
+      {
+        fileName: "big.jpg",
+        mimeType: "image/jpeg",
+        byteSize: 5 * MIB,
+        visibility: "public"
+      }
     ]);
   });
 
