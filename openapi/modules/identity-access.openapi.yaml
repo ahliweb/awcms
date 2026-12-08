@@ -3892,6 +3892,12 @@ paths:
           description: How many sessions were ended across every tenant. Zero means there were none.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data": { "revokedCount": 1 },
+                  "meta": { "correlationId": "example", "requestId": "example" }
+                }
               schema:
                 type: object
                 required: [success, data]

@@ -261,6 +261,22 @@ paths:
           description: One page of eligible staff.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "items":
+                        [
+                          {
+                            "tenantUserId": "00000000-0000-4000-8000-000000000000",
+                            "displayName": "example"
+                          }
+                        ],
+                      "nextCursor": "example"
+                    },
+                  "meta": {}
+                }
               schema:
                 $ref: "#/components/schemas/CrmFollowUpEligibleStaffList"
         "400":
@@ -289,6 +305,22 @@ paths:
           description: The active pipelines.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "items":
+                        [
+                          {
+                            "id": "00000000-0000-4000-8000-000000000000",
+                            "code": "example",
+                            "name": "example"
+                          }
+                        ]
+                    },
+                  "meta": {}
+                }
               schema:
                 $ref: "#/components/schemas/CrmFollowUpPipelineOptionList"
         "401":
@@ -1113,6 +1145,7 @@ components:
           nullable: true
     CrmFollowUpEligibleStaffList:
       type: object
+      required: [success, data, meta]
       properties:
         success:
           type: boolean
@@ -1120,6 +1153,7 @@ components:
             - true
         data:
           type: object
+          required: [items, nextCursor]
           properties:
             items:
               type: array
@@ -1135,12 +1169,12 @@ components:
                   - tenantUserId
                   - displayName
             nextCursor:
-              type: string
-              nullable: true
+              type: [string, "null"]
         meta:
           type: object
     CrmFollowUpPipelineOptionList:
       type: object
+      required: [success, data, meta]
       properties:
         success:
           type: boolean
@@ -1148,6 +1182,7 @@ components:
             - true
         data:
           type: object
+          required: [items]
           properties:
             items:
               type: array

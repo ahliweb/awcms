@@ -893,8 +893,23 @@ paths:
           description: Released (a replay of the same `Idempotency-Key` returns the stored answer).
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "released": true,
+                      "releasedChildren": 1,
+                      "holderTenantId": "00000000-0000-4000-8000-000000000000",
+                      "accountId": "00000000-0000-4000-8000-000000000000",
+                      "accountKind": "example",
+                      "credentialErased": true
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -902,6 +917,15 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      [
+                        released,
+                        releasedChildren,
+                        holderTenantId,
+                        accountId,
+                        accountKind,
+                        credentialErased
+                      ]
                     properties:
                       released:
                         type: boolean
@@ -1636,8 +1660,20 @@ paths:
           description: The state now in force.
           content:
             application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "accountId": "00000000-0000-4000-8000-000000000000",
+                      "publishAuthorized": true,
+                      "publishAuthorizedAt": "2026-01-01T00:00:00Z"
+                    },
+                  "meta": {}
+                }
               schema:
                 type: object
+                required: [success, data, meta]
                 properties:
                   success:
                     type: boolean
@@ -1645,6 +1681,8 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      [accountId, publishAuthorized, publishAuthorizedAt]
                     properties:
                       accountId:
                         type: string
@@ -1652,9 +1690,8 @@ paths:
                       publishAuthorized:
                         type: boolean
                       publishAuthorizedAt:
-                        type: string
+                        type: [string, "null"]
                         format: date-time
-                        nullable: true
                   meta:
                     type: object
         "400":
