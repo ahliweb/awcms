@@ -18,6 +18,7 @@ import {
 import {
   centralPrivilegeMatrices,
   centralPrivilegeOwners,
+  definerOwnerRoleMatrices,
   checkRuntimeRoleGrants,
   collectDescriptorPrivileges,
   defaultRuntimeRoleGrantsPolicy,
@@ -343,6 +344,7 @@ describe("the readiness policy keeps the central matrix the winner", () => {
     }
 
     const registered = centralPrivilegeMatrices();
+    const ownerRoleMatrices = definerOwnerRoleMatrices();
     const owners = centralPrivilegeOwners();
     const found: string[] = [];
 
@@ -355,14 +357,28 @@ describe("the readiness policy keeps the central matrix the winner", () => {
           continue;
         }
         found.push(`${file}#${name}`);
+
+        const object = value as Record<string, unknown>;
+
+        // A matrix of a DEFINER OWNER role is registered but its keys are not
+        // central owners (a module declares the same table for awcms_app); every
+        // other matrix is a runtime-role matrix and its keys ARE.
+        if (ownerRoleMatrices.includes(object)) continue;
+
         expect(
-          registered.includes(value as Record<string, unknown>),
-          `${file} exports ${name} but centralPrivilegeMatrices() does not list it`
+          registered.includes(object),
+          `${file} exports ${name} but neither centralPrivilegeMatrices() nor definerOwnerRoleMatrices() lists it`
         ).toBe(true);
-        for (const table of Object.keys(value as object)) {
+        for (const table of Object.keys(object)) {
           expect(owners.has(table), `${name} key ${table}`).toBe(true);
         }
       }
+    }
+
+    // A table a definer owner role holds is never a central owner BY THAT
+    // matrix: no declared descriptor table is, and none is made one.
+    for (const matrix of ownerRoleMatrices) {
+      expect(registered.includes(matrix)).toBe(false);
     }
 
     // Not vacuous: the finder sees the matrices in both homes.

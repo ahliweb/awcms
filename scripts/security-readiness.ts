@@ -1427,13 +1427,29 @@ export function centralPrivilegeMatrices(): readonly Readonly<
     SOCIAL_TOKEN_ROLE_GRANTS,
     SOCIAL_TOKEN_COLUMN_GRANTS,
     TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS,
-    TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS,
-    // The column grants of the narrow SECURITY DEFINER owner roles. Their tables
-    // are as central as the worker's: a descriptor must not narrow them either.
+    TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS
+  ];
+}
+
+/**
+ * The column grants of the narrow SECURITY DEFINER OWNER roles (NOLOGIN, never
+ * `awcms_app` or the worker). They are registered so the sweep test still
+ * demands that EVERY exported `*_GRANTS` matrix is listed somewhere, but their
+ * keys are NOT central owners: they say what the owner role may touch, not what
+ * `awcms_app` holds, and a module legitimately declares the very same table on
+ * `expectedPrivileges` for `awcms_app` (`crm_leads` does, for the tables
+ * `CRM_LEAD_RETAINER_COLUMN_GRANTS` names). Only a matrix for a RUNTIME role
+ * (app/worker/setup/dispatcher) belongs in `centralPrivilegeMatrices`.
+ */
+export function definerOwnerRoleMatrices(): readonly Readonly<
+  Record<string, unknown>
+>[] {
+  return [
     RETENTION_PROPOSER_COLUMN_GRANTS,
     PROFILE_ANONYMIZER_COLUMN_GRANTS,
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
-    SESSION_CONTAINMENT_COLUMN_GRANTS
+    SESSION_CONTAINMENT_COLUMN_GRANTS,
+    CRM_LEAD_RETAINER_COLUMN_GRANTS
   ];
 }
 
