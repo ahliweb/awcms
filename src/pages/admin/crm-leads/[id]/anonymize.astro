@@ -23,11 +23,13 @@
  *   the endpoint answers `STEP_UP_REQUIRED` (conditional step-up, ADR-0058 /
  *   ADR-0141 section 4, Issue #1761) and the screen then shows an inline code
  *   field (no browser dialog, ADR-0125), posts the code to
- *   `/api/v1/auth/mfa/step-up` and retries with the SAME `Idempotency-Key`. A
- *   person with no factor is never asked.
+ *   `/api/v1/auth/mfa/step-up` and retries with the SAME `Idempotency-Key`.
+ * - A person with NO enrolled factor never reaches the form: the permission
+ *   `requiresMfaEnrolment` (ADR-0141, Issue #1868), so the chokepoint refuses
+ *   the render and the page says where to enrol instead of "forbidden".
  *
- * Gated by `crm_leads.leads.delete` (the permission the endpoint enforces; the
- * module's mapping of ADR-0153 `leads.delete`: soft delete AND anonymise). The
+ * Gated by `crm_leads.leads.anonymize` (the permission the endpoint enforces;
+ * its own key since Issue #1868, no longer the soft-delete `leads.delete`). The
  * tenant switch does not apply: a data subject's request stays answerable after
  * the controller switched the module off.
  */
@@ -49,16 +51,16 @@ const LIST_PATH = "/admin/crm-leads";
 const leadId = uuidOrNull(Astro.params.id);
 
 /** The guard of this screen, spelled out as a literal so `admin:screen-coverage:check` sees it. */
-const DELETE_GUARD = {
+const ANONYMIZE_GUARD = {
   moduleKey: "crm_leads",
   activityCode: "leads",
-  action: "delete"
+  action: "anonymize"
 } as const;
 
 const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
-  authorize: DELETE_GUARD,
+  authorize: ANONYMIZE_GUARD,
   load: ({ tx, auth }) =>
     loadLeadAnonymize({
       context: {
@@ -91,6 +93,13 @@ const data = screen.state === "allowed" ? screen.data : null;
 const deploymentEnabled = data === null ? true : data.enabled;
 const found = data !== null && data.enabled && data.found ? data : null;
 const notFound = data !== null && data.enabled && !data.found;
+/**
+ * Said ONLY to a caller the chokepoint refused for want of an enrolled MFA
+ * factor (ADR-0141, Issue #1868): the refusal they can fix themselves, so the
+ * page names the way instead of a bare "no permission".
+ */
+const mfaRequired =
+  screen.state === "denied" && screen.code === "MFA_ENROLMENT_REQUIRED";
 const erased = found !== null && found.status === "anonymized";
 
 const messages = {
@@ -115,6 +124,9 @@ const messages = {
   STEP_UP_REQUIRED: t(
     "Enter the current six-digit code from your authenticator app to confirm."
   ),
+  MFA_ENROLMENT_REQUIRED: t(
+    "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
+  ),
   MFA_INVALID_CODE: t(
     "That code is not right. Check it and try again; nothing was erased."
   ),
@@ -138,7 +150,16 @@ const messages = {
     )}
   </p>
 
-  {!allowed && (
+  {mfaRequired && (
+    <p class="state-notice fade-in-up" id="crm-lead-anonymize-mfa-required">
+      {t(
+        "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back."
+      )}{" "}
+      <a href="/admin/account">{t("My account")}</a>
+    </p>
+  )}
+
+  {!allowed && !mfaRequired && (
     <p class="state-notice fade-in-up" id="crm-lead-anonymize-denied">
       {t("You do not have permission to erase leads.")}
     </p>

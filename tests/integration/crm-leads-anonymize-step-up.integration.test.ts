@@ -37,6 +37,7 @@ import { issueMachineCredential } from "../../src/modules/identity-access/applic
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { getHandlerDatabaseClient } from "./harness";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
+import { RAW_SESSION_HEADER } from "./erasure-session";
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 
 const fx = createCrmFixture("stepup-1761");
@@ -50,6 +51,7 @@ type World = Awaited<ReturnType<typeof fx.buildBase>> & {
 };
 
 let world: World;
+let savedMfaEnabled: string | undefined;
 
 /** Gives the caller's person an ACTIVE TOTP factor (what `getMfaStatus` reads). */
 async function enrol(caller: Caller): Promise<void> {
@@ -110,6 +112,8 @@ const anonymize = (
     path: `${BASE}/leads/${leadId}/anonymize`,
     params: { id: leadId },
     token,
+    // This suite arranges its own sessions: the harness must not enrol or freshen them.
+    headers: { [RAW_SESSION_HEADER]: "1" },
     ...(idempotencyKey !== undefined ? { idempotencyKey } : {})
   });
 const newLead = (name: string, pipeline = world.pipe.a) =>
@@ -138,6 +142,9 @@ suite("crm_leads anonymize: conditional step-up (Issue #1761)", () => {
     if (!handlerReady) return;
 
     useCrmEnv();
+    // Enrolment is only satisfiable with the feature on (ADR-0141 section 3).
+    savedMfaEnabled = process.env.AUTH_MFA_ENABLED;
+    process.env.AUTH_MFA_ENABLED = "true";
     await resetHandlerDatabase();
 
     const base = await fx.buildBase("stepup-1761");
@@ -163,15 +170,28 @@ suite("crm_leads anonymize: conditional step-up (Issue #1761)", () => {
 
   afterAll(async () => {
     restoreCrmEnv();
+    if (savedMfaEnabled === undefined) delete process.env.AUTH_MFA_ENABLED;
+    else process.env.AUTH_MFA_ENABLED = savedMfaEnabled;
     await teardownHandlerDatabase();
   });
 
-  test("a person with NO MFA factor is not locked out: the erasure goes through on an ordinary session", async () => {
+  test("a person with NO MFA factor is refused by the chokepoint (the permission requires enrolment, Issue #1868); nothing is erased, audited or stored", async () => {
     const lead = await newLead("No factor");
-    const res = await anonymize(world.noFactor.token, lead.id);
+    const key = `nofactor-${crypto.randomUUID()}`;
+    const res = await anonymize(world.noFactor.token, lead.id, key);
 
-    expect(res.status).toBe(200);
-    expect(await status(lead.id)).toBe("anonymized");
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code).toBe("MFA_ENROLMENT_REQUIRED");
+    expect(res.body.error?.details?.reason).toBe("not_enrolled");
+    expect(await status(lead.id)).not.toBe("anonymized");
+    expect(await auditCount(lead.id)).toBe(0);
+
+    const stored = (await admin()`
+      SELECT 1 FROM awcms_idempotency_keys
+      WHERE idempotency_key = ${key}
+    `) as unknown[];
+
+    expect(stored).toHaveLength(0);
   });
 
   test("an enrolled person on an ordinary (aal1) session is refused with STEP_UP_REQUIRED; nothing is erased, audited or stored", async () => {
@@ -293,8 +313,8 @@ suite("crm_leads anonymize: conditional step-up (Issue #1761)", () => {
           {
             name: "anonymize-bot",
             tenantUserId: holder.tenantUserId,
-            allowedPermissionKeys: ["crm_leads.leads.delete"],
-            allowedWriteActions: ["delete"],
+            allowedPermissionKeys: ["crm_leads.leads.anonymize"],
+            allowedWriteActions: ["anonymize"],
             allowedIpCidrs: ["127.0.0.0/8"],
             expiresAt: new Date(Date.now() + 3600_000)
           },
@@ -308,7 +328,7 @@ suite("crm_leads anonymize: conditional step-up (Issue #1761)", () => {
 
     const res = await anonymize(issued.token, lead.id);
 
-    // `delete` is not a write action a machine credential may hold, so the
+    // `anonymize` is not a write action a machine credential may hold, so the
     // chokepoint refuses it first (`machine_credential_write_forbidden`); the
     // handler's own `INTERACTIVE_SESSION_REQUIRED` is the second line behind it,
     // pinned by order in `crm-leads-anonymize-step-up.test.ts`. Either way a

@@ -123,6 +123,11 @@ import {
 } from "../../src/lib/security/public-form-challenge";
 import { installExtensionPointSource } from "../../src/modules/_shared/extension-point-source";
 import { listModules } from "../../src/modules";
+import {
+  isAnonymizeRequest,
+  prepareErasureSession,
+  RAW_SESSION_HEADER
+} from "./erasure-session";
 import type { ModuleHarnessRequestHook } from "../../src/modules/_shared/module-contract";
 import {
   applyRequestHooks,
@@ -992,7 +997,36 @@ export async function invoke<T = unknown>(
     clientAddress: "127.0.0.1"
   } as unknown as APIContext;
 
-  const response = await handler(context);
+  // An anonymising erasure needs an enrolled holder on a fresh session
+  // (Issue #1868): arrange it for suites that only USE the erasure; a suite
+  // that tests the refusal sends `x-test-raw-session` and arranges its own.
+  const headerEntries = Object.entries(options.headers ?? {});
+  const rawSession = headerEntries.some(
+    ([name]) => name.toLowerCase() === RAW_SESSION_HEADER
+  );
+  const bearer = headerEntries
+    .find(([name]) => name.toLowerCase() === "authorization")?.[1]
+    ?.replace(/^Bearer\s+/i, "");
+  const priorMfa = process.env.AUTH_MFA_ENABLED;
+  const prepared =
+    !rawSession && bearer && isAnonymizeRequest(method, url.pathname);
+
+  if (prepared) {
+    await prepareErasureSession(bearer);
+    process.env.AUTH_MFA_ENABLED = "true";
+  }
+
+  let response: Response;
+
+  try {
+    response = await handler(context);
+  } finally {
+    if (prepared) {
+      if (priorMfa === undefined) delete process.env.AUTH_MFA_ENABLED;
+      else process.env.AUTH_MFA_ENABLED = priorMfa;
+    }
+  }
+
   const text = await response.text();
   const body = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T);
 

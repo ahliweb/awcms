@@ -84,7 +84,8 @@ describe("the screens gate on keys that really exist", () => {
       read("sql/465_awcms_contact_link_evidence_permissions.sql") +
       read("sql/791_awcms_crm_lead_notes_permissions.sql") +
       read("sql/801_awcms_crm_milestones_permissions.sql") +
-      read("sql/811_awcms_crm_extensions_permissions.sql");
+      read("sql/811_awcms_crm_extensions_permissions.sql") +
+      read("sql/960_awcms_crm_leads_anonymize_permission.sql");
 
     for (const guard of Object.values(G)) {
       expect(

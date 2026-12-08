@@ -37,6 +37,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { prepareErasureSession, withMfaFeature } from "./erasure-session";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
@@ -313,6 +314,7 @@ const SCREEN = {
   create: G("leads", "create"),
   update: G("leads", "update"),
   delete: G("leads", "delete"),
+  anonymize: G("leads", "anonymize"),
   restore: G("leads", "restore"),
   merge: G("merges", "manage"),
   approve: G("conversions", "approve"),
@@ -361,12 +363,25 @@ const create = (token: string) =>
   screen(token, SCREEN.create, ({ context }) => loadLeadCreate({ context }));
 const edit = (token: string, leadId: string | null) =>
   screen(token, SCREEN.update, ({ context, can }) =>
-    loadLeadEdit({ context, leadId, deleteGuard: SCREEN.delete, can })
+    loadLeadEdit({
+      context,
+      leadId,
+      deleteGuard: SCREEN.delete,
+      anonymizeGuard: SCREEN.anonymize,
+      can
+    })
   );
-const anonymize = (token: string, leadId: string | null) =>
-  screen(token, SCREEN.delete, ({ context }) =>
-    loadLeadAnonymize({ context, leadId })
+// The erasure screen is gated by its own permission, which requires an enrolled
+// MFA factor (Issue #1868): a viewer is enrolled first, as a real one must be.
+const anonymize = async (token: string, leadId: string | null) => {
+  await prepareErasureSession(token);
+
+  return withMfaFeature(() =>
+    screen(token, SCREEN.anonymize, ({ context }) =>
+      loadLeadAnonymize({ context, leadId })
+    )
   );
+};
 const deleted = (token: string) =>
   screen(token, SCREEN.restore, ({ context }) => loadDeletedLeads({ context }));
 const merge = (token: string, leadId: string | null) =>
@@ -730,7 +745,7 @@ suite("crm_leads write screens (#1166, ADR-0153)", () => {
     const gone = await newLead(pipeline.id, tenantId, ownerToken);
     const other = await newTenantWithPipeline();
     const eraser = await seedUser(tenantId, "eraser", [
-      "crm_leads.leads.delete"
+      "crm_leads.leads.anonymize"
     ]);
 
     await call(deleteLead, {
@@ -785,7 +800,7 @@ suite("crm_leads write screens (#1166, ADR-0153)", () => {
     expectNoSecrets(after, [SECRET_NAME.toLowerCase()]);
   });
 
-  test("anonymize screen (#1671): denied without leads.delete, and off with the deployment switch", async () => {
+  test("anonymize screen (#1671): denied without leads.anonymize, and off with the deployment switch", async () => {
     await enableTenant(tenantId, ownerToken);
     const reader = await seedUser(tenantId, "reader-anon", [READ]);
     const pipeline = await newPipeline(tenantId, ownerToken);
@@ -794,7 +809,7 @@ suite("crm_leads write screens (#1166, ADR-0153)", () => {
     expect(await anonymize(reader.token, lead.id)).toBe("denied");
 
     const eraser = await seedUser(tenantId, "eraser-off", [
-      "crm_leads.leads.delete"
+      "crm_leads.leads.anonymize"
     ]);
 
     process.env.CRM_LEADS_ENABLED = "false";

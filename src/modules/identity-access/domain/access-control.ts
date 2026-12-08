@@ -103,6 +103,10 @@ export type AccessAction =
   // weight as a bulk read (high-risk). No module in this repo seeds it; a
   // downstream module may declare one.
   | "import"
+  // Anonymising erasure of a data subject's record (Issue #1868): irreversible,
+  // so it is high-risk and its permissions may declare `requiresMfaEnrolment`
+  // (ADR-0141). Distinct from `delete`, which is a reversible soft delete.
+  | "anonymize"
   // MFA administration (Issue #184): `reset` disables another user's factor
   // (high-risk); `configure` sets the tenant MFA enforcement policy.
   | "reset"
@@ -394,6 +398,8 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "export",
   // `import` — the bulk-write counterpart of `export` (Issue #1746).
   "import",
+  // Issue #1868: irreversible erasure of personal data.
+  "anonymize",
   "archive",
   // Data lifecycle (ADR-0037): releasing a legal hold removes a data-protection
   // safeguard — see the `AccessAction` union's own comment for `release`.

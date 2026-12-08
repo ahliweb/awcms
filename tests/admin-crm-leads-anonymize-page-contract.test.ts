@@ -6,7 +6,7 @@
  * never a value) is measured in
  * `tests/integration/crm-leads-write-screens.integration.test.ts`.
  *
- * - the entry guard is `crm_leads.leads.delete`, the permission the anonymise
+ * - the entry guard is `crm_leads.leads.anonymize`, the permission the anonymise
  *   endpoint enforces, and the edit page links to this screen;
  * - the request carries an `Idempotency-Key` and is preceded by BOTH an
  *   acknowledgement box and a confirm dialog (it is irreversible);
@@ -33,7 +33,7 @@ const loader = read(
 describe("the erasure screen", () => {
   test("its entry guard is the endpoint's own permission", () => {
     const match =
-      /const DELETE_GUARD = \{\s*moduleKey: "([a-z_]+)",\s*activityCode: "([a-z_]+)",\s*action: "([a-z_]+)"\s*\} as const;/.exec(
+      /const ANONYMIZE_GUARD = \{\s*moduleKey: "([a-z_]+)",\s*activityCode: "([a-z_]+)",\s*action: "([a-z_]+)"\s*\} as const;/.exec(
         page
       );
 
@@ -42,11 +42,11 @@ describe("the erasure screen", () => {
       moduleKey: match![1],
       activityCode: match![2],
       action: match![3]
-    }).toEqual(CRM_LEADS_GUARDS.deleteLeads);
-    expect(page).toContain("authorize: DELETE_GUARD");
+    }).toEqual(CRM_LEADS_GUARDS.anonymizeLeads);
+    expect(page).toContain("authorize: ANONYMIZE_GUARD");
     expect(
       read("src/pages/api/v1/crm-leads/leads/[id]/anonymize.ts")
-    ).toContain("CRM_LEADS_GUARDS.deleteLeads");
+    ).toContain("CRM_LEADS_GUARDS.anonymizeLeads");
   });
 
   test("the page is real and the edit page links to it", () => {

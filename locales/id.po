@@ -11303,6 +11303,12 @@ msgstr "Anonimkan prospek atas permintaannya: nama, setiap titik kontak, serta s
 msgid "You do not have permission to erase leads."
 msgstr "Anda tidak memiliki izin untuk menghapus data prospek."
 
+msgid "Erasing a lead's personal data needs an authenticator app on your account. Set one up first, then come back."
+msgstr "Menghapus data pribadi prospek memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu, lalu kembali ke sini."
+
+msgid "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
+msgstr "Menghapus data pribadi memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu di akun Anda; tidak ada yang dihapus."
+
 msgid "This lead is already erased."
 msgstr "Prospek ini sudah dihapus datanya."
 

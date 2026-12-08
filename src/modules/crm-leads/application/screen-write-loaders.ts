@@ -113,12 +113,15 @@ export type LeadEditData =
       tenantEnabled: boolean;
       lead: ScreenLead;
       canDelete: boolean;
+      /** The erasure is its own permission (Issue #1868); never inferred from `canDelete`. */
+      canAnonymize: boolean;
     };
 
 export async function loadLeadEdit(input: {
   context: CrmLeadsScreenContext;
   leadId: string | null;
   deleteGuard: AccessRequest;
+  anonymizeGuard: AccessRequest;
   can: CrmLeadsCan;
 }): Promise<LeadEditData> {
   const { tx, tenantId } = input.context;
@@ -151,7 +154,14 @@ export async function loadLeadEdit(input: {
     lead: withoutCustomerRef(lead),
     canDelete:
       (await input.can(input.deleteGuard)) &&
-      (await screenLeadVisible(input.context, input.deleteGuard, input.leadId))
+      (await screenLeadVisible(input.context, input.deleteGuard, input.leadId)),
+    canAnonymize:
+      (await input.can(input.anonymizeGuard)) &&
+      (await screenLeadVisible(
+        input.context,
+        input.anonymizeGuard,
+        input.leadId
+      ))
   };
 }
 
@@ -191,7 +201,7 @@ export async function loadLeadAnonymize(input: {
   if (
     !(await screenLeadVisible(
       input.context,
-      CRM_LEADS_GUARDS.deleteLeads,
+      CRM_LEADS_GUARDS.anonymizeLeads,
       input.leadId
     ))
   ) {

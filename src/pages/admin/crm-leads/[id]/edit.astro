@@ -56,6 +56,12 @@ const DELETE_GUARD = {
   activityCode: "leads",
   action: "delete"
 } as const;
+/** Erasure is its own permission (Issue #1868): the link below follows it, not `delete`. */
+const ANONYMIZE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "leads",
+  action: "anonymize"
+} as const;
 
 const screen = await loadAdminScreen({
   ssr,
@@ -78,6 +84,7 @@ const screen = await loadAdminScreen({
       },
       leadId,
       deleteGuard: DELETE_GUARD,
+      anonymizeGuard: ANONYMIZE_GUARD,
       can
     }),
   onError: (error) => {
@@ -106,6 +113,7 @@ const livePoints =
 const editable =
   found !== null && found.tenantEnabled && lead?.status === "open";
 const deletable = found !== null && found.tenantEnabled && found.canDelete;
+const canAnonymize = found !== null && found.canAnonymize;
 
 const messages = {
   ...crmLeadWriteMessages(t),
@@ -312,6 +320,17 @@ const messages = {
       >
         {t("Delete lead")}
       </button>
+    </section>
+  )}
+
+  {found && lead && canAnonymize && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="crm-lead-erase-title"
+    >
+      <h2 class="admin-section-title" id="crm-lead-erase-title">
+        {t("Erase personal data")}
+      </h2>
       <p class="admin-card-hint">
         <a id="crm-lead-erase-link" href={`${LIST_PATH}/${lead.id}/anonymize`}>
           {t("Erase this person's personal data (data-subject request)")}
