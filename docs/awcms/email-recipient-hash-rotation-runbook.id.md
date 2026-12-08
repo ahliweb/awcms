@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:ee654e8beba6d8e8966c42bf432db3361ba6a3fb2bc2c26d82735001c1284f97 -->
+<!-- i18n-source-hash: sha256:ed883b28878ebc01ad7cdbfa68d8424843d205dd925e659036a0e57fe301e9ec -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -48,3 +48,17 @@ Rilis **sebelum** ADR-0179 irisan 2b menulis suppression dalam bentuk `sha256` t
 ## 5. Residu yang diterima
 
 Hash request idempotency `POST /email/test-recipients` dan test send membawa **alamat ternormalisasi** di dalam HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`. Rahasia itu dipegang setiap job (`ops/awcms-jobs.env-global`), jadi pemegang salinan basis data **dan** env job dapat menguji kamus alamat terhadap `request_hash` selama retensi baris idempotency (keanggotaan biner saja, tanpa pemulihan tanpa kandidat). Alternatifnya, mengikat request ke hash turunan cincin, berubah di setiap rotasi dan mengubah replay kunci lama menjadi 409 (audit F-4 #1775). Dicatat sebagai keputusan terbuka #1829; tanpa perubahan kode.
+
+## 6. Deploy yang memecah dispatcher domain-event (sekali, Issue #1869)
+
+`domain-events:dispatch` tidak lagi memegang cincin; konsumer yang mengantrekan surel (saat ini `hr_workforce.attendance_correction_settler`) berjalan di `domain-events:dispatch-email`. Deploy dengan urutan ini dan jangan lewati pemeriksaannya, karena job yang tak pernah dijadwalkan tidak memberi galat sendiri:
+
+1. Deploy rilisnya.
+2. Jadwalkan `domain-events:dispatch-email` dengan irama sama seperti `domain-events:dispatch` (`ops/awcms-jobs.crontab`, atau `deploy/cron/awcms.crontab` dengan `AWCMS_RUN_EMAIL_RING` dan `/etc/awcms/email-ring.env`). Ganti salinan host `ops/awcms-jobs.env-scoped` dan `ops/run-job.sh` (pemeriksaan drift image membandingkannya).
+3. Keluarkan cincin dari lingkungan `domain-events:dispatch` (biasanya `worker.env` bersama). Bila tertinggal, job tetap jalan dan mencatat `domain_events.dispatch.ring_in_environment` sekali per run, tanpa nilainya; job tak dapat memakainya (ia memasang source yang melempar galat).
+4. **Verifikasi** semuanya, bukan hanya yang pertama:
+   - `domain-events:dispatch --dry-run` dan `domain-events:dispatch-email --dry-run` sama-sama keluar 0;
+   - job baru muncul di log penjadwal dengan baris `domain-events:dispatch-email complete` yang baru (baris yang hilang adalah kegagalannya: tak ada yang lain melaporkannya);
+   - gauge `domain_event_delivery_oldest_pending_seconds{consumerName="hr_workforce.attendance_correction_settler"}` terbit dan turun ke `0` setelah run; ia juga diterbitkan oleh `domain-events:dispatch`, jadi nilai yang menetap berarti job email tidak berjalan, bukan gauge-nya hilang;
+   - tidak ada baris `domain_events.dispatch.ring_in_environment` di log `domain-events:dispatch`.
+5. Sebelum langkah 2 selesai, delivery konsumer bertanda tetap pending (penyelesaian koreksi absensi menunggu); tidak ada yang hilang. Konsumer yang menjangkau cincin tanpa dideklarasikan `requiresEmailRing` gagal dengan `RingForbiddenInRingFreeJob`, di-retry dan berakhir di `dead_letter` yang terlihat di konsol: perbaiki descriptor-nya, lalu replay.

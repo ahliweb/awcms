@@ -524,17 +524,20 @@ export async function recordDomainEventBacklogGauges(
 }
 
 /**
- * The backlog rows of the consumers ONE dispatcher job drains (Issue #1869), so
- * each of the two jobs reports its own consumers' lag and neither overwrites the
- * other's gauges. A row whose consumer is no longer declared (a retired name with
- * pending deliveries) belongs to the ring-free partition, which is the one that
- * needs no secret to report it.
+ * The backlog rows a dispatcher job REPORTS (Issue #1869, audit M-3 of #1897).
+ * The ring-free job reports EVERY consumer's backlog and oldest-pending age: the
+ * gauges are read from the database, idempotent, and the ring-free job is the one
+ * that is always scheduled, so a deployment that never scheduled
+ * `domain-events:dispatch-email` still sees the marked consumer's deliveries
+ * piling up (`domain_event_delivery_oldest_pending_seconds`) instead of a stall
+ * with no signal. The e-mail job reports its own consumers only; the two write the
+ * same values for those, so the order they run in does not matter.
  */
 export function filterBacklogRowsByPartition(
   rows: readonly DomainEventBacklogRow[],
   partition: DomainEventConsumerPartition
 ): DomainEventBacklogRow[] {
-  if (partition === "all") return [...rows];
+  if (partition === "all" || partition === "ring_free") return [...rows];
 
   const declared = new Map(
     listDomainEventConsumers().map((consumer) => [consumer.name, consumer])
@@ -543,9 +546,9 @@ export function filterBacklogRowsByPartition(
   return rows.filter((row) => {
     const consumer = declared.get(row.consumer_name);
 
-    return consumer === undefined
-      ? partition === "ring_free"
-      : consumerInPartition(consumer, partition);
+    return (
+      consumer !== undefined && consumerInPartition(consumer, "email_ring")
+    );
   });
 }
 

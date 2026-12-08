@@ -29,6 +29,16 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { runDomainEventsDispatch } from "../../scripts/domain-events-dispatch";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../../src/lib/observability/metrics-port";
+import { isEmailRecipientRingAvailable } from "../../src/modules/email/domain/email-recipient-hash";
+import { installEmailRecipientRingFromEnv } from "../../src/modules/email/domain/email-recipient-ring-env";
+import {
+  forbiddenEmailRecipientRingSource,
+  installEmailRecipientRingSource
+} from "../../src/modules/email/domain/email-recipient-ring-source";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
@@ -294,6 +304,91 @@ suite("descriptor-declared domain-event consumers (ADR-0134)", () => {
       expect(plain.claimed).toBe(3);
       expect(plain.failedTenants).toEqual([]);
       expect([...seen.values()]).toEqual([1]);
+    });
+
+    test("audit M-3: the ring-free job reports the marked consumer's backlog and oldest-pending gauges although it never runs it", async () => {
+      await publish(1);
+
+      const gauges: { name: string; value: number; consumer?: string }[] = [];
+
+      setMetricsPort({
+        incrementCounter: () => {},
+        observeHistogram: () => {},
+        setGauge: (name, value, labels) =>
+          gauges.push({ name, value, consumer: labels.consumerName })
+      });
+
+      try {
+        await runDomainEventsDispatch(getRuntimeSql(), {
+          dryRun: false,
+          correlationId: crypto.randomUUID()
+        });
+      } finally {
+        resetMetricsPortForTests();
+      }
+
+      expect(await statusOf(MARKED)).toEqual({ pending: 1 });
+      expect(
+        gauges.find(
+          (g) =>
+            g.name === "domain_event_delivery_backlog" && g.consumer === MARKED
+        )?.value
+      ).toBe(1);
+      expect(
+        gauges.some(
+          (g) =>
+            g.name === "domain_event_delivery_oldest_pending_seconds" &&
+            g.consumer === MARKED
+        )
+      ).toBe(true);
+    });
+
+    test("audit M-2: a consumer that reaches the ring in the ring-free job fails and dead-letters visibly, it is never consumed as handled", async () => {
+      resetDomainEventConsumersForTests();
+      registerDomainEventConsumerForTests({
+        ownerModuleKey: "domain_event_runtime",
+        name: "test.misclassified_mail_consumer",
+        description: "reaches the ring without being marked",
+        eventTypes: [SAMPLE_RECORDED_EVENT_TYPE],
+        eventVersions: [SAMPLE_RECORDED_EVENT_VERSION],
+        maxAttempts: 1,
+        handler: async () => {
+          // What the workflow adapter does first: ask whether a ring exists.
+          isEmailRecipientRingAvailable();
+        }
+      });
+
+      await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        appendDomainEvent(tx, TENANT, {
+          eventType: SAMPLE_RECORDED_EVENT_TYPE,
+          eventVersion: SAMPLE_RECORDED_EVENT_VERSION,
+          aggregateType: "sample",
+          aggregateId: crypto.randomUUID(),
+          producerModule: "domain_event_runtime",
+          payload: { note: "misclassified" }
+        })
+      );
+
+      installEmailRecipientRingSource(
+        forbiddenEmailRecipientRingSource("domain-events:dispatch")
+      );
+
+      try {
+        const pass = await dispatchDomainEventsForTenant(
+          getRuntimeSql(),
+          TENANT,
+          { partition: "ring_free" }
+        );
+
+        expect(pass.deadLettered).toBe(1);
+        expect(pass.delivered).toBe(3);
+      } finally {
+        installEmailRecipientRingFromEnv();
+      }
+
+      expect(await statusOf("test.misclassified_mail_consumer")).toEqual({
+        dead_letter: 1
+      });
     });
 
     test("a paused marked consumer stays paused for the e-mail job and the other partition is unaffected", async () => {

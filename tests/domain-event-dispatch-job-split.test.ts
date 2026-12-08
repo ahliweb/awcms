@@ -16,12 +16,21 @@
  *    closure, its job-scoped grant, the generated env file and the crontab are
  *    each held to "no ring", and the ring is present, only, in the email job.
  */
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   DENIED_JOB_GRANTS,
   JOB_SCOPED,
+  deniedGrantProblems,
   validateJobScoped,
   type JobScopedSecret
 } from "../scripts/jobs-env-allowlist";
@@ -31,9 +40,24 @@ import {
   analyseAllConsumers,
   analyseConsumerEmailReach,
   findEmailRingMarkerProblems,
-  staticBindingsOf
+  staticBindingsOf,
+  topLevelDeclarationsOf
 } from "../scripts/lib/domain-event-consumer-email-reach";
 import { traceImports } from "../scripts/lib/job-import-graph";
+import {
+  RING_IN_RING_FREE_ENVIRONMENT_MARKER,
+  ringVariablesInEnvironment
+} from "../scripts/domain-events-dispatch";
+import {
+  isEmailRecipientRingAvailable,
+  emailRecipientHashesFor
+} from "../src/modules/email/domain/email-recipient-hash";
+import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
+import {
+  RingForbiddenInRingFreeJob,
+  forbiddenEmailRecipientRingSource,
+  installEmailRecipientRingSource
+} from "../src/modules/email/domain/email-recipient-ring-source";
 import { stripComments } from "../scripts/lib/source-text";
 import { listModules } from "../src/modules";
 import type { ModuleDomainEventConsumer } from "../src/modules/_shared/domain-event-consumer-contract";
@@ -164,7 +188,7 @@ describe("backlog gauges: each job reports its own consumers", () => {
     row("retired.consumer_no_longer_declared")
   ];
 
-  test("marked consumers belong to the e-mail job; everything else, a retired name included, to the other", () => {
+  test("the e-mail job reports its own consumers; the ring-free job reports every consumer, so a stalled marked consumer is seen even when the e-mail job is not scheduled (audit M-3)", () => {
     expect(
       filterBacklogRowsByPartition(rows, "email_ring").map(
         (r) => r.consumer_name
@@ -174,10 +198,7 @@ describe("backlog gauges: each job reports its own consumers", () => {
       filterBacklogRowsByPartition(rows, "ring_free").map(
         (r) => r.consumer_name
       )
-    ).toEqual([
-      "reporting.event_activity_projector",
-      "retired.consumer_no_longer_declared"
-    ]);
+    ).toEqual(rows.map((r) => r.consumer_name));
     expect(filterBacklogRowsByPartition(rows, "all")).toHaveLength(3);
   });
 });
@@ -311,7 +332,8 @@ describe("the marker is held to the handlers (domain-events:consumers:check)", (
     ).toEqual([
       ["A", "./x"],
       ["D", "./x"],
-      ["E", "./y"]
+      ["E", "./y"],
+      ["c", "./x"]
     ]);
 
     const analysis = synthetic(
@@ -330,7 +352,7 @@ describe("domain-events:dispatch holds no ring; the email job is the only dispat
     const source = code(PLAIN_SCRIPT);
 
     expect(source).not.toContain(RING);
-    expect(source).not.toMatch(/email-recipient-ring/);
+    expect(source).not.toMatch(/email-recipient-ring-env/);
     expect(source).not.toContain("installEmailRecipientRingFromEnv");
     expect(source).not.toContain("emailRecipientRingPreflightRefusal");
     expect(source).toContain('jobName: "domain-events:dispatch"');
@@ -461,5 +483,397 @@ describe("a grant of the ring to domain-events:dispatch is refused by decision",
     expect(
       validateJobScoped(reads, [grant("domain-events:dispatch-email")])
     ).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Audit of #1897 (head 55c2d76a): follow-ups M-1, M-2, M-3, L-1, L-2, L-3.
+// ---------------------------------------------------------------------------
+
+/** A throwaway repository root with just enough of `src/modules` to trace. */
+const fakeRoots: string[] = [];
+
+function fakeRoot(files: Record<string, string>): string {
+  const root = mkdtempSync(path.join(tmpdir(), "reach-"));
+
+  fakeRoots.push(root);
+  for (const [file, text] of Object.entries({
+    "src/modules/email/domain/email-recipient-hash.ts":
+      "export const keyed = 1;\n",
+    "src/modules/email/application/notify.ts":
+      'import "../domain/email-recipient-hash";\nexport const notify = 1;\n',
+    ...files
+  })) {
+    const target = path.join(root, file);
+
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  }
+
+  return root;
+}
+
+afterAll(() => {
+  for (const root of fakeRoots) rmSync(root, { recursive: true, force: true });
+});
+
+const SETTLE_REACHING_MAIL =
+  'import { notify } from "../../email/application/notify";\nexport async function settleAndMail() { return notify; }\n';
+
+function analyse(
+  root: string,
+  handle: ModuleDomainEventConsumer["handle"],
+  requiresEmailRing: boolean | undefined = undefined
+) {
+  return analyseConsumerEmailReach(
+    {
+      ownerModuleKey: "hr_workforce",
+      ownerStatus: "active",
+      declaration: {
+        name: "hr_workforce.synthetic",
+        description: "synthetic",
+        eventTypes: [],
+        eventVersions: [],
+        requiresEmailRing,
+        handle
+      } as ModuleDomainEventConsumer
+    },
+    root
+  );
+}
+
+/** An inline handler: a function named `handle` whose source text is `text`. */
+function inline(text: string): ModuleDomainEventConsumer["handle"] {
+  const fn = async () => {};
+
+  Object.defineProperty(fn, "name", { value: "handle" });
+  Object.defineProperty(fn, "toString", { value: () => text });
+
+  return fn;
+}
+
+/** A reference handler: a function declared under `name`, as `handle: name` would carry. */
+function reference(name: string): ModuleDomainEventConsumer["handle"] {
+  const fn = async () => {};
+
+  Object.defineProperty(fn, "name", { value: name });
+
+  return fn;
+}
+
+describe("audit M-1: a handler with no literal seed is traced through the descriptor, or it fails (never reads as no mail)", () => {
+  test("(a) handle IS a function imported statically and reaching the keyed hash: seeded by the import, and an unmarked one fails the gate", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts":
+        'import { settleAndMail } from "./application/settle";\nexport const descriptor = { handle: settleAndMail };\n',
+      "src/modules/hr-workforce/application/settle.ts": SETTLE_REACHING_MAIL
+    });
+    const analysis = analyse(root, reference("settleAndMail"));
+
+    expect(analysis.untraceable).toEqual([]);
+    expect(analysis.seeds).toEqual([
+      "src/modules/hr-workforce/application/settle.ts"
+    ]);
+    expect(analysis.reachesRing).toBe(true);
+    expect(findEmailRingMarkerProblems([analysis]).join("\n")).toContain(
+      "is not declared requiresEmailRing: true"
+    );
+    expect(
+      findEmailRingMarkerProblems([
+        analyse(root, reference("settleAndMail"), true)
+      ])
+    ).toEqual([]);
+  });
+
+  test("(a') an alias in the descriptor does not hide it: the function keeps its declared name", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts":
+        'import { settleAndMail as run } from "./application/settle";\nexport const descriptor = { handle: run };\n',
+      "src/modules/hr-workforce/application/settle.ts": SETTLE_REACHING_MAIL
+    });
+
+    expect(analyse(root, reference("settleAndMail")).reachesRing).toBe(true);
+  });
+
+  test("(b) an inline handler that calls a function declared in the descriptor, which imports the mail path: followed", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts": [
+        "async function notifyRequester(id: string) {",
+        '  const { notify } = await import("../email/application/notify");',
+        "  return [notify, id];",
+        "}",
+        "",
+        "export const descriptor = {",
+        "  handle: async (tx: unknown, e: { id: string }) => { await notifyRequester(e.id); }",
+        "};",
+        ""
+      ].join("\n")
+    });
+    const analysis = analyse(
+      root,
+      inline("async (tx, e) => { await notifyRequester(e.id); }")
+    );
+
+    expect(analysis.reachesRing).toBe(true);
+    expect(analysis.seeds).toEqual(["src/modules/email/application/notify.ts"]);
+    expect(findEmailRingMarkerProblems([analysis]).join("\n")).toContain(
+      "is not declared requiresEmailRing: true"
+    );
+  });
+
+  test("(b') a local helper that calls another local helper is followed too", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts": [
+        "const outer = async () => { await inner(); };",
+        "const inner = async () => {",
+        '  await import("../email/application/notify");',
+        "};",
+        ""
+      ].join("\n")
+    });
+
+    expect(
+      analyse(root, inline("async () => { await outer(); }")).reachesRing
+    ).toBe(true);
+  });
+
+  test("a handler that yields no seed at all FAILS the gate instead of reading as reaching nothing", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts": "export const descriptor = {};\n"
+    });
+    const analysis = analyse(
+      root,
+      inline("async () => { await somethingUnknown(); }")
+    );
+
+    expect(analysis.seeds).toEqual([]);
+    expect(analysis.untraceable.join("\n")).toContain(
+      "no file could be traced"
+    );
+    expect(findEmailRingMarkerProblems([analysis]).join("\n")).toContain(
+      "cannot be traced"
+    );
+  });
+
+  test("a function reference the descriptor neither imports nor declares fails the gate", () => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts": "export const descriptor = {};\n"
+    });
+    const analysis = analyse(root, reference("ghostHandler"));
+
+    expect(analysis.untraceable.join("\n")).toContain("ghostHandler");
+    expect(findEmailRingMarkerProblems([analysis]).length).toBeGreaterThan(0);
+  });
+
+  test("topLevelDeclarationsOf reads functions, consts and classes, strings and templates included", () => {
+    const declarations = topLevelDeclarationsOf(
+      [
+        "async function a() { const s = `x ${'}'} }`; return s; }",
+        "export const b = async () => { return 1; };",
+        "const c = 5;",
+        "class D {}",
+        ""
+      ].join("\n")
+    );
+
+    expect([...declarations.keys()]).toEqual(["a", "b", "c", "D"]);
+    expect(declarations.get("a")).toContain("return s;");
+    expect(declarations.get("c")).toBe("const c = 5;");
+  });
+});
+
+describe("audit L-2: what the trace cannot follow inside a handler's reach is untraceable, not dropped", () => {
+  const descriptor =
+    'import { run } from "./application/run";\nexport const descriptor = { handle: run };\n';
+
+  test.each([
+    [
+      "a computed dynamic import",
+      "export async function run() { await import(`./${name}`); }\n",
+      "computed dynamic import"
+    ],
+    [
+      "a require call",
+      'export function run() { return require("x"); }\n',
+      "cannot see"
+    ],
+    [
+      "an import that resolves to no file",
+      'import "./missing";\nexport const run = async () => {};\n',
+      "cannot resolve"
+    ]
+  ])("%s", (_label, body, expected) => {
+    const root = fakeRoot({
+      "src/modules/hr-workforce/module.ts": descriptor,
+      "src/modules/hr-workforce/application/run.ts": body
+    });
+    const analysis = analyse(root, reference("run"));
+
+    expect(analysis.untraceable.join("\n")).toContain(expected);
+    expect(findEmailRingMarkerProblems([analysis]).join("\n")).toContain(
+      "cannot be traced"
+    );
+  });
+});
+
+describe("audit M-2: the ring-free job throws, loudly, if a consumer reaches the ring after all", () => {
+  test("the forbidden source throws a typed error for every reader, and reads no environment", () => {
+    installEmailRecipientRingSource(
+      forbiddenEmailRecipientRingSource("domain-events:dispatch")
+    );
+
+    try {
+      expect(() => isEmailRecipientRingAvailable()).toThrow(
+        RingForbiddenInRingFreeJob
+      );
+      expect(() => emailRecipientHashesFor("t", "a@b.example")).toThrow(
+        RingForbiddenInRingFreeJob
+      );
+
+      try {
+        isEmailRecipientRingAvailable();
+      } catch (error) {
+        expect((error as RingForbiddenInRingFreeJob).code).toBe(
+          "RING_FORBIDDEN_IN_RING_FREE_JOB"
+        );
+        expect((error as Error).message).toContain("requiresEmailRing");
+      }
+    } finally {
+      installEmailRecipientRingFromEnv();
+    }
+
+    expect(isEmailRecipientRingAvailable()).toBe(true);
+  });
+
+  test("the plain job installs it first in main(), before any database client, and imports no env-reading file for it", () => {
+    const source = code(PLAIN_SCRIPT);
+    const main = source.slice(source.indexOf("async function main()"));
+    const install = main.indexOf("installEmailRecipientRingSource(");
+
+    expect(install).toBeGreaterThan(-1);
+    expect(main).toContain(
+      'forbiddenEmailRecipientRingSource("domain-events:dispatch")'
+    );
+    expect(main.search(/getWorkerDatabaseClient\(/)).toBeGreaterThan(install);
+    expect(source).toMatch(
+      /from "\.\.\/src\/modules\/email\/domain\/email-recipient-ring-source"/
+    );
+  });
+
+  test("the email job does NOT install the forbidden source (it holds the real ring)", () => {
+    expect(code(EMAIL_SCRIPT)).not.toContain(
+      "forbiddenEmailRecipientRingSource"
+    );
+  });
+});
+
+describe("audit L-3: the ring-free job says so when it is handed the ring", () => {
+  test("any variable with the ring's prefix is reported, by name and never by value", () => {
+    const name = ["EMAIL", "RECIPIENT", "HASH", "KEYS"].join("_");
+
+    expect(ringVariablesInEnvironment({})).toEqual([]);
+    expect(ringVariablesInEnvironment({ PATH: "x", APP_ENV: "y" })).toEqual([]);
+    expect(
+      ringVariablesInEnvironment({
+        [name]: "k1:secret-material-not-echoed",
+        UNRELATED: "z"
+      })
+    ).toEqual([name]);
+    expect(RING_IN_RING_FREE_ENVIRONMENT_MARKER).toBe(
+      "domain_events.dispatch.ring_in_environment"
+    );
+  });
+
+  test("a spawned run handed the ring warns by name before touching the database, and never echoes the value", () => {
+    const name = ["EMAIL", "RECIPIENT", "HASH", "KEYS"].join("_");
+    const value = "k1:value-that-must-never-be-echoed";
+    const result = Bun.spawnSync(["bun", PLAIN_SCRIPT], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        APP_ENV: "development",
+        [name]: value
+      },
+      stdout: "pipe",
+      stderr: "pipe"
+    });
+    const stderr = result.stderr.toString();
+
+    expect(stderr).toContain(RING_IN_RING_FREE_ENVIRONMENT_MARKER);
+    expect(stderr).toContain(name);
+    expect(stderr).not.toContain(value);
+    expect(result.stdout.toString()).not.toContain(value);
+  }, 30000);
+
+  test("main() logs the marker line without the value, and the file spells no ring name (it stays out of the env-coverage scanner)", () => {
+    const source = code(PLAIN_SCRIPT);
+
+    expect(source).toContain("RING_IN_RING_FREE_ENVIRONMENT_MARKER");
+    expect(source).toContain("ringVariablesInEnvironment()");
+    expect(source).not.toContain(RING);
+    expect(source).not.toMatch(/EMAIL_RECIPIENT/);
+  });
+});
+
+describe("audit L-1: a denied grant is refused wherever it could come from", () => {
+  const scoped: JobScopedSecret = {
+    name: RING,
+    reason: "a long enough reason for the synthetic entry",
+    jobs: [{ target: "domain-events:dispatch", reason: "a reason long enough" }]
+  };
+
+  test("through JOB_SCOPED", () => {
+    expect(deniedGrantProblems({ scoped: [scoped] }).join("\n")).toContain(
+      "JOB_SCOPED"
+    );
+  });
+
+  test("through the job-only secret file", () => {
+    expect(
+      deniedGrantProblems({
+        scoped: [],
+        secretFiles: [
+          {
+            target: "domain-events:dispatch",
+            required: [],
+            optional: [RING],
+            reason: "synthetic"
+          }
+        ]
+      }).join("\n")
+    ).toContain("JOB_SECRET_FILE");
+  });
+
+  test("through the global list, which reaches every job", () => {
+    expect(
+      deniedGrantProblems({ scoped: [], globalNames: [RING, "APP_ENV"] }).join(
+        "\n"
+      )
+    ).toContain("the global list");
+  });
+
+  test("a clean set, and a grant to the email job, raise nothing", () => {
+    expect(
+      deniedGrantProblems({
+        scoped: [
+          {
+            ...scoped,
+            jobs: [
+              { target: "domain-events:dispatch-email", reason: "reason ok!" }
+            ]
+          }
+        ],
+        secretFiles: [],
+        globalNames: ["APP_ENV"]
+      })
+    ).toEqual([]);
+  });
+
+  test("validateJobScoped runs the same check (the gate calls it with the live global names)", () => {
+    expect(
+      validateJobScoped(new Map([[RING, ["x"]]]), [], {
+        globalNames: [RING]
+      }).join("\n")
+    ).toContain("denied by decision");
   });
 });

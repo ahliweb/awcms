@@ -1952,28 +1952,70 @@ export const DENIED_JOB_GRANTS: readonly {
   }
 ];
 
-/** Mistakes in the maps themselves, independent of the code. */
-export function validateJobScoped(
-  reads: ReadonlyMap<string, string[]>,
-  scoped: readonly JobScopedSecret[] = JOB_SCOPED
-): string[] {
+/**
+ * The denied grants that exist in the given maps (audit L-1 of #1897): the
+ * scoped map, the job-only secret file, and the GLOBAL list, which reaches every
+ * job and so the denied one too.
+ */
+export function deniedGrantProblems(maps: {
+  scoped: readonly JobScopedSecret[];
+  secretFiles?: readonly JobSecretFile[];
+  /** Names in the generated global list (`collectJobEnvNames()`); omitted when the caller has none. */
+  globalNames?: readonly string[];
+}): string[] {
   const problems: string[] = [];
-  const webOnly = new Set(WEB_ONLY.map((entry) => entry.name));
-  const seenNames = new Set<string>();
 
   for (const denied of DENIED_JOB_GRANTS) {
-    const granted = scoped.some(
-      (secret) =>
-        secret.name === denied.name &&
-        secret.jobs.some((job) => job.target === denied.target)
-    );
+    const where: string[] = [];
 
-    if (granted) {
+    if (
+      maps.scoped.some(
+        (secret) =>
+          secret.name === denied.name &&
+          secret.jobs.some((job) => job.target === denied.target)
+      )
+    ) {
+      where.push("JOB_SCOPED");
+    }
+    if (
+      (maps.secretFiles ?? []).some(
+        (file) =>
+          file.target === denied.target &&
+          [...file.required, ...file.optional].includes(denied.name)
+      )
+    ) {
+      where.push("JOB_SECRET_FILE");
+    }
+    if (maps.globalNames?.includes(denied.name)) {
+      where.push("the global list (it reaches every job)");
+    }
+
+    if (where.length > 0) {
       problems.push(
-        `${denied.name}: granted to ${denied.target}, which is denied by decision. ${denied.reason}.`
+        `${denied.name}: reaches ${denied.target} through ${where.join(" and ")}, which is denied by decision. ${denied.reason}.`
       );
     }
   }
+
+  return problems;
+}
+
+/** Mistakes in the maps themselves, independent of the code. */
+export function validateJobScoped(
+  reads: ReadonlyMap<string, string[]>,
+  scoped: readonly JobScopedSecret[] = JOB_SCOPED,
+  extra: {
+    secretFiles?: readonly JobSecretFile[];
+    globalNames?: readonly string[];
+  } = {}
+): string[] {
+  const problems: string[] = deniedGrantProblems({
+    scoped,
+    secretFiles: extra.secretFiles ?? JOB_SECRET_FILE,
+    globalNames: extra.globalNames
+  });
+  const webOnly = new Set(WEB_ONLY.map((entry) => entry.name));
+  const seenNames = new Set<string>();
 
   for (const secret of scoped) {
     if (seenNames.has(secret.name)) {
@@ -2042,7 +2084,9 @@ function readIfPresent(file: string): string | null {
 async function main(): Promise<void> {
   const allReads = await collectEnvReads();
   const problems = [
-    ...validateJobScoped(allReads),
+    ...validateJobScoped(allReads, JOB_SCOPED, {
+      globalNames: await collectJobEnvNames()
+    }),
     ...(await validateDescriptorEnvironment(
       allReads,
       declaredInEnvExample(

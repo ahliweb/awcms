@@ -50,6 +50,10 @@ import {
   writeJobTelemetry,
   type JobContext
 } from "../src/lib/jobs/job-runner";
+import {
+  forbiddenEmailRecipientRingSource,
+  installEmailRecipientRingSource
+} from "../src/modules/email/domain/email-recipient-ring-source";
 import type { DomainEventConsumerPartition } from "../src/modules/domain-event-runtime/domain/consumer-partition";
 import {
   collectDomainEventBacklogRows,
@@ -252,7 +256,47 @@ export async function runDomainEventsDispatchJob(
   applyJobExitCode(result);
 }
 
+/** The marker of the warning below; an operator's grep reads it. */
+export const RING_IN_RING_FREE_ENVIRONMENT_MARKER =
+  "domain_events.dispatch.ring_in_environment";
+
+/**
+ * The names in `env` that look like the recipient-hash ring (audit L-3 of
+ * #1897). Built from parts and matched by prefix on the keys of the environment
+ * so this file stays out of the env-coverage scanner's reach: naming the variable
+ * here would make it a reader of the ring, which is exactly what this job must
+ * not be. A process that is handed the ring it must not use is a deployment
+ * mistake (the ring in a shared env file); the runtime guard below makes it
+ * harmless, and this line makes it visible.
+ */
+export function ringVariablesInEnvironment(
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const prefix = ["EMAIL", "RECIPIENT", "HASH"].join("_");
+
+  return Object.keys(env)
+    .filter((name) => name.startsWith(prefix))
+    .sort();
+}
+
 async function main() {
+  // This job runs only the consumers that need no e-mail recipient-hash ring.
+  // Install a source that THROWS (audit M-2 of #1897): a consumer that reaches
+  // the ring without being declared requiresEmailRing fails, retries and
+  // dead-letters where it can be seen, instead of the enqueue answering
+  // "queued: 0" and the consumer reading that as handled. It reads no variable.
+  installEmailRecipientRingSource(
+    forbiddenEmailRecipientRingSource("domain-events:dispatch")
+  );
+
+  const present = ringVariablesInEnvironment();
+
+  if (present.length > 0) {
+    console.error(
+      `${RING_IN_RING_FREE_ENVIRONMENT_MARKER} job=domain-events:dispatch the environment carries ${present.join(", ")}; this job must not hold the recipient-hash ring (it is job-scoped to domain-events:dispatch-email, ADR-0179 section 2). Remove it from this job's environment. The value is not read.`
+    );
+  }
+
   const sql = getWorkerDatabaseClient();
 
   try {

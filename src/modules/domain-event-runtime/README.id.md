@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c98336e87864f112381d718610d3d8e13da7f90b48f3146a615d4216e03749de -->
+<!-- i18n-source-hash: sha256:9d77541e43d24f40be5925ceae7e3b6eb2638ef8a276f94312a009c81079bad8 -->
 
 # Domain Event Runtime
 
@@ -205,7 +205,11 @@ yang dideklarasikan `requiresEmailRing: true`. Jadwal yang disarankan: setiap
 30–60 detik lewat cron/systemd timer. Operasi murni PostgreSQL/dalam-proses
 (tanpa egress jaringan eksternal); aman pada deployment offline/LAN. Mendukung
 `--dry-run` (pratinjau backlog hanya-baca) dan `--json-output=<path>`. Ia tidak
-memegang cincin hash penerima surel.
+memegang cincin hash penerima surel dan memasang source cincin yang melempar
+galat, sehingga konsumen yang menjangkau cincin tanpa tanda gagal, di-retry, dan
+masuk dead-letter secara terlihat. Ia menerbitkan gauge backlog dan pending-tertua
+SEMUA konsumen, sehingga konsumen bertanda yang jobnya tak dijadwalkan tampak
+macet.
 
 `bun run domain-events:dispatch-email` (Issue #1869, ADR-0179 bagian 2) —
 loop yang sama atas konsumen yang dideklarasikan `requiresEmailRing: true` dan

@@ -87,8 +87,10 @@ export function descriptorFileOf(
 
 /**
  * `import { a, b as c } from "./x"` and `import d from "./x"` of the descriptor
- * file, as local name -> specifier. `import type` is erased at run time and is
- * skipped; so are bare specifiers.
+ * file, as name -> specifier. BOTH the imported name and the local alias are
+ * keys (`b` and `c` above): a function value carries the name it was DECLARED
+ * with, not the alias the descriptor gave it. `import type` is erased at run
+ * time and is skipped; so are bare specifiers.
  */
 export function staticBindingsOf(source: string): Map<string, string> {
   const bindings = new Map<string, string>();
@@ -104,26 +106,117 @@ export function staticBindingsOf(source: string): Map<string, string> {
 
     const named = /\{([^}]*)\}/.exec(clause)?.[1] ?? "";
     const outside = clause.replace(/\{[^}]*\}/, "");
-    const locals: string[] = [];
+    const names: string[] = [];
 
-    for (const part of named.split(",")) {
+    for (const part of [...named.split(","), ...outside.split(",")]) {
       const entry = part.trim();
       if (entry === "" || /^type\s/.test(entry)) continue;
-      locals.push((entry.split(/\s+as\s+/).pop() as string).trim());
+      names.push(...entry.split(/\s+as\s+/).map((name) => name.trim()));
     }
 
-    for (const part of outside.split(",")) {
-      const entry = part.trim();
-      if (entry === "") continue;
-      locals.push((entry.split(/\s+as\s+/).pop() as string).trim());
-    }
-
-    for (const local of locals) {
-      if (/^[A-Za-z_$][\w$]*$/.test(local)) bindings.set(local, specifier);
+    for (const name of names) {
+      if (/^[A-Za-z_$][\w$]*$/.test(name)) bindings.set(name, specifier);
     }
   }
 
   return bindings;
+}
+
+/** The index just past the string or template literal that opens at `start`. */
+function skipLiteral(text: string, start: number): number {
+  const quote = text[start] as string;
+  let index = start + 1;
+
+  while (index < text.length && text[index] !== quote) {
+    if (text[index] === "\\") {
+      index += 2;
+    } else if (
+      quote === "`" &&
+      text[index] === "$" &&
+      text[index + 1] === "{"
+    ) {
+      let depth = 1;
+
+      index += 2;
+      while (index < text.length && depth > 0) {
+        if (text[index] === '"' || text[index] === "'" || text[index] === "`") {
+          index = skipLiteral(text, index);
+          continue;
+        }
+        if (text[index] === "{") depth += 1;
+        if (text[index] === "}") depth -= 1;
+        index += 1;
+      }
+    } else {
+      index += 1;
+    }
+  }
+
+  return index + 1;
+}
+
+/**
+ * Where the module-level declaration that starts at `start` ends: at a `;` at
+ * bracket depth 0, or at the first line that begins a new top-level statement
+ * (column 0, not a closing bracket). Over-long is safe here (more text, more
+ * seeds); over-short is not, so a doubt extends the text.
+ */
+function declarationEnd(text: string, start: number): number {
+  let depth = 0;
+  let index = start;
+
+  while (index < text.length) {
+    const char = text[index] as string;
+
+    if (char === '"' || char === "'" || char === "`") {
+      index = skipLiteral(text, index);
+      continue;
+    }
+    if (char === "(" || char === "[" || char === "{") depth += 1;
+    if (char === ")" || char === "]" || char === "}") depth -= 1;
+    if (depth <= 0 && char === ";") return index + 1;
+    if (
+      depth <= 0 &&
+      char === "\n" &&
+      index > start &&
+      /^[A-Za-z_$@]/.test(text[index + 1] ?? "")
+    ) {
+      return index;
+    }
+    index += 1;
+  }
+
+  return text.length;
+}
+
+/**
+ * The module-level `function`, `class`, `const` and `let` declarations of a
+ * source file, name -> the declaration's own text. Comments are stripped first.
+ * Only declarations that begin at column 0 count (a formatted module), which is
+ * where a descriptor keeps its helpers.
+ */
+export function topLevelDeclarationsOf(source: string): Map<string, string> {
+  const text = stripComments(source);
+  const declarations = new Map<string, string>();
+
+  for (const match of text.matchAll(
+    /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let)\s+([A-Za-z_$][\w$]*)/gm
+  )) {
+    const start = match.index as number;
+
+    declarations.set(
+      match[1] as string,
+      text.slice(start, declarationEnd(text, start))
+    );
+  }
+
+  return declarations;
+}
+
+function mentions(text: string, name: string): boolean {
+  return new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(
+    text
+  );
 }
 
 export function analyseConsumerEmailReach(
@@ -150,28 +243,67 @@ export function analyseConsumerEmailReach(
   }
 
   const descriptorAbsolute = path.join(root, descriptorFile);
-  const handlerSource = declaration.handle.toString();
-  const imports = readImports(handlerSource);
+  const descriptorSource = readFileSync(descriptorAbsolute, "utf8");
+  const bindings = staticBindingsOf(descriptorSource);
+  const locals = topLevelDeclarationsOf(descriptorSource);
+  const specifiers = new Set<string>();
+  const visitedLocals = new Set<string>();
 
-  for (const expression of imports.dynamic) {
-    result.untraceable.push(
-      `handler uses a computed dynamic import (${expression}); use a literal specifier so the reach can be read`
-    );
-  }
+  // Everything a piece of descriptor-level code can reach: its own literal
+  // dynamic imports, the descriptor's static imports it mentions, and the
+  // descriptor's own helpers it mentions (followed in turn). A computed import
+  // is reported, never skipped.
+  const follow = (text: string): void => {
+    const imports = readImports(text);
 
-  const specifiers = new Set<string>(imports.relative);
-  const handlerCode = stripComments(handlerSource);
-
-  for (const [local, specifier] of staticBindingsOf(
-    readFileSync(descriptorAbsolute, "utf8")
-  )) {
-    if (
-      new RegExp(`(?<![\\w$.])${local.replace(/\$/g, "\\$")}(?![\\w$])`).test(
-        handlerCode
-      )
-    ) {
-      specifiers.add(specifier);
+    for (const expression of imports.dynamic) {
+      result.untraceable.push(
+        `handler uses a computed dynamic import (${expression}); use a literal specifier so the reach can be read`
+      );
     }
+    for (const specifier of imports.relative) specifiers.add(specifier);
+
+    const code = stripComments(text);
+
+    for (const [name, specifier] of bindings) {
+      if (mentions(code, name)) specifiers.add(specifier);
+    }
+    for (const [name, declarationText] of locals) {
+      if (!visitedLocals.has(name) && mentions(code, name)) {
+        visitedLocals.add(name);
+        follow(declarationText);
+      }
+    }
+  };
+
+  // `handle: someFunction` is a REFERENCE, not an inline handler: the function
+  // keeps the name it was declared with, an inline arrow takes `handle`. A
+  // reference's own source text belongs to another file (its relative imports
+  // would resolve against the wrong directory), so the descriptor's import of
+  // it, or its local declaration, is the seed. A reference the descriptor does
+  // not explain is not guessed at.
+  const handlerName = declaration.handle.name;
+  const isReference =
+    handlerName !== "" &&
+    (handlerName !== "handle" ||
+      bindings.has("handle") ||
+      locals.has("handle"));
+
+  if (isReference) {
+    const local = locals.get(handlerName);
+
+    if (bindings.has(handlerName)) {
+      specifiers.add(bindings.get(handlerName) as string);
+    } else if (local !== undefined) {
+      visitedLocals.add(handlerName);
+      follow(local);
+    } else {
+      result.untraceable.push(
+        `handle is the function ${handlerName}, which the descriptor neither imports by that name nor declares at module level`
+      );
+    }
+  } else {
+    follow(declaration.handle.toString());
   }
 
   const reached = new Set<string>();
@@ -187,17 +319,40 @@ export function analyseConsumerEmailReach(
     }
 
     const seed = path.relative(root, resolved).split(path.sep).join("/");
+    const trace = traceImports(seed, root, { stopAt: EMAIL_REACH_STOP_FILES });
 
     result.seeds.push(seed);
-    for (const file of traceImports(seed, root, {
-      stopAt: EMAIL_REACH_STOP_FILES
-    }).files) {
-      reached.add(file);
+    for (const file of trace.files) reached.add(file);
+
+    // What the walk could not follow could hide the keyed hash: reported.
+    for (const site of trace.dynamic) {
+      result.untraceable.push(
+        `${site.from} has a computed dynamic import in the handler's reach (${site.specifier.slice(0, 60)})`
+      );
     }
+    for (const site of trace.unresolved) {
+      result.untraceable.push(
+        `${site.from} imports ${site.specifier}, which the trace cannot resolve`
+      );
+    }
+    for (const site of trace.escapes) {
+      result.untraceable.push(
+        `${site.from} runs code the import graph cannot see (${site.specifier}) in the handler's reach`
+      );
+    }
+  }
+
+  // A handler that yields no seed has been traced to NOTHING, which is not the
+  // same as reaching nothing: it fails instead of reading as "no mail".
+  if (result.seeds.length === 0 && result.untraceable.length === 0) {
+    result.untraceable.push(
+      "no file could be traced from the handler (no literal import, no imported or local function it uses)"
+    );
   }
 
   result.reachesRing = reached.has(EMAIL_RING_READER);
   result.seeds.sort();
+  result.untraceable = [...new Set(result.untraceable)];
 
   return result;
 }

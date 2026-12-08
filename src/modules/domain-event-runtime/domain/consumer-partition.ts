@@ -15,7 +15,7 @@
  * (`domain-events:consumers:check`) holds the marker to the code in both
  * directions. Every consumer lands in EXACTLY one of the two sets: the union is
  * the whole registry and the intersection is empty
- * (`tests/domain-event-consumer-partition.test.ts`).
+ * (`tests/domain-event-dispatch-job-split.test.ts`).
  *
  * `all` exists for tests and tools that hold the ring themselves and want the
  * whole registry in one process; no scheduled job uses it.

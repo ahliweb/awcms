@@ -192,7 +192,10 @@ every active tenant and every registered consumer **except** those declared
 cron/systemd timer. Pure PostgreSQL/in-process operation (no external network
 egress); safe in offline/LAN deployments. Supports `--dry-run` (read-only
 backlog preview) and `--json-output=<path>`. It holds no e-mail recipient-hash
-ring.
+ring and installs a ring source that throws, so a consumer that reaches the ring
+without being marked fails, retries and dead-letters visibly. It publishes the
+backlog and oldest-pending gauges of EVERY consumer, so a marked consumer whose
+job is not scheduled shows as stalled.
 
 `bun run domain-events:dispatch-email` (Issue #1869, ADR-0179 section 2) — the
 same loop over the consumers declared `requiresEmailRing: true` and nothing

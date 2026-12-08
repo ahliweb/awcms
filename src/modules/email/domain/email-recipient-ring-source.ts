@@ -59,3 +59,31 @@ export function resolveInstalledEmailRecipientRing(): KeyRingResult {
 export function uninstallEmailRecipientRingSourceForTests(): void {
   source = null;
 }
+
+/**
+ * Thrown by the source a RING-FREE job installs (Issue #1869, audit M-2). The
+ * enqueue paths read "no ring" as "queue nothing" and their callers read that as
+ * "handled", so a consumer that enqueues mail but was never marked
+ * `requiresEmailRing` would, in `domain-events:dispatch`, consume its pending
+ * work silently. With this installed it throws instead, the delivery fails, is
+ * retried and finally dead-lettered, where an operator sees it.
+ */
+export class RingForbiddenInRingFreeJob extends Error {
+  readonly code = "RING_FORBIDDEN_IN_RING_FREE_JOB";
+
+  constructor(jobName: string) {
+    super(
+      `The recipient-hash ring is not available in ${jobName}: a consumer that reaches it must be declared requiresEmailRing and runs in domain-events:dispatch-email (ADR-0179 section 2, Issue #1869).`
+    );
+    this.name = "RingForbiddenInRingFreeJob";
+  }
+}
+
+/** A source that reads no environment and always throws `RingForbiddenInRingFreeJob`. */
+export function forbiddenEmailRecipientRingSource(
+  jobName: string
+): EmailRecipientRingSource {
+  return () => {
+    throw new RingForbiddenInRingFreeJob(jobName);
+  };
+}
