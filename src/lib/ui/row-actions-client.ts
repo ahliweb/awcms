@@ -19,7 +19,8 @@
  *
  * Choosing an item closes the menu WITHOUT moving focus: the item's own handler
  * may open a confirmation dialog, and stealing focus back to the trigger would
- * fight it. The items are ordinary `<button>`s that keep their `js-*` hooks, so
+ * fight it. The items are ordinary `<button>`s (or, for navigation, `<a>` links with
+ * `role="menuitem"`; Space activates those too) that keep their `js-*` hooks, so
  * the page's `onAction()` handlers (and their single flight) are untouched.
  *
  * Call {@link initRowActions} once from a page script that imports this module
@@ -57,6 +58,18 @@ export function rowMenuKeyTarget(
     default:
       return null;
   }
+}
+
+/**
+ * A menu item may be a link (`<a role="menuitem">`) as well as a `<button>`.
+ * A native button is activated by Enter and Space, a link only by Enter, so
+ * Space on a link item is turned into a click (the menu role promises it).
+ */
+export function rowMenuSpaceActivatesLink(
+  key: string,
+  tagName: string
+): boolean {
+  return key === " " && tagName.toLowerCase() === "a";
 }
 
 function menuFor(trigger: Element): HTMLElement | null {
@@ -191,6 +204,14 @@ export function initRowActions(): void {
     if (!owner) return;
     const items = itemsOf(owner);
     const current = items.indexOf(target as HTMLElement);
+    if (
+      current >= 0 &&
+      rowMenuSpaceActivatesLink(event.key, (target as HTMLElement).tagName)
+    ) {
+      event.preventDefault();
+      (target as HTMLElement).click();
+      return;
+    }
     const result = rowMenuKeyTarget(event.key, current, items.length);
     if (result === null) return;
 

@@ -8,7 +8,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 
-import { rowMenuKeyTarget } from "../src/lib/ui/row-actions-client";
+import {
+  rowMenuKeyTarget,
+  rowMenuSpaceActivatesLink
+} from "../src/lib/ui/row-actions-client";
 
 const SCREENS = [
   "src/pages/admin/invitations.astro",
@@ -74,6 +77,15 @@ describe("Issue #1728: row-actions keyboard model", () => {
     expect(rowMenuKeyTarget("Enter", 1, 3)).toBeNull();
     expect(rowMenuKeyTarget("ArrowDown", -1, 0)).toBeNull();
     expect(rowMenuKeyTarget("Escape", -1, 0)).toBe("close");
+  });
+});
+
+describe("Issue #1796: Space activates a link menu item", () => {
+  test("only Space on an <a>; buttons keep native behaviour", () => {
+    expect(rowMenuSpaceActivatesLink(" ", "A")).toBe(true);
+    expect(rowMenuSpaceActivatesLink(" ", "a")).toBe(true);
+    expect(rowMenuSpaceActivatesLink(" ", "BUTTON")).toBe(false);
+    expect(rowMenuSpaceActivatesLink("Enter", "A")).toBe(false);
   });
 });
 

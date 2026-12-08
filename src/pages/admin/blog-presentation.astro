@@ -403,7 +403,7 @@ const editingWidget =
                   {canConfigureTemplates && (
                     <td data-label={t("Actions")}>
                       <RowActions
-                        menuId={`presentation-delete-btn-menu-${entry.id}`}
+                        menuId={`template-menu-${entry.id}`}
                         label={t("More actions for {name}", {
                           name: String(entry.name)
                         })}
@@ -599,7 +599,7 @@ const editingWidget =
                   {canConfigureMenus && (
                     <td data-label={t("Actions")}>
                       <RowActions
-                        menuId={`presentation-delete-btn-menu-${entry.id}`}
+                        menuId={`menu-menu-${entry.id}`}
                         label={t("More actions for {name}", {
                           name: String(entry.name)
                         })}
@@ -769,7 +769,7 @@ const editingWidget =
                   {canConfigureWidgets && (
                     <td data-label={t("Actions")}>
                       <RowActions
-                        menuId={`presentation-delete-btn-menu-${entry.id}`}
+                        menuId={`widget-menu-${entry.id}`}
                         label={t("More actions for {name}", {
                           name: String(entry.title)
                         })}
