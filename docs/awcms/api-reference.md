@@ -17543,6 +17543,36 @@ Issue #1679. Only the label and the status change: the key, type, enum values an
 | 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/crm-leads/intake` — Lead intake by an integration (machine credential, no person)
+
+- **operationId**: `intakeCrmLeadByMachineCredential`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The source kind is `api`, fixed by the route (the body names none), `source.externalEventId` is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate: true}` and writes nothing) and no owner can be named (a person assigns afterwards). Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the credential must be a WRITE credential (ADR-0092: it names the `create` action, a CIDR allow-list that contains the caller's address, and a lifetime of at most 30 days) whose allow-list names this key, issued for a service account that holds it. Its own idempotency scope: the same `Idempotency-Key` replays the stored `{id, duplicate}`, a different body with it is `409 IDEMPOTENCY_CONFLICT`. The answer never carries a display name or a contact point (the key `leads.create` is not a right to read). Per-credential budget of 120 requests a minute, counted before any other work (a replay and a refusal spend it): `429 RATE_LIMITED` with `Retry-After`. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Business scope (ADR-0181) - the service account may be confined to a brand or an office: the pipeline's scope must then be covered, and a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the service account may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` with no lead data and no id. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmMachineIntakeRequest`](#schema-crmmachineintakerequest)
+
+**Responses**
+
+| Status | Description                                                                                                          | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A replayed source key: the existing lead's id only.                                                                  | object                                 |
+| 201    | The new lead's id only.                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`, `SOURCE_EVENT_ALREADY_RECORDED`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` (unknown, uncovered or tenant-wide for a confined service account: one answer).                 | [`ApiError`](#standard-error-envelope) |
+| 429    | The credential's request budget is spent (`RATE_LIMITED`).                                                           | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
@@ -20811,6 +20841,77 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 {
   "enabled": false,
   "mergeUndoHours": 1
+}
+```
+
+### Schema: CrmMachineIntakeRequest
+
+| Field           | Type                                                            | Required | Nullable | Description |
+| --------------- | --------------------------------------------------------------- | -------- | -------- | ----------- |
+| `pipelineId`    | string (uuid)                                                   | yes      | no       |             |
+| `displayName`   | string                                                          | no       | no       |             |
+| `contactPoints` | array of [`CrmContactPointInput`](#schema-crmcontactpointinput) | no       | no       |             |
+| `source`        | [`CrmMachineSourceInput`](#schema-crmmachinesourceinput)        | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "pipelineId": "00000000-0000-0000-0000-000000000000",
+  "displayName": "string",
+  "contactPoints": [
+    {
+      "kind": "email",
+      "platform": "string",
+      "value": "string"
+    }
+  ],
+  "source": {
+    "externalEventId": "string",
+    "channelAccountId": "00000000-0000-0000-0000-000000000000",
+    "campaignRef": "string",
+    "utmSource": "string",
+    "utmMedium": "string",
+    "utmCampaign": "string",
+    "landingPath": "string",
+    "referrerHost": "string",
+    "legalBasis": "consent",
+    "occurredAt": "2026-01-01T00:00:00.000Z"
+  }
+}
+```
+
+### Schema: CrmMachineSourceInput
+
+The source of a machine intake. There is no `kind`: the route fixes it to `api`.
+
+| Field              | Type                                                                   | Required | Nullable | Description                                                                                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `externalEventId`  | string                                                                 | yes      | no       | Required: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). Unique per tenant together with the (optional) channel account, so an integration namespaces its own ids. |
+| `channelAccountId` | string (uuid)                                                          | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `campaignRef`      | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `utmSource`        | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `utmMedium`        | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `utmCampaign`      | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `landingPath`      | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `referrerHost`     | string                                                                 | no       | no       |                                                                                                                                                                                                                                                                                         |
+| `legalBasis`       | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | no       | no       | Recorded, never decided, never a consent grant.                                                                                                                                                                                                                                         |
+| `occurredAt`       | string (date-time)                                                     | no       | no       |                                                                                                                                                                                                                                                                                         |
+
+**Example**
+
+```json
+{
+  "externalEventId": "string",
+  "channelAccountId": "00000000-0000-0000-0000-000000000000",
+  "campaignRef": "string",
+  "utmSource": "string",
+  "utmMedium": "string",
+  "utmCampaign": "string",
+  "landingPath": "string",
+  "referrerHost": "string",
+  "legalBasis": "consent",
+  "occurredAt": "2026-01-01T00:00:00.000Z"
 }
 ```
 

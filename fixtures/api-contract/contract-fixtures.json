@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "41403ca055d95e1b6cf0b662f8823e2637ab6541d5c93b3a5ea225b0e2841543",
-  "contentSha256": "7d02d8d565df03bfbb2ac04d195e46914949012e5d4ff7389a12c9a690741a44",
+  "contractSha256": "b4473c5c576f319f32426829ae38354efba4240c134d29bdc376f3a7ccdd3d05",
+  "contentSha256": "489ded5fe8b2e3a16dcd8d6542fa1a26e55e68df0d74ce21786047c7195a1e2e",
   "summary": {
-    "operations": 780,
-    "fixtures": 1906,
-    "declared": 58,
-    "generated": 1848,
+    "operations": 781,
+    "fixtures": 1913,
+    "declared": 60,
+    "generated": 1853,
     "skipped": 7
   },
   "sharedResponses": {
@@ -15984,6 +15984,131 @@
           "expectedVersion": 1,
           "label": "example",
           "status": "active"
+        }
+      }
+    },
+    "POST /api/v1/crm-leads/intake": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40",
+              "duplicate": true
+            },
+            "meta": {}
+          }
+        },
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40",
+              "duplicate": false
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "intakeCrmLeadByMachineCredential",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "pipelineId": "00000000-0000-4000-8000-000000000000",
+          "displayName": "example",
+          "contactPoints": [
+            {
+              "kind": "email",
+              "platform": "example",
+              "value": "example"
+            }
+          ],
+          "source": {
+            "externalEventId": "example",
+            "channelAccountId": "00000000-0000-4000-8000-000000000000",
+            "campaignRef": "example",
+            "utmSource": "example",
+            "utmMedium": "example",
+            "utmCampaign": "example",
+            "landingPath": "example",
+            "referrerHost": "example",
+            "legalBasis": "consent",
+            "occurredAt": "2026-01-01T00:00:00Z"
+          }
         }
       }
     },

@@ -315,6 +315,25 @@ export const MAX_LEAD_NOTE_LENGTH = 2000;
 export const MAX_LIVE_NOTES_PER_LEAD = 200;
 export const MAX_DISPLAY_NAME_LENGTH = 120;
 export const CRM_LEADS_BODY_LIMIT_BYTES = 32 * 1024;
+
+/**
+ * Machine-credential intake (Issue #1685). The idempotency scope is its OWN
+ * string, so a key a person used on `POST /leads` can never collide with, or be
+ * replayed by, an integration's key (and the reverse).
+ */
+export const MACHINE_INTAKE_REQUEST_SCOPE = "crm_leads_lead_machine_intake";
+
+/**
+ * The per-credential budget of the machine intake, counted AFTER authentication
+ * (an unauthenticated caller never reaches it, so its key space is bounded by
+ * the credentials that exist) and BEFORE any database work or idempotent replay:
+ * a replay and a refusal spend it like a success, so the budget is no oracle. A
+ * constant, not an environment variable: widening it is a reviewed change.
+ */
+export const MACHINE_INTAKE_RATE_LIMIT = {
+  maxAttempts: 120,
+  windowMs: 60_000
+} as const;
 export const MAX_CANDIDATES = 50;
 
 /** Event types (registered in `domain-event-runtime`, declared in AsyncAPI). */

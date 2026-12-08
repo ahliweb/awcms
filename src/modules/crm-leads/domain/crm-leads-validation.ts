@@ -747,14 +747,20 @@ export type SourceInput = {
 function readSource(
   parent: Reader,
   name: string,
-  now: Date
+  now: Date,
+  /**
+   * Machine intake (Issue #1685): the kind is a property of the ROUTE, never a
+   * claim of the caller, so `kind` is not an accepted key at all (an unknown
+   * field, like any other) and the source is `api`.
+   */
+  fixedKind?: HttpIntakeSourceKind
 ): SourceInput | undefined {
   const reader = parent.child(name, true);
 
   if (!reader) return undefined;
 
   reader.closed([
-    "kind",
+    ...(fixedKind ? [] : ["kind"]),
     "externalEventId",
     "channelAccountId",
     "campaignRef",
@@ -766,7 +772,8 @@ function readSource(
     "legalBasis",
     "occurredAt"
   ]);
-  const kind = reader.oneOf("kind", HTTP_INTAKE_SOURCE_KINDS, true);
+  const kind =
+    fixedKind ?? reader.oneOf("kind", HTTP_INTAKE_SOURCE_KINDS, true);
   const externalEventId = reader.text("externalEventId", {
     max: 128,
     pattern: REF_PATTERN
@@ -861,6 +868,43 @@ export function validateCreateLead(
     pipelineId: pipelineId!,
     displayName: displayName ?? null,
     ownerTenantUserId: ownerTenantUserId ?? null,
+    contactPoints,
+    source: source!
+  }));
+}
+
+/**
+ * The body of a machine-credential intake (Issue #1685): the closed shape of a
+ * lead intake MINUS what only a person decides. There is no `ownerTenantUserId`
+ * (an integration does not hand a lead to a colleague: the owner is assigned by
+ * a person afterwards) and no `source.kind` (the route fixes it to `api`).
+ * `source.externalEventId` is required, because a machine caller is the one
+ * that retries: without its own event id a replayed delivery would be a second
+ * lead (ADR-0153 L4).
+ */
+export type MachineIntakeInput = Omit<CreateLeadInput, "ownerTenantUserId"> & {
+  ownerTenantUserId: null;
+};
+
+export function validateMachineIntake(
+  raw: unknown,
+  now: Date = new Date()
+): Validated<MachineIntakeInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["pipelineId", "displayName", "contactPoints", "source"]);
+  const pipelineId = reader.uuid("pipelineId", { required: true });
+  const displayName = reader.text("displayName", {
+    max: MAX_DISPLAY_NAME_LENGTH
+  });
+  const contactPoints = readContactPoints(reader, "contactPoints");
+  const source = readSource(reader, "source", now, "api");
+
+  return result(reader, () => ({
+    pipelineId: pipelineId!,
+    displayName: displayName ?? null,
+    ownerTenantUserId: null,
     contactPoints,
     source: source!
   }));
