@@ -15,18 +15,34 @@ import {
 
 type Sql = Bun.SQL;
 
+/**
+ * `coveredPipelineIds` is the ADR-0183 confinement: `null` for a tenant-wide
+ * caller (no predicate), else the pipelines the confined caller covers (a task
+ * with a NULL or an uncovered pipeline is never returned; an empty cover runs no
+ * query). It is a REQUIRED argument so a caller cannot forget to pass one.
+ */
 export async function listTasks(
   tx: Sql,
   tenantId: string,
   viewer: string,
   filter: TaskListFilter,
+  coveredPipelineIds: readonly string[] | null,
   now: Date = new Date()
 ): Promise<{ items: TaskView[]; nextCursor: string | null }> {
+  if (coveredPipelineIds !== null && coveredPipelineIds.length === 0) {
+    return { items: [], nextCursor: null };
+  }
+
   const assignee = filter.assignee === "me" ? viewer : filter.assignee;
   const rows = (await tx`
     SELECT ${tx.unsafe(TASK_COLUMNS)}
     FROM awcms_crm_follow_up_tasks
     WHERE tenant_id = ${tenantId}
+      AND ${
+        coveredPipelineIds === null
+          ? tx`TRUE`
+          : tx`pipeline_id = ANY(${tx.array([...coveredPipelineIds], "uuid")})`
+      }
       AND (${filter.status}::text IS NULL OR status = ${filter.status}::text)
       AND (${assignee}::uuid IS NULL OR assignee_tenant_user_id = ${assignee}::uuid)
       AND (${filter.leadId}::uuid IS NULL OR lead_id = ${filter.leadId}::uuid)
@@ -194,4 +210,24 @@ export async function listStopSignals(
     occurredAt: row.occurred_at.toISOString(),
     recordedAt: row.recorded_at.toISOString()
   }));
+}
+
+/**
+ * The pipeline stamp of one task, for the scope decision that must come BEFORE
+ * the task is read or written (ADR-0183 section 4): `found: false` when there is
+ * no such task in this tenant.
+ */
+export async function fetchTaskPipelineRef(
+  tx: Sql,
+  tenantId: string,
+  taskId: string
+): Promise<{ found: false } | { found: true; pipelineId: string | null }> {
+  const rows = (await tx`
+    SELECT pipeline_id FROM awcms_crm_follow_up_tasks
+    WHERE tenant_id = ${tenantId} AND id = ${taskId}
+  `) as { pipeline_id: string | null }[];
+
+  return rows[0]
+    ? { found: true, pipelineId: rows[0].pipeline_id }
+    : { found: false };
 }

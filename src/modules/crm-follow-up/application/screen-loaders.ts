@@ -15,11 +15,16 @@
  * is read only after authorization and an unauthorised caller learns nothing
  * about it.
  *
- * There is NO business-scope dimension to confine on: a task holds only an
- * opaque lead id, never a brand or office (ADR-0159, no lead copy), exactly as
- * `GET /tasks` lists the tenant's queue. What this module's screens keep is
- * tenant isolation (the directories' own `tenant_id` predicate plus FORCE RLS)
- * and per-permission controls, both pinned by tests.
+ * Business-scope confinement (Issue #1813, ADR-0183): a task or stop signal
+ * belongs to its lead's pipeline (stamped by the database), and a rule to the
+ * pipeline filter of its current revision. Every loader asks the SAME
+ * `CrmLeadScopePort` the API routes ask (`context.scope`, built by the page from
+ * the request's own actor), so a screen can never be more generous than the
+ * endpoint behind it: a confined viewer's worklist and rule list hold only what
+ * they cover, and an id they may not reach is `found: false` /
+ * `selectedNotFound`, exactly like an unknown id. Tenant isolation (the
+ * directories' own `tenant_id` predicate plus FORCE RLS) and per-permission
+ * controls stay, both pinned by tests.
  *
  * One deliberate deviation from "exactly what the API shows": the tenant's own
  * switch (`tenantEnabled`) is shown to a holder of `tasks.read`, although
@@ -27,6 +32,7 @@
  * write is refused, and a `tasks.update` holder learns it anyway from the
  * `409 CRM_FOLLOW_UP_TENANT_DISABLED` answer.
  */
+import type { CrmLeadScopePort } from "../../_shared/ports/crm-lead-scope-port";
 import {
   CRM_FOLLOW_UP_MODULE_KEY,
   TASK_STATUSES,
@@ -34,6 +40,7 @@ import {
 } from "../domain/crm-follow-up-constants";
 import { validateTaskListQuery } from "../domain/crm-follow-up-validation";
 import {
+  fetchRulePipelineRef,
   fetchRuleWithRevisions,
   listRules,
   type RevisionView,
@@ -42,6 +49,7 @@ import {
 import { fetchSettings, type CrmFollowUpSettings } from "./settings-directory";
 import {
   fetchTaskDetail,
+  fetchTaskPipelineRef,
   listStopSignals,
   listTasks,
   type NotificationView,
@@ -68,6 +76,11 @@ export type FollowUpScreenContext = {
   /** The viewer's authorization result; only the acting person is read. */
   auth: { context: { tenantUserId: string } };
   now: Date;
+  /**
+   * The business-scope port of THIS request and viewer (ADR-0183). Required, so
+   * a screen that does not supply it does not compile.
+   */
+  scope: CrmLeadScopePort;
 };
 
 /** Two keyset pages of the API's own query: the bound of what a list loads. */
@@ -182,6 +195,8 @@ export type WorklistData = {
 export async function loadWorklist(input: {
   context: FollowUpScreenContext;
   filters: WorklistFilters;
+  /** The screen's own entry guard (`tasks.read`): the scope is decided under it. */
+  readGuard: FollowUpGuard;
   rulesReadGuard: FollowUpGuard;
   can: FollowUpCan;
 }): Promise<WorklistData> {
@@ -198,6 +213,11 @@ export async function loadWorklist(input: {
       canSeeRules: false
     };
   }
+
+  // The covered pipelines are resolved ONCE for the whole load (memoised per
+  // request); `null` is a tenant-wide viewer. Every stream below, and so every
+  // merged row, comes from the same filtered set.
+  const covered = await context.scope.coveredPipelineIds(input.readGuard);
 
   // One awaited query at a time: `tx` is one connection.
   const streams: { items: TaskView[]; truncated: boolean }[] = [];
@@ -219,6 +239,7 @@ export async function loadWorklist(input: {
         context.tenantId,
         me,
         validated.value,
+        covered,
         context.now
       );
 
@@ -265,6 +286,8 @@ export type TaskDetailData =
 export async function loadTaskDetail(input: {
   context: FollowUpScreenContext;
   taskId: string | null;
+  /** The screen's own entry guard (`tasks.read`): the scope is decided under it. */
+  readGuard: FollowUpGuard;
   updateGuard: FollowUpGuard;
   stopGuard: FollowUpGuard;
   can: FollowUpCan;
@@ -275,7 +298,18 @@ export async function loadTaskDetail(input: {
 
   if (taskId === null) return { enabled: true, found: false };
 
-  // An unknown id and another tenant's id are the same answer.
+  // ADR-0183 section 4: decide BEFORE reading. A task that does not exist, is of
+  // another tenant, of another scope, of a tenant-wide pipeline or of an
+  // unknown pipeline is the same `found: false`.
+  if (
+    !(await context.scope.targetVisible(
+      input.readGuard,
+      await fetchTaskPipelineRef(context.tx, context.tenantId, taskId)
+    ))
+  ) {
+    return { enabled: true, found: false };
+  }
+
   const detail = await fetchTaskDetail(
     context.tx,
     context.tenantId,
@@ -320,6 +354,8 @@ export type RulesData = {
 export async function loadRules(input: {
   context: FollowUpScreenContext;
   selectedRuleId: string | null;
+  /** The screen's own entry guard (`rules.read`): the scope is decided under it. */
+  readGuard: FollowUpGuard;
   configureGuard: FollowUpGuard;
   can: FollowUpCan;
 }): Promise<RulesData> {
@@ -341,14 +377,31 @@ export async function loadRules(input: {
     };
   }
 
-  const rules = await listRules(context.tx, context.tenantId);
+  // ADR-0183 section 2: the list, and the history of the opened rule, hold only
+  // what the viewer covers; an opened rule the viewer may not reach is the same
+  // `selectedNotFound` as an unknown one.
+  const covered = await context.scope.coveredPipelineIds(input.readGuard);
+  const rules = await listRules(context.tx, context.tenantId, covered);
   const selected =
-    input.selectedRuleId === null
+    input.selectedRuleId === null ||
+    !(await context.scope.targetVisible(
+      input.readGuard,
+      await fetchRulePipelineRef(
+        context.tx,
+        context.tenantId,
+        input.selectedRuleId
+      )
+    ))
       ? null
       : await fetchRuleWithRevisions(
           context.tx,
           context.tenantId,
-          input.selectedRuleId
+          input.selectedRuleId,
+          // Each revision's own filter is decided, not the capped covered set.
+          covered === null
+            ? null
+            : (pipelineId) =>
+                context.scope.pipelineVisible(input.readGuard, pipelineId)
         );
 
   return {

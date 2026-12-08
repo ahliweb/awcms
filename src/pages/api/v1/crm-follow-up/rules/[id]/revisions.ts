@@ -1,4 +1,10 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
+import {
+  ineligibleRuleUsers,
+  refuseUncoveredRulePipeline,
+  refuseUnlessRuleVisible
+} from "../../../../../../modules/crm-follow-up/application/follow-up-scope";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { publishRevision } from "../../../../../../modules/crm-follow-up/application/rule-directory";
 import {
@@ -44,6 +50,43 @@ export const POST = defineTenantRoute<{
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;
+    const port = createCrmLeadScopePort(context);
+
+    // ADR-0183 sections 2 and 4: the PREVIOUS revision's filter must be one the
+    // caller covers (a rule that is not theirs is the uniform `404`), and the
+    // NEW filter must be too (`422`), both BEFORE the idempotent runner.
+    const refusedScope = await refuseUnlessRuleVisible(
+      port,
+      CRM_FOLLOW_UP_GUARDS.configureRules,
+      tx,
+      tenantId,
+      id
+    );
+
+    if (refusedScope) return refusedScope;
+
+    const refusedPipeline = await refuseUncoveredRulePipeline(
+      port,
+      CRM_FOLLOW_UP_GUARDS.configureRules,
+      prepared.input.definition.trigger.pipelineId
+    );
+
+    if (refusedPipeline) return refusedPipeline;
+
+    if (
+      (
+        await ineligibleRuleUsers(
+          port,
+          CRM_FOLLOW_UP_GUARDS.configureRules,
+          tx,
+          tenantId,
+          prepared.input.definition,
+          context.now
+        )
+      ).length > 0
+    ) {
+      return unknownUsers();
+    }
 
     return runIdempotent(
       tx,

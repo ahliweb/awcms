@@ -1,5 +1,7 @@
 import { ok } from "../../../../../../modules/_shared/api-response";
+import { createCrmLeadScopePort } from "../../../../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import { refuseUnlessTaskVisible } from "../../../../../../modules/crm-follow-up/application/follow-up-scope";
 import {
   asUuid,
   badId,
@@ -25,6 +27,18 @@ export const GET = defineTenantRoute({
     const id = asUuid(context.params.id);
 
     if (!id) return badId();
+
+    // ADR-0183 section 4: decide BEFORE reading; a missing and an out-of-scope
+    // task answer the same `404`.
+    const refusedScope = await refuseUnlessTaskVisible(
+      createCrmLeadScopePort(context),
+      CRM_FOLLOW_UP_GUARDS.readTasks,
+      context.tx,
+      context.tenantId,
+      id
+    );
+
+    if (refusedScope) return refusedScope;
 
     const detail = await fetchTaskDetail(
       context.tx,

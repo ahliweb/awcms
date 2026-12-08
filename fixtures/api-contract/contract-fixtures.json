@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "62c978b4f11eb3832fe7666dc2ae54abf8279c85b3f9705e07fc0b1e88e2288f",
-  "contentSha256": "2d7ebcd883c4b85ebdbc2f835df0616bd91b79eec43fdafbdbd2649e4003a7bf",
+  "contractSha256": "bc821de8a32357fac54bf5af103843257c006d957b917cd4f67cc673f259b2da",
+  "contentSha256": "cb09683ecd75b331e6c5b96b0fec8543ae1d3e6780c3b96b3a2eec65c42515f4",
   "summary": {
     "operations": 779,
-    "fixtures": 1900,
+    "fixtures": 1901,
     "declared": 57,
-    "generated": 1843,
+    "generated": 1844,
     "skipped": 7
   },
   "sharedResponses": {
@@ -14015,6 +14015,9 @@
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
         },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -14061,6 +14064,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
         },
         "409": {
           "contentType": "application/json",
@@ -14483,6 +14489,24 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "503": {
           "contentType": "application/json",

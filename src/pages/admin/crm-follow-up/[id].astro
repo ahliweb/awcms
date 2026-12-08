@@ -45,6 +45,7 @@ import {
   taskStatusTone,
   triggerKindLabel
 } from "../../../lib/i18n/labels/crm-follow-up";
+import { createCrmLeadScopePort } from "../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { formatUtcMinute } from "../../../lib/ui/channel-accounts-screen";
 import { asUuid } from "../../../modules/crm-follow-up/application/route-support";
 import { loadTaskDetail } from "../../../modules/crm-follow-up/application/screen-loaders";
@@ -89,8 +90,25 @@ const screen = await loadAdminScreen({
     // The lookup chain is the module's loader (see `screen-loaders.ts`): the
     // behavioural integration test runs it as a limited viewer.
     loadTaskDetail({
-      context: { tx, tenantId: ssr.tenantId, auth, now: new Date() },
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        auth,
+        now: new Date(),
+        // ADR-0183: the SAME actor an endpoint builds, so this screen is never
+        // more generous than the route behind it.
+        scope: createCrmLeadScopePort({
+          tx,
+          tenantId: ssr.tenantId,
+          tokenHash: ssr.tokenHash,
+          auth,
+          now: new Date(),
+          request: Astro.request,
+          clientAddress: Astro.clientAddress
+        })
+      },
       taskId,
+      readGuard: READ_GUARD,
       updateGuard: UPDATE_GUARD,
       stopGuard: STOP_GUARD,
       can

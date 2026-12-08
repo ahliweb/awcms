@@ -225,30 +225,112 @@ export async function fetchRule(
   return ruleView(row, current ? revisionView(current) : null);
 }
 
+/**
+ * A rule with its revision history. `pipelineVisible` is the ADR-0183
+ * confinement of the HISTORY: `null` for a tenant-wide caller (every revision),
+ * else the decision for ONE revision's pipeline filter (the port's
+ * `pipelineVisible`), asked once per DISTINCT pipeline of the (at most 200)
+ * revisions. A revision without a filter (a tenant-wide revision) is never a
+ * confined caller's. It is NOT judged against the capped `coveredPipelineIds`
+ * of a list, so a revision on a covered pipeline beyond that cap is still
+ * shown (audit LOW-5 of #1876). The caller has already decided that the rule
+ * itself is visible.
+ */
 export async function fetchRuleWithRevisions(
   tx: Sql,
   tenantId: string,
-  ruleId: string
+  ruleId: string,
+  pipelineVisible: ((pipelineId: string) => Promise<boolean>) | null
 ): Promise<{ rule: RuleView; revisions: RevisionView[] } | null> {
   const rule = await fetchRule(tx, tenantId, ruleId);
 
   if (!rule) return null;
 
+  const revisions = await fetchRevisions(tx, tenantId, ruleId);
+
+  if (pipelineVisible === null) {
+    return { rule, revisions: revisions.map(revisionView) };
+  }
+
+  const decided = new Map<string, boolean>();
+
+  for (const revision of revisions) {
+    // Sequential: `tx` is one connection.
+    if (revision.pipeline_id !== null && !decided.has(revision.pipeline_id)) {
+      decided.set(
+        revision.pipeline_id,
+        await pipelineVisible(revision.pipeline_id)
+      );
+    }
+  }
+
   return {
     rule,
-    revisions: (await fetchRevisions(tx, tenantId, ruleId)).map(revisionView)
+    revisions: revisions
+      .filter(
+        (revision) =>
+          revision.pipeline_id !== null &&
+          decided.get(revision.pipeline_id) === true
+      )
+      .map(revisionView)
   };
 }
 
+/**
+ * The pipeline filter of a rule's CURRENT revision, for the scope decision that
+ * must come BEFORE the rule is read or written (ADR-0183 section 2):
+ * `found: false` when there is no such rule in this tenant; `pipelineId: null`
+ * is a tenant-wide rule (any pipeline).
+ */
+export async function fetchRulePipelineRef(
+  tx: Sql,
+  tenantId: string,
+  ruleId: string
+): Promise<{ found: false } | { found: true; pipelineId: string | null }> {
+  const rows = (await tx`
+    SELECT r.pipeline_id
+    FROM awcms_crm_follow_up_rules u
+    JOIN awcms_crm_follow_up_rule_revisions r
+      ON r.tenant_id = u.tenant_id AND r.rule_id = u.id
+     AND r.revision_number = u.current_revision_number
+    WHERE u.tenant_id = ${tenantId} AND u.id = ${ruleId}
+  `) as { pipeline_id: string | null }[];
+
+  return rows[0]
+    ? { found: true, pipelineId: rows[0].pipeline_id }
+    : { found: false };
+}
+
+/**
+ * `coveredPipelineIds` is the ADR-0183 confinement: `null` for a tenant-wide
+ * caller, else only the rules whose CURRENT revision filters on a covered
+ * pipeline (a tenant-wide rule is never a confined caller's). Required, so a
+ * caller cannot forget to pass one.
+ */
 export async function listRules(
   tx: Sql,
-  tenantId: string
+  tenantId: string,
+  coveredPipelineIds: readonly string[] | null
 ): Promise<RuleView[]> {
+  if (coveredPipelineIds !== null && coveredPipelineIds.length === 0) return [];
+
   const rules = (await tx`
     SELECT id, code, name, status, current_revision_number, version,
            created_at, updated_at
     FROM awcms_crm_follow_up_rules
     WHERE tenant_id = ${tenantId}
+      AND ${
+        coveredPipelineIds === null
+          ? tx`TRUE`
+          : tx`EXISTS (
+              SELECT 1 FROM awcms_crm_follow_up_rule_revisions cr
+              WHERE cr.tenant_id = awcms_crm_follow_up_rules.tenant_id
+                AND cr.rule_id = awcms_crm_follow_up_rules.id
+                AND cr.revision_number
+                    = awcms_crm_follow_up_rules.current_revision_number
+                AND cr.pipeline_id = ANY(${tx.array([...coveredPipelineIds], "uuid")})
+            )`
+      }
     ORDER BY code
     LIMIT ${MAX_RULES_LISTED}
   `) as RuleRow[];
