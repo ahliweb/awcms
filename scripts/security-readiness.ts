@@ -3263,6 +3263,24 @@ export type PinnedTrigger = {
    * (sql/392, sql/393).
    */
   events?: "insert_update" | "delete" | "insert" | "update";
+  /**
+   * Issue #1768: the exact `proconfig` the function must carry, as the value of
+   * its one `SET search_path` (default `public, pg_temp`). A function that lost
+   * it resolves unqualified names through the caller's `pg_temp`, which a role
+   * holding TEMP can fill with look-alike relations.
+   */
+  searchPath?: string;
+  /**
+   * Issue #1768: unset (the default) means the function MUST be SECURITY
+   * INVOKER -- `ALTER FUNCTION ... SECURITY DEFINER` turns `current_user` into
+   * the owner, so a guard that keys on `current_user` returns early. A trigger
+   * function that is a definer BY DESIGN names its NOLOGIN owner here (one that
+   * also appears in `DEFINER_OWNER_ROLES`); the pin then requires SECURITY
+   * DEFINER and that exact owner instead. No pin declares one today -- the one
+   * definer trigger function (`awcms_crm_follow_up_pipeline_stamp`) is pinned
+   * by `pinDefinerFunction`, whose shape is the stricter one.
+   */
+  definerOwner?: string;
 };
 
 /**
@@ -3446,6 +3464,7 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_omes_enrollments_scheme_immutable",
     fn: "awcms_omes_enrollments_scheme_immutable",
     events: "update",
+    searchPath: "pg_catalog, pg_temp",
     body: "BEGIN IF NEW.signature_scheme IS DISTINCT FROM OLD.signature_scheme THEN RAISE EXCEPTION 'awcms_omes_enrollments.signature_scheme is immutable once the enrollment row exists' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
@@ -3981,6 +4000,9 @@ export async function pinTriggerFunction(
     SELECT t.tgenabled = 'O' AS enabled,
            (t.tgtype & ${shapeMask}) = ${shapeWant} AS shape_ok,
            t.tgfoid = to_regproc(${pin.fn}) AS fn_ok,
+           p.prosecdef AS definer,
+           COALESCE(p.proconfig, ARRAY[]::text[]) AS config,
+           pg_get_userbyid(p.proowner) AS owner,
            p.prosrc AS body
     FROM pg_trigger t
     JOIN pg_proc p ON p.oid = t.tgfoid
@@ -3990,6 +4012,9 @@ export async function pinTriggerFunction(
     enabled: boolean;
     shape_ok: boolean;
     fn_ok: boolean;
+    definer: boolean;
+    config: string[];
+    owner: string;
     body: string;
   }[];
   const row = rows[0];
@@ -4004,6 +4029,31 @@ export async function pinTriggerFunction(
     normalizePolicyExpression(row.body) !== normalizePolicyExpression(pin.body)
   ) {
     return `${label} is disabled, reshaped or no longer runs its reviewed body (a retention floor's stamp could be forged or its floor bypassed)`;
+  }
+
+  // Issue #1768: the function's own attributes. An INVOKER function runs as the
+  // session role (what the guards key on); a definer one runs as its owner.
+  const wantDefiner = pin.definerOwner !== undefined;
+  const wantConfig = `search_path=${pin.searchPath ?? "public, pg_temp"}`;
+  const attributes: string[] = [];
+
+  if (row.definer !== wantDefiner) {
+    attributes.push(
+      wantDefiner
+        ? "no longer SECURITY DEFINER"
+        : "SECURITY DEFINER (current_user becomes its owner, so a guard keyed on current_user returns early)"
+    );
+  }
+  if (wantDefiner && row.owner !== pin.definerOwner) {
+    attributes.push(`owned by ${row.owner}`);
+  }
+  if (row.config.length !== 1 || row.config[0] !== wantConfig) {
+    attributes.push(
+      `search_path is not exactly "${pin.searchPath ?? "public, pg_temp"}" (pg_temp could shadow what it reads)`
+    );
+  }
+  if (attributes.length > 0) {
+    return `${label} function ${pin.fn} differs from its reviewed attributes: ${attributes.join("; ")}`;
   }
 
   return null;

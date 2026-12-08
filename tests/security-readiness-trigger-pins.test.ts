@@ -21,9 +21,17 @@ import {
 import {
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
+  CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  DEACTIVATION_CLOCK_TRIGGERS,
   GUARDED_TABLE_TRIGGER_SETS,
+  MEDIA_REGISTRY_RETENTION_TRIGGERS,
+  OMES_ENROLLMENT_SCHEME_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
+  SOCIAL_TOKEN_INSERT_TRIGGERS,
+  SOCIAL_TOKEN_TRIGGERS,
+  TELEGRAM_DISPATCH_TRIGGERS,
+  VISITOR_SESSIONS_RETENTION_TRIGGERS,
   WHATSAPP_META_AUDIT_TRIGGERS,
   checkWorkerSetupRoleGrants,
   pinTriggerFunction,
@@ -42,6 +50,19 @@ const FAMILIES: Record<string, readonly PinnedTrigger[]> = {
   "whatsapp meta audit": WHATSAPP_META_AUDIT_TRIGGERS,
   "social terminal stamp": SOCIAL_TERMINAL_STAMP_TRIGGERS,
   "social dispatch": SOCIAL_DISPATCH_TRIGGERS
+};
+
+/** Every family `checkWorkerSetupRoleGrants` feeds to `pinTriggerFunction`. */
+const EVERY_FAMILY: Record<string, readonly PinnedTrigger[]> = {
+  ...FAMILIES,
+  "crm follow-up retention": CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  "omes enrollment scheme": OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  "visitor sessions retention": VISITOR_SESSIONS_RETENTION_TRIGGERS,
+  "media registry retention": MEDIA_REGISTRY_RETENTION_TRIGGERS,
+  "deactivation clock": DEACTIVATION_CLOCK_TRIGGERS,
+  "social token": SOCIAL_TOKEN_TRIGGERS,
+  "social token insert": SOCIAL_TOKEN_INSERT_TRIGGERS,
+  "telegram dispatch": TELEGRAM_DISPATCH_TRIGGERS
 };
 
 describeOrSkip("security:readiness trigger pins (Issue #1613)", () => {
@@ -209,3 +230,120 @@ describeOrSkip("security:readiness trigger pins (Issue #1613)", () => {
     }
   });
 });
+
+describeOrSkip(
+  "security:readiness trigger FUNCTION attributes (Issue #1768)",
+  () => {
+    async function rolledBack(
+      work: (tx: Bun.SQL) => Promise<void>
+    ): Promise<void> {
+      const sql = new Bun.SQL(DATABASE_URL!, { max: 1 });
+
+      try {
+        await sql
+          .begin(async (tx) => {
+            await work(tx as unknown as Bun.SQL);
+            throw new Rollback();
+          })
+          .catch((error: unknown) => {
+            if (!(error instanceof Rollback)) throw error;
+          });
+      } finally {
+        await sql.close({ timeout: 1 });
+      }
+    }
+
+    const everyPin = Object.entries(EVERY_FAMILY).flatMap(([family, pins]) =>
+      pins.map((pin) => ({ family, pin }))
+    );
+
+    test("every pinned trigger function is green as migrated", async () => {
+      await rolledBack(async (tx) => {
+        for (const { family, pin } of everyPin) {
+          expect(await pinTriggerFunction(tx, pin), family).toBeNull();
+        }
+      });
+    });
+
+    test("ALTER FUNCTION ... SECURITY DEFINER is a finding on every pinned trigger function; SECURITY INVOKER restores green", async () => {
+      await rolledBack(async (tx) => {
+        for (const { family, pin } of everyPin) {
+          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY DEFINER`);
+          expect(await pinTriggerFunction(tx, pin), family).toContain(
+            "SECURITY DEFINER"
+          );
+          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY INVOKER`);
+          expect(await pinTriggerFunction(tx, pin), family).toBeNull();
+        }
+      });
+    });
+
+    test("losing or changing SET search_path is a finding on every pinned trigger function", async () => {
+      await rolledBack(async (tx) => {
+        for (const { family, pin } of everyPin) {
+          const original = pin.searchPath ?? "public, pg_temp";
+
+          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() RESET search_path`);
+          expect(await pinTriggerFunction(tx, pin), family).toContain(
+            "search_path"
+          );
+
+          await tx.unsafe(
+            `ALTER FUNCTION ${pin.fn}() SET search_path = pg_temp, public`
+          );
+          expect(await pinTriggerFunction(tx, pin), family).toContain(
+            "search_path"
+          );
+
+          await tx.unsafe(
+            `ALTER FUNCTION ${pin.fn}() SET search_path = ${original}`
+          );
+          expect(await pinTriggerFunction(tx, pin), family).toBeNull();
+        }
+      });
+    });
+
+    test("an extra proconfig entry is a finding", async () => {
+      await rolledBack(async (tx) => {
+        const pin = SOCIAL_TOKEN_TRIGGERS[0]!;
+
+        await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SET work_mem = '64MB'`);
+        expect(await pinTriggerFunction(tx, pin)).toContain("search_path");
+      });
+    });
+
+    // The one carve-out: a trigger function that is a definer BY DESIGN names
+    // its NOLOGIN owner. Both directions are tested, so the rule is not "never
+    // SECURITY DEFINER" and a declared definer cannot be silently swapped.
+    test("a pin that declares definerOwner requires SECURITY DEFINER and exactly that owner", async () => {
+      await rolledBack(async (tx) => {
+        const base = SOCIAL_TOKEN_TRIGGERS[0]!;
+        const owner = "awcms_t1768_definer_owner";
+        const other = "awcms_t1768_other_owner";
+
+        await tx.unsafe(`CREATE ROLE ${owner} NOLOGIN`);
+        await tx.unsafe(`CREATE ROLE ${other} NOLOGIN`);
+
+        const declared: PinnedTrigger = { ...base, definerOwner: owner };
+
+        // Invoker function but the pin says definer: a finding.
+        expect(await pinTriggerFunction(tx, declared)).toContain(
+          "no longer SECURITY DEFINER"
+        );
+
+        await tx.unsafe(`ALTER FUNCTION ${base.fn}() SECURITY DEFINER`);
+        await tx.unsafe(`ALTER FUNCTION ${base.fn}() OWNER TO ${owner}`);
+        expect(await pinTriggerFunction(tx, declared)).toBeNull();
+        // An undeclared pin still refuses the same function.
+        expect(await pinTriggerFunction(tx, base)).toContain(
+          "SECURITY DEFINER"
+        );
+
+        await tx.unsafe(`ALTER FUNCTION ${base.fn}() OWNER TO ${other}`);
+        expect(await pinTriggerFunction(tx, declared)).toContain(
+          `owned by ${other}`
+        );
+      });
+    });
+  }
+);
