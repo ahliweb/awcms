@@ -422,9 +422,10 @@ export async function pinChannelAccountsAccessGuards(
 
     const differences: string[] = [];
 
-    // 'O' fires in origin and local sessions, 'A' always; 'D' and 'R' do not
-    // fire for an ordinary session.
-    if (row.enabled !== "O" && row.enabled !== "A") {
+    // 'O' only (issue #1613): 'D' and 'R' do not fire for an ordinary session,
+    // and no migration declares ENABLE ALWAYS for these guards, so 'A' is as
+    // unreviewed as any other change to the trigger's mode.
+    if (row.enabled !== "O") {
       differences.push("not enabled for ordinary sessions");
     }
     if (row.tgtype !== pin.tgtype) differences.push("fires on other events");
