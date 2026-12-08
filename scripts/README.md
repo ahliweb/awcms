@@ -143,6 +143,7 @@ scheduled, or by a specific CI workflow.
 | `identity-access:delegated-access:expiry`           | `identity-access-delegated-access-expiry.ts`        | —    |
 | `identity-access:permissions:backfill`              | `identity-access-owner-permission-backfill.ts`      | —    |
 | `identity-access:sod-registry:check`                | `identity-access-sod-registry-check.ts`             | ✅   |
+| `identity-access:sso-jit-display-name:backfill`     | `identity-access-sso-jit-display-name-backfill.ts`  | —    |
 | `identity-access:subscription-lifecycle`            | `identity-access-subscription-lifecycle.ts`         | —    |
 | `identity:mfa-collisions:preflight`                 | `identity-mfa-collisions-preflight.ts`              | —    |
 | `identity:principal-access:check`                   | `identity-principal-access-check.ts`                | ✅   |

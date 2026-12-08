@@ -808,7 +808,8 @@ describe("DATABASE_URL is withheld from jobs that never open the app connection 
       "telegram:chat:rekey",
       "blog:legacy:import",
       "entitlements:backfill",
-      "identity-access:permissions:backfill"
+      "identity-access:permissions:backfill",
+      "identity-access:sso-jit-display-name:backfill"
     ]) {
       const { lines, exitCode } = await runSelection(
         [APP, WORKER].join("\n"),

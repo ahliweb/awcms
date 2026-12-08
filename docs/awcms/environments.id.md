@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](environments.md)
 
-<!-- i18n-source-hash: sha256:5de60b9506663e161c5975f4343878d571c39cd10da2e7f1f4934291ddc636ad -->
+<!-- i18n-source-hash: sha256:97e496241387587d18d4623df326f6b7a91eeff89841573d5a1f8891d783a7b6 -->
 
 # Environment awcms — satu deployment, dan kontrak isolasi bila ada environment kedua
 
@@ -227,6 +227,33 @@ Keduanya `0` pada setiap database yang diukur 2026-07-26, dan tidak ada rute bas
 yang menyetel `requiredScopeType`, jadi RBAC benar-benar penentu tunggalnya.
 Kuerinya diulang pada database produksi yang baru — angka lama adalah pengukuran,
 bukan jaminan.
+
+## Runbook: profil JIT SSO bernama email login (Issue #1901)
+
+Provisioning just-in-time SSO dulu menyimpan email login sebagai nama tampilan
+profil baru, sehingga setiap pengguna JIT muncul di layar direktori, dan di
+pencariannya, dengan alamat polos. Provisioning baru kini memakai klaim `name`
+IdP (atau `given_name` + `family_name`) dan selain itu placeholder `SSO user`.
+Baris yang tertulis sebelum perbaikan butuh perbaikan sekali jalan, dijalankan
+setelah deploy yang memuatnya. Hanya login aplikasi (`DATABASE_URL`, role
+`awcms_app`, di bawah row-level security) yang dipakai; tidak butuh rahasia lain.
+
+```bash
+bun run identity-access:sso-jit-display-name:backfill              # DRY-RUN, aman di produksi
+bun run identity-access:sso-jit-display-name:backfill --commit     # menulis
+bun run identity-access:sso-jit-display-name:backfill --tenant <kode> --commit   # bertahap
+```
+
+Baca hitungan dry-run sebelum commit. Sebuah profil ditulis ulang hanya bila
+namanya masih sama dengan login identifier akunnya (case-fold, trim), tidak
+pernah diedit sejak dibuat, dan akunnya punya tautan SSO yang dibuat dalam 10
+menit dari pembuatan akun. Profil yang dinamai orang atau operator, akun yang
+sudah ada sebelum tautan SSO-nya, dan profil yang namanya pernah diedit (bahkan
+menjadi alamat yang sama) dibiarkan: hitungan akan lebih kecil dari jumlah
+profil yang menampilkan alamat. Tiap penulisan membuat satu event audit
+`sso_jit_profile.display_name_neutralised` yang tidak memuat nama maupun alamat.
+Menjalankan ulang tidak mengubah apa pun. Tenant yang gagal dilaporkan dan
+perintah keluar non-nol, sementara tenant lain tetap diproses.
 
 ## Development lokal disamakan dengan produksi (2026-07-26)
 
