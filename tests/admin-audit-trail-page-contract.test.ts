@@ -111,21 +111,30 @@ describe("/admin/audit-trail permission gate", () => {
       /import\s*\{[^}]*\}\s*from\s*["'][^"']*admin-form-client/
     );
     expect(page).not.toMatch(/sendJson\(\s*"(POST|PATCH|PUT|DELETE)"/);
-    // The filter is a GET form, which is why the page needs no script at all.
-    expect(page).toContain('method="get"');
+    // Search and the severity filter are a GET form (the shared toolbar), which
+    // is why the page needs no script at all.
+    expect(page).toContain("<DataListToolbar");
+    expect(
+      await readFile("src/components/admin/DataListToolbar.astro", "utf8")
+    ).toContain('method="get"');
+    expect(page).not.toMatch(/^<script/m);
   });
 
-  test("the bounded 100-row window is disclosed, not silently truncated", async () => {
+  test("paging is keyset in both directions and never claims a total (Issue #1727)", async () => {
     const page = await readFile(PAGE, "utf8");
 
-    // `listAuditEvents` clamps to MAX_LIST_LIMIT = 100 with no cursor. A page
-    // that renders the cap without saying so reads as "this is everything that
-    // happened", which for an AUDIT log is the worst possible wrong impression.
-    expect(page).toContain("possiblyTruncated");
-    expect(page).toContain("audit-trail-truncated");
+    // The old screen was capped at 100 rows with no way further back and said
+    // so in a footer. Now it pages; what it must still never do is present an
+    // invented total for an append-only table that grows without bound.
+    expect(page).toContain("listAuditEventsPage");
+    expect(page).toContain("<KeysetPager");
+    expect(page).toContain("prevCursor");
+    expect(page).toContain("nextCursor");
+    expect(page).toContain("shown={events.length}");
+    expect(page).not.toMatch(/<KeysetPager[^>]*\btotal=/);
   });
 
-  test("the endpoint's clamp is still 100, so the page's constant is not stale", async () => {
+  test("the list clamp is still 100, matching the OpenAPI maximum", async () => {
     const source = await readFile(
       "src/modules/logging/application/audit-log.ts",
       "utf8"
@@ -133,7 +142,6 @@ describe("/admin/audit-trail permission gate", () => {
     const match = source.match(/MAX_LIST_LIMIT\s*=\s*(\d+)/);
 
     expect(match?.[1]).toBe("100");
-    expect(await readFile(PAGE, "utf8")).toContain("const MAX_LIMIT = 100");
   });
 
   test("the sidebar entry points at this page and is gated on that same key", () => {

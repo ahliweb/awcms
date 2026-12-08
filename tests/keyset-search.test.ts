@@ -1,0 +1,107 @@
+/**
+ * `_shared/keyset-search.ts` — search text and directional cursors (Issue
+ * #1727). Pure; the database behaviour is in
+ * `tests/integration/audit-events-search-paging.integration.test.ts`.
+ */
+import { describe, expect, test } from "bun:test";
+
+import {
+  containsPattern,
+  decodeDirectionalCursor,
+  escapeLikePattern,
+  MAX_SEARCH_LENGTH,
+  parseSearchTerm,
+  sanitizeSearchTerm,
+  withDirection
+} from "../src/modules/_shared/keyset-search";
+import { encodeKeysetCursor } from "../src/modules/_shared/keyset-pagination";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const AT = "2026-07-17T10:00:00.029058+00:00";
+
+describe("escapeLikePattern", () => {
+  test("escapes the three LIKE metacharacters, backslash first", () => {
+    expect(escapeLikePattern("%")).toBe("\\%");
+    expect(escapeLikePattern("_")).toBe("\\_");
+    expect(escapeLikePattern("\\")).toBe("\\\\");
+    // Backslash is escaped ONCE: not doubled by the escapes added for % and _.
+    expect(escapeLikePattern("a%b_c\\d")).toBe("a\\%b\\_c\\\\d");
+  });
+
+  test("leaves ordinary text alone", () => {
+    expect(escapeLikePattern("login failed")).toBe("login failed");
+  });
+});
+
+describe("containsPattern", () => {
+  test("wraps an escaped term, and is null for no search", () => {
+    expect(containsPattern("50%")).toBe("%50\\%%");
+    expect(containsPattern(null)).toBeNull();
+  });
+});
+
+describe("parseSearchTerm", () => {
+  test("blank and absent mean no search", () => {
+    expect(parseSearchTerm(null)).toEqual({ ok: true, term: null });
+    expect(parseSearchTerm(undefined)).toEqual({ ok: true, term: null });
+    expect(parseSearchTerm("   ")).toEqual({ ok: true, term: null });
+  });
+
+  test("trims, and accepts exactly the maximum length", () => {
+    expect(parseSearchTerm("  rina ")).toEqual({ ok: true, term: "rina" });
+    const longest = "a".repeat(MAX_SEARCH_LENGTH);
+    expect(parseSearchTerm(longest)).toEqual({ ok: true, term: longest });
+  });
+
+  test("rejects over-long text and NUL (a 500 otherwise)", () => {
+    expect(parseSearchTerm("a".repeat(MAX_SEARCH_LENGTH + 1))).toEqual({
+      ok: false,
+      reason: "too_long"
+    });
+    expect(parseSearchTerm("a\u0000b")).toEqual({
+      ok: false,
+      reason: "invalid_characters"
+    });
+  });
+});
+
+describe("sanitizeSearchTerm (screens never reject)", () => {
+  test("strips NUL, truncates and trims", () => {
+    expect(sanitizeSearchTerm("a\u0000b")).toBe("ab");
+    expect(sanitizeSearchTerm("a".repeat(500))).toHaveLength(MAX_SEARCH_LENGTH);
+    expect(sanitizeSearchTerm("   ")).toBeNull();
+    expect(sanitizeSearchTerm("\u0000")).toBeNull();
+  });
+});
+
+describe("directional cursors", () => {
+  const encoded = encodeKeysetCursor(AT, ID);
+
+  test("an unprefixed cursor means after, so every cursor already issued keeps its meaning", () => {
+    expect(decodeDirectionalCursor(encoded)).toEqual({
+      direction: "after",
+      cursor: { createdAt: AT, id: ID }
+    });
+  });
+
+  test("a b. prefix means before and round-trips", () => {
+    const back = withDirection("before", encoded);
+    expect(back.startsWith("b.")).toBe(true);
+    expect(decodeDirectionalCursor(back)).toEqual({
+      direction: "before",
+      cursor: { createdAt: AT, id: ID }
+    });
+    expect(withDirection("after", encoded)).toBe(encoded);
+  });
+
+  test("junk is null, never a silent first page", () => {
+    expect(decodeDirectionalCursor("")).toBeNull();
+    expect(decodeDirectionalCursor("not-a-cursor")).toBeNull();
+    expect(decodeDirectionalCursor("b.")).toBeNull();
+    expect(decodeDirectionalCursor("b.b.")).toBeNull();
+    // Valid base64url of the wrong shape.
+    expect(
+      decodeDirectionalCursor(Buffer.from("x|y").toString("base64url"))
+    ).toBeNull();
+  });
+});

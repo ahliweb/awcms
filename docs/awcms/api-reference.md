@@ -3145,10 +3145,13 @@ Cross-module audit trail (awcms_audit_events) and its read API.
 
 **Parameters**
 
-| Name           | In    | Required | Type    | Description |
-| -------------- | ----- | -------- | ------- | ----------- |
-| `resourceType` | query | no       | string  |             |
-| `limit`        | query | no       | integer |             |
+| Name           | In    | Required | Type                                | Description                                                                                                                                                                                                                                                        |
+| -------------- | ----- | -------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `resourceType` | query | no       | string                              |                                                                                                                                                                                                                                                                    |
+| `limit`        | query | no       | integer                             |                                                                                                                                                                                                                                                                    |
+| `q`            | query | no       | string                              | Case-insensitive substring search over `action`, `moduleKey`, `resourceType`, `resourceId` and `message` (never `attributes`). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `severity`     | query | no       | enum(`info`, `warning`, `critical`) |                                                                                                                                                                                                                                                                    |
+| `cursor`       | query | no       | string                              | An opaque cursor from a previous response's `nextCursor` (older events) or `prevCursor` (newer events). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                       |
 
 **Responses**
 
