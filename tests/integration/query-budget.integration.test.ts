@@ -44,7 +44,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
-import { countQueries } from "./query-budget";
+import { countExecutedQueries, countQueries } from "./query-budget";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   listPublicBlogPosts,
@@ -159,5 +159,26 @@ describeIntegration("query budgets — hot public read paths", () => {
     );
 
     expect(queries).toBe(3);
+  });
+
+  test("countExecutedQueries counts what is awaited, not what is composed (Issue #1830)", async () => {
+    // Guards the second instrument. A fragment is composed and never sent; two
+    // statements run together are both sent; a statement awaited twice is one.
+    const out = await withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) =>
+      countExecutedQueries(tx, async (counting) => {
+        const fragment = counting`AND 1 = 1`;
+
+        await counting`SELECT 1 WHERE true ${fragment}`;
+        await Promise.all([counting`SELECT 2`, counting`SELECT 3`]);
+
+        const once = counting`SELECT 4`;
+
+        await once;
+        await once;
+      })
+    );
+
+    expect(out.composed).toBe(5);
+    expect(out.queries).toBe(4);
   });
 });

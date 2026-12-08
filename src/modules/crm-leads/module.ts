@@ -391,7 +391,7 @@ export const crmLeadsModule = defineModule({
       {
         table: "awcms_crm_lead_extensions",
         reason:
-          "Issue #1679. One row per (lead, declared field) (unique key), so bounded by leads times at most 50 fields; a value is cleared in place and every value is erased with the lead's anonymisation. Retention is the lead's: not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+          "Issue #1679. One row per (lead, declared field) (unique key), so bounded by leads times at most 50 fields; a value is cleared in place and every value is erased with the lead's anonymisation. Retention basis (Issue #1830): the value is a fact about the prospect, so it lives and dies with the lead (ADR-0153 section 7, O4). Automated today: clearing a value, and the anonymising erasure of the lead. NOT automated: any age-based removal; the retention windows of O4 are the controller's to set and are not invented here, so no purge by age exists and none is claimed."
       },
       {
         table: "awcms_crm_milestone_types",
@@ -401,12 +401,12 @@ export const crmLeadsModule = defineModule({
       {
         table: "awcms_crm_lead_milestones",
         reason:
-          "Issue #1680. At most 100 per lead (counted under the lead's row lock), each a deliberate act of a holder of `leads.update`; append-only by trigger and a non-personal funnel fact (an opaque evidence reference and staff stamps). Retention is the lead's: not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+          "Issue #1680. At most 100 per lead (counted under the lead's row lock), each a deliberate act of a holder of `leads.update`; append-only by trigger and a non-personal funnel fact (an opaque evidence reference and staff stamps). Retention basis (Issue #1830): the row is kept with the lead, as a funnel fact; the evidence reference, which is only a format-checked string and could carry a phone number or an identifier (audit M1), is cleared by the lead's anonymising erasure and by nothing else. NOT automated: any age-based removal or clearing of the reference; the O4 windows are the controller's to set (a recommended starting point is in the module README), so no purge by age exists and none is claimed."
       },
       {
         table: "awcms_crm_lead_notes",
         reason:
-          "Issue #1677. At most 200 LIVE notes per lead (counted under the lead's row lock) and each row a deliberate act of a holder of `notes.create`; an erased note is a tombstone without text (the only change the sql/790 trigger allows). Retention is the lead's (owner decision of 6 December 2026): the retention sweep of ADR-0153 O4 will cover the lead tables and this one together, so an age-based generic purge is not added here. Not bounded in time; see awcms_crm_leads for the recorded retention follow-up (O4)."
+          "Issue #1677. At most 200 LIVE notes per lead (counted under the lead's row lock) and each row a deliberate act of a holder of `notes.create`; an erased note is a tombstone without text (the only change the sql/790 trigger allows). Retention basis (Issue #1830; owner decision of 6 December 2026 that it is the lead's): free text about a prospect is kept only as long as the lead is. Automated today: a staff member's delete erases the text for good, and the lead's anonymising erasure erases every note's text. NOT automated: any age-based erasure; the O4 sweep will cover the lead tables and this one together (an age-based generic purge would delete converted leads and cannot respect the append-only children), and the windows are the controller's to set, so none is invented and none is claimed."
       },
       {
         table: "awcms_crm_pipeline_transitions",

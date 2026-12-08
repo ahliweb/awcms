@@ -34,7 +34,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
-import { countQueries } from "./query-budget";
+import { countExecutedQueries } from "./query-budget";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   countLeadsByStage,
@@ -308,7 +308,7 @@ suite(
 
       try {
         const counted = await withTenantOrThrow(runtime, TENANT, (tx) =>
-          countQueries(tx, (counting) =>
+          countExecutedQueries(tx, (counting) =>
             countLeadsByStage(counting, TENANT, {
               pipelineId: bigPipeline,
               ownerTenantUserId: null,
@@ -334,7 +334,7 @@ suite(
       try {
         const run = (pipelineId: string | null) =>
           withTenantOrThrow(runtime, TENANT, (tx) =>
-            countQueries(tx, (counting) =>
+            countExecutedQueries(tx, (counting) =>
               countLeadsByStage(counting, TENANT, {
                 pipelineId,
                 ownerTenantUserId: null,
@@ -346,12 +346,16 @@ suite(
         const big = await run(bigPipeline);
         const small = await run(smallPipeline);
 
-        // The proxy also counts the SQL fragments the statements are built from,
-        // so the number is a ceiling that depends on the code, never on the data:
-        // 6,000 leads and 40 leads cost the same.
+        // EXECUTED statements (Issue #1830), not composed template literals: the
+        // earlier ceiling of 12 counted the SQL fragments the statements are
+        // built from, which are never sent. Measured: one statement for every
+        // lead of the tenant and two with a named pipeline (the second reads the
+        // pipeline's stage catalogue). It depends on the code, never on the
+        // data: 6,000 leads and 40 leads cost the same, and a per-stage or
+        // per-lead query would break the exact numbers.
         expect(big.queries).toBe(small.queries);
-        expect(big.queries).toBeGreaterThan(all.queries);
-        expect(big.queries).toBeLessThanOrEqual(12);
+        expect(all.queries).toBe(1);
+        expect(big.queries).toBe(2);
         expect(all.result.total).toBe(BIG + 3_000 + SMALL);
         expect(big.result.total).toBe(BIG);
         expect(small.result.total).toBe(SMALL);

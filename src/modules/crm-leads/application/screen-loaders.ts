@@ -170,6 +170,32 @@ export function sourceKindOrNull(
     : null;
 }
 
+/**
+ * The filters that really apply (Issue #1830, audit L7). The loader drops a
+ * value the closed lists do not know (`uuidOrNull`, `categoryOrNull`,
+ * `sourceKindOrNull`, owner `me` | `unassigned`) and so lists the WHOLE set, but
+ * the page used to echo the raw URL value in its chips, its select and its
+ * "filtered" summary, so it showed a filter that was not applied. The page runs
+ * its parsed filters through this first, so what it shows is what the query did.
+ */
+export function effectiveLeadListFilters(
+  filters: Readonly<Record<string, string>>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const pipeline = uuidOrNull(filters.pipeline);
+  const category = categoryOrNull(filters.category);
+  const source = sourceKindOrNull(filters.source);
+
+  if (pipeline !== null) out.pipeline = pipeline;
+  if (category !== null) out.category = category;
+  if (filters.owner === "me" || filters.owner === "unassigned") {
+    out.owner = filters.owner;
+  }
+  if (source !== null) out.source = source;
+
+  return out;
+}
+
 export type LeadListRow = LeadView & {
   /** The kind of the FIRST source touch (immutable), or `null` if none is recorded. */
   sourceKind: string | null;
