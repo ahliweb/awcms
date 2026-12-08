@@ -364,11 +364,22 @@ pin the unkeyed shape.
   (queued nowhere, logged, never revealed) and `config:validate` warns outside
   production, fails in production. The cost, that a password reset or an invitation
   is not queued on a deployment whose ring is missing, is accepted.
-- **Dated cut-off for the transient tables** (ADR-0179 decision 3) is not part of
-  this slice: provider events already leave under the module retention, and the
-  test-recipient allow-list has none yet. It needs a `dataLifecycle` descriptor, a
-  worker grant with a retention floor the worker cannot widen, a readiness pin and
-  a duration; held for the owner (Issue #1829).
+- **Dated cut-off for the transient tables: DONE (owner, 2026-12-09, Issue #1829,
+  `sql/735`).** Provider events already left under the module retention; the
+  test-recipient allow-list now leaves 180 days after `created_at` through
+  `email:queue:purge` (`awcms_worker`, SELECT and DELETE only; also in its `--dry-run`),
+  with a 30-day DATABASE floor: a RESTRICTIVE `FOR DELETE TO awcms_worker` policy and a
+  worker-keyed BEFORE DELETE trigger refuse any younger row, and a BEFORE INSERT
+  trigger clamps a future `created_at` to the database clock, so neither role can move
+  the clock the floor rests on (the worker holds no INSERT or UPDATE; the request role
+  holds no UPDATE). The request role still removes a row of any age through
+  `DELETE /email/test-recipients/{id}`. An administrator re-adds an address that is
+  still wanted after the 180 days. The policy and both trigger bodies are pinned
+  exactly by `security:readiness`, whose own check ("Email test-recipient allowlist
+  retention") also probes the real worker role in a rolled-back transaction.
+  `awcms_email_test_recipients` is therefore no longer a bounded-by-design exception
+  of the lifecycle coverage gate: it has a `dataLifecycle` descriptor
+  (`email.test_recipients`, a legal hold applies).
 - **Provider-event dedupe across a rotation (audit L-2 of #1828, fixed in #1829).**
   The dedupe KEY of a click or unsubscribe carries the active hash, so a rotation
   inside one UTC day used to let one duplicate in. The intake now looks for the same
@@ -391,9 +402,17 @@ pin the unkeyed shape.
 - **Foreign-secret lists of the other rings (F-3, #1829).** `crm_leads`,
   `website_engagement` and the identifier-protection rings now derive "must not share
   key material with" from every `secret: true` rule, like the email ring.
-- **Accepted residual (L-1).** The idempotency request hash holds the normalised
-  address under `IDEMPOTENCY_HMAC_SECRET`, which every job carries; see the runbook
-  section 5. Open for the owner.
+- **Accepted residual (L-1): ACCEPTED by the owner (2026-12-09, Issue #1829).** The
+  idempotency request hash holds the normalised address under
+  `IDEMPOTENCY_HMAC_SECRET`, which every job carries; it gives binary membership only,
+  and only for the retention of the idempotency row. Recorded in ADR-0179 and in the
+  runbook section 5. No code change.
+- **Secrets the foreign-secret list did not see (#1829).** `PUSH_VAPID_PRIVATE_KEY`,
+  `PUSH_FCM_CREDENTIALS_BASE64`, `WHATSAPP_FONNTE_TOKEN` and
+  `WHATSAPP_META_ACCESS_TOKEN` are now `secret: true`, so every ring is checked against
+  them. The comparison also reads a foreign secret as HEX and as raw UTF-8 bytes
+  (`foreignKeyMaterialOf`), not only as base64: a hex secret holding a ring's bytes, or
+  a token reused as a ring key, is now refused.
 
 ## Disabled / offline-LAN behavior
 
