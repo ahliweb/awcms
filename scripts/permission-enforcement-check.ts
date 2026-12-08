@@ -61,19 +61,7 @@ import {
  * is the only entry in it and cannot pass unnoticed in the middle of a list
  * that already looks settled. Adding one means naming the ADR that decided it.
  */
-const EXCEPTIONS: readonly EnforcementException[] = [
-  // ADR-0186 slice S1 (Issue #1745): `sql/891` seeds the permission and the
-  // module declares it, because the catalogue-parity test requires the two
-  // registers to agree. The endpoint that enforces it
-  // (`POST /api/v1/media/objects/{id}/download-url`) is slice S2. The gate
-  // flags this entry as STALE the moment an enforcer exists, so S2 cannot
-  // forget to remove it.
-  {
-    key: "media_library.media.download",
-    reason:
-      "ADR-0186 slice S1 seeds and declares the permission; its only enforcer, POST /api/v1/media/objects/{id}/download-url, is slice S2"
-  }
-];
+const EXCEPTIONS: readonly EnforcementException[] = [];
 
 const SOURCE_ROOT = "src";
 const SOURCE_EXTENSIONS = [".ts", ".astro"];

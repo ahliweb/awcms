@@ -309,6 +309,37 @@ export const RULES: readonly Rule[] = [
   },
   { name: "LOCAL_STORAGE_PATH", required: false, type: "string" },
   { name: "R2_ENABLED", required: false, type: "bool" },
+  // ADR-0186 private media: a name and a key pair (both halves secret), plus the
+  // two download TTLs. The TTL range is the ABSOLUTE ceiling in code (900 s,
+  // `NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS`): a value above it is
+  // a mistake `config:validate` refuses, not one the endpoint would honour.
+  { name: "NEWS_MEDIA_R2_PRIVATE_BUCKET", required: false, type: "string" },
+  {
+    name: "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
+    required: false,
+    type: "string",
+    secret: true
+  },
+  {
+    name: "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY",
+    required: false,
+    type: "string",
+    secret: true
+  },
+  {
+    name: "NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 900
+  },
+  {
+    name: "NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 900
+  },
 
   { name: "EMAIL_ENABLED", required: false, type: "bool" },
   { name: "EMAIL_FROM_NAME", required: false, type: "string" },

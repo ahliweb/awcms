@@ -377,6 +377,28 @@ saat sesi upload dibuat dan sekali lagi saat finalize. Rincian:
 [`src/modules/media-library/README.id.md`](../../src/modules/media-library/README.id.md)
 §Batas ukuran upload.
 
+**Objek media privat (ADR-0186, Issue #1745).** Blok R2 kedua yang opsional,
+MATI kecuali ketiga nilainya diset. Objek privat tidak punya URL publik dan hanya
+dilayani lewat `POST /api/v1/media/objects/{id}/download-url`, tautan pembawa yang
+hidup 300 dtk secara default dan tidak pernah lebih dari 900 dtk. Ia butuh bucket
+SENDIRI (tanpa domain publik, tanpa alamat r2.dev, tanpa aturan cache) dan pasangan
+kunci SENDIRI yang dibatasi ke bucket itu; bucket harus berbeda dari
+`NEWS_MEDIA_R2_BUCKET` dan dari `R2_BUCKET` milik `sync-storage`, dan pasangan
+kuncinya dari kedua pasangan itu. Tanpanya endpoint menjawab 503
+`MEDIA_PRIVATE_UNAVAILABLE` untuk setiap id (tidak pernah kembali ke bucket
+publik). `bun run security:readiness` melaporkan blok yang setengah terkonfigurasi
+atau tidak terpisah sebagai kritis; cakupan token Cloudflare dan ketiadaan domain
+publik pada bucket adalah langkah operator yang tidak terlihat olehnya. Pasangan
+kunci itu **khusus web**: tidak ada container job yang menerimanya.
+
+| Var                                                | Wajib        | Default | Sensitif | Fungsi                                                                                                                                                                |
+| -------------------------------------------------- | ------------ | ------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEWS_MEDIA_R2_PRIVATE_BUCKET`                     | bila dipakai | –       | –        | Nama bucket privat (sebuah nama, bukan kredensial)                                                                                                                    |
+| `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID`              | bila dipakai | –       | Ya       | Access key token yang dibatasi ke bucket privat saja                                                                                                                  |
+| `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY`          | bila dipakai | –       | Ya       | Secret-nya                                                                                                                                                            |
+| `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS`     | –            | `300`   | –        | Umur bawaan tautan yang dicetak; ditahan di bawah batas atas                                                                                                          |
+| `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` | –            | `900`   | –        | Batas atas, mutlak 900 di kode (variabel hanya dapat menurunkannya): permintaan di atasnya diturunkan ke batas, tidak pernah ditolak (tautan bocor tak dapat dicabut) |
+
 ### Cache tepi / Varnish (ADR-0042)
 
 Tier cache OPSIONAL di depan aplikasi (`src/lib/edge-cache/config.ts`,

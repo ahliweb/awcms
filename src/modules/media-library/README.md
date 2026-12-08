@@ -610,9 +610,7 @@ one that only fixed a typo in a credit line, would require
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
 
-## Private objects (ADR-0186, Issue #1745) — slice S1 only
-
-Decision record: ADR-0186, PR #1852 (not yet on this branch).
+## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1 and S2
 
 The registry has two classes of object, chosen when the row is created and
 **never changed** (the `sql/892` trigger refuses any change of `visibility`, for
@@ -632,17 +630,103 @@ What S1 ships, and what it does not:
   `publicUrl`; the frozen public resolver contract does not change (a private
   object never reaches it). `security:readiness` pins the column, the three
   CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
-- **The permission** `media_library.media.download` (the tenth `media.*` key) is
-  seeded and declared, HIGH-RISK in `access-control.ts`, but **has no enforcer
-  yet**: `POST /api/v1/media/objects/{id}/download-url`, the private bucket
-  configuration (and its readiness fail-closed), the presigned GET, its audit,
-  rate limit and TTL ceiling are slice S2. Until then
-  `access:permissions:enforcement:check` carries one recorded exception naming
-  ADR-0186, and the gate reports it stale the moment S2 adds the guard.
-- **Not in S1:** upload sessions with `visibility`, reconcile and purge across
-  two buckets (S3), the `/admin/media` badge and download action (S4). No code
-  path creates a private row yet; `createPendingNewsMediaObject` still writes
-  public rows.
+- **Not yet:** upload sessions with `visibility`, reconcile and purge across two
+  buckets (S3), the `/admin/media` badge and download action (S4). No code path
+  creates a private row yet; `createPendingNewsMediaObject` still writes public
+  rows, so S2's endpoint has nothing to mint for until S3 lands (its tests seed
+  private rows directly).
+
+### Slice S2 — the download link
+
+`POST /api/v1/media/objects/{id}/download-url` (`src/pages/api/v1/media/objects/
+[id]/download-url.ts`) mints a short-lived presigned GET for a **private** object
+under `media_library.media.download` (the tenth `media.*` key; HIGH-RISK; no
+machine credential can perform it, because `download` is in neither of the two
+sets a machine may act within). Body `{ "ttlSeconds"?: integer }`; response
+`{ url, expiresAt, ttlSeconds }` with `Cache-Control: no-store`. The response is
+a **bearer link**: whoever holds `url` can read the object until it lapses, and
+it cannot be revoked.
+
+- **Order.** Authorize (`defineTenantRoute`, default deny) → two rate limits →
+  readiness → eligibility lookup → audit row in the SAME transaction → commit →
+  **only then** sign (`presignDownloadUrl`, a local HMAC). So a link with no audit
+  row cannot exist; an audit row whose link was never delivered can (over-audit
+  by design). The handler never signs: it hands a plan to the wrapper through a
+  `WeakMap` keyed by its own placeholder response.
+- **TTL.** `NEWS_MEDIA_R2_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 300) under the
+  ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS` (default 900). A
+  request above the ceiling is lowered to it and flagged `clamped` in the audit
+  row; absent, zero, negative, fractional or non-numeric takes the default.
+  Neither is an error, so the response states the TTL really granted.
+  900 s is also an ABSOLUTE ceiling in code
+  (`NEWS_MEDIA_R2_HARD_MAX_PRESIGNED_DOWNLOAD_TTL_SECONDS`): the environment
+  variable can only lower it (effective ceiling `min(env, 900)`); `config:validate`
+  refuses a value above 900 and `security:readiness` reports it (critical).
+  `isPresignedDownloadTtlTooLong` is a warning when the default is above the
+  effective ceiling (the endpoint holds it under regardless).
+- **Rate limits** (owner decision 3): 30 a minute per principal and tenant, 10 a
+  minute per object, through `checkSharedRateLimit`. They run after authorization
+  (the principal is only known then, so no key is a value the caller chose) and
+  before the lookup (a 429 is identical for a real and an absent id). When Redis
+  is configured but unreachable the limiter counts in-process
+  (`onBackendError: "local"`) instead of failing open (audit MEDIUM-2); per
+  instance, so up to N times the limit with N replicas until Redis returns. Every
+  other caller keeps the fail-open default. The per-object bucket is shared by every principal of the tenant, so one holder can use up an object's 10 a minute for the others for the rest of that minute; that is owner decision 3, recorded here (audit LOW-2), not changed.
+- **One answer for "no".** Missing, another tenant's, soft-deleted, a private
+  object not yet `verified`, and a private row recorded against a bucket other
+  than the configured one all answer the same 404 with the same body. A PUBLIC
+  object that is `verified` or `attached` answers 409 `MEDIA_NOT_PRIVATE` (a public
+  object in any other status is the same 404). A caller without `media.download` gets
+  the ordinary 403 before any object is looked at, so the denial is the same for
+  an existing and a missing id.
+- **The private bucket (fail closed).** `NEWS_MEDIA_R2_PRIVATE_BUCKET`,
+  `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` and `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY`
+  (plus the shared `NEWS_MEDIA_R2_ACCOUNT_ID`), with the media R2 block enabled.
+  `evaluatePrivateMediaReadiness` refuses (the endpoint answers 503
+  `MEDIA_PRIVATE_UNAVAILABLE` for every id, never a link, never a fall back to the
+  public bucket) when any is missing, when the private bucket equals the public
+  bucket or `sync-storage`'s `R2_BUCKET`, or when the private key pair equals the
+  public pair or `sync-storage`'s. The credentials are read only by
+  `resolveNewsMediaR2PrivateConfig` (`media-r2-config.ts`) and compared only by
+  `private-media-readiness.ts`; no job imports either path, and the job-env
+  allow-list holds the key pair web-only (`READER_FILE_EXCUSES`). The bucket NAME
+  is a plain setting (`media-r2-public-config.ts`), so the bucket comparison can
+  live in `media-r2-separation.ts` without handing a job a secret.
+- **What is signed.** `method: GET` against the private bucket, the stored MIME
+  type as `response-content-type`, and `response-content-disposition: attachment`
+  fixed by the server; both are part of the signature.
+- **What is never stored.** The URL, its signature, the object key, the bucket and
+  the filename never reach the audit row, a log line or the idempotency store.
+  The endpoint takes no `Idempotency-Key`: a replay mints a new link and writes a
+  new audit row (`media.download_url.minted`: object id, granted TTL, `clamped`,
+  `actorKind`).
+- **`security:readiness`.** `checkPrivateMediaConfigCoherent` passes when no
+  private variable is set (private media simply unavailable) and fails on the
+  half-way states: partly configured, a shared bucket, a shared key pair
+  (`critical`), a download TTL default above the ceiling (`warning`).
+
+**Metadata of private objects (accepted, ADR-0186 Context).**
+`GET /api/v1/media/objects/list` (gate `media.read`) lists private objects too and
+returns their `objectKey`, `originalFilename`, `checksumSha256`, `altText` and
+`caption`, never a URL or bytes. A `media.read` holder is therefore not shut out of
+a private object's metadata. This is the bar ADR-0186 accepted; it is recorded
+here, not changed, for the S2 security audit.
+
+**Operator steps (the readiness check cannot see these).**
+
+1. Create a separate R2 bucket with **no public domain, no r2.dev address and no
+   Cloudflare cache rule** in front of it.
+2. Create an R2 API token scoped to that bucket alone (Object Read for this slice;
+   S3 will need write and delete) and put its key pair in the two
+   `NEWS_MEDIA_R2_PRIVATE_*` variables of the web process only.
+3. Run `bun run security:readiness` and confirm `private media (ADR-0186)
+configuration is coherent` passes.
+
+**Open decisions (fail-closed choices made, not asked).** `ttlSeconds` is
+returned beside `url` and `expiresAt` (the ADR's outline lists two fields; its
+prose says the response states the granted TTL). A private row recorded against a
+bucket other than the configured private bucket is refused with the uniform 404
+rather than signed.
 
 **Byte-identity (verified).** `sql/890` and `sql/891` are byte-for-byte copies
 of the downstream files (only the file names differ): `cmp` clean, sha256

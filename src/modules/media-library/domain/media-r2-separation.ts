@@ -64,3 +64,43 @@ export function findNewsMediaR2SeparationViolations(
 
   return violations;
 }
+
+/**
+ * ADR-0186 section 3: the PRIVATE bucket must be neither the public media bucket
+ * nor `sync-storage`'s own. Names only — this reads no credential, so a job that
+ * reaches this file (through `managed-media-readiness.ts`) is handed a bucket
+ * NAME and no secret. The credential-pair comparison for the private block lives
+ * with the private readiness check (`private-media-readiness.ts`), which no job
+ * imports.
+ *
+ * Deliberately NOT folded into `findNewsMediaR2SeparationViolations`: that
+ * function decides whether PUBLIC managed media is ready, and a misconfigured
+ * private bucket must not switch the public block off with a reason code
+ * (`news_media_r2_shares_sync_storage_bucket_or_credentials`) that names the
+ * wrong thing.
+ */
+export type NewsMediaR2PrivateBucketViolation =
+  | "private_bucket_equals_public_bucket"
+  | "private_bucket_equals_sync_r2_bucket";
+
+export function findNewsMediaR2PrivateBucketViolations(
+  env: NodeJS.ProcessEnv = process.env
+): NewsMediaR2PrivateBucketViolation[] {
+  const violations: NewsMediaR2PrivateBucketViolation[] = [];
+  const privateBucket = env.NEWS_MEDIA_R2_PRIVATE_BUCKET;
+
+  if (!isSet(privateBucket)) return violations;
+
+  if (
+    isSet(env.NEWS_MEDIA_R2_BUCKET) &&
+    env.NEWS_MEDIA_R2_BUCKET === privateBucket
+  ) {
+    violations.push("private_bucket_equals_public_bucket");
+  }
+
+  if (isSet(env.R2_BUCKET) && env.R2_BUCKET === privateBucket) {
+    violations.push("private_bucket_equals_sync_r2_bucket");
+  }
+
+  return violations;
+}

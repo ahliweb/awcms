@@ -371,6 +371,19 @@ export async function checkSharedRateLimit(
   deps: {
     client?: { send(command: string, args: string[]): Promise<unknown> } | null;
     buildKey?: (raw: string) => string;
+    /**
+     * What to do when Redis is configured but the call fails (ADR-0186 section 6,
+     * audit MEDIUM-2).
+     *
+     * - `"allow"` (default): fail OPEN, exactly as before. The login path relies
+     *   on this (see the file header), and no existing caller changes.
+     * - `"local"`: fall back to the IN-PROCESS counter (`checkRateLimit`) instead
+     *   of allowing. Per-instance rather than shared, so with N replicas the
+     *   effective limit is N x the configured one, but it is never "no limit":
+     *   for an endpoint whose only brake on a bearer-link mint is this limiter, an
+     *   attacker who can make Redis unreachable must not also lose the limit.
+     */
+    onBackendError?: "allow" | "local";
   } = {}
 ): Promise<RateLimitResult> {
   const client = deps.client === undefined ? getRedisClient() : deps.client;
@@ -431,8 +444,11 @@ export async function checkSharedRateLimit(
     const bornWithTtl = await seeded;
 
     if (!Number.isFinite(count)) {
-      // Not a counter we can trust: allow, as every other failure here does.
-      return { allowed: true };
+      // Not a counter we can trust: allow, as every other failure here does
+      // (or count locally, for a caller that asked for that).
+      return deps.onBackendError === "local"
+        ? checkRateLimit(key, config, now)
+        : { allowed: true };
     }
 
     if (!bornWithTtl && count === 1) {
@@ -463,6 +479,10 @@ export async function checkSharedRateLimit(
 
     return { allowed: true };
   } catch {
+    if (deps.onBackendError === "local") {
+      return checkRateLimit(key, config, now);
+    }
+
     // Fail OPEN. See the header: the DB-enforced per-identity lockout is
     // unaffected by a Redis outage, and failing closed here would make an
     // outage an attacker-triggerable lockout of every user.
