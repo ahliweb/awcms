@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:60d22bc239f871f2c9d3fb98c1c8f01317125ccec354e82543dc8ca10efbf2ee -->
+<!-- i18n-source-hash: sha256:1a7aebce842a45acf4b769f46358f37bb920a1091c18d567b418f60ab9759d25 -->
 
 # Data Lifecycle
 
@@ -164,6 +164,12 @@ menegakkan ini sebagai konflik maker/checker sungguhan. Keduanya wajib beralasan
 digerbangi permission, wajib ber-`Idempotency-Key`, dan diaudit `critical`.
 `release` adalah `AccessAction` high-risk
 (`identity-access/domain/access-control.ts`).
+
+## Retensi register legal hold (Issue #1696, epik #1397)
+
+Keputusan pemilik 6 Desember 2026, kelas "Bukti tata kelola": `awcms_data_lifecycle_legal_holds` dipertahankan sebagai bukti audit **tanpa purge berbasis umur**. Ia membawa penolakan beralasan di `module.ts` (`exemptions.boundedByDesign`) dan telah keluar dari ledger retensi warisan (83 menjadi 82). Satu baris adalah satu hold buatan manusia (`createLegalHold`, izin `legal_hold.create`), diakhiri hanya oleh `releaseLegalHold` yang membalik status dan menstempel pelepasan sementara barisnya tetap; tidak ada kode yang menghapusnya. Pertumbuhan mengikuti aksi administrator dan tanpa batas waktu, berdasarkan keputusan. Hold adalah catatan bahwa sebuah aturan retensi ditangguhkan dan atas wewenang siapa, sehingga menghapusnya berdasarkan umur dapat menghilangkan bukti itu, dan descriptor generik berbasis umur juga akan menghapus hold yang masih aktif. Ketiga stempel aktor tetap di bawah kewajiban yang diwakili hold (`subjectData`, ADR-0037).
+
+**Terbuka, dicatat dan tidak diputuskan di sini:** `scope_description` dan `reason` adalah teks bebas dan dapat menyebut subjek data; status PII-nya `unknown` dan ditahan sampai sampling (keputusan pemilik untuk setiap kolom unknown). `tests/legal-holds-retention.test.ts` memerah bila `DELETE` tabel ini muncul di `src/`. Tanpa perubahan skema, API, event, atau perilaku runtime; tidak ada yang dihapus.
 
 ## Perencanaan lifecycle dry-run
 

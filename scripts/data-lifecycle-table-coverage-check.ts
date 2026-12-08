@@ -385,7 +385,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_comments_threads",
   "awcms_data_lifecycle_archive_manifests",
   "awcms_data_lifecycle_cursors",
-  "awcms_data_lifecycle_legal_holds",
   "awcms_domain_event_activity_daily",
   "awcms_domain_event_consumer_effects",
   "awcms_domain_event_consumer_state",
