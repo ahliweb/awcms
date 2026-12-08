@@ -10,6 +10,8 @@
  * wrappers live there. Everything here takes the SQL client as an argument.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 class ProbeRollback extends Error {}
 
 // ---------------------------------------------------------------------------
@@ -579,12 +581,12 @@ export async function probeTenantIsolationUnderDefinerRead(
   `) as { can: boolean }[];
 
   if (!can[0]?.can) {
-    return {
+    return skipProbe("probeTenantIsolationUnderDefinerRead", {
       ran: false,
       findings: [],
       probedRoles: [],
       skippedRoles: [...roles]
-    };
+    });
   }
 
   const existing = (await sql`
