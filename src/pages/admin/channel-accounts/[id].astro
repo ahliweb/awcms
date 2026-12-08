@@ -41,6 +41,7 @@
  * connector, and none exists yet. See `/admin/channel-accounts`.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -1064,26 +1065,37 @@ function quota(health: AccountHealthView): string | null {
                           {formatUtcMinute(person.createdAt)}
                         </td>
                         <td data-label={t("Actions")}>
-                          <button
-                            type="button"
-                            class="btn btn-secondary js-assignment-save"
-                            data-account-id={account.id}
-                            data-person-id={person.tenantUserId}
-                            data-select-id={`channel-account-role-${person.id}`}
+                          <RowActions
+                            menuId={`channel-account-person-menu-${person.id}`}
+                            label={t("More actions for {name}", {
+                              name:
+                                person.displayName ?? t("Unavailable person")
+                            })}
                           >
-                            {t("Save role")}
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn-secondary js-assignment-remove"
-                            data-confirm={t(
-                              "Remove this person from the account? They can no longer operate it."
-                            )}
-                            data-account-id={account.id}
-                            data-assignment-id={person.id}
-                          >
-                            {t("Remove")}
-                          </button>
+                            <Fragment slot="primary">
+                              <button
+                                type="button"
+                                class="btn-secondary admin-row-primary js-assignment-save"
+                                data-account-id={account.id}
+                                data-person-id={person.tenantUserId}
+                                data-select-id={`channel-account-role-${person.id}`}
+                              >
+                                {t("Save role")}
+                              </button>
+                            </Fragment>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger js-assignment-remove"
+                              data-confirm={t(
+                                "Remove this person from the account? They can no longer operate it."
+                              )}
+                              data-account-id={account.id}
+                              data-assignment-id={person.id}
+                            >
+                              {t("Remove")}
+                            </button>
+                          </RowActions>
                         </td>
                       </tr>
                     ))
@@ -1569,6 +1581,9 @@ function quota(health: AccountHealthView): string | null {
     mountAssignments,
     mountCapabilityForm
   } from "../../../lib/ui/channel-accounts-write-client";
+  import { initRowActions } from "../../../lib/ui/row-actions-client";
+
+  initRowActions();
 
   // Issue #1154 — who may operate the account, and the capability evidence form
   // (each renders only for a caller whose permission and ownership allow it).

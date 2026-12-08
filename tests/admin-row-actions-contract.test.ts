@@ -13,7 +13,14 @@ import { rowMenuKeyTarget } from "../src/lib/ui/row-actions-client";
 const SCREENS = [
   "src/pages/admin/invitations.astro",
   "src/pages/admin/registrations.astro",
-  "src/pages/admin/users.astro"
+  "src/pages/admin/users.astro",
+  // Issue #1796: the sweep.
+  "src/pages/admin/offices.astro",
+  "src/pages/admin/omes/jobs.astro",
+  "src/pages/admin/seo.astro",
+  "src/pages/admin/user-groups.astro",
+  "src/pages/admin/business-scope.astro",
+  "src/pages/admin/channel-accounts/[id].astro"
 ];
 
 describe("Issue #1728: row-actions keyboard model", () => {
@@ -71,12 +78,12 @@ describe("Issue #1728: the System screens use it", () => {
   for (const file of SCREENS) {
     test(`${file} uses RowActions, inits it, and lists destructive items last`, async () => {
       const source = await readFile(file, "utf8");
-      expect(source).toContain(
-        'import RowActions from "../../components/RowActions.astro"'
+      expect(source).toMatch(
+        /import RowActions from "(\.\.\/)+components\/RowActions\.astro"/
       );
       expect(source).toContain("<RowActions");
-      expect(source).toContain(
-        'import { initRowActions } from "../../lib/ui/row-actions-client"'
+      expect(source).toMatch(
+        /import \{ initRowActions \} from "(\.\.\/)+lib\/ui\/row-actions-client"/
       );
       expect(source).toContain("initRowActions();");
 
@@ -93,6 +100,17 @@ describe("Issue #1728: the System screens use it", () => {
           cls.includes("admin-row-menu-item--danger")
         );
         if (firstDanger !== -1) expect(firstDanger).toBeGreaterThan(lastSafe);
+      }
+    });
+
+    test(`${file} gates every danger item (data-confirm, or the screen's own confirmation)`, async () => {
+      const source = await readFile(file, "utf8");
+      const ownGate =
+        source.includes("confirmAction(") || source.includes("window.prompt(");
+      for (const tag of source.matchAll(
+        /<button[^>]*admin-row-menu-item--danger[^>]*>/g
+      )) {
+        expect(tag[0].includes("data-confirm") || ownGate).toBe(true);
       }
     });
   }

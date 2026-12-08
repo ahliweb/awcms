@@ -65,6 +65,8 @@ test.describe("admin offices edit/delete/restore (authenticated)", () => {
     // by the shared `ConfirmDialog` (Issue #854 part 1) — a real `<dialog>`
     // `AdminLayout` renders once per page, so this clicks its Confirm button
     // rather than intercepting a native `dialog` event.
+    // Delete lives in the row's More menu (RowActions, #1728/#1796).
+    await renamedRow.locator("[data-row-menu-trigger]").click();
     await renamedRow.locator(".office-delete-btn").click();
     const confirmDialog = page.locator("#confirm-dialog");
     await expect(confirmDialog).toBeVisible();
