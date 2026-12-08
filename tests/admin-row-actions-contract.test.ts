@@ -20,7 +20,12 @@ const SCREENS = [
   "src/pages/admin/seo.astro",
   "src/pages/admin/user-groups.astro",
   "src/pages/admin/business-scope.astro",
-  "src/pages/admin/channel-accounts/[id].astro"
+  "src/pages/admin/channel-accounts/[id].astro",
+  // Issue #1796: the second sweep (plain rows only).
+  "src/pages/admin/abac-policies.astro",
+  "src/pages/admin/booking/resources.astro",
+  "src/pages/admin/booking/offerings.astro",
+  "src/pages/admin/blog-ads.astro"
 ];
 
 describe("Issue #1728: row-actions keyboard model", () => {

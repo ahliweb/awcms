@@ -242,6 +242,28 @@ dark fill reuses `--color-sidebar-bg`/`--color-sidebar-surface` rather than a
 new colour, since it is the same "dark chrome on a light canvas" role as the
 topbar/sidebar.
 
+### System-screen components: AdminFormCard, RowActions, field hints (Issues #1725, #1726, #1728, #1796)
+
+Three shared pieces keep the System screens (`/admin/*`) from drifting. Use them before writing bespoke markup.
+
+**`AdminFormCard`** (`src/components/AdminFormCard.astro`) renders a create/edit form as a titled card.
+
+- Props: `formId` and `headingId` (keep the ids the page script and its contract test already rely on), `title`, optional `note` (footer, left) and `headingLevel` (`3` when it sits under a section `<h2>`).
+- Slots: default (fields, then the page script's `<p class="admin-create-error">`), `actions` (the submit button, with a button class), and optional `aside` (an `<h3>` plus short paragraphs; it drops under the card below 56rem and at 360 px).
+- The page script still binds the form by `formId` through `onSubmit`.
+
+**Field hints and section intros.** Help text under one control is `<p class="admin-field-hint" id="...">` and the control points at it with `aria-describedby`. An introduction under a section heading, outside a form, is `<p class="admin-card-hint">`. `CheckboxChoiceList` takes `describedby` (the id of one `.admin-field-hint` that explains the whole list) and puts it on the group. Never use `.form-hint` or a bare `<p>` for these.
+
+**`RowActions`** (`src/components/RowActions.astro`, client `src/lib/ui/row-actions-client.ts`) is the actions cell of a table row: one primary action and a "More" menu.
+
+- `primary` slot: one `<button class="btn-secondary admin-row-primary ...">` (or `<a class="btn btn-secondary admin-row-primary">` for a link). Omit it when no action is the obvious main one.
+- Default slot: menu items, each `<button type="button" role="menuitem" class="admin-row-menu-item ...">` keeping its `js-*`/`data-*` hooks, so `onAction()` handlers work unchanged. **Destructive items go last**, add `admin-row-menu-item--danger` and keep a confirmation (`confirmAction()` or `data-confirm`).
+- `menuId` is unique per row; `label` is the translated accessible name and contains the word "More" (WCAG 2.5.3). Pass `menu={false}` when no menu item applies.
+- The page script imports `initRowActions` from the client and calls it once (CSP: only a bundled script runs). The menu opens on click or Enter/Space, moves with the arrow keys, and closes on Esc or Tab. An e2e test opens the row's `[data-row-menu-trigger]` before clicking a menu item.
+- **Use it** for rows that have several equal plain buttons. **Do not use it** for a row whose actions open a per-row reason panel (`data-reason-*`) or a hidden edit form: those need their own design. The sweep of Issue #1796 records which screens were converted and which were left out, and why.
+
+`tests/admin-row-actions-contract.test.ts` lists the converted screens; add yours to it.
+
 ### Data-page pattern (ADR-0149)
 
 A list screen that readers search, narrow or page through is built from four
