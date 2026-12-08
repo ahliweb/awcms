@@ -80,6 +80,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/data-lifecycle-retained-profile-anonymization.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled autonomous anonymisation of profiles and identifiers no account owns, soft-deleted for 90 days (data-lifecycle:retained-profile-anonymization:run, Issue #1843) — tolerant of delay by construction: the rows are already soft-deleted and hidden from every reader, so a late pass costs a later overwrite and never exposes anything. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
   "scripts/booking-holds-expire.ts": {
     workClass: "maintenance",
     rationale:

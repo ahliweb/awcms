@@ -177,7 +177,11 @@ describe("findSharedTableWrites", () => {
       // Issue #1834: the rolled-back retention-anonymization sweep probe.
       "awcms_access_policies",
       "awcms_roles",
-      "awcms_subject_requests"
+      "awcms_subject_requests",
+      // Issue #1843: the rolled-back retained-profile anonymisation probe.
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_profile_identifiers",
+      "awcms_profile_entity_links"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

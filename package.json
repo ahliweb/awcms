@@ -105,6 +105,7 @@
     "logs:audit:purge": "bun scripts/audit-log-purge.ts",
     "data-lifecycle:archive-purge": "bun scripts/data-lifecycle-archive-purge.ts",
     "data-lifecycle:retention-anonymization:propose": "bun scripts/data-lifecycle-retention-anonymization-propose.ts",
+    "data-lifecycle:retained-profile-anonymization:run": "bun scripts/data-lifecycle-retained-profile-anonymization.ts",
     "form-drafts:purge": "bun scripts/form-draft-purge.ts",
     "site-search:reconcile": "bun scripts/site-search-reconcile.ts",
     "idn-regions:import": "bun scripts/idn-regions-import.ts",

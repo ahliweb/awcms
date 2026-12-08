@@ -279,7 +279,10 @@ paths:
         `delete_reason` is kept, since why the profile was deleted stays true
         after it is restored. A profile that does not exist and a profile that
         is not soft-deleted both answer 404 — a distinguishable answer would let
-        a caller probe which profile ids exist.
+        a caller probe which profile ids exist. A profile that stayed
+        soft-deleted for 90 days and was anonymised by the retention job
+        (ADR-0188) answers 409 `PROFILE_ANONYMIZED`: the names are gone and a
+        restore would resurrect a live profile called `[erased]`.
       parameters:
         - name: id
           in: path
@@ -311,7 +314,10 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was already used with a different request.
+          description: >-
+            The Idempotency-Key was already used with a different request
+            (`IDEMPOTENCY_CONFLICT`), or the profile was anonymised by the
+            90-day retention job and cannot be restored (`PROFILE_ANONYMIZED`).
           content:
             application/json:
               schema:
