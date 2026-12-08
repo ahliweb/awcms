@@ -1397,28 +1397,53 @@ export type RuntimeRoleGrantsPolicy = {
 };
 
 /**
+ * Every central privilege matrix, in ONE list (Issue #1749). A table keyed by any
+ * of them cannot be declared on a descriptor (the central entry always wins), and
+ * `centralPrivilegeOwners` is DERIVED from this list, so a matrix is registered
+ * once rather than spread by hand in a second place. A matrix that is exported
+ * as `*_GRANTS` from this file or from `scripts/lib/*-readiness.ts` but missing
+ * here is a red test (`tests/module-expected-privileges.test.ts`), not a silent
+ * gap.
+ *
+ * A function, not a constant: several matrices are declared further down this
+ * file, and a module-level list would read them before they are initialised.
+ */
+export function centralPrivilegeMatrices(): readonly Readonly<
+  Record<string, unknown>
+>[] {
+  return [
+    GLOBAL_TABLE_FORBIDDEN_PRIVILEGES,
+    RETIRED_TENANT_TABLE_PRIVILEGES,
+    WORKER_ROLE_GRANTS,
+    SETUP_ROLE_GRANTS,
+    WORKER_COLUMN_GRANTS,
+    SETUP_COLUMN_GRANTS,
+    SOCIAL_DISPATCH_ROLE_GRANTS,
+    SOCIAL_DISPATCH_COLUMN_GRANTS,
+    SOCIAL_SOURCE_CHECK_ROLE_GRANTS,
+    SOCIAL_SOURCE_CHECK_COLUMN_GRANTS,
+    SOCIAL_CREDENTIAL_REPORT_ROLE_GRANTS,
+    SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS,
+    SOCIAL_TOKEN_ROLE_GRANTS,
+    SOCIAL_TOKEN_COLUMN_GRANTS,
+    TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS,
+    TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS,
+    // The column grants of the narrow SECURITY DEFINER owner roles. Their tables
+    // are as central as the worker's: a descriptor must not narrow them either.
+    RETENTION_PROPOSER_COLUMN_GRANTS,
+    PROFILE_ANONYMIZER_COLUMN_GRANTS,
+    EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
+    SESSION_CONTAINMENT_COLUMN_GRANTS
+  ];
+}
+
+/**
  * Keys of every central privilege matrix: a table owned by any of them cannot be
- * declared on a descriptor (the central entry always wins).
+ * declared on a descriptor (the central entry always wins). Derived from
+ * `centralPrivilegeMatrices`.
  */
 export function centralPrivilegeOwners(): Set<string> {
-  return new Set([
-    ...Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES),
-    ...Object.keys(RETIRED_TENANT_TABLE_PRIVILEGES),
-    ...Object.keys(WORKER_ROLE_GRANTS),
-    ...Object.keys(SETUP_ROLE_GRANTS),
-    ...Object.keys(WORKER_COLUMN_GRANTS),
-    ...Object.keys(SETUP_COLUMN_GRANTS),
-    ...Object.keys(SOCIAL_DISPATCH_ROLE_GRANTS),
-    ...Object.keys(SOCIAL_DISPATCH_COLUMN_GRANTS),
-    ...Object.keys(SOCIAL_SOURCE_CHECK_ROLE_GRANTS),
-    ...Object.keys(SOCIAL_SOURCE_CHECK_COLUMN_GRANTS),
-    ...Object.keys(SOCIAL_CREDENTIAL_REPORT_ROLE_GRANTS),
-    ...Object.keys(SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS),
-    ...Object.keys(SOCIAL_TOKEN_ROLE_GRANTS),
-    ...Object.keys(SOCIAL_TOKEN_COLUMN_GRANTS),
-    ...Object.keys(TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS),
-    ...Object.keys(TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS)
-  ]);
+  return new Set(centralPrivilegeMatrices().flatMap((m) => Object.keys(m)));
 }
 
 /**
@@ -1473,14 +1498,17 @@ export function defaultRuntimeRoleGrantsPolicy(
 }
 
 export async function checkRuntimeRoleGrants(
-  policy?: Partial<RuntimeRoleGrantsPolicy>
+  policy?: Partial<RuntimeRoleGrantsPolicy>,
+  // Injectable so a test can drive the default-policy wiring of the descriptor
+  // problems (Issue #1749); the real call site passes nothing.
+  declared?: { narrowed: Record<string, string[]>; problems: string[] }
 ): Promise<SecurityCheckResult> {
   const name = "Runtime role table grants match least-privilege matrix";
   const severity: CheckSeverity = "critical";
   const rlsFreeTables = policy?.rlsFreeTables ?? RLS_FREE_TABLES;
   const forbiddenPrivileges =
     policy?.forbiddenPrivileges ?? GLOBAL_TABLE_FORBIDDEN_PRIVILEGES;
-  const defaults = defaultRuntimeRoleGrantsPolicy();
+  const defaults = defaultRuntimeRoleGrantsPolicy(declared);
   const retiredTablePrivileges =
     policy?.retiredTablePrivileges ?? defaults.retiredTablePrivileges;
   const descriptorProblems =
@@ -2345,6 +2373,7 @@ import {
 } from "./lib/email-senders-verify-readiness";
 import {
   pinSessionContainment,
+  SESSION_CONTAINMENT_COLUMN_GRANTS,
   SESSION_CONTAINMENT_FUNCTION,
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";

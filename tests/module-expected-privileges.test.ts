@@ -9,12 +9,14 @@
  * `security-readiness-failclosed.test.ts` state (d2).
  */
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 
 import {
   validateModuleExpectedPrivileges,
   type ExpectedPrivilegeFacts
 } from "../scripts/lib/module-expected-privileges";
 import {
+  centralPrivilegeMatrices,
   centralPrivilegeOwners,
   checkRuntimeRoleGrants,
   collectDescriptorPrivileges,
@@ -289,5 +291,89 @@ describe("the readiness policy keeps the central matrix the winner", () => {
       "expectedPrivileges declaration is invalid"
     );
     expect(result.evidence).toContain("awcms_x");
+  });
+
+  // Issue #1749 (LOW-1): the tests above inject `descriptorProblems` straight
+  // into `checkRuntimeRoleGrants`, so the wiring from the descriptors to that
+  // field was unpinned: `descriptorProblems: declared.problems` could become `[]`
+  // and every test stayed green. These two drive the DEFAULT path with a planted
+  // declaration.
+  test("defaultRuntimeRoleGrantsPolicy carries the declared problems and narrowed entries through", () => {
+    const policy = defaultRuntimeRoleGrantsPolicy({
+      narrowed: { awcms_t1749_probe: ["SELECT"] },
+      problems: ["demo.expectedPrivileges is invalid."]
+    });
+
+    expect(policy.descriptorProblems).toEqual([
+      "demo.expectedPrivileges is invalid."
+    ]);
+    expect(policy.retiredTablePrivileges.awcms_t1749_probe).toEqual(["SELECT"]);
+  });
+
+  test("checkRuntimeRoleGrants() with NO policy fails closed on a problem the DESCRIPTORS declare", async () => {
+    const result = await checkRuntimeRoleGrants(undefined, {
+      narrowed: {},
+      problems: ["demo.expectedPrivileges 'awcms_t1749' is invalid."]
+    });
+
+    expect(result.status).toBe("fail");
+    expect(result.severity).toBe("critical");
+    expect(result.evidence).toContain("awcms_t1749");
+  });
+
+  // Issue #1749 (LOW-2): the owner list used to be hand-spread, and deleting a
+  // spread left every test green because only four matrices were sampled. Every
+  // `*_GRANTS` export of security-readiness.ts and of each
+  // scripts/lib/*-readiness.ts is now found by NAME and must be both registered
+  // in `centralPrivilegeMatrices` (by identity) and have each key in the owners.
+  test("every exported *_GRANTS matrix is registered, and every key of it is a central owner", async () => {
+    const modules: Record<string, Record<string, unknown>> = {
+      "scripts/security-readiness.ts":
+        (await import("../scripts/security-readiness")) as Record<
+          string,
+          unknown
+        >
+    };
+    const libDir = join(import.meta.dir, "..", "scripts", "lib");
+
+    for (const file of new Bun.Glob("*-readiness.ts").scanSync(libDir)) {
+      modules[`scripts/lib/${file}`] = (await import(
+        join(libDir, file)
+      )) as Record<string, unknown>;
+    }
+
+    const registered = centralPrivilegeMatrices();
+    const owners = centralPrivilegeOwners();
+    const found: string[] = [];
+
+    for (const [file, exports] of Object.entries(modules)) {
+      for (const [name, value] of Object.entries(exports)) {
+        if (!/_GRANTS$/.test(name)) continue;
+        // `REVIEWED_VIEW_GRANTS` is a list of reviewed view grants, not a
+        // table-keyed matrix.
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          continue;
+        }
+        found.push(`${file}#${name}`);
+        expect(
+          registered.includes(value as Record<string, unknown>),
+          `${file} exports ${name} but centralPrivilegeMatrices() does not list it`
+        ).toBe(true);
+        for (const table of Object.keys(value as object)) {
+          expect(owners.has(table), `${name} key ${table}`).toBe(true);
+        }
+      }
+    }
+
+    // Not vacuous: the finder sees the matrices in both homes.
+    expect(found.length).toBeGreaterThanOrEqual(18);
+    expect(
+      found.some((entry) => entry.startsWith("scripts/lib/session-containment"))
+    ).toBe(true);
+    expect(
+      found.some((entry) =>
+        entry.endsWith("#TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS")
+      )
+    ).toBe(true);
   });
 });
