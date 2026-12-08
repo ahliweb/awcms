@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:fed7b98add243453d231f3ec3a7c9036cf32644d2bf5650d41a81183f661b856 -->
+<!-- i18n-source-hash: sha256:5d774eb33d6b6ea6e3f0b13b566c179b85791fb1c8e2a7249ae91dca8f361d31 -->
 
 # AWCMS — Project State & Continuation
 
@@ -409,6 +409,50 @@ knowledge:check` (`graph:artifacts:check` + dry run `--check` sync wrapper)
   §Baseline/§Alur kerja Obsidian/§Keamanan dan privasi.
 
 ## 4. Backlog / langkah berikutnya
+
+- **PUTARAN 7-8 DESEMBER 2026 (sesi orchestrator).** PR yang di-merge (tiap
+  nomor diverifikasi `MERGED` sebelum entri ini ditulis): #1817 #1814 #1821
+  #1824 #1822 #1823 #1846 #1847 #1849 (menggantikan PR dependabot #1801-#1805
+  yang ditutup) #1838 #1826 #1851 #1795 #1827 #1836 #1840 #1831 #1832 #1852
+  (ADR-0186) #1835 #1842 #1855 #1854 (ADR-0187) #1856 #1848 #1828 #1858 #1871
+  (pengganti #1859 yang ditutup otomatis GitHub) #1860 #1861 #1862 #1863 #1864
+  #1865 #1721 #1515 #1866 #1850 #1867 (ADR-0188) #1870 #1875 #1876 #1872 #1873
+  #1874 (ADR-0189) #1614 #1879 #1880 #1881 #1882 #1883 #1884.
+  **#1653 (kontribusi pihak luar) masih TERBUKA saat entri ini di-commit**;
+  pemilik memutuskan menerimanya setelah review, jadi tidak ditulis sebagai
+  merged. Isu ditutup dengan bukti: #1734 #1771 #1597 #1630 #1157 #1725 #1726
+  #1718, ditambah yang ditutup otomatis oleh `Closes`. Isu baru: #1853
+  (baseline SAST untuk bundle minified), #1868 (izin anonymize wajib MFA;
+  selesai via #1872), #1869 (pisahkan konsumer email dari domain-events, L-5
+  #1829), #1877 (`scope_lost` pada dispatcher dan oracle `RULE_CODE_TAKEN`).
+  Keputusan pemilik 8 Desember (dialog pilihan; opsi yang tidak dipilih bukan
+  persetujuan). #1814 di-merge dan #1739 tetap terbuka untuk review manusia.
+  #1745 diadmisi: ADR-0186 Diterima (TTL 300/900, bucket privat terpisah, rate
+  30/10, tanpa backfill). #1485 O2: ADR-0187 Diterima, O1 ditunda, balasan stop
+  PERMANEN sejak awal cadence, #1813 didahulukan. PR luar #1653 diterima setelah
+  review. #1718 mempertahankan `upstream.commit`. #1837 F3 memakai `expires_at`
+  - 30 hari. #1839 butir 1: tanpa audit per swap. #1820: mitigasi dengan cap 25
+    pipeline, bukan memoisasi. #1796: ya untuk hint plus dialog konfirmasi. #1830:
+    milestone tenant-wide, tanpa event. #1843: cron menunggu dry-run operator. O4
+    `crm_leads`: 12 bulan / 6 bulan / 90 hari. Izin anonymize wajib MFA.
+    Audit/review independen menangkap cacat sebelum merge: #1861 HIGH-1
+    (`includeDeleted` memakai key restore/delete untuk baris hidup), #1865 HIGH-1
+    (`sql/890`-`891` tidak byte-identik hilir), dan #1867 HIGH-1 (profil yang
+    masih dirujuk record hidup) diperbaiki; #1855, #1873, #1874, #1875 dan #1876
+    lulus dengan tindak lanjut diperbaiki di PR yang sama.
+    **Catatan operator.** Job anonimisasi profil (#1867) dan sapuan retensi
+    `crm_leads` (#1874) dikirim DIKOMENTARI di crontab ("review-before-first-run"):
+    operator wajib `--dry-run` per tenant sebelum mengaktifkannya. #1870 F-3:
+    deployment yang memakai nilai sama untuk kunci ring dan rahasia lain kini
+    gagal `config:validate`. #1875 menambah env `NEWS_MEDIA_R2_PRIVATE_*` dan TTL
+    unduhan. #1866: maksimum `AUTH_SESSION_TTL_MIN` adalah 10080.
+    **Sisa terbuka.** Sisa #1727 (domain-events, users - keputusan PII, roles;
+    indeks `pg_trgm`), #1711 bagian 2 (132 docs), ADR-0186 S3/S4, ADR-0187 S2/S3,
+    #1877, #1869, #1853, #1739 (review manusia), #1845 F-4/F-5, tindak lanjut LOW
+    di badan PR terkait, dan semua isu kelas E (payroll/DPIA, konektor sosial,
+    passkey G3, aksi operator).
+    **Sengaja tidak dilakukan.** Anggaran aset tidak dinaikkan; tidak ada entri
+    baseline SAST atau gitleaks (EKS-21); tidak ada merge dengan `--admin`.
 
 - **KEPUTUSAN 22 NOVEMBER 2026 (K1-K14), DIDELEGASIKAN KE ORCHESTRATOR.**
   Pemilik (ahliweb) mendelegasikan keputusan yang terbuka kepada orchestrator

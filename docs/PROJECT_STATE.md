@@ -406,6 +406,53 @@ pioneered directly here after the ADR-0047 freeze.)
 
 ## 4. Backlog / next steps
 
+- **ROUND OF 7-8 DECEMBER 2026 (orchestrator session).** Merged PRs (each
+  verified `MERGED` before this entry was written): #1817 #1814 #1821 #1824
+  #1822 #1823 #1846 #1847 #1849 (replaces the dependabot PRs #1801-#1805, which
+  were closed) #1838 #1826 #1851 #1795 #1827 #1836 #1840 #1831 #1832 #1852
+  (ADR-0186) #1835 #1842 #1855 #1854 (ADR-0187) #1856 #1848 #1828 #1858 #1871
+  (replaces #1859, which GitHub closed automatically) #1860 #1861 #1862 #1863
+  #1864 #1865 #1721 #1515 #1866 #1850 #1867 (ADR-0188) #1870 #1875 #1876 #1872
+  #1873 #1874 (ADR-0189) #1614 #1879 #1880 #1881 #1882 #1883 #1884.
+  **#1653 (an outside contribution) was still OPEN when this entry was
+  committed**; the owner decided to accept it after review, so it is not listed
+  as merged. Issues closed with evidence: #1734 #1771 #1597 #1630 #1157 #1725
+  #1726 #1718, plus those closed automatically by `Closes`. New issues: #1853
+  (SAST baseline for minified bundles), #1868 (the anonymize permission must
+  require MFA; done via #1872), #1869 (split the email consumer from
+  domain-events, L-5 of #1829), #1877 (`scope_lost` in the dispatcher and the
+  `RULE_CODE_TAKEN` oracle).
+  Owner decisions of 8 December (choice dialog; unchosen options are not
+  approval). #1814 merged and #1739 stays open for human review. #1745 admitted:
+  ADR-0186 Accepted (TTL 300/900, separate private bucket, rate 30/10, no
+  backfill). #1485 O2: ADR-0187 Accepted, O1 deferred, a stop reply is
+  PERMANENT from the start of the cadence, #1813 goes first. Outside PR #1653
+  accepted after review. #1718 keeps `upstream.commit`. #1837 F3 uses
+  `expires_at` + 30 days. #1839 item 1: no audit per swap. #1820: mitigate with
+  the 25-pipeline cap, not memoisation. #1796: yes to the hint plus a
+  confirmation dialog. #1830: tenant-wide milestone, no event. #1843: the cron
+  waits for an operator dry run. O4 `crm_leads`: 12 months / 6 months / 90
+  days. The anonymize permission requires MFA.
+  Independent audits and reviews caught defects before merge: #1861 HIGH-1
+  (`includeDeleted` used the restore/delete key for live rows), #1865 HIGH-1
+  (`sql/890`-`891` not byte-identical downstream) and #1867 HIGH-1 (a profile
+  still referenced by a live record) were fixed; #1855, #1873, #1874, #1875 and
+  #1876 passed with follow-ups fixed in the same PR.
+  **Operator notes.** The profile anonymisation job (#1867) and the `crm_leads`
+  retention sweep (#1874) ship COMMENTED OUT in the crontab
+  ("review-before-first-run"): the operator must run `--dry-run` per tenant
+  before enabling them. #1870 F-3: a deployment that uses the same value for a
+  ring key and another secret now fails `config:validate`. #1875 adds env
+  `NEWS_MEDIA_R2_PRIVATE_*` and a download TTL. #1866: `AUTH_SESSION_TTL_MIN`
+  maximum is 10080.
+  **Still open.** #1727 remainder (domain-events, users - a PII decision,
+  roles; a `pg_trgm` index), #1711 part 2 (132 docs), ADR-0186 S3/S4, ADR-0187
+  S2/S3, #1877, #1869, #1853, #1739 (human review), #1845 F-4/F-5, LOW
+  follow-ups in the bodies of the related PRs, and every class-E issue
+  (payroll/DPIA, social connectors, passkey G3, operator actions).
+  **Deliberately not done.** The asset budget was not raised; no SAST or
+  gitleaks baseline entry was added (EKS-21); nothing was merged with `--admin`.
+
 - **DECISIONS OF 24 NOVEMBER 2026 (K19.1-K19.23), OWNER SIGN-OFF.** After the
   triage of 75 issues the owner chose "approve all recommendations" for all 23
   items below (a bulk sign-off through the standard choice dialog; options not
