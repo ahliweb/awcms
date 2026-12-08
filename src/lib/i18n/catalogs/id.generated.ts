@@ -3373,6 +3373,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "The follow-up worklist could not be loaded right now. Please try again later.": ["Daftar kerja tindak lanjut tidak dapat dimuat saat ini. Silakan coba lagi nanti."],
   "The form could not be loaded right now. Please try again later.": ["Formulir tidak dapat dimuat saat ini. Silakan coba lagi nanti."],
   "The form starts from the current revision of {name}. Publishing appends revision {number}; earlier revisions stay as they are.": ["Formulir dimulai dari revisi saat ini dari {name}. Menerbitkan menambahkan revisi {number}; revisi sebelumnya tetap apa adanya."],
+  "The full login identifier": ["Identifier login lengkap"],
   "The grant has no evidence.": ["Pemberian tidak memiliki bukti."],
   "The grant is not in the granted state.": ["Pemberian tidak berada dalam status diberikan."],
   "The grant predates the current provider matrix.": ["Pemberian ini lebih lama dari matriks penyedia saat ini."],

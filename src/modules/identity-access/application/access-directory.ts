@@ -82,8 +82,13 @@ export async function listTenantUsers(
 export type TenantUserSortKey = "identifier" | "status" | "name";
 
 export type TenantUserPageItem = TenantUserView & {
-  /** The profile's display name (the name a person is known by, not their address). */
-  displayName: string;
+  /**
+   * The profile's display name, or `null` when the caller may not read
+   * profiles (`includeNames` false). A display name that is really an address
+   * (an SSO just-in-time profile is created with `display_name = email`) comes
+   * back MASKED, never raw.
+   */
+  displayName: string | null;
 };
 
 export type ListTenantUsersPageOptions = {
@@ -103,6 +108,16 @@ export type ListTenantUsersPageOptions = {
    * whether or not the address exists.
    */
   q?: string | null;
+  /**
+   * `true` ONLY when the caller also holds `profile_identity.profile_management.read`
+   * (the page and the endpoint decide that in the same transaction). Default
+   * `false`, fail-closed: `identity_access.access_control.read` ("Read roles,
+   * permissions, and decision logs") does not entitle a caller to people's
+   * names. Without it the name branch of `q` does not apply, `displayName` is
+   * `null`, and `sort: "name"` falls back to the identifier order (sorting by
+   * name would leak the names' order).
+   */
+  includeNames?: boolean;
   status?: "active" | "inactive";
   /** Only users holding this ACTIVE role code. */
   role?: string;
@@ -135,6 +150,15 @@ function userSortExpression(sort: TenantUserSortKey, alias: "" | "a_"): string {
 
 type TenantUserPageRow = TenantUserRow & { display_name: string };
 
+/** A display name that is an address (or the identifier itself) is masked like one. */
+function displayNameForList(displayName: string, loginIdentifier: string) {
+  const looksLikeAddress =
+    displayName.includes("@") ||
+    displayName.trim().toLowerCase() === loginIdentifier.trim().toLowerCase();
+
+  return looksLikeAddress ? maskIdentifierValue(displayName) : displayName;
+}
+
 /**
  * One keyset page of the tenant's users (Issue #1727, ADR-0149), replacing the
  * old in-memory paging over a `LIMIT 100` slice.
@@ -143,6 +167,23 @@ type TenantUserPageRow = TenantUserRow & { display_name: string };
  * is read by the query itself (see `encodeIdCursor`), so no name, address or
  * status is ever written into a URL. The login identifier is still returned
  * only masked.
+ *
+ * Accepted limits (audit of #1899, recorded on purpose):
+ * - The exact-identifier form compares `lower(btrim(login_identifier))`, not the
+ *   bare column: `login_identifier` is stored TRIMMED but not lower-cased
+ *   (invitations and self-registration only `trim()`), so `= $1` would miss
+ *   mixed-case addresses. The functional form cannot use the
+ *   `(tenant_id, login_identifier)` index and scans one tenant's identities.
+ * - JS `toLowerCase()` and PostgreSQL `lower()` can differ for exotic Unicode;
+ *   the only effect is a false negative, never a false positive.
+ * - The exact address typed into the box travels in the GET URL like every
+ *   other list screen's `q`; the Referrer-Policy bounds where it can go.
+ * - `sort: "identifier"` orders by the RAW identifier while the screen shows it
+ *   masked (the behaviour of the API this replaced).
+ * - Names: an SSO just-in-time profile is created with `display_name = email`
+ *   (`tenant-sso.ts`). Such a row is excluded from the name branch of the
+ *   search and shown masked; the root cause (and backfill of old JIT profiles)
+ *   is tracked separately.
  */
 export async function listTenantUsersPage(
   tx: Bun.SQL,
@@ -150,7 +191,10 @@ export async function listTenantUsersPage(
   options: ListTenantUsersPageOptions = {}
 ): Promise<TenantUsersPage> {
   const limit = Math.min(Math.max(options.limit ?? LIST_LIMIT, 1), LIST_LIMIT);
-  const sort: TenantUserSortKey = options.sort ?? "identifier";
+  const includeNames = options.includeNames === true;
+  const requestedSort: TenantUserSortKey = options.sort ?? "identifier";
+  const sort: TenantUserSortKey =
+    requestedSort === "name" && !includeNames ? "identifier" : requestedSort;
   const dir = options.dir ?? "asc";
   const term = options.q ?? null;
   const pattern = containsPattern(term);
@@ -184,7 +228,15 @@ export async function listTenantUsersPage(
       AND (${status}::text IS NULL OR tu.status = ${status})
       AND (
         ${pattern}::text IS NULL
-        OR p.display_name ILIKE ${pattern} ESCAPE '\\'
+        OR (
+          ${includeNames}::boolean
+          AND p.display_name ILIKE ${pattern} ESCAPE '\\'
+          -- An SSO just-in-time profile is created with display_name = the
+          -- address. That row is NOT a name: matching it would reopen the
+          -- substring oracle over addresses this search exists to close.
+          AND position('@' in p.display_name) = 0
+          AND lower(btrim(p.display_name)) <> lower(btrim(i.login_identifier))
+        )
         OR lower(btrim(i.login_identifier)) = ${exactIdentifier}::text
       )
       AND (
@@ -219,7 +271,9 @@ export async function listTenantUsersPage(
     items: rows.map((row) => ({
       id: row.id,
       loginIdentifierMasked: maskIdentifierValue(row.login_identifier),
-      displayName: row.display_name,
+      displayName: includeNames
+        ? displayNameForList(row.display_name, row.login_identifier)
+        : null,
       status: row.status,
       roles: row.roles ?? []
     })),

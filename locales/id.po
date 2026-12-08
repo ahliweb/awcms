@@ -13438,3 +13438,6 @@ msgstr[0] "{count} peran di halaman ini cocok dengan pencarian Anda"
 
 msgid "Name, or the full login identifier"
 msgstr "Nama, atau identifier login lengkap"
+
+msgid "The full login identifier"
+msgstr "Identifier login lengkap"

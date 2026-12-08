@@ -126,57 +126,70 @@ const screen = await loadAdminScreen({
     activityCode: "access_control",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
-    // One transaction, one awaited query at a time. Concurrent queries on a
-    // single transaction connection leak it, so nothing here runs in parallel.
-    usersPage: await listTenantUsersPage(tx, ssr.tenantId, {
-      q: searchTerm,
-      status: statusFilter,
-      role: roleFilter,
-      sort: sortKey,
-      dir: query.dir,
-      cursor: pageCursor,
-      limit: query.limit
-    }),
-    roles: await listRoles(tx, ssr.tenantId),
-    canConfigure: await can({
-      moduleKey: "identity_access",
-      activityCode: "access_control",
-      action: "configure"
-    }),
-    canAssign: await can({
-      moduleKey: "identity_access",
-      activityCode: "access_control",
-      action: "assign"
-    }),
-    // Gelombang 2 PR 2.2 (#423) — two SEPARATE keys, asked separately, because
-    // they are separately grantable on purpose: an incident responder may hold
-    // `revoke` without `read`, and the page must then show the button that ends
-    // sessions and NOT the one that lists them.
-    canReadSessions: await can({
-      moduleKey: "identity_access",
-      activityCode: "user_sessions",
+  load: async ({ tx, can }) => {
+    // Names are `profile_identity` data, not "roles, permissions and decision
+    // logs" (what `access_control.read` is): the Name column, the name branch
+    // of the search and the Name sort need the profile read permission too.
+    const canReadNames = await can({
+      moduleKey: "profile_identity",
+      activityCode: "profile_management",
       action: "read"
-    }),
-    canRevokeSessions: await can({
-      moduleKey: "identity_access",
-      activityCode: "user_sessions",
-      action: "revoke"
-    }),
-    // The "Invite user" link needs `create` (what the invitation form's submit
-    // checks) AND `read` (what `/admin/invitations` checks before it renders
-    // anything) — see `canInvite` below.
-    canInviteCreate: await can({
-      moduleKey: "identity_access",
-      activityCode: "invitations",
-      action: "create"
-    }),
-    canReadInvitations: await can({
-      moduleKey: "identity_access",
-      activityCode: "invitations",
-      action: "read"
-    })
-  }),
+    });
+
+    return {
+      // One transaction, one awaited query at a time. Concurrent queries on a
+      // single transaction connection leak it, so nothing here runs in parallel.
+      canReadNames,
+      usersPage: await listTenantUsersPage(tx, ssr.tenantId, {
+        includeNames: canReadNames,
+        q: searchTerm,
+        status: statusFilter,
+        role: roleFilter,
+        sort: sortKey,
+        dir: query.dir,
+        cursor: pageCursor,
+        limit: query.limit
+      }),
+      roles: await listRoles(tx, ssr.tenantId),
+      canConfigure: await can({
+        moduleKey: "identity_access",
+        activityCode: "access_control",
+        action: "configure"
+      }),
+      canAssign: await can({
+        moduleKey: "identity_access",
+        activityCode: "access_control",
+        action: "assign"
+      }),
+      // Gelombang 2 PR 2.2 (#423) — two SEPARATE keys, asked separately, because
+      // they are separately grantable on purpose: an incident responder may hold
+      // `revoke` without `read`, and the page must then show the button that ends
+      // sessions and NOT the one that lists them.
+      canReadSessions: await can({
+        moduleKey: "identity_access",
+        activityCode: "user_sessions",
+        action: "read"
+      }),
+      canRevokeSessions: await can({
+        moduleKey: "identity_access",
+        activityCode: "user_sessions",
+        action: "revoke"
+      }),
+      // The "Invite user" link needs `create` (what the invitation form's submit
+      // checks) AND `read` (what `/admin/invitations` checks before it renders
+      // anything) — see `canInvite` below.
+      canInviteCreate: await can({
+        moduleKey: "identity_access",
+        activityCode: "invitations",
+        action: "create"
+      }),
+      canReadInvitations: await can({
+        moduleKey: "identity_access",
+        activityCode: "invitations",
+        action: "read"
+      })
+    };
+  },
   onError: (error) => {
     logAdminPageError(
       "admin/users.astro: failed to load the tenant user directory",
@@ -195,6 +208,7 @@ const usersPage: TenantUsersPage =
     ? screen.data.usersPage
     : { items: [], nextCursor: null, prevCursor: null };
 const pageUsers: TenantUserPageItem[] = usersPage.items;
+const canReadNames = screen.state === "allowed" && screen.data.canReadNames;
 const roles: RoleView[] = screen.state === "allowed" ? screen.data.roles : [];
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
 const canAssign = screen.state === "allowed" && screen.data.canAssign;
@@ -285,7 +299,11 @@ const summary = filtered
         idPrefix="users"
         landmarkLabel={t("Search users")}
         searchLabel={t("Search")}
-        searchPlaceholder={t("Name, or the full login identifier")}
+        searchPlaceholder={
+          canReadNames
+            ? t("Name, or the full login identifier")
+            : t("The full login identifier")
+        }
         q={query.q}
         filters={[
           {
@@ -314,7 +332,7 @@ const summary = filtered
           value: query.sort,
           options: [
             { value: "identifier", label: t("Login identifier") },
-            { value: "name", label: t("Name") },
+            ...(canReadNames ? [{ value: "name", label: t("Name") }] : []),
             { value: "status", label: t("Status") }
           ],
           dirLabel: t("Sort order"),
@@ -353,7 +371,9 @@ const summary = filtered
                 label={t("Login identifier")}
                 {...sortState("identifier")}
               />
-              <SortableHeader label={t("Name")} {...sortState("name")} />
+              {canReadNames && (
+                <SortableHeader label={t("Name")} {...sortState("name")} />
+              )}
               <SortableHeader label={t("Status")} {...sortState("status")} />
               <th scope="col">{t("Roles")}</th>
               {showActions && <th scope="col">{t("Actions")}</th>}
@@ -362,7 +382,7 @@ const summary = filtered
           <tbody>
             {pageUsers.length === 0 ? (
               <DataEmptyState
-                colspan={showActions ? 5 : 4}
+                colspan={(showActions ? 4 : 3) + (canReadNames ? 1 : 0)}
                 filtered={filtered}
                 query={query.q}
                 clearHref={buildClearFiltersHref(USERS_PATH, USERS_SPEC, query)}
@@ -378,7 +398,9 @@ const summary = filtered
                         {user.loginIdentifierMasked}
                       </span>
                     </td>
-                    <td data-label={t("Name")}>{user.displayName}</td>
+                    {canReadNames && (
+                      <td data-label={t("Name")}>{user.displayName}</td>
+                    )}
                     <td data-label={t("Status")} data-status={user.status}>
                       <span
                         class="admin-status-pill"
@@ -517,7 +539,9 @@ const summary = filtered
                       id={`sessions-${user.id}`}
                       hidden
                     >
-                      <td colspan={showActions ? 5 : 4}>
+                      <td
+                        colspan={(showActions ? 4 : 3) + (canReadNames ? 1 : 0)}
+                      >
                         <p
                           class="cell-muted js-session-status"
                           data-user-id={user.id}

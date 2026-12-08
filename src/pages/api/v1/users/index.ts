@@ -17,6 +17,12 @@ import {
   type TenantUserSortKey
 } from "../../../../modules/identity-access/application/access-directory";
 
+const PROFILE_READ_GUARD = {
+  moduleKey: "profile_identity",
+  activityCode: "profile_management",
+  action: "read" as const
+};
+
 const SORT_KEYS: readonly TenantUserSortKey[] = [
   "identifier",
   "status",
@@ -133,7 +139,20 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
     }
 
+    // Names are `profile_identity` data, not "roles, permissions and decision
+    // logs": the name branch of `q` and the `name` sort need the profile read
+    // permission too, decided in this same transaction. Without it only the
+    // exact-identifier match applies. (The item shape never carries the name.)
+    const names = await authorizeInTransaction(
+      tx,
+      tenantId,
+      tokenHash,
+      now,
+      PROFILE_READ_GUARD
+    );
+
     const page = await listTenantUsersPage(tx, tenantId, {
+      includeNames: names.allowed,
       q: search.term,
       status,
       role: roleParam ?? undefined,

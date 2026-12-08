@@ -170,6 +170,20 @@ describe("/admin/users adopts the pattern without touching the API", () => {
     );
   });
 
+  test("names are gated by profile read: column, name search and name sort (Issue #1727)", async () => {
+    const page = await read("src/pages/admin/users.astro");
+    expect(page).toContain('moduleKey: "profile_identity"');
+    expect(page).toContain('activityCode: "profile_management"');
+    expect(page).toContain("includeNames: canReadNames");
+    expect(page).toContain("canReadNames && (");
+    expect(page).toContain("...(canReadNames ?");
+    const api = await read("src/pages/api/v1/users/index.ts");
+    expect(api).toContain('moduleKey: "profile_identity"');
+    expect(api).toContain("includeNames: names.allowed");
+    // The documented item shape never carries the name.
+    expect(api).toContain("displayName: _displayName");
+  });
+
   test("the page's mutation script and its controls survive the move", async () => {
     const page = await read("src/pages/admin/users.astro");
     for (const hook of [

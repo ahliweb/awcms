@@ -13509,3 +13509,6 @@ msgstr[1] ""
 
 msgid "Name, or the full login identifier"
 msgstr ""
+
+msgid "The full login identifier"
+msgstr ""

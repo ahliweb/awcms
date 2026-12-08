@@ -87,9 +87,10 @@ async function seedUser(input: {
   return { id: user[0]!.id };
 }
 
+/** Names are included by default; the permission gate has its own tests below. */
 function page(options: ListTenantUsersPageOptions) {
   return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-    listTenantUsersPage(tx, TENANT, options)
+    listTenantUsersPage(tx, TENANT, { includeNames: true, ...options })
   );
 }
 
@@ -408,6 +409,7 @@ suite("users search and keyset paging (Issue #1727)", () => {
       (tx) =>
         countQueries(tx, (counting) =>
           listTenantUsersPage(counting as unknown as Bun.SQL, TENANT, {
+            includeNames: true,
             limit: 5000,
             q: "Bulk"
           })
@@ -420,5 +422,73 @@ suite("users search and keyset paging (Issue #1727)", () => {
     // its tagged-template call, but Bun.SQL splices it into the ONE statement
     // (see grant-source.ts). 130 users make a per-row query blow past 2.
     expect(queries).toBeLessThanOrEqual(2);
+  });
+
+  test("an SSO just-in-time profile (display_name = the address) is NOT a name: no substring oracle, and the Name is masked", async () => {
+    // `tenant-sso.ts` creates a JIT profile with `display_name = email`.
+    await seedUser({
+      name: "rina.wijaya@corp.example",
+      email: "rina.wijaya@corp.example"
+    });
+    // A JIT profile whose address was later re-cased/spaced still equals it.
+    await seedUser({
+      name: " Budi.Santoso@CORP.example ",
+      email: "budi.santoso@corp.example"
+    });
+    await seedUser({ name: "Rina Real Name", email: "other@corp.example" });
+
+    const found = async (q: string) =>
+      (await page({ q, limit: 50 })).items.map((u) => u.displayName);
+
+    // Substrings of the address, through the NAME branch, find nobody.
+    expect(await found("wijaya@co")).toEqual([]);
+    expect(await found("rina.wijaya")).toEqual([]);
+    expect(await found("santoso")).toEqual([]);
+    expect(await found("corp.example")).toEqual([]);
+    // A genuine name containing the same letters still matches.
+    expect(await found("Real Name")).toEqual(["Rina Real Name"]);
+    // The full address still finds its user, and the Name shown is masked.
+    const exact = (await page({ q: "rina.wijaya@corp.example", limit: 50 }))
+      .items;
+    expect(exact).toHaveLength(1);
+    expect(exact[0]!.displayName).not.toContain("rina.wijaya");
+    expect(exact[0]!.displayName).toContain("@corp.example");
+    const all = (await page({ limit: 50 })).items;
+    for (const item of all) {
+      expect(item.displayName).not.toMatch(/wijaya|santoso/i);
+    }
+  });
+
+  test("without the profile read permission the name is neither shown, searched nor sorted", async () => {
+    // The name order (Amy, Zed) is the REVERSE of the identifier order (aa, zz),
+    // so a `sort=name` that is honoured without permission is visible.
+    await seedUser({ name: "Zed Zebra", email: "aa@x.example" });
+    await seedUser({ name: "Amy Ant", email: "zz@x.example" });
+
+    const closed = (opts: ListTenantUsersPageOptions) =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        listTenantUsersPage(tx, TENANT, opts)
+      );
+
+    const byName = await closed({ q: "Zebra", limit: 50 });
+    expect(byName.items).toEqual([]);
+    const all = await closed({ limit: 50 });
+    expect(all.items.map((u) => u.displayName)).toEqual([null, null]);
+    // `sort=name` would leak the order of names: it falls back to the identifier.
+    const sortedByName = await closed({ sort: "name", dir: "asc", limit: 50 });
+    const sortedById = await closed({
+      sort: "identifier",
+      dir: "asc",
+      limit: 50
+    });
+    expect(sortedByName.items.map((u) => u.id)).toEqual(
+      sortedById.items.map((u) => u.id)
+    );
+    // The exact identifier still works.
+    expect((await closed({ q: "zz@x.example", limit: 50 })).items).toHaveLength(
+      1
+    );
+    // And with the permission the name is found.
+    expect((await page({ q: "Zebra", limit: 50 })).items).toHaveLength(1);
   });
 });
