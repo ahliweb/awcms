@@ -134,6 +134,7 @@ type ClaimedDeliveryRow = {
   event_correlation_id: string | null;
   causation_id: string | null;
   producer_module: string;
+  event_sequence: string | number;
   payload: Record<string, unknown>;
   occurred_at: Date;
   recorded_at: Date;
@@ -243,7 +244,8 @@ async function processOneDelivery(
           SELECT d.id, d.event_id, d.event_type, d.event_version, d.order_key,
                  d.attempt_count, d.max_attempts, d.correlation_id,
                  e.aggregate_type, e.aggregate_id, e.correlation_id AS event_correlation_id,
-                 e.causation_id, e.producer_module, e.payload, e.occurred_at, e.recorded_at
+                 e.causation_id, e.producer_module, e.event_sequence::text AS event_sequence,
+                 e.payload, e.occurred_at, e.recorded_at
           FROM awcms_domain_event_deliveries d
           JOIN awcms_domain_events e ON e.id = d.event_id
           WHERE d.tenant_id = ${tenantId} AND d.id = ${candidate.id}
@@ -279,6 +281,7 @@ async function processOneDelivery(
           correlationId: row.event_correlation_id,
           causationId: row.causation_id,
           producerModule: row.producer_module,
+          eventSequence: String(row.event_sequence),
           payload: row.payload,
           occurredAt: row.occurred_at,
           recordedAt: row.recorded_at

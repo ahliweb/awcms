@@ -1,0 +1,82 @@
+/**
+ * `CrmFollowUpStopPort` — how a producer tells `crm_follow_up` that a CONTACT
+ * answered, so the staff cadence of the lead linked to that contact stops
+ * (Issue #1485 O2, ADR-0187 section 1; ADR-0159 section 5 and K19.7).
+ *
+ * The shape is fixed HERE, in neutral ground: it imports nothing from any
+ * module. `crm_follow_up` PROVIDES it (capability `crm_follow_up_stop`); its
+ * adapter is a thin wrapper over the single stop write path
+ * (`recordStopSignal`).
+ *
+ * ## Keyed by CONTACT, never by lead
+ *
+ * A producer knows a channel account and an OPAQUE contact reference, and never
+ * a lead. The port resolves contact to lead itself, through the deterministic
+ * and revocable `contact_link_evidence` (ADR-0148 section 6, invariant I7): a
+ * contact with no active link stops nothing, and that is not an error, because
+ * most inbound traffic is not from a lead. No match is ever guessed.
+ *
+ * ## The result carries counts, never a lead id
+ *
+ * So a producer cannot learn which leads exist or which contacts are linked.
+ *
+ * ## Ordering is a sequence, never a clock
+ *
+ * `sourceSequence` is the `event_sequence` of the inbound event (the monotone
+ * INSERTION-order counter of `awcms_domain_events`; insertion order is not
+ * commit order, see `sql/970`). A reply stops a lead permanently only if it is
+ * ordered after the START of that lead's cadence (the earliest of its tasks);
+ * one ordered before it (the message that created the lead) is ignored and
+ * writes nothing. `now()` and a provider timestamp cannot order two events and
+ * are not accepted here. The sequence is a decimal STRING because a bigint does
+ * not survive a JS number.
+ *
+ * ## Who may call
+ *
+ * Calling the port performs NO access check and writes no audit row of its own
+ * beyond the stop's audit: it is for system code running under the tenant
+ * context (a descriptor-declared consumer). It is NOT an HTTP surface.
+ *
+ * ## Slice S1
+ *
+ * Only `reply_received` is admitted. The consent kinds arrive in slice S3,
+ * together with the widening of the database CHECK.
+ */
+
+export type CrmFollowUpContactStopKind = "reply_received";
+
+export type CrmFollowUpContactStopRequest = {
+  /** The channel account the contact wrote to (opaque uuid). */
+  channelAccountId: string;
+  /** The adapter's OPAQUE contact reference (`A-Za-z0-9._:-`, at most 128). */
+  contactRef: string;
+  kind: CrmFollowUpContactStopKind;
+  /** The inbound event the stop is attributed to (the dedupe key, with the lead). */
+  sourceEventId: string;
+  /** Its `event_sequence`, as a positive decimal string. */
+  sourceSequence: string;
+  /** When the contact wrote (the producer's server receipt time). */
+  occurredAt: Date;
+};
+
+/**
+ * Counts only. `leads` = leads actively linked to the contact; `stopped` = stops
+ * newly recorded; `replayed` = stops that already existed for this source event;
+ * `ignored` = replies ordered before the lead's cadence began (nothing written).
+ * `leads` equals `stopped + replayed + ignored`. A failure is not a count: it is
+ * thrown, so the caller's transaction retries.
+ */
+export type CrmFollowUpContactStopResult = {
+  leads: number;
+  stopped: number;
+  replayed: number;
+  ignored: number;
+};
+
+export interface CrmFollowUpStopPort {
+  recordContactStop(
+    tx: Bun.SQL,
+    tenantId: string,
+    request: CrmFollowUpContactStopRequest
+  ): Promise<CrmFollowUpContactStopResult>;
+}

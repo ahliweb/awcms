@@ -26,6 +26,17 @@ export type DomainEventForHandler = {
   correlationId: string | null;
   causationId: string | null;
   producerModule: string;
+  /**
+   * The event's `event_sequence`: the monotone INSERTION-order counter of
+   * `awcms_domain_events` (sql/009), as a decimal STRING (a bigint does not
+   * survive a JS number). It orders two events by when each was INSERTED, never
+   * by a clock. An identity is assigned at INSERT and visible at COMMIT, so two
+   * overlapping transactions can commit in the reverse of their sequence
+   * (ADR-0077): a consumer must not assume it has seen every lower sequence, and
+   * compares the two values it holds instead of waiting for a gap to fill. The
+   * window is the duration of the appending transactions.
+   */
+  eventSequence: string;
   payload: Record<string, unknown>;
   occurredAt: Date;
   recordedAt: Date;

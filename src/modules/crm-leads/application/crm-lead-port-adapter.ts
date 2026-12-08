@@ -15,6 +15,7 @@ import {
   validateReverseConversion,
   isUuid
 } from "../domain/crm-leads-validation";
+import { listLeadIdsLinkedToContact } from "./contact-link-evidence-directory";
 import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
 
@@ -46,6 +47,29 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
         externalCustomerRef: lead.externalCustomerRef,
         version: lead.version
       };
+    },
+
+    async listLeadIdsLinkedToContact(
+      tx,
+      tenantId,
+      channelAccountId,
+      contactRef
+    ): Promise<string[]> {
+      // The same shapes the link table enforces (sql/464): anything else cannot
+      // match a recorded link, so it is answered "no leads" without a query.
+      if (
+        !isUuid(channelAccountId) ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(contactRef)
+      ) {
+        return [];
+      }
+
+      return listLeadIdsLinkedToContact(
+        tx,
+        tenantId,
+        channelAccountId.toLowerCase(),
+        contactRef
+      );
     },
 
     async confirmConversion(

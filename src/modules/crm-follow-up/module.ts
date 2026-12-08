@@ -6,6 +6,7 @@ import type {
 } from "../_shared/module-contract";
 import {
   CONSUMED_LEAD_EVENT_TYPES,
+  CONTACT_REPLIED_EVENT,
   CRM_FOLLOW_UP_MODULE_KEY,
   RULES_ACTIVITY_CODE,
   STOP_SIGNALS_ACTIVITY_CODE,
@@ -113,7 +114,7 @@ export const crmFollowUpModule = defineModule({
   status: "active",
   registerAfter: "telegram_engagement",
   description:
-    "Rule-versioned follow-up tasks for STAFF, keyed by crm_leads events (Issue #1165, ADR-0159, extending ADR-0153 N5). A tenant defines rules whose revisions are IMMUTABLE once published (database trigger and no UPDATE grant): a CLOSED trigger (lead created, stage entered, lead assigned) with optional pipeline, stage-category and stage-key filters, a due offset and an optional escalation offset in WORKING minutes over the revision's own calendar (IANA zone, working weekdays, daily window, holidays), an assignee mode (the lead's owner or a fixed user), which staff notices to send and a per-lead cap on open tasks. No expression language. A read-only simulation evaluates a draft revision against a sample trigger and writes nothing. A descriptor-declared consumer creates at most one task per (rule, source event), reassigns lead-owner tasks when the owner changes, and records STOP SIGNALS from conversion, loss and merge; staff record reply, consent-withdrawn, sender-blocked and manual stops. A stop cancels the lead's open tasks and pending notices and WINS every race: creation, stop, reassignment and dispatch serialise on a per-lead advisory lock, and a database trigger refuses a task for a stopped lead. Tasks move open -> escalated -> completed/cancelled with optimistic concurrency, a closed outcome and an append-only action history. `crm-follow-up:dispatch` escalates overdue tasks and hands due notices to the existing workflow_notification port (e-mail, three fixed categories whose variables cannot carry anything about the lead) after re-checking the task, the stop signals, that the recipient is still an ACTIVE user, quiet hours and an hourly per-recipient cap. Nothing is ever sent to the lead; no lead copy is stored; no second workflow engine, no cross-channel facade.",
+    "Rule-versioned follow-up tasks for STAFF, keyed by crm_leads events (Issue #1165, ADR-0159, extending ADR-0153 N5). A tenant defines rules whose revisions are IMMUTABLE once published (database trigger and no UPDATE grant): a CLOSED trigger (lead created, stage entered, lead assigned) with optional pipeline, stage-category and stage-key filters, a due offset and an optional escalation offset in WORKING minutes over the revision's own calendar (IANA zone, working weekdays, daily window, holidays), an assignee mode (the lead's owner or a fixed user), which staff notices to send and a per-lead cap on open tasks. No expression language. A read-only simulation evaluates a draft revision against a sample trigger and writes nothing. A descriptor-declared consumer creates at most one task per (rule, source event), reassigns lead-owner tasks when the owner changes, and records STOP SIGNALS from conversion, loss and merge; a second consumer stops a lead's cadence when a contact actively linked to it replies (ADR-0187, port `CrmFollowUpStopPort`, ordered by the monotone event sequence; the inbox emits the event in slice S2); staff record reply, consent-withdrawn, sender-blocked and manual stops. A stop cancels the lead's open tasks and pending notices and WINS every race: creation, stop, reassignment and dispatch serialise on a per-lead advisory lock, and a database trigger refuses a task for a stopped lead. Tasks move open -> escalated -> completed/cancelled with optimistic concurrency, a closed outcome and an append-only action history. `crm-follow-up:dispatch` escalates overdue tasks and hands due notices to the existing workflow_notification port (e-mail, three fixed categories whose variables cannot carry anything about the lead) after re-checking the task, the stop signals, that the recipient is still an ACTIVE user, quiet hours and an hourly per-recipient cap. Nothing is ever sent to the lead; no lead copy is stored; no second workflow engine, no cross-channel facade.",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -154,6 +155,11 @@ export const crmFollowUpModule = defineModule({
    * templates absent the port is a silent no-op and the tasks still work.
    */
   capabilities: {
+    // `CrmFollowUpStopPort` (ADR-0187, Issue #1485 O2): a producer that knows a
+    // channel account and an opaque contact, never a lead, tells follow-up that
+    // the contact replied. Neutral type in `_shared/ports/`; the adapter is
+    // `application/contact-stop.ts`. S1 admits `reply_received` only.
+    provides: ["crm_follow_up_stop"],
     consumes: [
       // A staff stop signal is accepted only for a lead that exists in the
       // tenant (audit of PR #1266, LOW-4), read through `CrmLeadPort`.
@@ -177,6 +183,24 @@ export const crmFollowUpModule = defineModule({
           await import("./application/lead-event-consumer");
 
         await handleLeadSignal(tx, ctx.tenantId, event);
+      }
+    },
+    {
+      name: "crm_follow_up.contact_signals",
+      description:
+        "crm_follow_up consumer — awcms.omnichannel_inbox.conversation.contact_replied (ADR-0187, Issue #1485 O2): a verified inbound arrived from a contact. The consumer refuses an event that no omnichannel_inbox produced, resolves the contact to the leads ACTIVELY linked to it through crm_leads' port (contact_link_evidence that is neither revoked nor erased, lead open; no guessing, a contact with no link stops nothing), and records one reply_received stop per lead through the same write path as every stop; a failure is never swallowed (the delivery is retried, then dead-lettered). The stop is ordered by the monotone INSERTION-order event_sequence of the SOURCE inbound event and is permanent from the start of the lead's cadence (the earliest of its tasks): a message that created the lead is ordered before that start and writes nothing, a reply after it stops every task and every later trigger, whichever event is processed first. The payload is bound to its source event. Recorded whenever the deployment switch is on, even while the module or the tenant switch is off. Payload is ids only; never a body, a name or a contact value.",
+      eventTypes: [CONTACT_REPLIED_EVENT],
+      eventVersions: ["1.0"],
+      handle: async (tx, event, ctx) => {
+        const { handleContactReplied } =
+          await import("./application/contact-reply-consumer");
+        const { createCrmLeadPortAdapter } =
+          await import("../crm-leads/application/crm-lead-port-adapter");
+
+        await handleContactReplied(tx, ctx.tenantId, event, {
+          leadPort: createCrmLeadPortAdapter(),
+          correlationId: ctx.correlationId
+        });
       }
     }
   ],

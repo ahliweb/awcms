@@ -207,11 +207,26 @@ describe("the readiness policy keeps the central matrix the winner", () => {
     );
   });
 
-  test("the crm_leads narrowing moved verbatim: seventeen tables (twelve moved, five added by the notes, milestones and extensions slices), DELETE nowhere, every verb set a proper subset", () => {
+  test("the crm_leads narrowing moved verbatim: sixteen tables on the descriptor (twelve moved, five added by the notes, milestones and extensions slices, minus `awcms_crm_leads`, which moved to the central matrix with sql/970), DELETE nowhere, every verb set a proper subset", () => {
     const crm = listModules().find((module) => module.key === "crm_leads")!;
     const policy = defaultRuntimeRoleGrantsPolicy();
 
-    expect(crm.expectedPrivileges).toHaveLength(17);
+    expect(crm.expectedPrivileges).toHaveLength(16);
+    // `awcms_crm_leads` has a central worker column grant (Issue #1485 O2), so
+    // its `awcms_app` verbs live in the central matrix; same set as before.
+    expect(
+      crm.expectedPrivileges!.some((entry) => entry.table === "awcms_crm_leads")
+    ).toBe(false);
+    expect(RETIRED_TENANT_TABLE_PRIVILEGES.awcms_crm_leads).toEqual([
+      "SELECT",
+      "INSERT",
+      "UPDATE"
+    ]);
+    expect(policy.retiredTablePrivileges.awcms_crm_leads).toEqual([
+      "SELECT",
+      "INSERT",
+      "UPDATE"
+    ]);
 
     for (const entry of crm.expectedPrivileges!) {
       expect(entry.appMay).not.toContain("DELETE");

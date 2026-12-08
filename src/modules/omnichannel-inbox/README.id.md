@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c051a8cb48f8ba349a088ae73c0943e288b5dfd520d1665f6f985796ee3c5ceb -->
+<!-- i18n-source-hash: sha256:8b0e974e6a5cb37b13704a3da2516f7a13b8fb8c4951d496d47cbabb689a587b -->
 
 # `omnichannel_inbox`
 
@@ -270,6 +270,12 @@ Bacaan `inbox.status.progress` berjalan sekali per tick per stream, sehingga bia
 | cursor masih sah                     | <= 10        | <= 10                | <= 30       | 1 / 0 / 6-15      |
 
 Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work_idx`), bukan jendela retensi; bacaan perubahan mengikuti halamannya (`awcms_inbox_conversations_progress_idx`). Dua kontrol men-drop tiap indeks dan menegaskan anggaran lalu terlampaui (tanpa indeks parsial, bacaan hitungan memindai seluruh tabel: 50.000 tuple heap), sehingga anggaran tidak hampa. Turunkan `INBOX_PLAN_ROWS` agar lokal lebih cepat; anggaran dinyatakan relatif terhadap `A`, tetapi kontrol dan batas 300/400 mengandaikan setidaknya beberapa ribu baris.
+
+## Event turunan untuk penghentian tindak lanjut CRM (Issue #1485 O2, ADR-0187)
+
+Proyeksi akan memancarkan SATU event tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied` (versi 1.0), saat ia menerapkan inbound terverifikasi untuk pertama kalinya, agar `crm_follow_up` dapat menghentikan cadence staf dari lead yang tertaut ke kontak itu. Inbox tidak membaca tabel `crm_*` dan tidak mengenal lead: event itu hanya menghabiskan satu baris outbox bila tak ada yang mengonsumsi (ADR-0013: modul System memancarkan, modul domain mengonsumsi). Payload: hanya id, `sourceKind`, `channelAccountId`, `contactRef` (referensi opak yang sudah dibawa event sumber), `sourceEventId` (event amplop inbound asalnya; consumer mengurutkan menurut `event_sequence` event ITU) dan `inboundAt`; tidak pernah isi pesan, nama, id Telegram, atau nilai kontak. Tidak pernah saat rebuild atau replay; tidak pernah untuk respons staf, gema outbound, atau notifikasi.
+
+**Status: dideklarasikan (irisan S1), dipancarkan di irisan S2.** Tipenya didaftarkan, tercantum di `events.publishes` dan di kanal AsyncAPI agar langganan consumer lolos validasi; projector belum memancarkan apa pun. S2 juga memverifikasi, dengan tes sebagai role dispatcher, bahwa transaksi projector sendiri boleh meng-append (klaim itu sudah diverifikasi untuk role dispatcher itu sendiri: lihat laporan ADR-0187 S1).
 
 ## Tindak lanjut
 

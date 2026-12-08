@@ -8,6 +8,7 @@ import {
   NOTES_ACTIVITY_CODE,
   OMNICHANNEL_INBOX_MODULE_KEY,
   CONSUMED_EVENT_TYPES,
+  CONTACT_REPLIED_EVENT_TYPE,
   PROJECTED_EVENT_VERSIONS,
   PROJECTION_ACTIVITY_CODE,
   STATUS_ACTIVITY_CODE,
@@ -140,6 +141,12 @@ export const omnichannelInboxModule = defineModule({
     ]
   },
   type: "system",
+  // ADR-0187 (Issue #1485 O2). Declared in slice S1 so that the follow-up
+  // consumer's subscription validates; the projector EMITS it from slice S2.
+  events: {
+    asyncApiPath: "asyncapi/awcms-domain-events.asyncapi.yaml",
+    publishes: [CONTACT_REPLIED_EVENT_TYPE]
+  },
   api: {
     openApiPath: "openapi/modules/omnichannel-inbox.openapi.yaml",
     basePath: "/api/v1/omnichannel-inbox"

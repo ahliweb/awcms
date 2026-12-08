@@ -51,7 +51,7 @@ import { nextWorkingInstant } from "../domain/working-calendar";
 import { fetchSettings, isActiveForTenant } from "./settings-directory";
 import {
   isActiveTenantUser,
-  leadHasStopSignal,
+  leadStopApplies,
   lockLead,
   nextWorkingInstantOr,
   scheduleNotification
@@ -273,7 +273,9 @@ async function dispatchDueNotices(
       continue;
     }
 
-    if (await leadHasStopSignal(tx, tenantId, task.lead_id)) {
+    // The ONE ordering predicate (sql/970): a stop ordered before the start of
+    // the lead's cadence never applies; one after it does, for every task.
+    if (await leadStopApplies(tx, tenantId, task.lead_id, null)) {
       await settle(tx, tenantId, notice.id, "cancelled", "lead_stopped");
       pass.cancelled += 1;
       continue;

@@ -82,6 +82,14 @@ export const WEBSITE_SUBMISSION_RECEIVED_EVENT_TYPE =
 export const WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE =
   "awcms.website_engagement.submission.withdrawn";
 
+/**
+ * The derived event the projection emits when it applies a verified inbound for
+ * the first time (ADR-0187 section 2). Declared and registered in slice S1 so its
+ * consumer (`crm_follow_up.contact_signals`) validates; EMITTED from slice S2.
+ */
+export const CONTACT_REPLIED_EVENT_TYPE =
+  "awcms.omnichannel_inbox.conversation.contact_replied";
+
 export const PROJECTED_EVENT_TYPES = [
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE,
   TELEGRAM_CONSENT_CHANGED_EVENT_TYPE,

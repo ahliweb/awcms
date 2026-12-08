@@ -101,6 +101,22 @@ export const STOP_KINDS = [
 ] as const;
 export type StopKind = (typeof STOP_KINDS)[number];
 
+/**
+ * Where a stop signal came from (sql/369, widened by sql/970): a `crm_leads`
+ * lead event, a staff member, or an INBOUND event of a linked contact
+ * (ADR-0187). Only `inbound_event` carries an event sequence.
+ */
+export const STOP_SOURCES = ["lead_event", "staff", "inbound_event"] as const;
+export type StopSource = (typeof STOP_SOURCES)[number];
+
+/**
+ * The kinds the contact-stop port records (ADR-0187 section 1). Slice S1 admits
+ * `reply_received` only; S3 adds the consent kinds, and the database CHECK of
+ * sql/970 is widened with them, never before.
+ */
+export const CONTACT_STOP_KINDS = ["reply_received"] as const;
+export type ContactStopKind = (typeof CONTACT_STOP_KINDS)[number];
+
 /** The kinds staff may record by hand; the other three come from lead events only. */
 export const STAFF_STOP_KINDS = [
   "reply_received",
@@ -149,6 +165,27 @@ export const CONSUMED_LEAD_EVENT_TYPES = [
   LEAD_MERGED_EVENT,
   LEAD_CONVERTED_EVENT,
   LEAD_LOST_EVENT
+] as const;
+
+/**
+ * The derived event the omnichannel inbox emits when a verified inbound is
+ * applied (ADR-0187 section 2), and the consumer it feeds. A string, not an
+ * import: this module depends on the CONTRACT (AsyncAPI), never on the
+ * inbox's code (a System module, ADR-0013).
+ */
+export const CONTACT_REPLIED_EVENT =
+  "awcms.omnichannel_inbox.conversation.contact_replied";
+export const CONTACT_REPLIED_PRODUCER_MODULE = "omnichannel_inbox";
+
+/**
+ * The inbound envelopes a `contact_replied` event may point at through its
+ * `sourceEventId`: the only two the inbox projects as an inbound. The consumer
+ * refuses a pointer at anything else, so a forged event cannot borrow the
+ * ordering of an unrelated event.
+ */
+export const CONTACT_REPLY_SOURCE_EVENT_TYPES = [
+  "awcms.telegram_engagement.interaction.received",
+  "awcms.website_engagement.submission.received"
 ] as const;
 
 /** The deployment switch (ADR-0159 section 1: off by default). */

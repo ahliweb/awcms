@@ -888,6 +888,13 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // removed; a trigger also refuses it, and TRUNCATE) and the worker reads only
   // the tenant and cursor columns (a count for the lifecycle dry-run).
   awcms_contact_link_evidence: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/342` (Issue #1166). Moved here from `crm_leads.expectedPrivileges` by
+  // Issue #1485 O2 (ADR-0187): a table with a central WORKER_COLUMN_GRANTS entry
+  // cannot ALSO be declared on a descriptor (the central entry wins), and the
+  // dispatcher now reads four columns of it (sql/970). The runtime privilege is
+  // unchanged: actively written, DELETE removed (a lead is soft-deleted or
+  // anonymised, never hard-deleted by the runtime).
+  awcms_crm_leads: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0152 / `sql/350` (Issue #1156). NOT retired -- the customer Telegram
   // endpoints, contacts, consent evidence, inbound receipts and outbound queue,
   // all actively written. Narrowed by removing DELETE everywhere (an endpoint is
@@ -2589,9 +2596,28 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/464 (Issue #1500): the lifecycle dry-run count of the retained
   // descriptor needs the tenant and the cursor only (a count, no key): no contact
-  // reference, provenance, lead or actor.
+  // reference, provenance, lead or actor. sql/970 (Issue #1485 O2, ADR-0187)
+  // adds the five columns of the READ-ONLY "which leads are linked to this
+  // contact" lookup behind `CrmLeadPort.listLeadIdsLinkedToContact`: the lead,
+  // the channel account, the contact reference and the two lifecycle stamps.
+  // Never the method, the provenance, the author or the revoker; and never a
+  // write of any kind.
   awcms_contact_link_evidence: {
-    SELECT: ["tenant_id", "recorded_at"]
+    SELECT: [
+      "tenant_id",
+      "recorded_at",
+      "lead_id",
+      "channel_account_id",
+      "contact_ref",
+      "revoked_at",
+      "erased_at"
+    ]
+  },
+  // sql/970 (Issue #1485 O2, ADR-0187): the same lookup joins the lead to say
+  // whether it is still open. The id, the tenant, the status and the soft-delete
+  // stamp only: never a name, a contact point, an owner, a stage or a pipeline.
+  awcms_crm_leads: {
+    SELECT: ["tenant_id", "id", "status", "deleted_at"]
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it

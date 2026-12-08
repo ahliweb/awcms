@@ -45606,6 +45606,7 @@ components:
           enum:
             - lead_event
             - staff
+            - inbound_event
         sourceEventId:
           type: string
           format: uuid

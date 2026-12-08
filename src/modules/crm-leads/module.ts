@@ -304,11 +304,10 @@ export const crmLeadsModule = defineModule({
       appMay: ["SELECT", "INSERT"],
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
-    {
-      table: "awcms_crm_leads",
-      appMay: ["SELECT", "INSERT", "UPDATE"],
-      reason: CRM_LEADS_PRIVILEGE_REASON
-    },
+    // `awcms_crm_leads` is NOT declared here: since Issue #1485 O2 (sql/970) the
+    // dispatcher role reads four columns of it, so it has a central entry in
+    // `scripts/security-readiness.ts` (RETIRED_TENANT_TABLE_PRIVILEGES, the same
+    // SELECT/INSERT/UPDATE) and a descriptor may not repeat a centrally owned table.
     {
       table: "awcms_crm_lead_contact_points",
       appMay: ["SELECT", "INSERT", "UPDATE"],

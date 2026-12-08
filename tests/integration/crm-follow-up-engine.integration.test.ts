@@ -352,6 +352,7 @@ suite("crm_follow_up engine on the least-privilege roles (#1165)", () => {
       correlationId: null,
       causationId: null,
       producerModule: "crm_leads",
+      eventSequence: "1",
       payload: {
         leadId: lead,
         pipelineId: crypto.randomUUID(),

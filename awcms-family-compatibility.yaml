@@ -216,7 +216,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.23.0"
+  moduleDescriptorContractVersion: "4.24.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base
@@ -323,8 +323,14 @@ contracts:
     # crm_lead is owned (provided) by the base `crm_leads` module (#1166,
     # ADR-0153), port `_shared/ports/crm-lead-port.ts`: a downstream customer
     # authority reads lead state and confirms or reverses a conversion with
-    # opaque ids only. First assigned number.
-    crm_lead: "1.0.0"
+    # opaque ids only. First assigned number. 1.1.0 (#1485 O2, ADR-0187) adds
+    # the read-only `listLeadIdsLinkedToContact`.
+    crm_lead: "1.1.0"
+    # crm_follow_up_stop is owned (provided) by the base `crm_follow_up` module
+    # (#1485 O2, ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a
+    # producer that knows a channel account and an opaque contact tells
+    # follow-up the contact replied. Counts only. First assigned number.
+    crm_follow_up_stop: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"

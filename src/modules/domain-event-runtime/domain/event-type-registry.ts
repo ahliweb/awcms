@@ -242,6 +242,16 @@ export const TELEGRAM_ENGAGEMENT_INTERACTION_RECEIVED_EVENT_TYPE =
 export const TELEGRAM_ENGAGEMENT_CONSENT_CHANGED_EVENT_TYPE =
   "awcms.telegram_engagement.consent.changed";
 
+/**
+ * `omnichannel_inbox` (ADR-0187, Issue #1485 O2). Declared here -- not imported
+ * from `omnichannel-inbox/domain/inbox-constants.ts` -- for the same reason as
+ * `website_engagement` above. The literals are kept identical by the AsyncAPI
+ * parity gate and by `tests/crm-follow-up-contact-stop-contract.test.ts`.
+ */
+export const OMNICHANNEL_INBOX_EVENT_VERSION = "1.0";
+export const OMNICHANNEL_INBOX_CONTACT_REPLIED_EVENT_TYPE =
+  "awcms.omnichannel_inbox.conversation.contact_replied";
+
 export const DOMAIN_EVENT_TYPE_REGISTRY: readonly RegisteredDomainEventType[] =
   [
     ...CRM_LEADS_EVENT_DESCRIPTIONS.map(([eventType, description]) => ({
@@ -249,6 +259,12 @@ export const DOMAIN_EVENT_TYPE_REGISTRY: readonly RegisteredDomainEventType[] =
       eventVersion: CRM_LEADS_EVENT_VERSION,
       description
     })),
+    {
+      eventType: OMNICHANNEL_INBOX_CONTACT_REPLIED_EVENT_TYPE,
+      eventVersion: OMNICHANNEL_INBOX_EVENT_VERSION,
+      description:
+        "A verified inbound from a contact was applied to a conversation of the omnichannel inbox projection, for the first time (never on a rebuild or a replay; never for a staff response, an outbound echo or a notice). Carries the source kind, the channel account id, the opaque contact reference, the id of the inbound envelope event it was derived from and the inbound instant; never a message body, a name, a Telegram id or a contact value. A follow-up consumer resolves the contact to its actively linked leads and stops their staff cadence."
+    },
     {
       eventType: TELEGRAM_ENGAGEMENT_INTERACTION_RECEIVED_EVENT_TYPE,
       eventVersion: TELEGRAM_ENGAGEMENT_EVENT_VERSION,

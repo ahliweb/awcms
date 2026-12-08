@@ -98,6 +98,26 @@ export interface CrmLeadPort {
     leadId: string
   ): Promise<CrmLeadState | null>;
 
+  /**
+   * The ids of the leads ACTIVELY linked to a contact (Issue #1485 O2,
+   * ADR-0187 section 3). READ-ONLY, ids only, no access check (a system caller
+   * under the tenant context, like the rest of the port).
+   *
+   * "Active" means the `contact_link_evidence` row is neither revoked nor
+   * erased AND the lead is open (not merged, not anonymised, not soft-deleted),
+   * in this tenant. A contact with no active link yields an EMPTY list, which
+   * is not an error. The match is the exact `(channelAccountId, contactRef)`
+   * pair of a recorded link: never a username, a display name or any fuzzy
+   * match (ADR-0148 invariant I7). The list is ordered by id (a stable lock
+   * order for the caller) and capped.
+   */
+  listLeadIdsLinkedToContact(
+    tx: Bun.SQL,
+    tenantId: string,
+    channelAccountId: string,
+    contactRef: string
+  ): Promise<string[]>;
+
   confirmConversion(
     tx: Bun.SQL,
     tenantId: string,
