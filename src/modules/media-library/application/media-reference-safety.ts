@@ -25,7 +25,5 @@ export async function isMediaReferenceSafeForTenant(
 ): Promise<boolean> {
   const media = await fetchNewsMediaObjectById(tx, tenantId, mediaObjectId);
 
-  return (
-    media !== null && isNewsMediaObjectSafeForPublicReference(media.status)
-  );
+  return media !== null && isNewsMediaObjectSafeForPublicReference(media);
 }

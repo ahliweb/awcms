@@ -79,6 +79,22 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
   `tests/admin-media-upload-compression-contract.test.ts` guard keeps the page's
   messages and the client's English fallbacks identical.
 
+## Private objects (the private-media ADR (PR #1852), Issue #1745) — slice S1 is in, S2-S4 are not
+
+- `awcms_news_media_objects.visibility` (`public` default | `private`), set once
+  (`sql/892` trigger, every role). `public_url` is NULL exactly for private
+  (`sql/890` CHECK). A private object is never `attached`.
+- `isNewsMediaObjectSafeForPublicReference({ status, visibility })` — never pass
+  a bare status; a private object is never a public reference. `publicUrl` on the
+  registry view is `string | null`; the port DTO's stays `string`.
+- `media_library.media.download` is seeded + declared + HIGH-RISK but has NO
+  enforcer until S2 (an `EXCEPTIONS` entry in `permission-enforcement-check.ts`
+  names the private-media ADR (PR #1852); remove it when the endpoint lands). Never gate a download with
+  `media.read`.
+- Not built: private bucket config, presigned GET, `POST .../download-url`
+  (S2); upload sessions with `visibility`, two-bucket reconcile/purge (S3);
+  `/admin/media` badge/download (S4). No code path creates a private row yet.
+
 ## Rules when changing things
 
 1. Applied migrations are immutable — correct via a new migration (skill `awcms-new-migration`).

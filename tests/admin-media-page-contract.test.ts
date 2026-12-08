@@ -202,7 +202,7 @@ describe("/admin/media permission gates", () => {
 
   test("and is declared by the module descriptor, so a migration seeds it", async () => {
     const declared = declaredTriples();
-    expect(declared.size).toBe(11);
+    expect(declared.size).toBe(12);
 
     const missing = [...pageTriplesFrom(await readFile(PAGE, "utf8"))].filter(
       (key) => !declared.has(key)

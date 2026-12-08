@@ -49340,6 +49340,14 @@ components:
           type: string
         publicUrl:
           type: string
+          nullable: true
+          description: The object's permanent public URL, or `null` for a `private` object (ADR-0186) — a private object has no URL of any kind in the registry, only a bounded presigned link minted under `media_library.media.download` (a later slice).
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: ADR-0186. Chosen when the object is created and never changed. A `private` object is never `attached`, never resolved by `GET /api/v1/media/objects`, and never usable as a reference from public content.
         originalFilename:
           type: string
           nullable: true
@@ -49821,6 +49829,14 @@ components:
         publicUrl:
           type: string
           format: uri
+          nullable: true
+          description: The permanent public URL, or `null` for a `private` object (ADR-0186). Upload sessions create `public` objects only until a later slice.
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: ADR-0186. Set at creation, never changed.
         mimeType:
           type: string
         sizeBytes:

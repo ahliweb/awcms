@@ -368,7 +368,7 @@
       "dependencies": ["tenant_admin", "identity_access"],
       "capabilitiesProvided": ["media_library"],
       "capabilitiesConsumed": [],
-      "permissionCount": 11,
+      "permissionCount": 12,
       "navigationCount": 1,
       "jobCount": 1,
       "hasHealthCheck": false,

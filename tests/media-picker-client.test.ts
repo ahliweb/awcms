@@ -37,6 +37,22 @@ const FULL = {
 };
 
 describe("fetchPickableMedia", () => {
+  test("never offers a private object: it has no URL, so it is not a choice (ADR-0186)", async () => {
+    const result = await fetchPickableMedia((async () =>
+      itemsResponse([
+        FULL,
+        {
+          ...FULL,
+          id: "22222222-2222-4222-8222-222222222222",
+          publicUrl: null,
+          visibility: "private"
+        }
+      ])) as unknown as typeof fetch);
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.items.map((item) => item.id)).toEqual([FULL.id]);
+  });
+
   test("asks only for verified, live objects", async () => {
     // Both halves matter. `verified` is the set that passed the finalize
     // pipeline; `deletion=live` because a soft-deleted object can still BE

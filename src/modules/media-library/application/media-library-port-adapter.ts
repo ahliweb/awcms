@@ -99,7 +99,15 @@ export const mediaLibraryPortAdapter: MediaLibraryPort = {
     );
 
     for (const media of mediaObjects) {
-      if (isNewsMediaObjectSafeForPublicReference(media.status)) {
+      // ADR-0186 section 7: the predicate takes the row's status AND
+      // visibility, so a private object never resolves here, and the
+      // `publicUrl !== null` half is the type's own reminder (a private row
+      // has no URL; the DTO's `publicUrl` stays a non-null string because
+      // only public objects reach it).
+      if (
+        isNewsMediaObjectSafeForPublicReference(media) &&
+        media.publicUrl !== null
+      ) {
         // Issue #782 — the credit/rights fields are gated separately from the
         // safe-to-reference check above: a `verified`/`attached` OBJECT (the
         // bytes are fine to serve) is not the same fact as `verified`

@@ -142,9 +142,9 @@ server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
 ```
 media-library/
-  module.ts                                  # descriptor: system, provides media_library, 11 permissions, reconcile job
+  module.ts                                  # descriptor: system, provides media_library, 12 permissions, reconcile job
   domain/
-    media-permissions.ts                     # MEDIA_PERMISSIONS (9) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
+    media-permissions.ts                     # MEDIA_PERMISSIONS (10) + MEDIA_ENFORCEMENT_PERMISSIONS (2)
     media-r2-config.ts                        # NEWS_MEDIA_R2_* config (names kept), separation-from-sync-storage checks
     managed-media-readiness.ts               # evaluateManagedMediaReadiness (media half of preset readiness)
     media-mime-sniffer.ts | media-svg-safety.ts | media-object-key.ts | media-finalize-decision.ts
@@ -164,14 +164,18 @@ media-library/
 
 ## Migrations
 
-| Migration | What                                                                                                                                                                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                         |
-| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                        |
-| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                |
-| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                     |
-| `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window) |
-| `920`     | The worker's status guard also binds the AGE of the upload session: only a row more than one hour old may be failed (Issue #1841)                                                                                |
+| Migration | What                                                                                                                                                                                                                                    |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `052`     | Repoint permission ownership `news_portal.media.*` → `media_library.media.*` (INSERT → repoint role grants → DELETE; order load-bearing)                                                                                                |
+| `053`     | `awcms_media_library_tenant_state` (RLS ENABLE+FORCE + tenant_isolation) + backfill from `awcms_news_portal_tenant_state`                                                                                                               |
+| `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                                                       |
+| `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                                            |
+| `870`     | 180-day retention of soft-deleted, unreferenced rows (Issue #1819): two reference functions, reference-column indexes, worker UPDATE narrowed, status guard, DELETE floor, purge tombstones (30-day byte window)                        |
+| `890`     | `visibility` class, `public_url` nullable and bound to the class by one CHECK, partial private index (Issue #1745, ADR-0186). BYTE-IDENTICAL to the downstream `880` (sha256 `d45f7131...7116`)                                         |
+| `891`     | `media_library.media.download` permission catalog row (tenant scope, no backfill, like `sql/152`). BYTE-IDENTICAL to the downstream `881` (sha256 `94a2dafa...45fb`)                                                                    |
+| `892`     | `visibility` set-once trigger (every role), `CHECK (visibility = 'public' OR status <> 'attached')`, `891`'s catalogue description resynced to ADR-0186. PREREQUISITE for a downstream database: no row may be `private` AND `attached` |
+| `893`     | The social dispatch re-check (`awcms_social_source_media_state`, `sql/386`) answers `MEDIA_UNAVAILABLE` for a non-public object; `GRANT SELECT (visibility)` to its owner                                                               |
+| `920`     | The worker's status guard also binds the AGE of the upload session: only a row more than one hour old may be failed (Issue #1841)                                                                                                       |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -605,3 +609,48 @@ one that only fixed a typo in a credit line, would require
 `media.adjudicate_rights` too. The rights-verification `<select>` itself is
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
+
+## Private objects (ADR-0186, Issue #1745) — slice S1 only
+
+Decision record: ADR-0186, PR #1852 (not yet on this branch).
+
+The registry has two classes of object, chosen when the row is created and
+**never changed** (the `sql/892` trigger refuses any change of `visibility`, for
+every role): `public` (served at `publicUrl`) and `private` (no URL of any kind
+in the row; bytes will live in a separate private bucket, slice S3).
+
+What S1 ships, and what it does not:
+
+- **Shipped:** `sql/890`-`892`; `visibility` on `NewsMediaObjectView`; `publicUrl`
+  is now `string | null`, so every consumer that reads it from the registry row
+  is a compile-time decision; `isNewsMediaObjectSafeForPublicReference` takes the
+  row's `{ status, visibility }` and is true only for a **public** object in a
+  safe status. The port (`resolveMediaReferences`), `isMediaReferenceSafe`, the
+  ad-placement and homepage-section write gates, the ad render query and the
+  legacy ad ingest all go through it, so a private object is never a public
+  reference. `GET /api/v1/media/objects/list` reports `visibility` and a nullable
+  `publicUrl`; the frozen public resolver contract does not change (a private
+  object never reaches it). `security:readiness` pins the column, the three
+  CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
+- **The permission** `media_library.media.download` (the tenth `media.*` key) is
+  seeded and declared, HIGH-RISK in `access-control.ts`, but **has no enforcer
+  yet**: `POST /api/v1/media/objects/{id}/download-url`, the private bucket
+  configuration (and its readiness fail-closed), the presigned GET, its audit,
+  rate limit and TTL ceiling are slice S2. Until then
+  `access:permissions:enforcement:check` carries one recorded exception naming
+  ADR-0186, and the gate reports it stale the moment S2 adds the guard.
+- **Not in S1:** upload sessions with `visibility`, reconcile and purge across
+  two buckets (S3), the `/admin/media` badge and download action (S4). No code
+  path creates a private row yet; `createPendingNewsMediaObject` still writes
+  public rows.
+
+**Byte-identity (verified).** `sql/890` and `sql/891` are byte-for-byte copies
+of the downstream files (only the file names differ): `cmp` clean, sha256
+`d45f7131712ca7cdd137e8bcc8d42fb68bf097453120d3aa2858426cdfda7116` and
+`94a2dafac7a36d936e79d8b5e86b23394026454d9252b95a0c0130f235b245fb`, pinned by
+`tests/media-private-visibility.test.ts` because the migration runner compares
+checksums (a renamed ledger row with a different file is `Checksum mismatch`).
+Corrections go in `892` or later, never in place. The downstream files also
+create `idx_awcms_news_media_objects_tenant_private`; `security:readiness` pins
+it. The social re-check (`sql/893`) now refuses a non-public object, so it is
+defence in depth behind the port.
