@@ -405,6 +405,72 @@ describe("the real repository", () => {
     ]);
   }, 60000);
 
+  test("#1841: the media-registry probe exception is that ONE file; a second script writing those tables is a finding", () => {
+    const MEDIA_PROBE_TABLES = [
+      "awcms_site_profile",
+      "awcms_blog_settings",
+      "awcms_news_media_purge_tombstones"
+    ];
+
+    for (const table of MEDIA_PROBE_TABLES) {
+      const entry = DOCUMENTED_EXCEPTIONS.find(
+        (candidate) =>
+          candidate.table === table &&
+          candidate.reason.includes("probeMediaRegistryRetentionFloors")
+      );
+
+      expect(entry?.excusedFile, `${table} exception names its file`).toBe(
+        "scripts/security-readiness.ts"
+      );
+
+      const writes = [
+        {
+          table,
+          owner: "some_module",
+          file: "src/modules/some-module/application/x.ts"
+        },
+        {
+          table,
+          owner: "(scripts tooling)",
+          file: "scripts/security-readiness.ts"
+        }
+      ];
+
+      // The reviewed probe file stays forgiven ...
+      expect(findSharedTableWrites(writes)).toEqual([]);
+
+      // ... any other script is the second writer again.
+      const shared = findSharedTableWrites([
+        ...writes,
+        {
+          table,
+          owner: "(scripts tooling)",
+          file: "scripts/planted-other-script.ts"
+        }
+      ]);
+
+      expect(shared).toHaveLength(1);
+      expect(shared[0]!.table).toBe(table);
+    }
+  });
+
+  test("an exception without excusedFile keeps forgiving the whole owner (unchanged behaviour)", () => {
+    expect(
+      findSharedTableWrites([
+        {
+          table: "awcms_passkey_challenges",
+          owner: "identity_access",
+          file: "src/modules/identity-access/application/x.ts"
+        },
+        {
+          table: "awcms_passkey_challenges",
+          owner: "(scripts tooling)",
+          file: "scripts/lib/anything.ts"
+        }
+      ])
+    ).toEqual([]);
+  });
+
   test("is wired into `bun run check`", async () => {
     const manifest = (await Bun.file("package.json").json()) as {
       scripts: Record<string, string>;

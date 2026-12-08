@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:34034eabe7682d1a7a98ed8b1044257023f2e1a223e0e3a662b6ae2b865f86ff -->
+<!-- i18n-source-hash: sha256:a1fc95e0da37eb9a5768606df0b3501685cf3b4da3fa327b6dc5129d05482850 -->
 
 # media_library
 
@@ -174,6 +174,7 @@ media-library/
 | `054`     | `media_library.enforcement.{read,enable}` permission catalog rows                                                                                                                                               |
 | `087`     | REVOKE `media_library.media.{attach,detach}` — grants first, then catalog rows (ADR-0056 §A)                                                                                                                    |
 | `870`     | Retensi 180 hari baris ter-soft-delete yang tak dirujuk (Issue #1819): dua fungsi rujukan, indeks kolom rujukan, UPDATE worker dipersempit, guard status, lantai DELETE, tombstone purge (jendela byte 30 hari) |
+| `920`     | Guard status worker kini juga mengikat UMUR sesi unggah: hanya baris berumur lebih dari satu jam yang boleh di-fail-kan (Issue #1841)                                                                           |
 
 Registry/upload/homepage/ad-placement tables (`041`–`045`) were created before
 the inversion and are unchanged.
@@ -284,12 +285,25 @@ akan menghapus media hidup yang terlampir, jadi deskriptor
   RESTRICTIVE pada `deleted_at`), atau unggahan `failed` yang tidak ter-soft-delete.
   UPDATE-nya dipersempit ke `status` dan `updated_at`, jadi ia tak dapat menggeser
   `deleted_at`, dan trigger guard hanya membolehkan `status` pindah dari
-  `pending_upload`/`uploaded` ke `failed`, sehingga objek hidup tak dapat dijadikan
-  kasus kedua. Tabel tombstone punya lantai sendiri: worker hanya boleh menghapus
+  `pending_upload`/`uploaded` ke `failed` pada baris yang dibuat LEBIH DARI SATU JAM
+  lalu (`sql/920`, Issue #1841: waktu terlama sebuah unggahan presigned bisa
+  berjalan), sehingga objek hidup atau sesi unggah yang sedang berjalan tak dapat
+  dijadikan kasus kedua. `NEWS_MEDIA_R2_PENDING_TTL_MINUTES` karena itu dibaca
+  paling sedikit 65 menit (`effectivePendingTtlMinutes`: satu jam ditambah lima
+  menit selisih jam). Tabel tombstone punya lantai sendiri: worker hanya boleh menghapus
   tombstone 30 hari setelah `purged_at`, hanya boleh menyisipkan kunci dan tenant
   (tak dapat memberinya tanggal), dan tak dapat meng-UPDATE. Pemeriksaan jsonb hanya milik job: pemindaian per baris atas setiap
   isi tulisan membuat DELETE berlantai tak terpakai. `media.purge` administrator dan
   `awcms_app` tidak terikat lantai.
+- **Tidak ada legal hold di lantai database (Issue #1841, LOW-9, hanya dicatat).**
+  Lantai mengenal umur dan rujukan, bukan hold: hold dihormati job
+  (`LegalHoldGuardPort`), bukan kebijakan DELETE `awcms_worker`. Ini konsisten
+  dengan lantai saudara (`sql/610`); worker terkompromi dibatasi lantai, bukan hold.
+- **"Dirujuk" diperiksa dari dua sisi** (Issue #1841): heuristik nama pada
+  `tests/media-registry-reference-catalogue.test.ts` (diperluas ke `image`, `logo`,
+  `hero`, `attachment`, ...) dan `tests/media-reference-callers-gate.test.ts`, yang
+  menemukan setiap berkas pemanggil `isMediaReferenceSafe`/`resolveMediaReferences`
+  dan menuntutnya menyebut di mana id disimpan, di tempat yang dibaca fungsi purge.
 - **Keputusan terbuka.** Jendelanya tetap 180 hari (konstanta, bukan pengaturan:
   memperpendek butuh migrasi, memperpanjang adalah keputusan lain). Baris yang
   objeknya masih dipakai konten selamanya disimpan selamanya. Perencana dry-run

@@ -16,6 +16,8 @@
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   afterAll,
   beforeAll,
@@ -101,6 +103,8 @@ type SeedMedia = {
   status?: string;
   /** Hours since the soft delete, on the DATABASE clock; omitted = not deleted. */
   deletedHoursAgo?: number;
+  /** Minutes since the upload session began, on the DATABASE clock; omitted = just now. */
+  createdMinutesAgo?: number;
 };
 
 /** Seeded by the superuser: it bypasses RLS, so the row lands where it is told. */
@@ -112,14 +116,15 @@ async function seedMedia(input: SeedMedia = {}): Promise<string> {
   await getAdminSql()`
     INSERT INTO awcms_news_media_objects
       (id, tenant_id, bucket_name, object_key, public_url, mime_type, status,
-       created_by_tenant_user_id, deleted_at, deleted_by)
+       created_by_tenant_user_id, deleted_at, deleted_by, created_at)
     VALUES (${id}, ${tenantId}, 'it',
             ${`news-media/${tenantId}/2026/01/${id}.jpg`},
             ${`https://media.example/${id}.jpg`}, 'image/jpeg',
             ${input.status ?? "verified"}, ${ACTOR},
             CASE WHEN ${deletedHoursAgo}::int IS NULL THEN NULL
                  ELSE now() - make_interval(hours => ${deletedHoursAgo}::int) END,
-            CASE WHEN ${deletedHoursAgo}::int IS NULL THEN NULL ELSE ${ACTOR}::uuid END)
+            CASE WHEN ${deletedHoursAgo}::int IS NULL THEN NULL ELSE ${ACTOR}::uuid END,
+            now() - make_interval(mins => ${input.createdMinutesAgo ?? 0}::int))
   `;
 
   return id;
@@ -1035,7 +1040,10 @@ suite("media registry retention (integration, Issue #1819)", () => {
     workerTest(
       "the reconciliation's own paths still work: pending -> failed, then the failed row is deleted",
       async () => {
-        const pending = await seedMedia({ status: "pending_upload" });
+        const pending = await seedMedia({
+          status: "pending_upload",
+          createdMinutesAgo: 120
+        });
 
         const failed = await withTenantOrThrow(
           asWorker(),
@@ -1058,6 +1066,63 @@ suite("media registry retention (integration, Issue #1819)", () => {
         );
 
         expect((deleted as unknown[]).length).toBe(1);
+      }
+    );
+
+    workerTest(
+      "the worker cannot fail an upload session that may still be running: the age bound (sql/920, Issue #1841)",
+      async () => {
+        const fresh = await seedMedia({
+          status: "pending_upload",
+          createdMinutesAgo: 10
+        });
+        const justUnder = await seedMedia({
+          status: "uploaded",
+          createdMinutesAgo: 59
+        });
+        const justOver = await seedMedia({
+          status: "uploaded",
+          createdMinutesAgo: 61
+        });
+
+        for (const [id, what] of [
+          [fresh, "failing a session of 10 minutes"],
+          [justUnder, "failing a session of 59 minutes"]
+        ] as const) {
+          await expectRefused(
+            withTenantOrThrow(
+              asWorker(),
+              TENANT_A,
+              (tx) =>
+                tx`UPDATE awcms_news_media_objects
+                   SET status = 'failed', updated_at = now() WHERE id = ${id}`
+            ),
+            what,
+            "23514"
+          );
+        }
+
+        // The row stayed what it was, so the failed-row DELETE branch has nothing to take.
+        const deleted = await withTenantOrThrow(
+          asWorker(),
+          TENANT_A,
+          (tx) =>
+            tx`DELETE FROM awcms_news_media_objects
+               WHERE id IN (${fresh}, ${justUnder}) RETURNING id`
+        );
+
+        expect((deleted as unknown[]).length).toBe(0);
+
+        const failed = await withTenantOrThrow(
+          asWorker(),
+          TENANT_A,
+          (tx) =>
+            tx`UPDATE awcms_news_media_objects
+               SET status = 'failed', updated_at = now()
+               WHERE id = ${justOver} RETURNING id`
+        );
+
+        expect((failed as unknown[]).length).toBe(1);
       }
     );
 
@@ -1295,6 +1360,23 @@ suite("media registry retention (integration, Issue #1819)", () => {
         ])
       ).length
     ).toBeGreaterThan(0);
+    // Issue #1841 (sql/920): the age bound dropped, or shortened to a minute.
+    const guardBody = (ageCondition: string): string =>
+      `CREATE OR REPLACE FUNCTION awcms_news_media_objects_worker_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $f$ BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( NEW.status = 'failed' AND OLD.status IN ('pending_upload', 'uploaded') AND OLD.deleted_at IS NULL${ageCondition} ) THEN RAISE EXCEPTION 'the media reconciliation may only fail an upload session that never completed and is more than one hour old' USING ERRCODE = '23514'; END IF; RETURN NEW; END; $f$`;
+
+    expect(
+      await findings([
+        guardBody(" AND OLD.created_at < now() - interval '1 hour'")
+      ])
+    ).toEqual([]);
+    expect((await findings([guardBody("")])).length).toBeGreaterThan(0);
+    expect(
+      (
+        await findings([
+          guardBody(" AND OLD.created_at < now() - interval '1 minute'")
+        ])
+      ).length
+    ).toBeGreaterThan(0);
     // A reference column dropped from the column function.
     expect(
       (
@@ -1319,5 +1401,38 @@ suite("media registry retention (integration, Issue #1819)", () => {
         ])
       ).length
     ).toBeGreaterThan(0);
+  });
+
+  test("the behavioural probe turns red when the guard loses its age bound (Issue #1841), then green again", async () => {
+    const unbounded = `CREATE OR REPLACE FUNCTION awcms_news_media_objects_worker_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $f$ BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( NEW.status = 'failed' AND OLD.status IN ('pending_upload', 'uploaded') AND OLD.deleted_at IS NULL ) THEN RAISE EXCEPTION 'x' USING ERRCODE = '23514'; END IF; RETURN NEW; END; $f$`;
+    const restore = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "..",
+        "sql",
+        "920_awcms_media_registry_worker_guard_age.sql"
+      ),
+      "utf8"
+    ).match(/CREATE OR REPLACE FUNCTION[\s\S]*?\$function\$;/)![0];
+
+    expect(await probeMediaRegistryRetentionFloors(getAdminSql())).toEqual({
+      ran: true
+    });
+
+    await getAdminSql().unsafe(unbounded);
+
+    try {
+      const probe = await probeMediaRegistryRetentionFloors(getAdminSql());
+
+      expect(probe.ran).toBe(true);
+      expect(probe.finding).toContain("a session still running");
+    } finally {
+      await getAdminSql().unsafe(restore);
+    }
+
+    expect(await probeMediaRegistryRetentionFloors(getAdminSql())).toEqual({
+      ran: true
+    });
   });
 });

@@ -79,6 +79,7 @@ import {
   type NewsMediaReconciliationDbRow
 } from "../domain/media-reconciliation-categorization";
 import type { NewsMediaR2Config } from "../domain/media-r2-config";
+import { effectivePendingTtlMinutes } from "../domain/media-r2-public-config";
 import type { NewsMediaR2Client } from "../infrastructure/media-r2-client";
 import {
   fetchNewsMediaObjectsForReconciliation,
@@ -401,17 +402,20 @@ export async function reconcileNewsMediaForTenant(
     };
   }
 
+  // Never below the database floor of the worker's status guard (sql/920).
+  const pendingTtlMinutes = effectivePendingTtlMinutes(
+    config.pendingTtlMinutes
+  );
+
   const categorized = categorizeNewsMediaReconciliation({
     dbRows: snapshotRows.map(toReconciliationDbRow),
     r2Objects: listResult.objects,
     now,
-    pendingTtlMinutes: config.pendingTtlMinutes,
+    pendingTtlMinutes,
     orphanGraceDays: config.orphanGraceDays
   });
 
-  const pendingCutoff = new Date(
-    now.getTime() - config.pendingTtlMinutes * 60_000
-  );
+  const pendingCutoff = new Date(now.getTime() - pendingTtlMinutes * 60_000);
 
   if (dryRun) {
     return {
