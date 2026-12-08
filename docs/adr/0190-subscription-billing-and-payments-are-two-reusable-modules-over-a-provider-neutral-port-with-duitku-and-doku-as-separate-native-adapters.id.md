@@ -1,14 +1,16 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0190-subscription-billing-and-payments-are-two-reusable-modules-over-a-provider-neutral-port-with-duitku-and-doku-as-separate-native-adapters.md)
 
-<!-- i18n-source-hash: sha256:87dd936e64bd9573351a4654b51789142b88ab0caf0ed6d075b9691e0d72a8b1 -->
+<!-- i18n-source-hash: sha256:d37802f1898a0a163189a6108458e811e2d3c12b67c7dd0bc4b16b0bbc357c40 -->
 
 # ADR-0190 — Subscription billing dan pembayaran adalah dua modul yang dapat dipakai ulang di atas port netral-penyedia, dengan Duitku dan DOKU sebagai adapter native yang terpisah
 
-- **Status:** Diusulkan
-- **Tinjauan:** menunggu pemilik. Perubahan ini hanya dokumen: tanpa kode, migrasi, OpenAPI, AsyncAPI, permission, atau entri registry modul. Ini adalah dokumen admisi yang dibutuhkan gerbang 9 alur lintas-portofolio sebelum apa pun dibangun; **ia tidak mengklaim bahwa kapabilitas billing atau pembayaran sudah ada**, dan ia bukan persetujuan gerbang 9.
+- **Status:** Diterima
+- **Tinjauan:** diterima pemilik pada 2026-12-09 dengan opsi yang direkomendasikan pada keputusan 1 sampai 6; jawabannya ada di bagian Keputusan pemilik. Perubahan ini hanya dokumen: tanpa kode, migrasi, OpenAPI, AsyncAPI, permission, atau entri registry modul. Ini adalah dokumen admisi yang dibutuhkan gerbang 9 alur lintas-portofolio sebelum apa pun dibangun; **ia tidak mengklaim bahwa kapabilitas billing atau pembayaran sudah ada**, dan ia bukan persetujuan gerbang 9.
 - **Tanggal:** 2026-12-09
-- **Pengambil keputusan:** ahliweb (pemilik), menunggu. Pertanyaan terbuka ada di "Keputusan pemilik".
+- **Pengambil keputusan:** ahliweb (pemilik). Diputuskan 2026-12-09, tercatat di Issue #1857.
 - **Terkait:** Issue [#1857](https://github.com/ahliweb/awcms/issues/1857) (admisi ini; irisan 1), isu batas konsumen di repo OMES (`ahliweb/omes#432`), [ADR-0006](0006-offline-first-sync-outbox.id.md) (penyedia dipanggil di luar transaksi DB, lewat outbox), [ADR-0013](0013-extension-layers-and-boundary-model.id.md), [ADR-0053](0053-platform-scoped-permissions.id.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md), [ADR-0070](0070-peran-keluarga-awcms-astro-memikul-publik-dan-admin-user.id.md), [ADR-0073](0073-suspension-is-a-service-state-not-a-login-state.id.md), [ADR-0074](0074-push-delivery-is-a-second-outbox.id.md) (outbox milik domain), [ADR-0084](0084-an-entitlement-refuses-it-never-grants.id.md) (entitlement menolak, tidak memberi; tangga subscription), [ADR-0127](0127-generic-jurisdiction-neutral-tax-calculation-module.id.md) (snapshot pajak), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.id.md) (state machine dokumen sebagai trigger database; approval lunak), [ADR-0134](0134-descriptor-declared-domain-event-consumers.id.md), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (enkripsi field, hashing berkunci), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) (rahasia per akun, token callback), [ADR-0169](0169-integration-hub-admission-is-unimplemented-and-the-provider-boundary-already-lives-in-domain-owned-ports-and-outboxes.id.md) (tanpa integration hub; port dan outbox milik domain), dan kontrak outcome penyedia ([`docs/awcms/provider-outcome-contract.id.md`](../awcms/provider-outcome-contract.id.md), Issue #1410; #1411 dan #1412 sudah ditutup).
+
+> **BELUM DIIMPLEMENTASIKAN DI REPO INI.** `Diterima` adalah status keputusan, bukan status pengiriman. Tidak ada modul `payments` atau `billing`, migrasi, permission, endpoint, maupun adapter penyedia; `listModules()` tidak mengembalikannya. Gerbang 9 dan persetujuan merchant live adalah tindakan pemilik terpisah yang tidak diberikan oleh penerimaan ini. Hapus blok ini di PR yang mendaratkan modul pertama.
 
 ## Konteks
 
@@ -175,12 +177,14 @@ Tidak diverifikasi, karena halaman tak dapat dibaca atau tidak menyatakannya:
 4. **Cakupan PCI:** kelas SAQ dan kewajiban acquirer (asumsi).
 5. **Batas per kanal** (plafon nominal, metode yang didukung) dan paritas sandbox dengan produksi.
 
-## Keputusan pemilik (terbuka)
+## Keputusan pemilik (2026-12-09)
 
-1. **Pemisahan modul.** (a) **(Disarankan)** `payments` plus `billing`, dihubungkan port netral. Konsekuensi: satu modul dan port lagi, tetapi payments dapat dipakai ulang dan billing bebas penyedia. (b) Satu modul `billing` termasuk gateway. Konsekuensi: artefak lebih sedikit, tetapi jenis payable berikutnya harus mengimpor billing. (c) Tunda billing, bangun hanya `payments`. Konsekuensi: belum ada katalog atau invoice; jalur tercepat ke adapter terverifikasi.
-2. **Siapa penjual, dan bagaimana pembayaran menaikkan langganan.** (a) **(Disarankan)** Penjual selalu tenant (tenant platform menjual plan ke tenant); `billing` hanya **meminta** `identity_access` lewat port menaikkan `awcms_tenant_subscriptions` setelah alokasi terkonfirmasi, dan tidak pernah menulisnya. (b) Billing menulis tabel subscription langsung. Konsekuensi: lebih sederhana, tetapi penulis kedua melanggar aturan penulis-tunggal ADR-0084. (c) Billing plan platform di luar v1; hanya tenant-ke-pelanggan.
-3. **Penomoran invoice.** (a) **(Disarankan)** Counter lokal modul di balik `InvoiceNumberAllocator`, diganti saat ADR-0017 diimplementasikan. (b) Implementasikan penomoran `document_infrastructure` lebih dulu. Konsekuensi: rumah yang tepat, tetapi modul baru sebelum slice billing mana pun. (c) Hanya identifier unik tanpa jaminan tanpa-celah. Konsekuensi: paling sederhana, dan mungkin tak memenuhi harapan penagihan lokal; butuh nasihat akuntansi pemilik.
-4. **Urutan penyedia dan adapter pertama.** (a) **(Disarankan)** DOKU lebih dulu (dokumentasi terbaca dan konsisten), Duitku setelah dokumentasinya dikonfirmasi. (b) Duitku lebih dulu, setelah manusia mengonfirmasi halamannya. (c) Keduanya paralel di balik port yang sama. Konsekuensi: lebih cepat, tetapi kerja Duitku dimulai di atas fakta tak terverifikasi.
-5. **Penyimpanan akun merchant.** (a) **(Disarankan)** tabel `merchant_account` khusus di `payments`, memakai ulang ring enkripsi dan pola referensi rahasia. (b) Modelkan sebagai `channel_accounts` berjenis pembayaran baru. Konsekuensi: lebih banyak reuse, tetapi mengikat semantik kanal pesan (ADR-0148) ke uang.
-6. **Refund dan pembayaran manual di v1.** (a) **(Disarankan)** Refund dan pembayaran manual ada di skema tetapi mati, di balik flag kapabilitas per akun dan approval. (b) Sepenuhnya di luar v1. (c) Hidup bawaan setelah adapter penyedia lulus sandbox. Konsekuensi: tercepat, dan paling berisiko.
-7. **Gerbang 9 dan Accepted.** Menerima ADR ini tidak menyetujui pembangunan; gerbang 9 dan persetujuan merchant live tetap tindakan pemilik yang terpisah.
+Pemilik memutuskan pada 2026-12-09 lewat dialog pilihan, tercatat di Issue #1857: **Diterima**, dengan opsi yang direkomendasikan pada keputusan 1 sampai 6.
+
+1. **Pemisahan modul.** `payments` plus `billing`, dihubungkan port netral (bagian 1).
+2. **Penjual dan penulis langganan.** Penjual selalu tenant; `billing` hanya meminta `identity_access` lewat port untuk menaikkan langganan dan tidak pernah menulis tabel subscription (bagian 3 dan 7).
+3. **Penomoran invoice.** Counter lokal modul di balik `InvoiceNumberAllocator`, diganti saat ADR-0017 diimplementasikan (bagian 3).
+4. **Urutan penyedia.** DOKU lebih dulu; Duitku hanya setelah manusia mengonfirmasi dokumentasinya (bagian 10 dan daftar tak-terverifikasi).
+5. **Akun merchant.** Tabel `merchant_account` khusus di `payments`, memakai ulang ring enkripsi dan pola referensi rahasia (bagian 4).
+6. **Refund dan pembayaran manual di v1.** Ada di skema tetapi MATI, di balik flag kapabilitas per akun dan approval (bagian 4 dan 8).
+7. **Gerbang 9 dan persetujuan merchant live tetap tindakan pemilik yang terpisah.** Diterima adalah status keputusan, bukan izin membangun.

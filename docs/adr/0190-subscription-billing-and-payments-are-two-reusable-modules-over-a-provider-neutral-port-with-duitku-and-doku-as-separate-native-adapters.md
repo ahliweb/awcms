@@ -2,11 +2,13 @@
 
 # ADR-0190 — Subscription billing and payments are two reusable modules over a provider-neutral port, with Duitku and DOKU as separate native adapters
 
-- **Status:** Proposed
-- **Review:** awaiting the owner. This change is documentation only: no code, no migration, no OpenAPI, no AsyncAPI, no permission and no module registry entry. It is the admission document that gate 9 of the cross-portfolio flow needs before anything is built; **it does not claim that any billing or payment capability exists**, and it is not the gate 9 approval.
+- **Status:** Accepted
+- **Review:** accepted by the owner on 2026-12-09 with the recommended option on decisions 1 to 6; the answers are in the Owner decisions section. This change is documentation only: no code, no migration, no OpenAPI, no AsyncAPI, no permission and no module registry entry. It is the admission document that gate 9 of the cross-portfolio flow needs before anything is built; **it does not claim that any billing or payment capability exists**, and it is not the gate 9 approval.
 - **Date:** 2026-12-09
-- **Decision maker:** ahliweb (owner), pending. Open questions are in "Owner decisions".
+- **Decision maker:** ahliweb (owner). Decided 2026-12-09, recorded on Issue #1857.
 - **Related:** Issue [#1857](https://github.com/ahliweb/awcms/issues/1857) (this admission; irisan 1), the consumer boundary issue in the OMES repository (`ahliweb/omes#432`), [ADR-0006](0006-offline-first-sync-outbox.md) (providers are called outside DB transactions, through an outbox), [ADR-0013](0013-extension-layers-and-boundary-model.md), [ADR-0053](0053-platform-scoped-permissions.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.md), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md), [ADR-0070](0070-peran-keluarga-awcms-astro-memikul-publik-dan-admin-user.md), [ADR-0073](0073-suspension-is-a-service-state-not-a-login-state.md), [ADR-0074](0074-push-delivery-is-a-second-outbox.md) (a domain-owned outbox), [ADR-0084](0084-an-entitlement-refuses-it-never-grants.md) (entitlement refuses, never grants; the subscription ladder), [ADR-0127](0127-generic-jurisdiction-neutral-tax-calculation-module.md) (tax snapshots), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.md) (document state machine as a database trigger; soft approval), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.md) (field encryption, keyed hashing), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) (per-account secrets, callback token), [ADR-0169](0169-integration-hub-admission-is-unimplemented-and-the-provider-boundary-already-lives-in-domain-owned-ports-and-outboxes.md) (no integration hub; domain-owned ports and outboxes), and the provider outcome contract ([`docs/awcms/provider-outcome-contract.md`](../awcms/provider-outcome-contract.md), Issue #1410; #1411 and #1412 closed).
+
+> **NOT YET IMPLEMENTED IN THIS REPO.** `Accepted` is a decision status, not a delivery status. There is no `payments` or `billing` module, no migration, no permission, no endpoint and no provider adapter; `listModules()` does not return them. Gate 9 and live merchant approval are separate owner actions that this acceptance does not give. Delete this block in the PR that lands the first module.
 
 ## Context
 
@@ -173,12 +175,14 @@ Not verified, because the page could not be read or does not state it:
 4. **PCI scope:** the SAQ class and any acquirer obligations (assumption).
 5. **Per-channel limits** (amount ceilings, supported methods) and sandbox parity with production.
 
-## Owner decisions (open)
+## Owner decisions (2026-12-09)
 
-1. **Module split.** (a) **(Recommended)** `payments` plus `billing`, joined by a neutral port. Consequence: another module and port, but payments is reusable and billing stays provider-free. (b) One `billing` module including gateways. Consequence: fewer artefacts, but the next payable kind must import billing. (c) Defer billing, build only `payments`. Consequence: no catalog or invoices yet; fastest path to a verified adapter.
-2. **Who is the seller, and how does a payment move a subscription.** (a) **(Recommended)** Seller is always a tenant (the platform tenant sells plans to tenants); `billing` only **asks** `identity_access` through a port to move `awcms_tenant_subscriptions` up after a confirmed allocation, and never writes it. (b) Billing writes the subscription table directly. Consequence: simpler, but a second writer breaks ADR-0084's single-writer rule. (c) Platform plan billing is out of scope for v1; tenant-to-customer only.
-3. **Invoice numbering.** (a) **(Recommended)** Module-local counter behind `InvoiceNumberAllocator`, replaced when ADR-0017 is implemented. (b) Implement `document_infrastructure` numbering first. Consequence: right home, but a new module before any billing slice. (c) Non-gapless unique identifiers only. Consequence: simplest, and it may not satisfy local invoicing expectations; this needs the owner's accounting advice.
-4. **Provider order and first adapter.** (a) **(Recommended)** DOKU first (documentation readable and consistent), Duitku after its documentation is confirmed. (b) Duitku first, after a human confirms the pages. (c) Both in parallel behind the same port. Consequence: faster, but Duitku work starts on unverified facts.
-5. **Merchant accounts storage.** (a) **(Recommended)** a dedicated `merchant_account` table in `payments`, reusing the encryption ring and the secret-reference pattern. (b) Model them as `channel_accounts` of a new payment kind. Consequence: reuses more, but couples messaging channel semantics (ADR-0148) to money.
-6. **Refunds and manual payments in v1.** (a) **(Recommended)** Refunds and manual payments are in the schema but off, behind a per-account capability flag and approval. (b) Out of v1 entirely. (c) On by default once the provider adapter passes sandbox. Consequence: fastest, and the riskiest.
-7. **Gate 9 and Accepted.** Accepting this ADR does not approve building; gate 9 and live merchant approval remain separate owner actions.
+The owner decided on 2026-12-09 through the choice dialog, recorded on Issue #1857: **Accepted**, with the recommended option on decisions 1 to 6.
+
+1. **Module split.** `payments` plus `billing`, joined by a neutral port (section 1).
+2. **Seller and subscription writer.** The seller is always a tenant; `billing` only asks `identity_access` through a port to move a subscription up and never writes the subscription table (sections 3 and 7).
+3. **Invoice numbering.** A module-local counter behind `InvoiceNumberAllocator`, replaced when ADR-0017 is implemented (section 3).
+4. **Provider order.** DOKU first; Duitku only after a human has confirmed its documentation (section 10 and the unverified list).
+5. **Merchant accounts.** A dedicated `merchant_account` table in `payments`, reusing the encryption ring and the secret-reference pattern (section 4).
+6. **Refunds and manual payments in v1.** In the schema but OFF, behind a per-account capability flag and approval (sections 4 and 8).
+7. **Gate 9 and live merchant approval remain separate owner actions.** Accepted is a decision status, not permission to build.
