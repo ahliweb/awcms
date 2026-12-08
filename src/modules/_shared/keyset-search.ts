@@ -211,3 +211,42 @@ export function decodeNameCursor(raw: string): NameCursor | null {
 
   return { direction: before ? "before" : "after", key, id };
 }
+
+/**
+ * Id cursors — for lists whose sort key is chosen by the caller (users by
+ * login identifier, status or name) and whose key may be PERSONAL DATA.
+ *
+ * The cursor carries ONLY the anchor row's id. SQL resolves the anchor's
+ * current sort key itself (`(key, id) > (SELECT key, id … WHERE id = ${id})`),
+ * so no name, address or status is ever written into a URL, a log line or a
+ * browser history entry, and a row renamed between two pages still has a
+ * well-defined position. An anchor that no longer exists yields an empty page
+ * (fail-closed), never "the first page".
+ */
+const ID_TAG = "i:";
+const ID_CURSOR_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export type IdCursor = { direction: PageDirection; id: string };
+
+/** The bare (undirected) cursor for one row's id. */
+export function encodeIdCursor(id: string): string {
+  return Buffer.from(`${ID_TAG}${id.toLowerCase()}`, "utf-8").toString(
+    "base64url"
+  );
+}
+
+/** `null` for anything that is not a well-formed id cursor of ours. */
+export function decodeIdCursor(raw: string): IdCursor | null {
+  const before = raw.startsWith(BEFORE_PREFIX);
+  const body = before ? raw.slice(BEFORE_PREFIX.length) : raw;
+  const decoded = Buffer.from(body, "base64url").toString("utf-8");
+
+  if (!decoded.startsWith(ID_TAG)) return null;
+
+  const id = decoded.slice(ID_TAG.length);
+
+  if (!ID_CURSOR_PATTERN.test(id) || encodeIdCursor(id) !== body) return null;
+
+  return { direction: before ? "before" : "after", id };
+}

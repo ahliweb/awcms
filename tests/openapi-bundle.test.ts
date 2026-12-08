@@ -455,6 +455,10 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // nextCursor/prevCursor page pointers to the role list.
       "/api/v1/roles":
         "#1727 optional q, cursor and limit; nextCursor/prevCursor in data (additive)",
+      // #1727 (users) adds OPTIONAL `q`/`status`/`role`/`sort`/`dir`/`cursor`/
+      // `limit` and the nextCursor/prevCursor page pointers to the user list.
+      "/api/v1/users":
+        "#1727 optional q, status, role, sort, dir, cursor and limit; nextCursor/prevCursor in data (additive)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",
