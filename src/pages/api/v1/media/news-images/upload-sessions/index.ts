@@ -23,7 +23,6 @@ import {
 import { resolveReadyPrivateMediaConfig } from "../../../../../../modules/media-library/domain/private-media-readiness";
 import {
   createPendingNewsMediaObject,
-  PrivateNewsMediaBucketUnavailableError,
   type NewsMediaVisibility
 } from "../../../../../../modules/media-library/application/media-object-directory";
 import { createNewsMediaR2Client } from "../../../../../../modules/media-library/infrastructure/media-r2-client";
@@ -208,32 +207,34 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
 
       const input = held.value;
 
-      let created: Awaited<ReturnType<typeof createPendingNewsMediaObject>>;
-
-      try {
-        created = await createPendingNewsMediaObject(
-          tx,
-          tenantId,
-          auth.context.tenantUserId,
-          config,
-          {
-            mimeType: input.mimeType,
-            visibility: input.visibility,
-            originalFilename: input.originalFilename ?? undefined,
-            altText: input.altText ?? undefined,
-            caption: input.caption ?? undefined
-          },
-          correlationId
-        );
-      } catch (error) {
-        // The readiness check above makes this unreachable; it is the same
-        // answer if the deployment changed between that check and here.
-        if (error instanceof PrivateNewsMediaBucketUnavailableError) {
-          return { kind: "response", response: privateUnavailable() };
-        }
-
-        throw error;
+      // The readiness check above refuses a private session on a deployment with
+      // no private bucket, and `createPendingNewsMediaObject` refuses it again
+      // (`PrivateNewsMediaBucketUnavailableError`). Answered HERE as well, before
+      // any statement, so the 503 never depends on catching an error inside the
+      // transaction (a swallowed failure in an open transaction is what
+      // `db:transaction-swallow:check` exists to refuse) and the deployment
+      // changing between the check and here still ends as the same 503.
+      if (
+        input.visibility === "private" &&
+        config.privateBucket.trim().length === 0
+      ) {
+        return { kind: "response", response: privateUnavailable() };
       }
+
+      const created = await createPendingNewsMediaObject(
+        tx,
+        tenantId,
+        auth.context.tenantUserId,
+        config,
+        {
+          mimeType: input.mimeType,
+          visibility: input.visibility,
+          originalFilename: input.originalFilename ?? undefined,
+          altText: input.altText ?? undefined,
+          caption: input.caption ?? undefined
+        },
+        correlationId
+      );
 
       return {
         kind: "created",
