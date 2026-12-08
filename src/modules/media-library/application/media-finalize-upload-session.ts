@@ -89,6 +89,8 @@ type PrecheckResult =
       objectId: string;
       objectKey: string;
       claimedMimeType: string;
+      /** The bucket the row was recorded against; compared again when the client is chosen. */
+      bucketName: string;
       /** The class the row was CREATED in (ADR-0186): it, not the request, picks the bucket and the client. */
       visibility: NewsMediaVisibility;
       actorTenantUserId: string;
@@ -319,6 +321,7 @@ export async function finalizeNewsMediaUploadSession(
         objectId: row.id,
         objectKey: row.objectKey,
         claimedMimeType: row.mimeType,
+        bucketName: row.bucketName,
         visibility: row.visibility,
         actorTenantUserId: auth.context.tenantUserId
       };
@@ -377,7 +380,12 @@ export async function finalizeNewsMediaUploadSession(
   if (precheck.visibility === "private") {
     const ready = resolvePrivateConfig();
 
-    if (!ready) {
+    // The precheck's comparison is repeated: the config is resolved a second
+    // time here (an operator edit can land in between), and the bucket that
+    // answers now must still be the one the row was recorded against. A client
+    // for any other bucket would verify some other object's bytes under this
+    // row's key (audit L2 of PR #1898).
+    if (!ready || precheck.bucketName !== ready.config.bucket) {
       await revertClaim();
 
       return privateUnavailable();

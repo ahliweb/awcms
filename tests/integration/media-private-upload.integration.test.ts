@@ -639,6 +639,28 @@ describeOrSkip("ADR-0186 S3 — upload sessions carry visibility", () => {
       expect((await rows())[0]!.status).toBe("pending_upload");
     });
 
+    test("audit L2: the bucket is compared AGAIN when the client is chosen: a config that now names another bucket is not verified against", async () => {
+      if (!handlerReady) return;
+
+      const created = await pendingRow("private");
+      const calls: string[] = [];
+      let resolutions = 0;
+      const result = await finalize(UPLOADER, created.objectId, {
+        calls,
+        // The row's bucket for the precheck; a DIFFERENT bucket by the time the
+        // client is built (an operator edit between the two resolutions).
+        resolvePrivateConfig: () =>
+          ++resolutions === 1
+            ? readyPrivate()
+            : readyPrivate("some-other-private-bucket")
+      });
+
+      expect(result.status).toBe(503);
+      expect(result.body.error?.code).toBe("MEDIA_PRIVATE_UNAVAILABLE");
+      expect(calls).toEqual([]);
+      expect((await rows())[0]!.status).toBe("pending_upload");
+    });
+
     test("a finalized private object is NOT a public reference: the resolver reports it unresolved", async () => {
       if (!handlerReady) return;
 

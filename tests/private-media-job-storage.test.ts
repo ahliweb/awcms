@@ -107,23 +107,35 @@ describe("resolvePrivateMediaJobStorage", () => {
     });
   });
 
-  test("it never reads sync-storage's pair: an R2_* value changes nothing", () => {
+  test("audit L3: a private bucket equal to sync-storage's bucket NAME is not ready (a name is not a secret)", () => {
+    expect(
+      resolvePrivateMediaJobStorage(readyEnv({ R2_BUCKET: "prv-bucket" }))
+    ).toEqual({ ready: false, reason: "private_bucket_equals_sync_r2_bucket" });
+    // Compared only where it is set: an unset or blank sync bucket never looks equal.
+    expect(
+      resolvePrivateMediaJobStorage(readyEnv({ R2_BUCKET: "" })).ready
+    ).toBe(true);
+    expect(
+      resolvePrivateMediaJobStorage(readyEnv({ R2_BUCKET: "other" })).ready
+    ).toBe(true);
+  });
+
+  test("it never reads sync-storage's key pair: an R2_* credential changes nothing", () => {
     const base = resolvePrivateMediaJobStorage(readyEnv());
-    const withSync = resolvePrivateMediaJobStorage(
+    const withSyncPair = resolvePrivateMediaJobStorage(
       readyEnv({
-        R2_BUCKET: "prv-bucket",
         R2_ACCESS_KEY_ID: readyEnv().NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID,
         R2_SECRET_ACCESS_KEY: readyEnv().NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY
       })
     );
 
-    // The three-way comparison is the web process's and security:readiness's
+    // The pair comparison is the web process's and security:readiness's
     // (private-media-readiness.ts); granting this job sync-storage's secrets to
     // repeat it would widen the job, not the check.
-    expect(withSync.ready).toBe(base.ready);
+    expect(withSyncPair.ready).toBe(base.ready);
   });
 
-  test("the file does not even name sync-storage's variables (the job must not reach those secrets)", () => {
+  test("the file does not name sync-storage's CREDENTIAL variables (the job must not reach those secrets)", () => {
     const source = readFileSync(
       "src/modules/media-library/domain/private-media-job-storage.ts",
       "utf8"
@@ -133,7 +145,7 @@ describe("resolvePrivateMediaJobStorage", () => {
       .replace(/\/\/.*$/gm, "");
 
     expect(source).not.toMatch(
-      /(^|[^A-Z_])R2_(BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY)/
+      /(^|[^A-Z_])R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)/
     );
   });
 });

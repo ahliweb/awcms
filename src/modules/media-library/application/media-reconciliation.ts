@@ -589,6 +589,8 @@ export async function reconcileNewsMediaForTenant(
     ? privateRows.filter((row) => row.bucketName === privateStorage.bucket)
     : [];
   const privateRowsSkipped = privateRows.length - privateRowsInScope.length;
+  // A Set: the skipped keys are computed below with one membership test per row.
+  const inScope = new Set(privateRowsInScope);
 
   const publicResult = await reconcileBucket(
     sql,
@@ -613,7 +615,7 @@ export async function reconcileNewsMediaForTenant(
         [
           ...publicRows.map((row) => row.objectKey),
           ...privateRows
-            .filter((row) => !privateRowsInScope.includes(row))
+            .filter((row) => !inScope.has(row))
             .map((row) => row.objectKey)
         ],
         privateStorage.client,

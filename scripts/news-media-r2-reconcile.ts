@@ -80,7 +80,7 @@ import {
 } from "../src/lib/jobs/job-runner";
 import { createNewsMediaR2Client } from "../src/modules/media-library/infrastructure/media-r2-client";
 import { resolveNewsMediaR2Config } from "../src/modules/media-library/domain/media-r2-config";
-import { resolvePrivateMediaJobStorage } from "../src/modules/media-library/domain/private-media-job-storage";
+import { buildPrivateReconcileStorage } from "../src/modules/media-library/application/private-reconcile-storage";
 import { reconcileNewsMediaForAllTenants } from "../src/modules/media-library/application/media-reconciliation";
 import { purgeMediaRegistryForAllTenants } from "../src/modules/media-library/application/media-registry-purge";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
@@ -108,25 +108,15 @@ async function main() {
   // ADR-0186: the private bucket's client, only when the block is fully and
   // separately configured. A reason is printed otherwise, so "no private pass"
   // is never silent.
-  const privateStorage = config.enabled
-    ? resolvePrivateMediaJobStorage()
-    : null;
-  const privateClient =
-    privateStorage && privateStorage.ready
-      ? {
-          bucket: privateStorage.config.bucket,
-          client: createNewsMediaR2Client({
-            accountId: privateStorage.config.accountId,
-            accessKeyId: privateStorage.config.accessKeyId,
-            secretAccessKey: privateStorage.config.secretAccessKey,
-            bucket: privateStorage.config.bucket
-          })
-        }
-      : null;
+  // Built by a function of its own (`private-reconcile-storage.ts`) so that the
+  // private client's credentials and bucket coming from the PRIVATE block, and
+  // not the public one, are tested rather than read off this script.
+  const privateBuild = config.enabled ? buildPrivateReconcileStorage() : null;
+  const privateClient = privateBuild?.storage ?? null;
 
-  if (privateStorage && !privateStorage.ready) {
+  if (privateBuild && privateBuild.storage === null) {
     console.log(
-      `news-media:reconcile — private media is not reachable from this job (${privateStorage.reason}); private rows are skipped, never reconciled through the public bucket.`
+      `news-media:reconcile — private media is not reachable from this job (${privateBuild.reason}); private rows are skipped, never reconciled through the public bucket.`
     );
   }
 

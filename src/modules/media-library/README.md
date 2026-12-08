@@ -773,7 +773,8 @@ There is no new migration: `sql/890`-`893` carry everything S3 needs.
   other's pass. The private bucket is reached only when the job holds it:
   `resolvePrivateMediaJobStorage` (`private-media-job-storage.ts`) requires the
   block enabled, the four settings, a private bucket different from the public
-  one and a key pair different from the public pair. Otherwise private rows are
+  one and from `sync-storage`'s (names only, a name is not a secret) and a key
+  pair different from the public pair. Otherwise private rows are
   **skipped and counted** (`privateRowsSkipped`, printed, and in the job's
   `itemCounts`), nothing is listed in the private bucket, and the public client
   never deletes on their behalf. A private row recorded against a bucket other
@@ -786,11 +787,15 @@ There is no new migration: `sql/890`-`893` carry everything S3 needs.
 - **Credentials and the job environment.** `news-media:reconcile` is the ONLY job
   granted `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` / `..._SECRET_ACCESS_KEY` (they
   moved from `WEB_ONLY` to `JOB_SCOPED` in this slice, as S2 announced). It reads
-  them in `private-media-job-storage.ts`, which no other job imports and which
-  names none of `sync-storage`'s variables: the job therefore does not receive
-  `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` and cannot repeat the three-way
-  comparison with `sync-storage`'s pair. That comparison stays with the web
-  process and `security:readiness`. `blog:publish:scheduled` and every other job
+  them in `private-media-job-storage.ts`, which only
+  `application/private-reconcile-storage.ts` imports (and only the job script
+  imports that: it is the function that builds the private client from the
+  private pair and bucket, so a swap for the public pair is a failing test) and
+  which names none of `sync-storage`'s credential variables: the job therefore
+  does not receive `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` and cannot repeat
+  the comparison of the key PAIR with `sync-storage`'s. That comparison stays
+  with the web process and `security:readiness`; the bucket NAME comparison is
+  made in the job. `blog:publish:scheduled` and every other job
   still receive no private credential (`tests/jobs-env-scoped-reach.test.ts`, both
   directions; `tests/media-private-download-route.test.ts` pins the three readers
   and the single importer).
@@ -799,8 +804,8 @@ updated_at)` only, so it cannot write `visibility`; the integration suite proves
   it as a real login.
 
 **Open decisions (fail-closed choices made, not asked).** (1) The job's own check
-omits the comparison with `sync-storage`'s pair (it would require handing the job
-two more secrets); documented above. (2) A private row recorded against another
+omits the comparison of the key pair with `sync-storage`'s pair (it would require
+handing the job two more secrets); the bucket names are compared; documented above. (2) A private row recorded against another
 bucket is skipped, not reconciled, so a renamed private bucket leaves old rows
 alone rather than listing or deleting in the wrong place; an operator who renames
 the bucket must re-point or re-create those rows. (3) The public pass is

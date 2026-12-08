@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9b627c77cc2f7d89dfc8b73c59508fff7e2c24403ce58b63fd51e5f8efb06406 -->
+<!-- i18n-source-hash: sha256:ab237eaf2c47cb34cae2dc9e5b66fc0db863c3833450805481160ee988350f51 -->
 
 # media_library
 
@@ -794,8 +794,9 @@ memuat semua yang dibutuhkan S3.
   Gangguan satu bucket (`r2ListFailed`) tidak menghentikan putaran bucket lain.
   Bucket privat hanya dijangkau bila job memegangnya:
   `resolvePrivateMediaJobStorage` (`private-media-job-storage.ts`) mensyaratkan
-  blok aktif, keempat pengaturan, bucket privat berbeda dari bucket publik, dan
-  pasangan kunci berbeda dari pasangan publik. Bila tidak, baris privat
+  blok aktif, keempat pengaturan, bucket privat berbeda dari bucket publik dan
+  dari bucket `sync-storage` (hanya nama, nama bukan rahasia), dan pasangan kunci
+  berbeda dari pasangan publik. Bila tidak, baris privat
   **dilewati dan dihitung** (`privateRowsSkipped`, dicetak, dan masuk
   `itemCounts` job), tidak ada yang didaftar di bucket privat, dan klien publik
   tidak pernah menghapus atas namanya. Baris privat yang tercatat di bucket
@@ -808,11 +809,14 @@ memuat semua yang dibutuhkan S3.
 - **Kredensial dan lingkungan job.** `news-media:reconcile` adalah SATU-SATUNYA job
   yang diberi `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` / `..._SECRET_ACCESS_KEY`
   (dipindah dari `WEB_ONLY` ke `JOB_SCOPED` pada irisan ini, seperti diumumkan
-  S2). Job membacanya di `private-media-job-storage.ts`, yang tidak diimpor job
-  lain dan tidak menyebut satu pun variabel `sync-storage`: job karena itu tidak
-  menerima `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` dan tidak dapat mengulang
-  perbandingan tiga arah dengan pasangan `sync-storage`. Perbandingan itu tetap
-  milik proses web dan `security:readiness`. `blog:publish:scheduled` dan job lain
+  S2). Job membacanya di `private-media-job-storage.ts`, yang hanya diimpor oleh
+  `application/private-reconcile-storage.ts` (dan itu hanya oleh skrip job:
+  fungsi yang membangun klien privat dari pasangan dan bucket privat, sehingga
+  pertukaran dengan pasangan publik adalah tes yang gagal) dan yang tidak
+  menyebut variabel kredensial `sync-storage`: job karena itu tidak menerima
+  `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` dan tidak dapat mengulang
+  perbandingan PASANGAN kunci dengan `sync-storage`. Perbandingan itu tetap milik
+  proses web dan `security:readiness`; perbandingan NAMA bucket dilakukan di job. `blog:publish:scheduled` dan job lain
   tetap tidak menerima kredensial privat (`tests/jobs-env-scoped-reach.test.ts`,
   kedua arah; `tests/media-private-download-route.test.ts` mem-pin ketiga
   pembaca dan satu-satunya pengimpor).
@@ -821,8 +825,9 @@ memuat semua yang dibutuhkan S3.
   integrasi membuktikannya sebagai login sungguhan.
 
 **Keputusan terbuka (pilihan gagal-tertutup yang diambil, bukan ditanyakan).**
-(1) Cek milik job sendiri tidak membandingkan dengan pasangan `sync-storage`
-(itu akan menuntut dua secret lagi diberikan ke job); dijelaskan di atas. (2)
+(1) Cek milik job sendiri tidak membandingkan pasangan kunci dengan pasangan
+`sync-storage` (itu akan menuntut dua secret lagi diberikan ke job); nama bucket
+dibandingkan; dijelaskan di atas. (2)
 Baris privat yang tercatat di bucket lain dilewati, bukan direkonsiliasi, jadi
 bucket privat yang diganti nama membiarkan baris lama alih-alih mendaftar atau
 menghapus di tempat yang salah; operator yang mengganti nama bucket harus

@@ -16,13 +16,15 @@
  * part a job can decide with what it already holds:
  *
  * - the block is enabled and the four private settings are all present;
- * - the private bucket is not the public bucket (names only);
+ * - the private bucket is neither the public bucket nor `sync-storage`'s (names
+ *   only: a bucket name is not a secret);
  * - the private key pair is not the public pair (`news-media:reconcile` already
  *   holds the public pair).
  *
- * The comparison with `sync-storage` is NOT repeated here, and that is a stated
- * limit: a deployment that points the private pair at `sync-storage`'s is caught
- * by `security:readiness` and by the download route, not by this job. The job is
+ * The comparison of the key PAIR with `sync-storage`'s is NOT repeated here, and
+ * that is a stated limit: it would hand the job two more secrets. A deployment
+ * that points the private pair at `sync-storage`'s pair is caught by
+ * `security:readiness` and by the download route, not by this job. The job is
  * granted the private pair for this one reason, in `JOB_SCOPED`.
  *
  * ## Fail closed
@@ -43,6 +45,7 @@ export type PrivateMediaJobStorageReason =
   | "r2_disabled"
   | "private_config_incomplete"
   | "private_bucket_equals_public_bucket"
+  | "private_bucket_equals_sync_r2_bucket"
   | "private_credentials_equal_public_credentials";
 
 export type PrivateMediaJobStorage =
@@ -74,6 +77,14 @@ export function resolvePrivateMediaJobStorage(
 
   if (publicConfig.privateBucket === publicConfig.bucket) {
     return { ready: false, reason: "private_bucket_equals_public_bucket" };
+  }
+
+  // The NAME of `sync-storage`'s bucket is plain configuration (global in the
+  // job env, and not a credential), so this comparison costs the job no secret
+  // (audit L3 of PR #1898). Compared only where it is set, so an unset sync
+  // bucket never looks "equal".
+  if (isSet(env.R2_BUCKET) && env.R2_BUCKET === publicConfig.privateBucket) {
+    return { ready: false, reason: "private_bucket_equals_sync_r2_bucket" };
   }
 
   if (
