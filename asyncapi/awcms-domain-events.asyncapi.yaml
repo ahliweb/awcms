@@ -1012,9 +1012,12 @@ channels:
     description: >-
       A verified INBOUND from a contact was applied to a conversation of the
       omnichannel inbox projection (ADR-0187 section 2, Issue #1485 O2).
-      Producer (slice S2): the inbox projector, when it applies a verified
-      inbound for the FIRST time; never on a rebuild or a replay, and never for a
-      staff response, an outbound echo or a notice. Payload
+      Producer (since slice S2): the inbox projector CONSUMER
+      (`omnichannel_inbox.conversation_projector`), right after it applies a
+      verified Telegram inbound; never on a rebuild, a sweep or a replayed
+      delivery, never for a membership update, a consent change, a website
+      submission (it names no channel account) or withdrawal, a staff response,
+      an outbound echo or a notice. Payload
       `OmnichannelInboxContactReplied`: ids only, never a body, a name, a
       Telegram id or a contact value. The aggregate is the conversation, so one
       conversation's events keep their order. Consumer: `crm_follow_up`
