@@ -151,7 +151,8 @@ export async function updateOwnDisplayName(
  *
  * - the name STILL equals the identifier (compared case-folded and trimmed, the
  *   way a name typed by a person would differ from the stored address); and
- * - the profile has NEVER been touched since it was created
+ * - the profile is live (`deleted_at IS NULL`), and has NEVER been touched since
+ *   it was created
  *   (`updated_at = created_at`). Every writer of a name or status bumps
  *   `updated_at` (`updateOwnDisplayName`, `updateParty`), so a profile a human
  *   or an operator has edited is left alone even when the edit happened to leave
@@ -180,6 +181,7 @@ export async function neutraliseLoginIdentifierDisplayNames(
     WHERE p.tenant_id = ${tenantId}
       AND p.id = ANY(${tx.array([...profileIds], "uuid")})
       AND p.profile_type = 'person'
+      AND p.deleted_at IS NULL
       AND p.updated_at = p.created_at
       AND i.tenant_id = p.tenant_id
       AND i.profile_id = p.id

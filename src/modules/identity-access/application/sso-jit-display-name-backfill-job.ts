@@ -24,18 +24,32 @@ import { SSO_PLACEHOLDER_DISPLAY_NAME } from "../domain/sso-display-name";
  *
  * ## What counts as "JIT-provisioned and never named by a human"
  *
- * All of these, together (the first two come from the row, the last two are
- * re-asserted atomically in the write, see `neutraliseLoginIdentifierDisplayNames`):
+ * All of these, together:
  *
  * 1. the identity has an SSO link (`awcms_external_identities`) whose
  *    `linked_at` is within {@link JIT_LINK_WINDOW_MINUTES} minutes of the
  *    identity's `created_at`. JIT writes the identity and its link in one
- *    transaction; an account that existed first and was auto-linked or linked by
- *    hand later is somebody else's (its name came from an invitation, a
- *    registration form, an admin) and is not touched;
- * 2. the profile name equals the login identifier, case-folded and trimmed;
- * 3. the name still equals it at write time; and
- * 4. the profile has not been edited since it was created.
+ *    transaction, so a link made long after the account is somebody else's;
+ * 2. the account has NO trace of another creation path: no invitation (any
+ *    status) and no self-registration request for the same login identifier
+ *    (compared case-folded and trimmed), and no registration request naming the
+ *    identity as the one it created. An account that was invited or registered
+ *    and then signed in through SSO within minutes (a fresh invitation, an
+ *    approval followed by an immediate login) is inside the window of rule 1 but
+ *    its name was chosen by an inviter or an applicant, not defaulted. This is
+ *    the only positive evidence the schema holds; those rows are aged out by the
+ *    data-lifecycle purge, so for an account whose trace has already been
+ *    purged the window of rule 1 is the sole guard (a documented residual);
+ * 3. the profile is live (`deleted_at IS NULL`), is a person, and its name equals
+ *    the login identifier, case-folded and trimmed;
+ * 4. the name still equals it at write time, and the profile has not been edited
+ *    since it was created (`updated_at = created_at`); rules 3 and 4 are
+ *    re-asserted atomically in the write (`neutraliseLoginIdentifierDisplayNames`).
+ *
+ * Tenants: only `active` ones by default. A suspended tenant is skipped on
+ * purpose (suspension means "do not touch its data"); `includeSuspended`
+ * (`--include-suspended`) adds them for an operator who wants the repair there
+ * too. `inactive` tenants are never visited.
  *
  * It rewrites only to {@link SSO_PLACEHOLDER_DISPLAY_NAME}. It cannot recover
  * the IdP name: that claim is only present in a live ID token, and the next login
@@ -59,8 +73,10 @@ export type SsoJitBackfillTenantOutcome = {
   tenantCode: string;
   /** Profiles that match the selection (dry-run) or were rewritten (commit). */
   affected: number;
-  /** Set when this tenant's pass failed; the rest of the run is unaffected. */
+  /** Set when this tenant's pass failed; the rest of the run is unaffected. The error CLASS only, never a message (it can quote a value). */
   error?: string;
+  /** PostgreSQL SQLSTATE of the failure when it was a database error: five characters, no message, no value. */
+  sqlState?: string;
 };
 
 export type SsoJitBackfillResult = {
@@ -74,20 +90,24 @@ type TenantRow = { id: string; tenant_code: string };
 
 export async function runSsoJitDisplayNameBackfill(
   sql: Bun.SQL,
-  options: { commit: boolean; tenantCode?: string }
+  options: { commit: boolean; tenantCode?: string; includeSuspended?: boolean }
 ): Promise<SsoJitBackfillResult> {
   // `awcms_tenants` is a root table without RLS, so this listing runs outside a
   // tenant context, like every per-tenant job here.
+  const statuses = options.includeSuspended
+    ? ["active", "suspended"]
+    : ["active"];
   const tenantRows = (
     options.tenantCode
       ? await sql`
           SELECT id, tenant_code FROM awcms_tenants
-          WHERE status = 'active' AND tenant_code = ${options.tenantCode}
+          WHERE status = ANY(${sql.array(statuses, "text")})
+            AND tenant_code = ${options.tenantCode}
           ORDER BY created_at, id
         `
       : await sql`
           SELECT id, tenant_code FROM awcms_tenants
-          WHERE status = 'active'
+          WHERE status = ANY(${sql.array(statuses, "text")})
           ORDER BY created_at, id
         `
   ) as TenantRow[];
@@ -112,7 +132,8 @@ export async function runSsoJitDisplayNameBackfill(
         tenantId: tenant.id,
         tenantCode: tenant.tenant_code,
         affected: 0,
-        error: error instanceof Error ? error.name : "Error"
+        error: error instanceof Error ? error.name : "Error",
+        sqlState: sqlStateOf(error)
       });
     }
   }
@@ -123,6 +144,15 @@ export async function runSsoJitDisplayNameBackfill(
     totalAffected: tenants.reduce((sum, tenant) => sum + tenant.affected, 0),
     failedTenants: tenants.filter((tenant) => tenant.error).length
   };
+}
+
+/** Bun.SQL carries the SQLSTATE in `errno`. Accepted only in its five-character shape: nothing else from the error is ever surfaced. */
+function sqlStateOf(error: unknown): string | undefined {
+  const candidate = (error as { errno?: unknown } | null)?.errno;
+
+  return typeof candidate === "string" && /^[0-9A-Z]{5}$/.test(candidate)
+    ? candidate
+    : undefined;
 }
 
 async function backfillTenant(
@@ -145,6 +175,7 @@ async function backfillTenant(
           ON i.tenant_id = p.tenant_id AND i.profile_id = p.id
         WHERE p.tenant_id = ${tenantId}
           AND p.profile_type = 'person'
+          AND p.deleted_at IS NULL
           AND p.id > ${afterId}
           AND p.updated_at = p.created_at
           AND lower(btrim(p.display_name)) = lower(btrim(i.login_identifier))
@@ -155,6 +186,17 @@ async function backfillTenant(
               AND e.linked_at BETWEEN
                     i.created_at - make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
                 AND i.created_at + make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_invitations v
+            WHERE v.tenant_id = i.tenant_id
+              AND lower(btrim(v.login_identifier)) = lower(btrim(i.login_identifier))
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_registration_requests r
+            WHERE r.tenant_id = i.tenant_id
+              AND (r.created_identity_id = i.id
+                   OR lower(btrim(r.login_identifier)) = lower(btrim(i.login_identifier)))
           )
         ORDER BY p.id
         LIMIT ${BATCH_SIZE}

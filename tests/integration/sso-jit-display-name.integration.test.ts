@@ -63,6 +63,9 @@ type SeedOptions = {
   edited?: boolean;
 };
 
+/** Identity id of each seeded profile, for the tests that attach an invitation or a registration to it. */
+const identityOf = new Map<string, string>();
+
 async function seedProfile(options: SeedOptions): Promise<string> {
   const admin = getAdminSql();
   const tenantId = options.tenantId ?? TENANT_A;
@@ -88,6 +91,8 @@ async function seedProfile(options: SeedOptions): Promise<string> {
     RETURNING id, created_at
   `) as { id: string; created_at: Date }[];
 
+  identityOf.set(profileId, identity[0]!.id);
+
   const offset =
     options.linkOffsetMinutes === undefined ? 0 : options.linkOffsetMinutes;
 
@@ -102,6 +107,54 @@ async function seedProfile(options: SeedOptions): Promise<string> {
   }
 
   return profileId;
+}
+
+/** An inviter's tenant user, so an invitation row can satisfy its FKs. */
+async function seedInviter(tenantId = TENANT_A): Promise<string> {
+  const admin = getAdminSql();
+  const profile = (await admin`
+    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+    VALUES (${tenantId}, 'person', 'Inviter') RETURNING id
+  `) as { id: string }[];
+  const identity = (await admin`
+    INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+    VALUES (${tenantId}, ${profile[0]!.id}, ${`inviter-${tenantId}@example.test`}, 'x')
+    RETURNING id
+  `) as { id: string }[];
+  const user = (await admin`
+    INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+    VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
+  `) as { id: string }[];
+
+  return user[0]!.id;
+}
+
+async function seedInvitation(
+  inviterTenantUserId: string,
+  loginIdentifier: string,
+  status: "pending" | "revoked" = "pending"
+): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_invitations
+      (tenant_id, login_identifier, display_name, token_hash, status,
+       invited_by_tenant_user_id, expires_at, revoked_at)
+    VALUES (${TENANT_A}, ${loginIdentifier}, 'Chosen by the inviter',
+            ${`hash-${loginIdentifier}-${status}`}, ${status}, ${inviterTenantUserId},
+            now() + interval '7 days',
+            ${status === "revoked" ? new Date() : null})
+  `;
+}
+
+async function seedRegistration(
+  loginIdentifier: string,
+  createdIdentityId: string | null
+): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_registration_requests
+      (tenant_id, login_identifier, display_name, status, created_identity_id)
+    VALUES (${TENANT_A}, ${loginIdentifier}, 'Typed by the applicant',
+            ${createdIdentityId ? "approved" : "rejected"}, ${createdIdentityId})
+  `;
 }
 
 async function displayName(profileId: string): Promise<string> {
@@ -362,6 +415,135 @@ suite("SSO JIT profile display name (Issue #1901)", () => {
       expect(await displayName(target)).toBe(SSO_PLACEHOLDER_DISPLAY_NAME);
     });
 
+    test("never touches an account that came from an invitation or a self-registration, even inside the link window", async () => {
+      const inviter = await seedInviter();
+      const link9 = 9; // inside the 10-minute window: the window alone would take it
+
+      const invited = await seedProfile({
+        email: "ina@example.test",
+        name: "ina@example.test",
+        linkOffsetMinutes: link9
+      });
+      await seedInvitation(inviter, "ina@example.test");
+
+      // A revoked offer and a different spelling of the same address still count.
+      const revoked = await seedProfile({
+        email: "rev@example.test",
+        name: "rev@example.test",
+        linkOffsetMinutes: link9
+      });
+      await seedInvitation(inviter, "  REV@Example.TEST ", "revoked");
+
+      const registered = await seedProfile({
+        email: "reg@example.test",
+        name: "reg@example.test",
+        linkOffsetMinutes: link9
+      });
+      await seedRegistration("reg@example.test", null);
+
+      // Approved under a DIFFERENT address spelling than the login one: the
+      // request names the identity it created.
+      const approved = await seedProfile({
+        email: "app@example.test",
+        name: "app@example.test",
+        linkOffsetMinutes: link9
+      });
+      await seedRegistration(
+        "someone-else@example.test",
+        identityOf.get(approved)!
+      );
+
+      const jit = await seedProfile({
+        email: "jit@example.test",
+        name: "jit@example.test",
+        linkOffsetMinutes: link9
+      });
+
+      const dry = await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: false
+      });
+      expect(dry.totalAffected).toBe(1);
+
+      await runSsoJitDisplayNameBackfill(getRuntimeSql(), { commit: true });
+
+      expect(await displayName(invited)).toBe("ina@example.test");
+      expect(await displayName(revoked)).toBe("rev@example.test");
+      expect(await displayName(registered)).toBe("reg@example.test");
+      expect(await displayName(approved)).toBe("app@example.test");
+      expect(await displayName(jit)).toBe(SSO_PLACEHOLDER_DISPLAY_NAME);
+    });
+
+    test("a soft-deleted profile is left alone, by the job and by the writer", async () => {
+      const id = await seedProfile({
+        email: "gone@example.test",
+        name: "gone@example.test"
+      });
+      await getAdminSql()`
+        UPDATE awcms_profiles SET deleted_at = now() WHERE id = ${id}
+      `;
+
+      const dry = await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: false
+      });
+      expect(dry.totalAffected).toBe(0);
+
+      const written = await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        neutraliseLoginIdentifierDisplayNames(tx, TENANT_A, [id], "X")
+      );
+      expect(written).toEqual([]);
+      expect(await displayName(id)).toBe("gone@example.test");
+    });
+
+    test("only active tenants by default; --include-suspended adds suspended ones; inactive are never visited", async () => {
+      const admin = getAdminSql();
+      const inA = await seedProfile({
+        email: "ada@example.test",
+        name: "ada@example.test"
+      });
+      const inB = await seedProfile({
+        tenantId: TENANT_B,
+        providerId: PROVIDER_B,
+        email: "bo@example.test",
+        name: "bo@example.test"
+      });
+      await admin`UPDATE awcms_tenants SET status = 'suspended' WHERE id = ${TENANT_B}`;
+
+      const byDefault = await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: true
+      });
+      expect(byDefault.totalAffected).toBe(1);
+      expect(await displayName(inA)).toBe(SSO_PLACEHOLDER_DISPLAY_NAME);
+      expect(await displayName(inB)).toBe("bo@example.test");
+
+      const dry = await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: false,
+        includeSuspended: true
+      });
+      expect(dry.totalAffected).toBe(1);
+      expect(await displayName(inB)).toBe("bo@example.test");
+
+      await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: true,
+        includeSuspended: true
+      });
+      expect(await displayName(inB)).toBe(SSO_PLACEHOLDER_DISPLAY_NAME);
+
+      // Inactive stays out even with the flag.
+      const inC = await seedProfile({
+        email: "cy@example.test",
+        name: "cy@example.test"
+      });
+      await admin`UPDATE awcms_tenants SET status = 'inactive' WHERE id = ${TENANT_A}`;
+      const withFlag = await runSsoJitDisplayNameBackfill(getRuntimeSql(), {
+        commit: true,
+        includeSuspended: true
+      });
+      expect(
+        withFlag.tenants.find((t) => t.tenantId === TENANT_A)
+      ).toBeUndefined();
+      expect(await displayName(inC)).toBe("cy@example.test");
+    });
+
     test("a second commit is a no-op and writes no further audit rows", async () => {
       await seedProfile({
         email: "ada@example.test",
@@ -500,9 +682,12 @@ suite("SSO JIT profile display name (Issue #1901)", () => {
         });
 
         expect(result.failedTenants).toBe(1);
-        expect(
-          result.tenants.find((t) => t.tenantId === TENANT_A)?.error
-        ).toBeTruthy();
+        const failed = result.tenants.find((t) => t.tenantId === TENANT_A)!;
+        expect(failed.error).toBeTruthy();
+        // The SQLSTATE of the forced `RAISE EXCEPTION` (P0001), and nothing
+        // else of the error: the report must never carry a message or a value.
+        expect(failed.sqlState).toBe("P0001");
+        expect(JSON.stringify(failed)).not.toContain("forced audit failure");
         expect(
           result.tenants.find((t) => t.tenantId === TENANT_B)?.error
         ).toBeUndefined();

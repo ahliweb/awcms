@@ -258,15 +258,25 @@ bun run identity-access:sso-jit-display-name:backfill --tenant <code> --commit  
 ```
 
 Read the dry-run count before committing. A profile is rewritten only when its
-name still equals its account's login identifier (case-folded, trimmed), it was
-never edited since it was created, and the account carries an SSO link made
-within 10 minutes of the account's creation. A profile a person or an operator
-named, or an account that existed before its SSO link, is left alone, and so is
-one whose name was edited (even to the same address): expect the count to be
-lower than the number of profiles showing an address. Each rewrite writes one
+name still equals its account's login identifier (case-folded, trimmed), it is
+not soft-deleted, it was never edited since it was created, the account carries
+an SSO link made within 10 minutes of the account's creation, and the account
+has no invitation (any status) or self-registration request behind it (matched
+on the login identifier, case-folded and trimmed, or on the identity a request
+created). A profile a person or an operator named, an account that existed
+before its SSO link, an invited or self-registered account, and one whose name
+was edited (even to the same address) are all left alone: expect the count to be
+lower than the number of profiles showing an address. Invitation and
+registration rows are aged out by the data-lifecycle purge, so for an account
+whose trace is already gone the 10-minute window is the only guard.
+
+Only `active` tenants are visited. A suspended tenant is skipped on purpose;
+pass `--include-suspended` to include suspended ones (inactive tenants are never
+visited). Each rewrite writes one
 audit event `sso_jit_profile.display_name_neutralised`, which carries no name
-and no address. Re-running is a no-op. A tenant that fails is reported and the
-command exits non-zero, while the other tenants are still processed.
+and no address. Re-running is a no-op. A tenant that fails is reported with the
+error class and its PostgreSQL SQLSTATE (never a message) and the command exits
+non-zero, while the other tenants are still processed.
 
 ## Local development brought in line with production (2026-07-26)
 

@@ -14,14 +14,20 @@
  * placeholder. Each rewrite is audited without any value. Safe to re-run.
  *
  * `--tenant <code>` limits the pass to one tenant, for a staged rollout.
+ * Only `active` tenants are visited; `--include-suspended` adds suspended ones.
  *
  * Runs as the application role (`DATABASE_URL`), under row-level security.
  */
 import { getDatabaseClient } from "../src/lib/database/client";
 import { runSsoJitDisplayNameBackfill } from "../src/modules/identity-access/application/sso-jit-display-name-backfill-job";
 
-function parseArgs(argv: string[]): { commit: boolean; tenantCode?: string } {
+function parseArgs(argv: string[]): {
+  commit: boolean;
+  tenantCode?: string;
+  includeSuspended: boolean;
+} {
   const commit = argv.includes("--commit");
+  const includeSuspended = argv.includes("--include-suspended");
   const tenantIndex = argv.indexOf("--tenant");
   const tenantCode =
     tenantIndex >= 0 ? (argv[tenantIndex + 1] ?? undefined) : undefined;
@@ -30,14 +36,17 @@ function parseArgs(argv: string[]): { commit: boolean; tenantCode?: string } {
     throw new Error("--tenant requires a tenant code.");
   }
 
-  return { commit, tenantCode };
+  return { commit, tenantCode, includeSuspended };
 }
 
-const { commit, tenantCode } = parseArgs(process.argv.slice(2));
+const { commit, tenantCode, includeSuspended } = parseArgs(
+  process.argv.slice(2)
+);
 
 const result = await runSsoJitDisplayNameBackfill(getDatabaseClient(), {
   commit,
-  tenantCode
+  tenantCode,
+  includeSuspended
 });
 
 const mode = commit ? "COMMIT" : "DRY-RUN";
@@ -47,7 +56,9 @@ console.log(
 
 for (const tenant of result.tenants) {
   if (tenant.error) {
-    console.log(`  ${tenant.tenantCode}: FAILED (${tenant.error}).`);
+    console.log(
+      `  ${tenant.tenantCode}: FAILED (${tenant.error}${tenant.sqlState ? `, SQLSTATE ${tenant.sqlState}` : ""}).`
+    );
     continue;
   }
 

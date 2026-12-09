@@ -74,7 +74,7 @@ half of the SSO JIT backfill (`identity_access`,
 `bun run identity-access:sso-jit-display-name:backfill`): JIT used to store the
 login email as `display_name`. The caller picks the profiles; the `UPDATE`
 itself re-asserts that the name still equals the login identifier (case-folded,
-trimmed) and that the profile was never edited (`updated_at = created_at`), so a
+trimmed) and that the profile is live (`deleted_at IS NULL`) and was never edited (`updated_at = created_at`), so a
 rename between the caller's SELECT and the write is never overwritten. It writes
 only `display_name` and `updated_at`, with the caller's placeholder, and returns
 the ids it rewrote so the caller audits exactly those.

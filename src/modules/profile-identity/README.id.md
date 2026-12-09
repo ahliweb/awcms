@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a383685a880cb9ed5c4c6d706f20b6cdfbfcaebb605231e910c9bdc84125517c -->
+<!-- i18n-source-hash: sha256:95b92d831a556e658418d7e88c291b024a92fe838898e38ae00e46febc033f40 -->
 
 # Profile Identity
 
@@ -76,7 +76,7 @@ separuh penulisan dari backfill JIT SSO (`identity_access`,
 `bun run identity-access:sso-jit-display-name:backfill`): JIT dulu menyimpan
 email login sebagai `display_name`. Pemanggil memilih profilnya; `UPDATE`-nya
 sendiri menegaskan ulang bahwa nama masih sama dengan login identifier
-(case-fold, trim) dan profil tak pernah diedit (`updated_at = created_at`),
+(case-fold, trim) dan profil hidup (`deleted_at IS NULL`) serta tak pernah diedit (`updated_at = created_at`),
 sehingga penggantian nama di antara SELECT pemanggil dan penulisan tak pernah
 ditimpa. Ia hanya menulis `display_name` dan `updated_at`, dengan placeholder
 dari pemanggil, dan mengembalikan id yang ia tulis ulang supaya pemanggil
