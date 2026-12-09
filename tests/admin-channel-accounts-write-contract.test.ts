@@ -31,7 +31,9 @@ import {
   CONTRACT_ONLY_EVIDENCE_KINDS,
   capabilityFormRows,
   evidenceKindsFor,
+  connectionFieldKey,
   isUuid,
+  parentFieldKey,
   parseRegistrationChoice,
   registrationChoices,
   stateNeedsEvidence
@@ -169,10 +171,24 @@ describe("no credential is entered, kept or sent by the write forms", () => {
   });
 
   test("the registration request body carries no credential field", () => {
-    const body =
-      /const body = \{ provider, accountKind, authMode, externalId, displayName \};/;
+    // The body starts with exactly the five identifying fields; the only keys
+    // added afterwards come from the related lists' `data-k` (a parent, an
+    // authorisation, a business scope), each a reference to something that
+    // already exists, never a secret.
+    expect(client).toMatch(
+      /const body: Record<string, unknown> = \{\s*provider,\s*accountKind,\s*authMode,\s*externalId,\s*displayName\s*\};/
+    );
 
-    expect(client).toMatch(body);
+    const keys = [...registerForm.matchAll(/data-k="([A-Za-z]+)"/g)].map(
+      (match) => match[1]
+    );
+
+    expect([...new Set(keys)].sort()).toEqual([
+      "businessScope",
+      "connectionId",
+      "parentAccountId"
+    ]);
+    expect(client).not.toMatch(/body\[(?!key\b)/);
   });
 
   test("the browser module keeps nothing in storage, a URL or a cookie", () => {
@@ -329,6 +345,56 @@ describe("mutations are idempotent and their errors are real codes", () => {
   });
 });
 
+describe("the list reads health and capabilities as ONE batch, and the form shows only what applies", () => {
+  test("the list never reads health or capabilities per row", () => {
+    // The detail page's per-account reads would be 3 statements per row (an
+    // N+1 over up to 200 accounts); the list asks the batch read model once.
+    expect(list).not.toContain("fetchAccountHealth");
+    expect(list).not.toContain("listAccountCapabilities");
+    expect([...list.matchAll(/listAccountSummaries\(/g)]).toHaveLength(1);
+    expect(list).not.toMatch(
+      /(?:for\s*\(|\.map\(|\.forEach\()[^]{0,300}listAccountSummaries\(/
+    );
+  });
+
+  test("an account nobody reported on is shown as not reported, never as healthy", () => {
+    expect(list).toContain('t("Not reported")');
+    // The only place a health state becomes a label is behind the "has a
+    // report" branch.
+    expect(list).toMatch(
+      /summaries\[account\.id\]\?\.health \? \([^]*channelHealthStateLabel[^]*\) : \([^]*Not reported/
+    );
+  });
+
+  test("the table's column count equals the empty state's colspan", () => {
+    const head = list.slice(list.indexOf("<thead>"), list.indexOf("</thead>"));
+    const columns =
+      [...head.matchAll(/<SortableHeader/g)].length +
+      [...head.matchAll(/<th scope="col"/g)].length;
+
+    expect(columns).toBe(8);
+    expect(list).toContain("colspan={8}");
+  });
+
+  test("a hidden related list is disabled, so it is neither validated nor sent", () => {
+    expect(client).toContain("select.disabled = !on;");
+    expect(client).toContain("select.required = on;");
+    expect(client).toMatch(
+      /querySelectorAll<HTMLSelectElement>\(\s*"select\[data-k\]:not\(:disabled\)"/
+    );
+    // Every related list starts hidden AND disabled in the markup.
+    for (const key of ["parentAccountId", "connectionId"]) {
+      expect(list).toMatch(new RegExp(`data-k="${key}"[^>]*\\bdisabled\\b`));
+    }
+    expect(list).toMatch(/data-for=\{group\.key\} hidden/);
+  });
+
+  test("a scope-confined caller must pick a scope; the form says so instead of offering a tenant-wide one", () => {
+    expect(list).toContain("required={registrationScopes.confined}");
+    expect(list).toContain("cannotRegisterForScope");
+  });
+});
+
 describe("registration choices", () => {
   const choices = registrationChoices();
 
@@ -337,7 +403,8 @@ describe("registration choices", () => {
       value: "starsender|device|device_key",
       provider: "starsender",
       accountKind: "device",
-      authMode: "device_key"
+      authMode: "device_key",
+      parentKind: null
     });
   });
 
@@ -354,6 +421,87 @@ describe("registration choices", () => {
         false
       );
     }
+  });
+
+  test("a child kind needs a parent, an OAuth method needs an active authorisation: offered only when one exists", () => {
+    const none = { parents: new Set<string>(), connections: new Set<string>() };
+
+    // Nothing to hang it on: not offered, so the form cannot be submitted empty.
+    expect(registrationChoices(none)).toEqual(registrationChoices());
+
+    const withParent = registrationChoices({
+      parents: new Set([
+        "whatsapp_cloud:waba",
+        "telegram:bot",
+        "mailketing:esp_account"
+      ]),
+      connections: new Set()
+    });
+
+    expect(withParent).toContainEqual({
+      value: "whatsapp_cloud|waba_phone_number|api_token",
+      provider: "whatsapp_cloud",
+      accountKind: "waba_phone_number",
+      authMode: "api_token",
+      parentKind: "waba"
+    });
+    expect(
+      withParent.some(
+        (choice) =>
+          choice.provider === "telegram" && choice.accountKind === "channel"
+      )
+    ).toBe(true);
+    // A parent alone does not make an OAuth choice appear.
+    expect(withParent.some((choice) => choice.authMode === "oauth2")).toBe(
+      false
+    );
+
+    const withConnection = registrationChoices({
+      parents: new Set(),
+      connections: new Set(["facebook"])
+    });
+
+    expect(withConnection).toContainEqual({
+      value: "facebook|page|oauth2",
+      provider: "facebook",
+      accountKind: "page",
+      authMode: "oauth2",
+      parentKind: null
+    });
+    // Only the provider that has an authorisation.
+    expect(
+      withConnection
+        .filter((choice) => choice.authMode === "oauth2")
+        .map((choice) => choice.provider)
+    ).toEqual(["facebook"]);
+  });
+
+  test("a phase-gated or unregistrable provider is never offered, whatever exists", () => {
+    const everything = registrationChoices({
+      parents: new Set([
+        "whatsapp_cloud:waba",
+        "telegram:bot",
+        "mailketing:esp_account",
+        "x:any"
+      ]),
+      connections: new Set(["x", "line", "website", "facebook"])
+    });
+
+    for (const provider of ["x", "line", "website"]) {
+      expect(everything.some((choice) => choice.provider === provider)).toBe(
+        false
+      );
+    }
+  });
+
+  test("the form's field-group keys are the strings the browser module rebuilds", () => {
+    expect(parentFieldKey("whatsapp_cloud", "waba")).toBe(
+      "parent:whatsapp_cloud:waba"
+    );
+    expect(connectionFieldKey("facebook")).toBe("conn:facebook");
+    // The module builds the same two shapes from the chosen option.
+    expect(client).toContain("`parent:${provider}:${parentKind}`");
+    expect(client).toContain("`conn:${provider}`");
   });
 
   test("a value is parsed back only if the form offered it", () => {

@@ -20,13 +20,25 @@
  * table says "unsupported on this deployment, requires approval" instead. The
  * connect wizard is the recorded follow-up of #1154 (it waits for #1473).
  *
- * What it DOES offer, to a caller whose permission allows it, is registering a
- * token or device account (`accounts.create`, for example a StarSender device):
- * a method that carries its own credential, so it needs no provider sign-in.
+ * What it DOES offer, to a caller whose permission allows it, is registering an
+ * account (`accounts.create`): a method that carries its own credential (a
+ * StarSender device), a child kind under a parent the caller may operate (a WABA
+ * phone number under its WABA, a Telegram channel under its bot), or an OAuth
+ * method under a provider authorisation that is already ACTIVE, each optionally
+ * bound to a business scope (an office). A choice appears only when something
+ * exists to hang it on, so the form never offers what cannot be submitted.
  * Registering only records the account as `pending` and enters no credential;
  * the redirect lands on the account's own page, where the credential form is
- * write-only. OAuth methods and child kinds (a WABA phone number) are not
- * offered: they need an authorisation or a parent that cannot be picked here.
+ * write-only. None of this obtains an authorisation: that is the connector's.
+ *
+ * ## Health and capabilities in the list, without an N+1
+ *
+ * Each row says what the latest connector report was and how many capabilities
+ * the account may use right now. They are read for all the loaded accounts in
+ * three statements (`listAccountSummaries`) and decided by the SAME function the
+ * detail page uses, so the list cannot say "usable" where the detail says
+ * "denied"; an account no connector has reported on says "Not reported", never
+ * "Healthy".
  *
  * ## It shows exactly what the API shows
  *
@@ -61,6 +73,8 @@ import {
   channelAuthModeLabel,
   channelGrantStateLabel,
   channelGrantStateTone,
+  channelHealthStateLabel,
+  channelHealthTone,
   channelProviderLabel,
   providerAvailabilityLabel
 } from "../../lib/i18n/labels/channel-accounts";
@@ -69,7 +83,11 @@ import {
   maskExternalId,
   providerAvailability
 } from "../../lib/ui/channel-accounts-screen";
-import { registrationChoices } from "../../lib/ui/channel-accounts-write";
+import {
+  connectionFieldKey,
+  parentFieldKey,
+  registrationChoices
+} from "../../lib/ui/channel-accounts-write";
 import {
   DATA_PAGE_SIZES,
   DEFAULT_DATA_PAGE_SIZE,
@@ -88,6 +106,10 @@ import {
   type AccountView
 } from "../../modules/channel-accounts/application/account-directory";
 import {
+  listAccountSummaries,
+  type AccountSummary
+} from "../../modules/channel-accounts/application/account-summary";
+import {
   canSeeAllAccounts,
   filterVisibleConnections,
   scopeCoveredFor
@@ -97,6 +119,12 @@ import {
   type ConnectionView
 } from "../../modules/channel-accounts/application/connection-directory";
 import { getChannelOAuthAdapter } from "../../modules/channel-accounts/application/oauth-adapter-registry";
+import {
+  listParentCandidates,
+  loadRegistrationScopeOptions,
+  type ParentCandidate,
+  type RegistrationScopeOptions
+} from "../../modules/channel-accounts/application/registration-screen";
 import {
   ACCOUNT_STATUSES,
   isChannelAccountsEnabled
@@ -174,7 +202,10 @@ const screen = await loadAdminScreen({
         moreAccounts: false,
         connections: [] as ConnectionView[],
         moreConnections: false,
-        accountsPerConnection: {} as Record<string, number>
+        accountsPerConnection: {} as Record<string, number>,
+        summaries: {} as Record<string, AccountSummary>,
+        parents: [] as ParentCandidate[],
+        scopes: { confined: true, options: [] } as RegistrationScopeOptions
       };
     }
 
@@ -264,9 +295,24 @@ const screen = await loadAdminScreen({
         (accountsPerConnection[binding.connectionId] ?? 0) + 1;
     }
 
+    // Health and "what can it do now" for every loaded account: three
+    // statements whatever the number of accounts (no N+1), decided by the same
+    // function the detail page uses.
+    const summaries: Record<string, AccountSummary> = Object.fromEntries(
+      await listAccountSummaries(tx, ssr.tenantId, accounts)
+    );
+
     // The registration form is offered when the chokepoint allows the key (a
-    // deny policy hides the form instead of failing on submit).
+    // deny policy hides the form instead of failing on submit). What it can
+    // hang a registration on (parents, business scopes) is read only for a
+    // caller who sees the form.
     const canRegister = await can({ ...CONNECT_GUARD });
+    const parents = canRegister
+      ? await listParentCandidates(tx, ssr.tenantId, viewer)
+      : [];
+    const scopes = canRegister
+      ? await loadRegistrationScopeOptions(context, CONNECT_GUARD)
+      : { confined: true, options: [] };
 
     return {
       enabled: true as const,
@@ -275,7 +321,10 @@ const screen = await loadAdminScreen({
       moreAccounts,
       connections,
       moreConnections,
-      accountsPerConnection
+      accountsPerConnection,
+      summaries,
+      parents,
+      scopes
     };
   },
   onError: (error) => {
@@ -349,14 +398,84 @@ const summary = filtered
     )
   : undefined;
 
+const summaries = data?.summaries ?? {};
 const canRegister = data?.canRegister ?? false;
-const choices = registrationChoices().map((choice) => ({
+const parentCandidates = data?.parents ?? [];
+const registrationScopes = data?.scopes ?? { confined: true, options: [] };
+// Only ACTIVE OAuth authorisations lend a token: a pending, expired, failed or
+// revoked one is refused by the endpoint, so it is not offered.
+const activeConnections = connections.filter(
+  (connection) =>
+    connection.grantState === "active" && connection.authMode === "oauth2"
+);
+// A choice that needs a parent or an authorisation appears only when one
+// exists, so the form never offers what cannot be submitted.
+const choices = registrationChoices({
+  parents: new Set(
+    parentCandidates.map(
+      (candidate) => `${candidate.provider}:${candidate.accountKind}`
+    )
+  ),
+  connections: new Set(
+    activeConnections.map((connection) => connection.provider)
+  )
+}).map((choice) => ({
   ...choice,
   label: `${channelProviderLabel(t, choice.provider)} — ${channelAccountKindLabel(t, choice.accountKind)} (${channelAuthModeLabel(t, choice.authMode)})`
 }));
+// One list per (provider, parent kind) and per provider with an authorisation,
+// shown by the browser module for the chosen account type. The keys are the
+// ones `parentFieldKey` / `connectionFieldKey` build and the module rebuilds.
+const parentGroups = [
+  ...new Map(
+    choices
+      .filter((choice) => choice.parentKind !== null)
+      .map((choice) => [
+        parentFieldKey(choice.provider, choice.parentKind!),
+        { provider: choice.provider, parentKind: choice.parentKind! }
+      ])
+  ).entries()
+].map(([key, group]) => ({
+  key,
+  ...group,
+  options: parentCandidates.filter(
+    (candidate) =>
+      candidate.provider === group.provider &&
+      candidate.accountKind === group.parentKind
+  )
+}));
+const connectionGroups = [
+  ...new Set(
+    choices
+      .filter((choice) => choice.authMode === "oauth2")
+      .map((choice) => choice.provider)
+  )
+].map((provider) => ({
+  key: connectionFieldKey(provider),
+  provider,
+  options: activeConnections.filter(
+    (connection) => connection.provider === provider
+  )
+}));
+// A caller confined to business scopes may not register a tenant-wide account;
+// with no scope they cover there is nothing they could register.
+const cannotRegisterForScope =
+  registrationScopes.confined && registrationScopes.options.length === 0;
 const registrableProviders = Object.entries(PROVIDER_MATRIX).filter(
   ([, row]) => row.registrable
 );
+/** What the capability column says: how many the account may use now, of how many its provider can ever offer. */
+function capabilityText(summary: AccountSummary | undefined): string {
+  if (!summary) return "—";
+
+  return summary.capabilities.offered === 0
+    ? t("None offered")
+    : t("{usable} of {offered} usable", {
+        usable: summary.capabilities.usable,
+        offered: summary.capabilities.offered
+      });
+}
+
 /** How the account authenticates, in one phrase: an OAuth account has no credential of its own. */
 function credentialText(account: AccountView): string {
   if (account.authMode === "oauth2") return t("Provider authorisation");
@@ -499,6 +618,8 @@ function scopeText(scope: { type: string; id: string } | null): string {
                   {...sortState("provider")}
                 />
                 <SortableHeader label={t("Status")} {...sortState("status")} />
+                <th scope="col">{t("Health")}</th>
+                <th scope="col">{t("Capabilities")}</th>
                 <th scope="col">{t("Credential")}</th>
                 <th scope="col">{t("Bound to")}</th>
                 <SortableHeader label={t("Added")} {...sortState("created")} />
@@ -507,7 +628,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
             <tbody>
               {page.items.length === 0 ? (
                 <DataEmptyState
-                  colspan={6}
+                  colspan={8}
                   filtered={filtered}
                   query={query.q}
                   clearHref={clearHref}
@@ -550,6 +671,51 @@ function scopeText(scope: { type: string; id: string } | null): string {
                         {statusLabel(account.status)}
                       </span>
                     </td>
+                    <td data-label={t("Health")}>
+                      {summaries[account.id]?.health ? (
+                        <>
+                          <span
+                            class="admin-status-pill"
+                            data-tone={channelHealthTone(
+                              summaries[account.id]!.health!.state
+                            )}
+                          >
+                            <span
+                              class="admin-status-pill-dot"
+                              aria-hidden="true"
+                            />
+                            {channelHealthStateLabel(
+                              t,
+                              summaries[account.id]!.health!.state
+                            )}
+                          </span>
+                          <span class="cell-muted">
+                            {" "}
+                            {t("Checked {when}", {
+                              when: formatUtcMinute(
+                                summaries[account.id]!.health!.checkedAt
+                              )
+                            })}
+                          </span>
+                          {summaries[account.id]!.health!.tokenExpiresAt !==
+                            null && (
+                            <span class="cell-muted">
+                              {" "}
+                              {t("Token expires {when}", {
+                                when: formatUtcMinute(
+                                  summaries[account.id]!.health!.tokenExpiresAt
+                                )
+                              })}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span class="cell-muted">{t("Not reported")}</span>
+                      )}
+                    </td>
+                    <td data-label={t("Capabilities")}>
+                      {capabilityText(summaries[account.id])}
+                    </td>
                     <td data-label={t("Credential")}>
                       {credentialText(account)}
                     </td>
@@ -583,101 +749,214 @@ function scopeText(scope: { type: string; id: string } | null): string {
         />
       </section>
 
-      {canRegister && choices.length > 0 && (
+      {canRegister && (cannotRegisterForScope || choices.length > 0) && (
         <section
           class="admin-section fade-in-up"
           aria-labelledby="channel-register-title"
           id="channel-register"
         >
           <h2 class="admin-section-title" id="channel-register-title">
-            {t("Register a token or device account")}
+            {t("Register an account")}
           </h2>
           <p class="admin-card-hint">
             {t(
-              "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
+              "Records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only. An account type that needs a parent account or an active provider authorisation is listed once one exists."
             )}
           </p>
-          <p
-            id="channel-register-error"
-            class="admin-create-error"
-            role="alert"
-            tabindex="-1"
-            hidden
-          ></p>
-          <form
-            id="channel-register-form"
-            class="admin-form"
-            autocomplete="off"
-            novalidate
-          >
-            <div class="admin-field">
-              <label for="channel-register-combo">{t("Account type")}</label>
-              <select id="channel-register-combo" required>
-                <option value="">{t("Choose an account type")}</option>
-                {choices.map((choice) => (
-                  <option value={choice.value}>{choice.label}</option>
+          {cannotRegisterForScope ? (
+            <p class="state-notice" id="channel-register-no-scope">
+              {t(
+                "You are limited to business scopes, and you cover none that can hold an account, so there is nothing you can register."
+              )}
+            </p>
+          ) : (
+            <>
+              <p
+                id="channel-register-error"
+                class="admin-create-error"
+                role="alert"
+                tabindex="-1"
+                hidden
+              ></p>
+              <form
+                id="channel-register-form"
+                class="admin-form"
+                autocomplete="off"
+                novalidate
+              >
+                <div class="admin-field">
+                  <label for="channel-register-combo">
+                    {t("Account type")}
+                  </label>
+                  <select id="channel-register-combo" required>
+                    <option value="">{t("Choose an account type")}</option>
+                    {choices.map((choice) => (
+                      <option
+                        value={choice.value}
+                        data-parent={choice.parentKind ?? undefined}
+                      >
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {parentGroups.map((group, index) => (
+                  <div class="admin-field" data-for={group.key} hidden>
+                    <label for={`channel-register-parent-${index}`}>
+                      {t("Parent account: {kind}", {
+                        kind: channelAccountKindLabel(t, group.parentKind)
+                      })}
+                    </label>
+                    <select
+                      id={`channel-register-parent-${index}`}
+                      data-k="parentAccountId"
+                      disabled
+                    >
+                      <option value="">{t("Choose a parent account")}</option>
+                      {group.options.map((candidate) => (
+                        <option value={candidate.id}>
+                          {candidate.displayName} (
+                          {maskExternalId(candidate.externalId)}) —{" "}
+                          {scopeText(candidate.businessScope)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 ))}
-              </select>
-            </div>
-            <div class="admin-field">
-              <label for="channel-register-external">{t("Identity")}</label>
-              <input
-                id="channel-register-external"
-                type="text"
-                maxlength="256"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                required
-                aria-describedby="channel-register-external-hint"
-              />
-              <p class="admin-field-hint" id="channel-register-external-hint">
-                {t(
-                  "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+                {connectionGroups.map((group, index) => (
+                  <div class="admin-field" data-for={group.key} hidden>
+                    <label for={`channel-register-connection-${index}`}>
+                      {t("Provider authorisation: {provider}", {
+                        provider: providerLabel(group.provider)
+                      })}
+                    </label>
+                    <select
+                      id={`channel-register-connection-${index}`}
+                      data-k="connectionId"
+                      disabled
+                    >
+                      <option value="">
+                        {t("Choose a provider authorisation")}
+                      </option>
+                      {group.options.map((connection) => (
+                        <option value={connection.id}>
+                          {connection.label ??
+                            t("Authorisation {id}", {
+                              id: connection.id.slice(0, 8)
+                            })}{" "}
+                          — {scopeText(connection.businessScope)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+                <div class="admin-field">
+                  <label for="channel-register-external">{t("Identity")}</label>
+                  <input
+                    id="channel-register-external"
+                    type="text"
+                    maxlength="256"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    required
+                    aria-describedby="channel-register-external-hint"
+                  />
+                  <p
+                    class="admin-field-hint"
+                    id="channel-register-external-hint"
+                  >
+                    {t(
+                      "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused."
+                    )}
+                  </p>
+                </div>
+                <div class="admin-field">
+                  <label for="channel-register-name">{t("Display name")}</label>
+                  <input
+                    id="channel-register-name"
+                    type="text"
+                    maxlength="200"
+                    autocomplete="off"
+                    required
+                  />
+                </div>
+                <div class="admin-field">
+                  <label for="channel-register-scope">
+                    {t("Business scope")}
+                  </label>
+                  <select
+                    id="channel-register-scope"
+                    data-k="businessScope"
+                    required={registrationScopes.confined}
+                    aria-describedby="channel-register-scope-hint"
+                  >
+                    <option value="">
+                      {registrationScopes.confined
+                        ? t("Choose a business scope")
+                        : t("Whole tenant")}
+                    </option>
+                    {registrationScopes.options.map((scope) => (
+                      <option value={`${scope.type}:${scope.id}`}>
+                        {scope.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p class="admin-field-hint" id="channel-register-scope-hint">
+                    {t(
+                      "The office this account belongs to. A child account must be in the same scope as a scoped parent, and an account on a scoped authorisation must be in that scope."
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary">
+                    {t("Register account")}
+                  </button>
+                </div>
+              </form>
+              <div
+                id="channel-register-i18n"
+                hidden
+                data-busy={t("Please wait…")}
+                data-not-found={t(
+                  "That account or authorisation no longer exists, or you cannot act on it."
                 )}
-              </p>
-            </div>
-            <div class="admin-field">
-              <label for="channel-register-name">{t("Display name")}</label>
-              <input
-                id="channel-register-name"
-                type="text"
-                maxlength="200"
-                autocomplete="off"
-                required
-              />
-            </div>
-            <div>
-              <button type="submit" class="btn btn-primary">
-                {t("Register account")}
-              </button>
-            </div>
-          </form>
-          <div
-            id="channel-register-i18n"
-            hidden
-            data-busy={t("Please wait…")}
-            data-not-found={t(
-              "That account or authorisation no longer exists, or you cannot act on it."
-            )}
-            data-forbidden={t("You do not have permission to do that.")}
-            data-conflict={t(
-              "That was already done, or the request conflicts with an earlier one. Reload the page."
-            )}
-            data-invalid={t("Check the values you entered and try again.")}
-            data-choose-type={t("Choose an account type first.")}
-            data-fields-required={t("Enter the identity and a display name.")}
-            data-already-registered={t(
-              "This external account is already registered."
-            )}
-            data-external-id-invalid={t(
-              "That identity is not in the form this account type uses."
-            )}
-            data-shape-refused={t(
-              "This account type cannot be registered like that."
-            )}
-            data-failed={t("Could not register the account. Please try again.")}
-          ></div>
+                data-forbidden={t("You do not have permission to do that.")}
+                data-conflict={t(
+                  "That was already done, or the request conflicts with an earlier one. Reload the page."
+                )}
+                data-invalid={t("Check the values you entered and try again.")}
+                data-choose-type={t("Choose an account type first.")}
+                data-fields-required={t(
+                  "Enter the identity and a display name."
+                )}
+                data-choose-related={t(
+                  "Choose a value in every list that is marked required."
+                )}
+                data-parent-refused={t(
+                  "That parent account does not fit: it must be of the right kind, in the same business scope, and one you may operate."
+                )}
+                data-connection-refused={t(
+                  "That provider authorisation is not active, or it does not cover the business scope you chose."
+                )}
+                data-scope-refused={t(
+                  "That business scope does not exist in this tenant."
+                )}
+                data-already-registered={t(
+                  "This external account is already registered."
+                )}
+                data-external-id-invalid={t(
+                  "That identity is not in the form this account type uses."
+                )}
+                data-shape-refused={t(
+                  "This account type cannot be registered like that."
+                )}
+                data-failed={t(
+                  "Could not register the account. Please try again."
+                )}
+              ></div>
+            </>
+          )}
         </section>
       )}
 
