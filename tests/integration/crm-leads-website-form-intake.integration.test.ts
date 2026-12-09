@@ -777,6 +777,93 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     ).rejects.toThrow();
   });
 
+  describe("the deferred consistency guard refuses a committer under another tenant (sql/721)", () => {
+    async function seedConvertedStage(): Promise<{ revision: string }> {
+      const revision = (await admin()`
+        SELECT id FROM awcms_crm_pipeline_revisions WHERE tenant_id = ${TENANT}
+      `) as { id: string }[];
+
+      await admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_crm_pipeline_stages (tenant_id, revision_id, stage_key, name, position, category)
+          VALUES (${TENANT}, ${revision[0]!.id}, 'won', 'Won', 2, 'converted')
+        `;
+      });
+
+      return { revision: revision[0]!.id };
+    }
+
+    const violation = (tx: Bun.SQL, revision: string) =>
+      tx`INSERT INTO awcms_crm_leads (tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+         VALUES (${TENANT}, ${pipelineId}, ${revision}, 'won', 'converted')`;
+    const setTenant = (tx: Bun.SQL, tenant: string) =>
+      tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+    test("a converted lead without a conversion is refused under the right setting, and ALSO when the committer's setting names another tenant or none", async () => {
+      const { revision } = await seedConvertedStage();
+
+      // Positive control: the right setting refuses the violation (23514).
+      await expect(
+        admin().begin(async (tx) => {
+          await setTenant(tx, TENANT);
+          await violation(tx, revision);
+        })
+      ).rejects.toMatchObject({ errno: "23514" });
+
+      // Another tenant's setting at COMMIT, as a superuser and as the app role:
+      // refused, not silently committed.
+      await expect(
+        admin().begin(async (tx) => {
+          await setTenant(tx, TENANT);
+          await violation(tx, revision);
+          await setTenant(tx, OTHER);
+        })
+      ).rejects.toMatchObject({ errno: "42501" });
+      await expect(
+        withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+          await violation(tx, revision);
+          await setTenant(tx, OTHER);
+        })
+      ).rejects.toMatchObject({ errno: "42501" });
+
+      // No setting at all is refused too.
+      await expect(
+        admin().begin(async (tx) => {
+          await setTenant(tx, TENANT);
+          await violation(tx, revision);
+          await setTenant(tx, "");
+        })
+      ).rejects.toMatchObject({ errno: "42501" });
+
+      expect(await leads()).toHaveLength(0);
+    });
+
+    test("a lawful lead still commits under its own tenant's setting, and is refused under another's", async () => {
+      await seedConvertedStage();
+      await setRule({ enabled: true });
+
+      const lawful = await submission("lead");
+
+      await emit(lawful, "lead");
+      expect(await leads()).toHaveLength(1);
+
+      const revision = (await admin()`
+        SELECT revision_id FROM awcms_crm_leads WHERE tenant_id = ${TENANT}
+      `) as { revision_id: string }[];
+
+      await expect(
+        admin().begin(async (tx) => {
+          await setTenant(tx, TENANT);
+          await tx`INSERT INTO awcms_crm_leads (tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+                   VALUES (${TENANT}, ${pipelineId}, ${revision[0]!.revision_id}, 'new_lead', 'new')`;
+          await setTenant(tx, OTHER);
+        })
+      ).rejects.toMatchObject({ errno: "42501" });
+      expect(await leads()).toHaveLength(1);
+    });
+  });
+
   describe("security:readiness pins the writer", () => {
     const sql = () => admin();
     const expectFail = async (

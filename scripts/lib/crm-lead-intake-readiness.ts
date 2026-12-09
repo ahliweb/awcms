@@ -171,7 +171,7 @@ export const CRM_LEAD_CONSISTENCY_FUNCTION = {
   owner: CRM_LEAD_CONSISTENCY_ROLE,
   volatility: "v" as const,
   returns: "trigger" as const,
-  body: "DECLARE target_lead uuid; lead_category text; lead_customer_ref text; has_live_conversion boolean; BEGIN IF TG_TABLE_NAME = 'awcms_crm_leads' THEN target_lead := NEW.id; ELSE target_lead := NEW.lead_id; END IF; SELECT stage_category, external_customer_ref INTO lead_category, lead_customer_ref FROM awcms_crm_leads WHERE tenant_id = NEW.tenant_id AND id = target_lead; IF NOT FOUND THEN RETURN NULL; END IF; has_live_conversion := EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions WHERE tenant_id = NEW.tenant_id AND lead_id = target_lead AND reversed_at IS NULL ); IF (lead_category = 'converted') IS DISTINCT FROM has_live_conversion THEN RAISE EXCEPTION 'a lead is in a converted stage if and only if it has a live conversion record' USING ERRCODE = '23514'; END IF; IF lead_customer_ref IS NOT NULL AND NOT has_live_conversion THEN RAISE EXCEPTION 'a lead carries an external customer reference only while it has a live conversion' USING ERRCODE = '23514'; END IF; RETURN NULL; END;"
+  body: "DECLARE target_lead uuid; lead_category text; lead_customer_ref text; has_live_conversion boolean; BEGIN -- The tenant of the row must be the transaction's tenant. Under RLS this role -- sees only the transaction tenant's rows, so a COMMIT whose -- `app.current_tenant_id` names ANOTHER tenant would find nothing and pass a -- violation through (`NOT FOUND` below). An unset or empty setting is refused -- the same way, so the check cannot be skipped by the settings of the committer. IF NEW.tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_crm_leads_conversion_consistency_guard: the row is not of the transaction tenant' USING ERRCODE = '42501'; END IF; IF TG_TABLE_NAME = 'awcms_crm_leads' THEN target_lead := NEW.id; ELSE target_lead := NEW.lead_id; END IF; SELECT stage_category, external_customer_ref INTO lead_category, lead_customer_ref FROM awcms_crm_leads WHERE tenant_id = NEW.tenant_id AND id = target_lead; IF NOT FOUND THEN RETURN NULL; END IF; has_live_conversion := EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions WHERE tenant_id = NEW.tenant_id AND lead_id = target_lead AND reversed_at IS NULL ); IF (lead_category = 'converted') IS DISTINCT FROM has_live_conversion THEN RAISE EXCEPTION 'a lead is in a converted stage if and only if it has a live conversion record' USING ERRCODE = '23514'; END IF; IF lead_customer_ref IS NOT NULL AND NOT has_live_conversion THEN RAISE EXCEPTION 'a lead carries an external customer reference only while it has a live conversion' USING ERRCODE = '23514'; END IF; RETURN NULL; END;"
 };
 
 /** sql/720: the database's own stamp of when a rule went on. */
@@ -483,6 +483,11 @@ export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
         INSERT INTO awcms_crm_pipeline_stages
           (tenant_id, revision_id, stage_key, name, position, category)
         VALUES (${tenant}, ${revision[0]!.id}, 'new_lead', 'New', 1, 'new')
+      `;
+      await tx`
+        INSERT INTO awcms_crm_pipeline_stages
+          (tenant_id, revision_id, stage_key, name, position, category)
+        VALUES (${tenant}, ${revision[0]!.id}, 'won', 'Won', 2, 'converted')
       `;
       await tx`
         INSERT INTO awcms_crm_leads_settings (tenant_id, enabled)
@@ -875,6 +880,44 @@ export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
           sp`INSERT INTO awcms_crm_lead_transitions
              (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id, to_stage_key, to_category, occurred_at)
            VALUES (${tenant}, ${created.o_lead_id}, 2, 'moved', ${pipeline[0]!.id}, ${revision[0]!.id}, 'new_lead', 'new', now())`
+      );
+
+      // The deferred consistency guard (sql/721): a violation (a lead in a
+      // converted stage with no conversion) is refused `23514` under the right
+      // tenant setting, and a COMMIT whose setting names ANOTHER tenant, or none,
+      // is refused `42501` (RLS alone would hide the lead and let it pass).
+      const guardCode = async (
+        setting: string
+      ): Promise<string | undefined> => {
+        try {
+          await tx.savepoint(async (sp) => {
+            await sp`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+            await sp`
+              INSERT INTO awcms_crm_leads (tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+              VALUES (${tenant}, ${pipeline[0]!.id}, ${revision[0]!.id}, 'won', 'converted')`;
+            await sp`SELECT set_config('app.current_tenant_id', ${setting}, true)`;
+            await sp`SET CONSTRAINTS awcms_crm_leads_conversion_consistency IMMEDIATE`;
+          });
+        } catch (error) {
+          const e = error as { errno?: string; code?: string };
+
+          return e.errno ?? e.code;
+        }
+
+        return undefined;
+      };
+
+      expect(
+        (await guardCode(tenant)) === "23514",
+        "the consistency guard did not refuse a converted lead without a conversion under the right tenant (positive control)"
+      );
+      expect(
+        (await guardCode(other)) === "42501",
+        "the consistency guard let a violation commit under ANOTHER tenant's setting"
+      );
+      expect(
+        (await guardCode("")) === "42501",
+        "the consistency guard let a violation commit with no tenant setting"
       );
 
       throw ROLLBACK;

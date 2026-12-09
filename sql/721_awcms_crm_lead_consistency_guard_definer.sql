@@ -14,7 +14,13 @@
 -- NOLOGIN, memberless, NOBYPASSRLS role whose only privileges are the column
 -- SELECTs its body reads, so it runs the same check whoever commits, and the
 -- check is REAL (the lead is visible to this role). RLS still applies to the
--- role (the tenant is the transaction's, `app.current_tenant_id`).
+-- role (the tenant is the transaction's, `app.current_tenant_id`), and the guard
+-- REFUSES (`42501`) a row whose tenant is not that setting: RLS alone would hide
+-- the lead from a COMMIT under another tenant's setting and let a violation pass.
+-- A writer outside the application (an operator script, a superuser, a migration
+-- with DML, a data-only restore) must set `app.current_tenant_id` to the tenant
+-- of every row it writes, or its COMMIT fails; a restore also needs this role in
+-- the target cluster.
 --
 -- The body is `sql/344`'s, unchanged; only `SECURITY DEFINER` and the owner are new.
 -- No other migration is touched: `sql/981`'s retention sweep is already applied and
@@ -50,6 +56,16 @@ DECLARE
   lead_customer_ref text;
   has_live_conversion boolean;
 BEGIN
+  -- The tenant of the row must be the transaction's tenant. Under RLS this role
+  -- sees only the transaction tenant's rows, so a COMMIT whose
+  -- `app.current_tenant_id` names ANOTHER tenant would find nothing and pass a
+  -- violation through (`NOT FOUND` below). An unset or empty setting is refused
+  -- the same way, so the check cannot be skipped by the settings of the committer.
+  IF NEW.tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN
+    RAISE EXCEPTION 'awcms_crm_leads_conversion_consistency_guard: the row is not of the transaction tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
   IF TG_TABLE_NAME = 'awcms_crm_leads' THEN
     target_lead := NEW.id;
   ELSE
