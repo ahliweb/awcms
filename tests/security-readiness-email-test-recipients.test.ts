@@ -442,3 +442,156 @@ describeOrSkip("security:readiness — test-recipient retention (#1829)", () => 
     30_000
   );
 });
+
+/**
+ * Audit M-1 and LOW-1 of #1909: the worker/setup matrix used to look at the four
+ * DML verbs only, so `GRANT TRUNCATE ... TO awcms_worker` (which ignores RLS and
+ * every row trigger and empties every tenant's rows and retention floors) kept
+ * the check green; and the delete floor was keyed on the literal role name.
+ */
+const PROVIDER_EVENTS = "awcms_email_provider_events";
+const LITERAL_FLOOR_BODY = `BEGIN IF current_user = 'awcms_worker' AND OLD.created_at >= now() - interval '30 days' THEN RAISE EXCEPTION 'a test recipient is purged only past its retention window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;`;
+
+describeOrSkip(
+  "security:readiness — worker/setup grants beyond the four verbs (#1909 M-1)",
+  () => {
+    async function withAdmin<T>(
+      work: (sql: Bun.SQL) => Promise<T>
+    ): Promise<T> {
+      const sql = new Bun.SQL(DATABASE_URL!, { max: 1 });
+
+      try {
+        return await work(sql);
+      } finally {
+        await sql.close({ timeout: 1 });
+      }
+    }
+
+    testAsSuperuser(
+      "TRUNCATE, TRIGGER or REFERENCES held by the worker or the setup role is a finding, on the allow-list, the provider events and any other table",
+      async () => {
+        for (const [role, table] of [
+          ["awcms_worker", TABLE],
+          ["awcms_worker", PROVIDER_EVENTS],
+          ["awcms_worker", "awcms_audit_events"],
+          ["awcms_setup", "awcms_tenants"]
+        ] as const) {
+          for (const verb of ["TRUNCATE", "TRIGGER", "REFERENCES"]) {
+            await withAdmin((sql) =>
+              sql.unsafe(`GRANT ${verb} ON ${table} TO ${role}`)
+            );
+
+            try {
+              const result = await checkWorkerSetupRoleGrants();
+
+              expect(result.status, `${role} ${verb} on ${table}`).toBe("fail");
+              expect(result.evidence).toContain(table);
+              expect(result.evidence).toContain(verb);
+            } finally {
+              await withAdmin((sql) =>
+                sql.unsafe(`REVOKE ${verb} ON ${table} FROM ${role}`)
+              );
+            }
+          }
+        }
+
+        expect((await checkWorkerSetupRoleGrants()).status).toBe("pass");
+      },
+      60_000
+    );
+
+    testAsSuperuser(
+      "a column-level REFERENCES grant is a finding too",
+      async () => {
+        await withAdmin((sql) =>
+          sql.unsafe(`GRANT REFERENCES (id) ON ${TABLE} TO awcms_worker`)
+        );
+
+        try {
+          const result = await checkWorkerSetupRoleGrants();
+
+          expect(result.status).toBe("fail");
+          expect(result.evidence).toContain("column-level REFERENCES");
+        } finally {
+          await withAdmin((sql) =>
+            sql.unsafe(`REVOKE REFERENCES (id) ON ${TABLE} FROM awcms_worker`)
+          );
+        }
+
+        expect((await checkWorkerSetupRoleGrants()).status).toBe("pass");
+      },
+      30_000
+    );
+
+    testAsSuperuser(
+      "a TRUNCATE grant also turns the retention probe red (the worker really can empty the table)",
+      async () => {
+        await withAdmin((sql) =>
+          sql.unsafe(`GRANT TRUNCATE ON ${TABLE} TO awcms_worker`)
+        );
+
+        try {
+          const result = await checkEmailTestRecipientsRetention();
+
+          expect(result.status).toBe("fail");
+          expect(result.evidence).toContain("TRUNCATE by the worker");
+        } finally {
+          await withAdmin((sql) =>
+            sql.unsafe(`REVOKE TRUNCATE ON ${TABLE} FROM awcms_worker`)
+          );
+        }
+
+        expect((await checkEmailTestRecipientsRetention()).status).toBe("pass");
+      },
+      30_000
+    );
+
+    testAsSuperuser(
+      "the delete floor keyed on the literal role name fails its body pin; with the policy gone a MEMBER of the worker role gets through and the probe says so",
+      async () => {
+        const pin = EMAIL_TEST_RECIPIENT_TRIGGERS.find(
+          (candidate) => candidate.events === "delete"
+        )!;
+
+        expect(pin.body).toContain("pg_has_role(current_user, 'awcms_worker'");
+
+        const original = await withAdmin(async (sql) => {
+          const rows = (await sql`
+            SELECT pg_get_functiondef(to_regproc(${pin.fn})) AS def
+          `) as { def: string }[];
+
+          return rows[0]!.def;
+        });
+
+        try {
+          await withAdmin(async (sql) => {
+            await sql.unsafe(`DROP POLICY ${FLOOR} ON ${TABLE}`);
+            await sql.unsafe(
+              `CREATE OR REPLACE FUNCTION ${pin.fn}() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $f$ ${LITERAL_FLOOR_BODY} $f$`
+            );
+          });
+
+          expect(
+            await withAdmin((sql) => pinTriggerFunction(sql, pin))
+          ).not.toBeNull();
+
+          const result = await checkEmailTestRecipientsRetention();
+
+          expect(result.status).toBe("fail");
+          expect(result.evidence).toContain(
+            "a member of the worker role deleted"
+          );
+        } finally {
+          await withAdmin(async (sql) => {
+            await sql.unsafe(`DROP POLICY IF EXISTS ${FLOOR} ON ${TABLE}`);
+            await sql.unsafe(FLOOR_POLICY_SQL);
+            await sql.unsafe(original);
+          });
+        }
+
+        expect((await checkEmailTestRecipientsRetention()).status).toBe("pass");
+      },
+      30_000
+    );
+  }
+);

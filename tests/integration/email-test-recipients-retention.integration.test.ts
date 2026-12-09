@@ -44,6 +44,7 @@ import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circ
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
 import { purgeEmailQueue } from "../../src/modules/email/application/email-queue-purge";
+import { roleWhenNotWorker } from "../../scripts/email-queue-purge";
 
 const TENANT_A = "a1829a00-0000-4000-8000-00000000000a";
 const TENANT_B = "a1829a00-0000-4000-8000-00000000000b";
@@ -244,6 +245,48 @@ suite("email test-recipient allowlist retention (#1829)", () => {
 
     expect(deleted).toHaveLength(1);
     expect((await ids(TENANT_A)).size).toBe(0);
+  });
+
+  test("a MEMBER of the worker role is held to the 30-day floor, and a superuser keeps its maintenance path (#1909 LOW-1)", async () => {
+    const admin = getAdminSql();
+    const member = `ret1829_member_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
+    const young = await seed(TENANT_A, "h-member-young", 10);
+    const old = await seed(TENANT_A, "h-member-old", 100);
+
+    await admin.unsafe(`CREATE ROLE ${member} NOLOGIN`);
+
+    try {
+      await admin.unsafe(`GRANT awcms_worker TO ${member}`);
+
+      const deleted = (await admin.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${TENANT_A}, true)`;
+        await tx.unsafe(`SET LOCAL ROLE ${member}`);
+
+        return tx`
+          DELETE FROM awcms_email_test_recipients
+          WHERE tenant_id = ${TENANT_A} RETURNING id`;
+      })) as { id: string }[];
+
+      expect(deleted.map((row) => row.id)).toEqual([old]);
+      expect(await ids(TENANT_A)).toEqual(new Set([young]));
+      // A superuser (cleanup, restore, a maintenance session) is not the worker.
+      await admin`DELETE FROM awcms_email_test_recipients WHERE id = ${young}`;
+      expect((await ids(TENANT_A)).size).toBe(0);
+    } finally {
+      await admin.unsafe(`DROP ROLE IF EXISTS ${member}`);
+    }
+  });
+
+  test("the purge job says when it is NOT running as the worker role (#1909 LOW-2)", async () => {
+    // Superuser and application role: not the worker, named by role only.
+    expect(await roleWhenNotWorker(getAdminSql())).not.toBeNull();
+
+    if (appRoleActivated) {
+      expect(await roleWhenNotWorker(getAppRoleSql())).toBe("awcms_app");
+    }
+    if (workerRoleActivated) {
+      expect(await roleWhenNotWorker(getWorkerRoleSql())).toBeNull();
+    }
   });
 
   test("a created_at in the future is clamped to the database clock; an earlier one is kept", async () => {

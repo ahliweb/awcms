@@ -310,6 +310,59 @@ export async function probeEmailTestRecipientsRetentionFloor(
         "error:42501"
       );
 
+      // TRUNCATE is not subject to row-level security or to a row trigger: a
+      // worker that held it would empty every tenant's rows and every floor at
+      // once (audit M-1 of #1909). The probe must see it refused, whatever the
+      // grant matrix says.
+      expectThat(
+        "a TRUNCATE by the worker (no grant)",
+        await attempt(
+          (sp) =>
+            sp.unsafe(`TRUNCATE ${TABLE}`) as unknown as Promise<unknown[]>
+        ),
+        "error:42501"
+      );
+
+      // A MEMBER of the worker role is held to the floor too (audit LOW-1 of
+      // #1909): the trigger and the policy both ask about the role's
+      // privileges, not its literal name. A throwaway NOLOGIN member, created
+      // and dropped with the rollback.
+      const member = `rdy_member_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+
+      await tx.unsafe(`CREATE ROLE ${member} NOLOGIN`);
+      await tx.unsafe(`GRANT ${WORKER_ROLE} TO ${member}`);
+
+      const memberAttempt = async (id: string): Promise<string> => {
+        try {
+          const rows = (await tx.savepoint(async (sp) => {
+            await sp`SELECT set_config('app.current_tenant_id', ${mine}, true)`;
+            await sp.unsafe(`SET LOCAL ROLE ${member}`);
+
+            const result = (await sp.unsafe(
+              `DELETE FROM ${TABLE} WHERE id = $1 RETURNING id`,
+              [id]
+            )) as unknown[];
+
+            await sp.unsafe("RESET ROLE");
+
+            return result;
+          })) as unknown[];
+
+          return `rows:${rows.length}`;
+        } catch (error) {
+          return `error:${String((error as { errno?: unknown }).errno ?? "unknown")}`;
+        }
+      };
+
+      for (const [label, id] of [
+        ["a 10-day row", ids.d10],
+        ["a 29-day row", ids.d29]
+      ] as const) {
+        if ((await memberAttempt(id)) === "rows:1") {
+          findings.push(`a member of the worker role deleted ${label}`);
+        }
+      }
+
       // A future created_at is clamped to the database clock (the retention
       // clock is never ahead of it).
       const future = (await tx.unsafe(

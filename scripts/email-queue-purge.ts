@@ -30,6 +30,7 @@
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { logScriptFailure } from "../src/lib/logging/error-log";
+import { log } from "../src/lib/logging/logger";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import {
   EMAIL_ATTEMPT_DEFAULT_RETENTION_DAYS,
@@ -126,6 +127,32 @@ async function previewTenant(
   };
 }
 
+/** The marker of the warning below; an operator's grep reads it. */
+export const NOT_WORKER_ROLE_MARKER = "email.queue_purge.not_worker_role";
+
+/**
+ * Whether this job is running as the least-privilege `awcms_worker` (or a member
+ * of it) rather than whatever `DATABASE_URL` names (audit LOW-2 of #1909).
+ * Without `WORKER_DATABASE_URL` the "worker" client silently falls back to the
+ * application role, and then the 30-day database floors that are keyed on the
+ * worker (the test-recipient allow-list, `sql/735`) do not bind this job: the
+ * job's own cut-offs are the only limit. The deployment still works, so it is a
+ * warning, never a refusal, and the message names roles only.
+ *
+ * Returns the role the job runs as when it is NOT the worker, else `null`.
+ */
+export async function roleWhenNotWorker(sql: Bun.SQL): Promise<string | null> {
+  const rows = (await sql`
+    SELECT current_user::text AS role,
+           (pg_has_role(current_user, 'awcms_worker', 'USAGE')
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper
+            )) AS is_worker
+  `) as { role: string; is_worker: boolean }[];
+
+  return rows[0]?.is_worker === true ? null : (rows[0]?.role ?? "unknown");
+}
+
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const sql = getWorkerDatabaseClient();
@@ -133,6 +160,16 @@ async function main() {
   const now = new Date();
 
   try {
+    const notWorker = await roleWhenNotWorker(sql);
+
+    if (notWorker !== null) {
+      log(
+        "warning",
+        `${NOT_WORKER_ROLE_MARKER}: email:queue:purge is running as role "${notWorker}", not awcms_worker. Set WORKER_DATABASE_URL: the database floors keyed on the worker role (the test-recipient allow-list, sql/735) do not bind this job.`,
+        { moduleKey: "email" }
+      );
+    }
+
     const tenants = (await sql`
       SELECT id FROM awcms_tenants WHERE status = 'active'
     `) as TenantRow[];

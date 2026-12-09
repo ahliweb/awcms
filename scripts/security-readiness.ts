@@ -3382,7 +3382,8 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
  * retention floor rests on) from being in the future, and the worker-keyed
  * DELETE floor that holds where the restrictive policy does not bind. The
  * request role may still delete a row of any age (the management route), so the
- * floor is keyed on `current_user = 'awcms_worker'`.
+ * floor is keyed on the worker role and its members (`pg_has_role(...,
+ * 'USAGE')`, the test a `TO awcms_worker` policy applies), superusers aside.
  */
 export const EMAIL_TEST_RECIPIENT_TRIGGERS: readonly PinnedTrigger[] = [
   {
@@ -3397,7 +3398,7 @@ export const EMAIL_TEST_RECIPIENT_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_email_test_recipients_delete_floor",
     fn: "awcms_email_test_recipients_delete_floor",
     events: "delete",
-    body: "BEGIN IF current_user = 'awcms_worker' AND OLD.created_at >= now() - interval '30 days' THEN RAISE EXCEPTION 'a test recipient is purged only past its retention window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND OLD.created_at >= now() - interval '30 days' THEN RAISE EXCEPTION 'a test recipient is purged only past its retention window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
   }
 ];
 
@@ -9728,13 +9729,22 @@ export async function checkWorkerSetupRoleGrants(
           has_table_privilege(${role}, c.oid, 'SELECT') AS sel,
           has_table_privilege(${role}, c.oid, 'INSERT') AS ins,
           has_table_privilege(${role}, c.oid, 'UPDATE') AS upd,
-          has_table_privilege(${role}, c.oid, 'DELETE') AS del
+          has_table_privilege(${role}, c.oid, 'DELETE') AS del,
+          has_table_privilege(${role}, c.oid, 'TRUNCATE') AS trunc,
+          has_table_privilege(${role}, c.oid, 'TRIGGER') AS trig,
+          has_table_privilege(${role}, c.oid, 'REFERENCES') AS refs,
+          has_any_column_privilege(${role}, c.oid, 'REFERENCES') AS col_refs
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname LIKE 'awcms\\_%' AND c.relkind IN ('r', 'p')
           AND n.nspname = current_schema()
         ORDER BY c.relname
-      `) as NamedGrantRow[];
+      `) as (NamedGrantRow & {
+        trunc: boolean;
+        trig: boolean;
+        refs: boolean;
+        col_refs: boolean;
+      })[];
 
       for (const row of rows) {
         const held = new Set(
@@ -9754,6 +9764,27 @@ export async function checkWorkerSetupRoleGrants(
         const extra = ALL_FOUR_PRIVILEGES.filter(
           (p) => held.has(p) && !expected.has(p)
         );
+
+        // Beyond the four verbs (audit M-1 of #1909): no matrix entry of any
+        // role here ever grants TRUNCATE, TRIGGER or REFERENCES, so holding one
+        // is always excess. TRUNCATE is the one that matters most: it is not
+        // subject to row-level security or to a row trigger, so a role holding it
+        // empties every tenant's rows and every retention floor with one
+        // statement (the audit proved `awcms_worker` doing it to two tenants'
+        // 0-day rows while this check stayed green).
+        const beyondFour: string[] = [];
+
+        if (row.trunc) beyondFour.push("TRUNCATE");
+        if (row.trig) beyondFour.push("TRIGGER");
+        if (row.refs) beyondFour.push("REFERENCES");
+        if (row.col_refs && !row.refs) {
+          beyondFour.push("column-level REFERENCES");
+        }
+        if (beyondFour.length > 0) {
+          findings.push(
+            `${role} over-granted on ${row.relname} (holds ${beyondFour.join(", ")}: TRUNCATE ignores RLS and every row trigger, so it empties every tenant's rows and defeats each retention floor; no matrix grants TRUNCATE, TRIGGER or REFERENCES)`
+          );
+        }
 
         if (missing.length > 0) {
           findings.push(
@@ -14798,7 +14829,7 @@ export async function checkEmailTestRecipientsRetention(): Promise<SecurityCheck
       severity,
       status: "pass",
       evidence: probe.ran
-        ? "The floor policy and both triggers match their reviewed definitions, and a rolled-back probe as awcms_worker deleted only the rows past 30 days (never a 10-day or 29-day row, nor another tenant's), was refused an INSERT and an UPDATE, and saw a future created_at clamped."
+        ? "The floor policy and both triggers match their reviewed definitions, and a rolled-back probe as awcms_worker deleted only the rows past 30 days (never a 10-day or 29-day row, nor another tenant's), was refused an INSERT, an UPDATE and a TRUNCATE, saw a member of the worker role held to the same floor, and saw a future created_at clamped."
         : "The policy and trigger pins match, but the behavioural probe did NOT run (the connection is not a superuser, or awcms_worker is not provisioned); the 'Behavioural probes of the dedicated DB roles ran' check names it."
     };
   } catch (error) {
