@@ -308,7 +308,16 @@ const screen = await loadAdminScreen({
     // caller who sees the form.
     const canRegister = await can({ ...CONNECT_GUARD });
     const parents = canRegister
-      ? await listParentCandidates(tx, ssr.tenantId, viewer)
+      ? await listParentCandidates(tx, ssr.tenantId, {
+          tenantUserId: viewer.tenantUserId,
+          bypass: viewer.bypass,
+          // The endpoint decides a parent's scope with the CONNECT guard
+          // (`authorizeParentBinding`), not the read guard the list rows use.
+          scopeAllowed: (scope) =>
+            scopeCoveredFor(context, CONNECT_GUARD, scope, undefined, {
+              recordDecision: false
+            })
+        })
       : [];
     const scopes = canRegister
       ? await loadRegistrationScopeOptions(context, CONNECT_GUARD)

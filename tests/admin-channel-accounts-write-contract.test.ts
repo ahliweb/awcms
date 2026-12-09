@@ -389,6 +389,16 @@ describe("the list reads health and capabilities as ONE batch, and the form show
     expect(list).toMatch(/data-for=\{group\.key\} hidden/);
   });
 
+  test("the parent's scope is decided with the CONNECT guard the endpoint applies, not the read guard", () => {
+    const call = list.slice(
+      list.indexOf("listParentCandidates(tx"),
+      list.indexOf("listParentCandidates(tx") + 600
+    );
+
+    expect(call).toContain("scopeCoveredFor(context, CONNECT_GUARD, scope");
+    expect(call).not.toContain("READ_GUARD");
+  });
+
   test("a scope-confined caller must pick a scope; the form says so instead of offering a tenant-wide one", () => {
     expect(list).toContain("required={registrationScopes.confined}");
     expect(list).toContain("cannotRegisterForScope");

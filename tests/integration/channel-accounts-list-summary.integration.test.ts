@@ -52,6 +52,7 @@ import {
 import { listAccountSummaries } from "../../src/modules/channel-accounts/application/account-summary";
 import { listAccountCapabilities } from "../../src/modules/channel-accounts/application/capability-directory";
 import {
+  authorizeRequestedScope,
   canSeeAllAccounts,
   scopeCoveredFor
 } from "../../src/modules/channel-accounts/application/channel-accounts-route-support";
@@ -84,6 +85,10 @@ let accountCounter = 0;
 let handlerReady = false;
 const savedEnv: Record<string, string | undefined> = {};
 const admin = () => getHandlerAdminSql();
+/** The runtime role the product connects as: RLS applies to it (the admin login would bypass it). */
+const APP_PASSWORD = "t1154-list-summary-fixture-password";
+let appSql: Bun.SQL | undefined;
+const asAppSql = () => appSql!;
 
 async function bootstrap(): Promise<Env> {
   const loginIdentifier = "scr-owner@example.com";
@@ -343,7 +348,7 @@ async function screenFor<T>(
   const tenantId = env.tenantId;
   const outcome = await loadAdminScreen({
     ssr: { tenantId, tokenHash: sessionHash } as unknown as SsrContext,
-    sql: getHandlerDatabaseClient(),
+    sql: asAppSql(),
     workClass: "interactive",
     authorize: {
       moduleKey: "channel_accounts",
@@ -383,6 +388,17 @@ function counting(tx: Bun.SQL): { tx: Bun.SQL; count: () => number } {
   return { tx: proxy, count: () => statements };
 }
 
+const READ_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "accounts",
+  action: "read"
+} as const;
+const CONNECT_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "accounts",
+  action: "create"
+} as const;
+
 const suite = integrationEnabled ? describe : describe.skip;
 
 suite(
@@ -399,9 +415,33 @@ suite(
       process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
       process.env.CHANNEL_SECRETS_ENCRYPTION_KEYS = RING;
       handlerReady = await ensureHandlerDatabaseReady();
+
+      if (handlerReady) {
+        const database = (
+          (await admin()`SELECT current_database() AS name`) as {
+            name: string;
+          }[]
+        )[0]!.name;
+        const url = new URL(process.env.DATABASE_URL!);
+
+        await admin().unsafe(
+          `ALTER ROLE awcms_app LOGIN PASSWORD '${APP_PASSWORD}'`
+        );
+        url.username = "awcms_app";
+        url.password = APP_PASSWORD;
+        url.pathname = `/${database}`;
+        appSql = new Bun.SQL(url.toString(), { max: 4 });
+      }
     });
 
     afterAll(async () => {
+      await appSql?.close({ timeout: 1 });
+      appSql = undefined;
+
+      if (handlerReady) {
+        await admin().unsafe(`ALTER ROLE awcms_app NOLOGIN PASSWORD NULL`);
+      }
+
       for (const [name, value] of Object.entries(savedEnv)) {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
@@ -419,7 +459,7 @@ suite(
     });
 
     const inTenant = <T>(decide: (tx: Bun.SQL) => Promise<T>) =>
-      withTenantOrThrow(getHandlerDatabaseClient(), env.tenantId, (tx) =>
+      withTenantOrThrow(asAppSql(), env.tenantId, (tx) =>
         decide(tx as unknown as Bun.SQL)
       );
 
@@ -571,6 +611,37 @@ suite(
         });
       });
 
+      test('a connection that cannot be read is NOT an active one (the fallback is "missing")', async () => {
+        if (!handlerReady) return;
+
+        const bot = await seedBot({ status: "connected" });
+
+        await grant(bot, "reply");
+
+        await inTenant(async (tx) => {
+          const account = (connectionId: string | null) => ({
+            id: bot,
+            provider: "telegram",
+            accountKind: "bot",
+            status: "connected",
+            connectionId
+          });
+          const none = (
+            await listAccountSummaries(tx, env.tenantId, [account(null)])
+          ).get(bot)!;
+          // Names a connection no row answers for (deleted, or another
+          // tenant's under RLS): the capability must not count as usable.
+          const missing = (
+            await listAccountSummaries(tx, env.tenantId, [
+              account("00000000-0000-4000-8000-0000000000aa")
+            ])
+          ).get(bot)!;
+
+          expect(none.capabilities.usable).toBe(1);
+          expect(missing.capabilities.usable).toBe(0);
+        });
+      });
+
       test("the number of statements does not depend on the number of accounts", async () => {
         if (!handlerReady) return;
 
@@ -678,6 +749,21 @@ suite(
           ]);
 
           expect(summaries.get(foreign[0]!.id)!.health).toBeNull();
+
+          // The RLS wall ALONE (as `awcms_app`): even when the foreign tenant's
+          // own id is passed as the tenant filter, the transaction is bound to
+          // this tenant and the foreign rows do not exist for it.
+          const bypassed = await listAccountSummaries(tx, other[0]!.id, [
+            {
+              id: foreign[0]!.id,
+              provider: "telegram",
+              accountKind: "bot",
+              status: "connected",
+              connectionId: null
+            }
+          ]);
+
+          expect(bypassed.get(foreign[0]!.id)!.health).toBeNull();
         });
       });
     });
@@ -816,14 +902,113 @@ suite(
       });
     });
 
+    describe("listParentCandidates, the limit and the guard", () => {
+      test("a scope-confined caller's own parents are not lost under a hundred newer ones of other scopes", async () => {
+        if (!handlerReady) return;
+
+        const mine = await seedOffice("keep");
+        const theirs = await seedOffice("other");
+        const caller = await seedUser(env.tenantId, "limit", [READ, CONNECT]);
+
+        await holdScope(caller.tenantUserId, mine);
+
+        const kept = await seedWaba({ officeId: mine });
+
+        // 130 NEWER parents of a scope the caller does not hold: more than the
+        // limit, all refused, so a LIMIT applied before the scope filter would
+        // leave the caller none.
+        await admin()`
+          INSERT INTO awcms_channel_accounts
+            (tenant_id, provider, account_kind, external_id, display_name,
+             auth_mode, status, business_scope_type, business_scope_id,
+             access_mode, created_at)
+          SELECT ${env.tenantId}, 'whatsapp_cloud', 'waba', 'LIM-' || n,
+                 'Limit ' || n, 'api_token', 'pending', 'office', ${theirs},
+                 'tenant_wide', now() + (n || ' seconds')::interval
+          FROM generate_series(1, 130) AS n
+        `;
+
+        const offered = await screenFor(
+          caller.sessionHash,
+          async ({ tx, context }) =>
+            (
+              await listParentCandidates(tx, env.tenantId, {
+                tenantUserId: caller.tenantUserId,
+                bypass: await canSeeAllAccounts(context),
+                scopeAllowed: (scope) =>
+                  scopeCoveredFor(context, CONNECT_GUARD, scope, undefined, {
+                    recordDecision: false
+                  })
+              })
+            ).map((candidate) => candidate.id)
+        );
+
+        expect(offered).toEqual([kept]);
+      });
+
+      test("the parent scope is decided with the CONNECT guard, which can differ from the read guard", async () => {
+        if (!handlerReady) return;
+
+        const office = await seedOffice("guards");
+        // Reads accounts in the office but may not create one.
+        const reader = await seedUser(env.tenantId, "reader-only", [READ]);
+
+        await holdScope(reader.tenantUserId, office);
+
+        const decided = await screenFor(
+          reader.sessionHash,
+          async ({ context }) => ({
+            read: await scopeCoveredFor(context, READ_GUARD, {
+              type: "office",
+              id: office
+            }),
+            connect: await scopeCoveredFor(context, CONNECT_GUARD, {
+              type: "office",
+              id: office
+            })
+          })
+        );
+
+        // The divergence is real: the two guards give different answers, so the
+        // page choosing the wrong one would offer a parent the endpoint refuses.
+        expect(decided).toEqual({ read: true, connect: false });
+      });
+    });
+
     describe("loadRegistrationScopeOptions", () => {
       const guard = {
         moduleKey: "channel_accounts",
         activityCode: "accounts",
         action: "create"
       } as const;
+      type Options = Awaited<ReturnType<typeof loadRegistrationScopeOptions>>;
 
-      test("an unconfined caller is offered every ACTIVE office, and not an inactive one", async () => {
+      /** What the endpoint would do with each office: `null` = accepted. */
+      async function endpointAccepts(
+        sessionHash: string,
+        officeIds: readonly string[]
+      ): Promise<Set<string>> {
+        const decided = await screenFor(sessionHash, async ({ context }) => {
+          const accepted: string[] = [];
+
+          for (const id of officeIds) {
+            const refusal = await authorizeRequestedScope(context, guard, {
+              type: "office",
+              id
+            });
+
+            if (refusal === null) accepted.push(id);
+          }
+
+          return accepted;
+        });
+
+        return new Set(
+          decided === "denied" || decided === "error" ? [] : decided
+        );
+      }
+
+      test("an office is offered exactly when the endpoint accepts it, for every kind of caller", async () => {
         if (!handlerReady) return;
 
         const a = await seedOffice("a");
@@ -832,54 +1017,72 @@ suite(
 
         await admin()`UPDATE awcms_offices SET status = 'inactive' WHERE id = ${gone}`;
 
-        const caller = await seedUser(env.tenantId, "free", [READ, CONNECT]);
-        const options = await screenFor(caller.sessionHash, ({ context }) =>
-          loadRegistrationScopeOptions(context, guard)
-        );
-
-        expect(options).not.toBe("denied");
-        expect(options).not.toBe("error");
-
-        const value = options as Awaited<
-          ReturnType<typeof loadRegistrationScopeOptions>
-        >;
-
-        expect(value.confined).toBe(false);
-
-        const ids = value.options.map((option) => option.id);
-
-        expect(ids).toContain(a);
-        expect(ids).toContain(b);
-        expect(ids).not.toContain(gone);
-        expect(value.options.every((option) => option.type === "office")).toBe(
-          true
-        );
-      });
-
-      test("a confined caller is offered only the scopes they cover, and confined is reported", async () => {
-        if (!handlerReady) return;
-
-        const mine = await seedOffice("mine");
-        const theirs = await seedOffice("theirs");
-        const caller = await seedUser(env.tenantId, "confined", [
+        const plain = await seedUser(env.tenantId, "plain", [READ, CONNECT]);
+        const confined = await seedUser(env.tenantId, "confined", [
           READ,
           CONNECT
         ]);
 
-        await holdScope(caller.tenantUserId, mine);
+        await holdScope(confined.tenantUserId, a);
 
-        const options = (await screenFor(caller.sessionHash, ({ context }) =>
-          loadRegistrationScopeOptions(context, guard)
-        )) as Awaited<ReturnType<typeof loadRegistrationScopeOptions>>;
+        const everyone = [
+          { who: "owner", session: env.ownerSessionHash },
+          { who: "plain", session: plain.sessionHash },
+          { who: "confined", session: confined.sessionHash }
+        ];
+        const offeredBy: Record<string, string[]> = {};
 
-        expect(options.confined).toBe(true);
-        expect(options.options.map((option) => option.id)).toEqual([mine]);
-        expect(options.options.map((option) => option.id)).not.toContain(
-          theirs
-        );
+        for (const caller of everyone) {
+          const options = (await screenFor(caller.session, ({ context }) =>
+            loadRegistrationScopeOptions(context, guard)
+          )) as Options;
+          const offered = options.options.map((option) => option.id);
+          const accepted = await endpointAccepts(caller.session, [a, b]);
+
+          offeredBy[caller.who] = offered;
+          // The parity this finding is about: nothing is offered that the
+          // endpoint would refuse, and nothing it accepts is withheld.
+          expect(new Set(offered)).toEqual(accepted);
+          // An inactive office is never offered, to anyone.
+          expect(offered).not.toContain(gone);
+          expect(
+            options.options.every((option) => option.type === "office")
+          ).toBe(true);
+        }
+
+        // The probe of the audit: a caller with only accounts.read and
+        // accounts.create, who covers no scope, is shown no office.
+        expect(offeredBy.plain).toEqual([]);
+        // A confined caller sees exactly the office they hold.
+        expect(offeredBy.confined).toEqual([a]);
+        // And the comparison is not vacuous: someone is offered something.
+        expect(
+          (offeredBy.owner?.length ?? 0) + (offeredBy.confined?.length ?? 0)
+        ).toBeGreaterThan(0);
       });
 
-      test("a confined caller who covers no office is offered nothing", async () => {
+      test("confined is reported for a caller with a scope assignment, and not for one without", async () => {
+        if (!handlerReady) return;
+
+        const mine = await seedOffice("mine");
+        const confined = await seedUser(env.tenantId, "c1", [READ, CONNECT]);
+        const free = await seedUser(env.tenantId, "c2", [READ, CONNECT]);
+
+        await holdScope(confined.tenantUserId, mine);
+
+        const forConfined = (await screenFor(
+          confined.sessionHash,
+          ({ context }) => loadRegistrationScopeOptions(context, guard)
+        )) as Options;
+        const forFree = (await screenFor(free.sessionHash, ({ context }) =>
+          loadRegistrationScopeOptions(context, guard)
+        )) as Options;
+
+        expect(forConfined.confined).toBe(true);
+        expect(forFree.confined).toBe(false);
+      });
+
+      test("a confined caller who covers no ACTIVE office is offered nothing", async () => {
         if (!handlerReady) return;
 
         await seedOffice("lonely");
@@ -896,7 +1099,7 @@ suite(
 
         const options = (await screenFor(caller.sessionHash, ({ context }) =>
           loadRegistrationScopeOptions(context, guard)
-        )) as Awaited<ReturnType<typeof loadRegistrationScopeOptions>>;
+        )) as Options;
 
         expect(options.confined).toBe(true);
         expect(options.options).toEqual([]);
