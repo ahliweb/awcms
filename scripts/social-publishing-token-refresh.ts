@@ -43,12 +43,20 @@ import {
   getSocialTokenDatabaseClient,
   isSocialTokenLoginConfigured
 } from "../src/lib/database/social-token-client";
+import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import {
   acquireAdvisoryLock,
   type AdvisoryLockHandle
 } from "../src/lib/jobs/advisory-lock";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { defaultSecretStore } from "../src/modules/channel-accounts/application/secret-store";
+import {
+  formatTokenHealthLine,
+  mergeExpiryCounts,
+  probeTokenExpiryBuckets,
+  recordTokenExpiryGauges,
+  type TokenExpiryCounts
+} from "../src/modules/channel-accounts/application/token-metrics";
 import {
   runTokenRefreshForTenant,
   type TenantRefreshResult
@@ -70,6 +78,12 @@ export type TokenRefreshJobSummary = {
   tenants: number;
   failedTenants: number;
   totals: TenantRefreshResult;
+  /**
+   * The live social grants this run saw, by provider and days-to-expiry bucket
+   * (ADR-0174 section 4, slice S4), summed across the tenants it visited. A
+   * tenant whose probe failed contributes nothing and does not fail the job.
+   */
+  expiry: TokenExpiryCounts;
 };
 
 /**
@@ -81,6 +95,8 @@ export async function runTokenRefreshJob(
   options: Omit<Parameters<typeof runTokenRefreshForTenant>[2], "store"> & {
     store?: Parameters<typeof runTokenRefreshForTenant>[2]["store"];
     onTenantFailure?: (tenantId: string, error: unknown) => void;
+    /** The expiry probe of one tenant failed (not a refresh failure: the job goes on and its exit code is unchanged). */
+    onProbeFailure?: (tenantId: string, error: unknown) => void;
   }
 ): Promise<TokenRefreshJobSummary> {
   const tenants = (await sql`
@@ -95,6 +111,7 @@ export async function runTokenRefreshJob(
     providersSkipped: 0,
     errors: 0
   };
+  const expiry: TokenExpiryCounts = new Map();
   let failedTenants = 0;
 
   for (const tenant of tenants) {
@@ -113,9 +130,30 @@ export async function runTokenRefreshJob(
       failedTenants += 1;
       options.onTenantFailure?.(tenant.id, error);
     }
+
+    // Read AFTER the tenant's pass, so the picture includes what this run just
+    // refreshed or ended. A probe that fails is not the job failing: observing
+    // the grants must never stop the refreshing of the next tenant.
+    try {
+      mergeExpiryCounts(
+        expiry,
+        await withTenantOrThrow(
+          sql,
+          tenant.id,
+          (tx) => probeTokenExpiryBuckets(tx, tenant.id),
+          { workClass: "background_sync" }
+        )
+      );
+    } catch (error) {
+      // tx-swallow-ok: no transaction is open here (pooled `sql`); the probe's
+      // own read-only transaction rolled back as a whole.
+      options.onProbeFailure?.(tenant.id, error);
+    }
   }
 
-  return { tenants: tenants.length, failedTenants, totals };
+  recordTokenExpiryGauges(expiry);
+
+  return { tenants: tenants.length, failedTenants, totals, expiry };
 }
 
 /**
@@ -243,6 +281,11 @@ export async function main(seam: TokenRefreshMainSeam = {}): Promise<void> {
         logScriptFailure(
           "social-publishing:token-refresh tenant pass FAILED",
           error
+        ),
+      onProbeFailure: (_tenantId, error) =>
+        logScriptFailure(
+          "social-publishing:token-refresh expiry probe FAILED (the run goes on)",
+          error
         )
     });
     const t = summary.totals;
@@ -255,6 +298,9 @@ export async function main(seam: TokenRefreshMainSeam = {}): Promise<void> {
         `attempted=${t.attempted} refreshed=${t.refreshed} failed=${t.failed} ` +
         `reauthorisationRequired=${t.reauthorisationRequired} leaseLost=${t.leaseLost} ` +
         `providersSkipped=${t.providersSkipped} errors=${t.errors}`
+    );
+    console.log(
+      `social-publishing:token-refresh health — ${formatTokenHealthLine(summary.expiry)}`
     );
 
     if (tokenRefreshExitCode(summary, composed.refused.length) !== 0) {

@@ -9538,6 +9538,30 @@ msgid "{count} connection"
 msgid_plural "{count} connections"
 msgstr[0] "{count} koneksi"
 
+msgid "Token"
+msgstr "Token"
+
+msgid "Does not expire"
+msgstr "Tidak kedaluwarsa"
+
+msgid "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+msgstr "Penyegaran otomatis belum memperbarui otorisasi ini. Otorisasi penyedia lagi sebelum berakhir."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+msgstr "Otorisasi ini telah berakhir, sehingga tidak ada yang dapat dikirim atau diterbitkan dengannya. Otorisasi penyedia lagi."
+
+msgid "{count} day left"
+msgid_plural "{count} days left"
+msgstr[0] "{count} hari lagi"
+
+msgid "Expires in {count} day"
+msgid_plural "Expires in {count} days"
+msgstr[0] "Kedaluwarsa dalam {count} hari"
+
+msgid "{count} refresh attempt failed since the last success"
+msgid_plural "{count} refresh attempts failed since the last success"
+msgstr[0] "{count} percobaan penyegaran gagal sejak keberhasilan terakhir"
+
 msgid "{count} scope"
 msgid_plural "{count} scopes"
 msgstr[0] "{count} cakupan"

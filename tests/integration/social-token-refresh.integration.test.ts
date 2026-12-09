@@ -27,6 +27,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -47,6 +48,20 @@ import {
   resetProviderCircuitBreakersForTests
 } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { createInMemoryMetricsPort } from "../../src/lib/observability/in-memory-metrics-port";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../../src/lib/observability/metrics-port";
+import {
+  formatTokenHealthLine,
+  probeTokenExpiryBuckets,
+  type TokenExpiryCounts
+} from "../../src/modules/channel-accounts/application/token-metrics";
+import {
+  TOKEN_EXPIRY_BUCKETS,
+  tokenExpiryBucket
+} from "../../src/modules/channel-accounts/domain/channel-token-status";
 import {
   acquireRefreshLease,
   completeRefresh,
@@ -1372,6 +1387,256 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
 
       expect(outcome.broken.status).toBe("fail");
       expect(outcome.restored).toBe("pass");
+    });
+  });
+
+  describe("ADR-0174 S4: outcome metrics and the days-to-expiry gauge", () => {
+    let port: ReturnType<typeof createInMemoryMetricsPort>;
+
+    beforeEach(() => {
+      port = createInMemoryMetricsPort();
+      setMetricsPort(port);
+    });
+
+    afterEach(() => resetMetricsPortForTests());
+
+    const refreshCounters = () =>
+      Object.fromEntries(
+        Object.entries(port.getSnapshot().counters).filter(([key]) =>
+          key.startsWith("channel_token_refresh_total")
+        )
+      );
+    const series = (provider: string, outcome: string) =>
+      `channel_token_refresh_total{outcome=${outcome},provider=${provider}}`;
+
+    test("each outcome is counted once, under the closed provider label and nothing else", async () => {
+      const ok1 = await seedLive(TENANT_A, { expiresIn: "1 day" });
+      const soft = await seedLive(TENANT_A, { expiresIn: "2 days" });
+      const hard = await seedLive(TENANT_A, { expiresIn: "3 days" });
+      const youtube = refresher((input) =>
+        input.connectionId === ok1.id
+          ? ok()
+          : input.connectionId === soft.id
+            ? failed("PROVIDER_UNAVAILABLE")
+            : failed("INVALID_GRANT", { permanent: true })
+      );
+
+      await runJob([youtube]);
+
+      expect(refreshCounters()).toEqual({
+        [series("youtube", "refreshed")]: 1,
+        [series("youtube", "failed")]: 1,
+        [series("youtube", "reauthorisation_required")]: 1
+      });
+      void hard;
+
+      // Nothing that identifies a tenant, a connection, a token or a failure
+      // code reaches any series, of any metric.
+      const everything = JSON.stringify(port.getSnapshot());
+
+      for (const forbidden of [
+        TENANT_A,
+        ok1.id,
+        soft.id,
+        hard.id,
+        OLD_ACCESS,
+        NEW_ACCESS,
+        "INVALID_GRANT",
+        "PROVIDER_UNAVAILABLE"
+      ]) {
+        expect(everything).not.toContain(forbidden);
+      }
+    });
+
+    test("a lease lost to a race BEFORE the call is lease_contended; one that moved UNDER the call is lease_lost", async () => {
+      const first = await seedLive(TENANT_A, { expiresIn: "1 day" });
+      const raced = await seedLive(TENANT_A, { expiresIn: "2 days" });
+      const moved = await seedLive(TENANT_A, { expiresIn: "3 days" });
+      const youtube = refresher(async (input) => {
+        if (input.connectionId === first.id) {
+          // Another worker takes the next candidate's lease after the batch was
+          // selected: the lease acquire of `raced` is refused, no call is made.
+          await getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET refresh_lease_until = now() + interval '1 hour'
+            WHERE id = ${raced.id}
+          `;
+        }
+
+        if (input.connectionId === moved.id) {
+          // The provider answered, but the lease version moved meanwhile.
+          await getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET version = version + 1 WHERE id = ${moved.id}
+          `;
+        }
+
+        return ok();
+      });
+
+      const summary = await runJob([youtube]);
+
+      expect(summary.totals).toMatchObject({
+        refreshed: 1,
+        leaseLost: 2,
+        attempted: 2
+      });
+      expect(youtube.calls.map((call) => call.connectionId)).toEqual([
+        first.id,
+        moved.id
+      ]);
+      expect(refreshCounters()).toEqual({
+        [series("youtube", "refreshed")]: 1,
+        [series("youtube", "lease_contended")]: 1,
+        [series("youtube", "lease_lost")]: 1
+      });
+    });
+
+    test("an open breaker is circuit_open once per provider per run, and an unexpected error is error", async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await seedLive(TENANT_A, { expiresIn: `${i + 1} days` });
+      }
+
+      await runJob([refresher(() => failed("PROVIDER_UNAVAILABLE"))]);
+
+      expect(refreshCounters()).toEqual({
+        [series("youtube", "failed")]: 5,
+        [series("youtube", "circuit_open")]: 1
+      });
+
+      port.reset();
+      resetProviderCircuitBreakersForTests();
+      await resetDatabase();
+      await seedTenants();
+
+      await seedLive(TENANT_A);
+
+      const noRing: SecretStorePort = {
+        ...store,
+        async resolve() {
+          throw new SecretStoreError("KEY_RING_UNAVAILABLE");
+        }
+      };
+
+      await runJob([refresher(() => ok())], { store: noRing });
+
+      expect(refreshCounters()).toEqual({ [series("youtube", "error")]: 1 });
+    });
+
+    test("the gauge holds every provider and bucket, zeros included, and sums across tenants", async () => {
+      await seedLive(TENANT_A, { expiresIn: "3 days" });
+      await seedLive(TENANT_A, { expiresIn: "10 days" });
+      await seedLive(TENANT_A, { expiresIn: "40 days" });
+      await seedLive(TENANT_A, { expiresIn: null });
+      await seedLive(TENANT_A, { expiresIn: "1 day", state: "expired" });
+      await seedLive(TENANT_B, { provider: "facebook", expiresIn: "2 days" });
+      await seedLive(TENANT_B, { expiresIn: "5 days" });
+
+      // A connector for a provider nobody connected: it refreshes nothing, the
+      // run only observes.
+      const summary = await runJob([
+        refresher(() => ok(), { provider: "tiktok" })
+      ]);
+      const youtube = summary.expiry.get("youtube")!;
+      const gauges = port.getSnapshot().gauges;
+      const cell = (provider: string, bucket: string) =>
+        gauges[
+          `channel_token_connections{expiryBucket=${bucket},provider=${provider}}`
+        ];
+
+      expect(Object.fromEntries(youtube)).toEqual({
+        expired: 1,
+        within_7d: 2,
+        within_14d: 1,
+        later: 1,
+        no_expiry: 1
+      });
+      expect(Object.fromEntries(summary.expiry.get("facebook")!)).toEqual({
+        within_7d: 1
+      });
+      // Six providers x five buckets, every cell set.
+      expect(
+        Object.keys(gauges).filter((key) =>
+          key.startsWith("channel_token_connections")
+        )
+      ).toHaveLength(30);
+      expect(cell("youtube", "within_7d")).toBe(2);
+      expect(cell("facebook", "within_7d")).toBe(1);
+      expect(cell("tiktok", "later")).toBe(0);
+      expect(cell("youtube", "expired")).toBe(1);
+      expect(formatTokenHealthLine(summary.expiry)).toBe(
+        "expiry facebook=within_7d:1 youtube=expired:1,within_7d:2,within_14d:1,later:1,no_expiry:1"
+      );
+    });
+
+    test("a grant that is not live (failed) is not counted", async () => {
+      await seedLive(TENANT_A, { expiresIn: "3 days" });
+      // `failed` holds no token worth watching.
+      await getAdminSql()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state)
+        VALUES (${TENANT_A}, 'youtube', 'oauth2', 'failed')
+      `;
+
+      const summary = await runJob([
+        refresher(() => ok(), { provider: "tiktok" })
+      ]);
+
+      expect(Object.fromEntries(summary.expiry.get("youtube")!)).toEqual({
+        within_7d: 1
+      });
+    });
+
+    test("the SQL buckets equal the pure rule on both sides of each edge, as the role", async () => {
+      const edges = [
+        "-1 minute",
+        "1 minute",
+        "6 days 23:59:00",
+        "7 days 00:01:00",
+        "13 days 23:59:00",
+        "14 days 00:01:00"
+      ];
+
+      for (const edge of edges) {
+        await seedLive(TENANT_A, { expiresIn: edge });
+      }
+
+      await seedLive(TENANT_A, { expiresIn: null });
+      await seedLive(TENANT_A, { expiresIn: "1 day", state: "expired" });
+
+      const rows = (await getAdminSql()`
+        SELECT grant_state, expires_at, now() AS now
+        FROM awcms_channel_provider_connections
+        WHERE tenant_id = ${TENANT_A}
+      `) as { grant_state: string; expires_at: Date | null; now: Date }[];
+      const expected: TokenExpiryCounts = new Map();
+
+      for (const row of rows) {
+        const bucket = tokenExpiryBucket({
+          grantState: row.grant_state,
+          expiresAt: row.expires_at,
+          now: row.now
+        });
+
+        if (bucket === null) continue;
+
+        const byBucket = expected.get("youtube") ?? new Map();
+
+        byBucket.set(bucket, (byBucket.get(bucket) ?? 0) + 1);
+        expected.set("youtube", byBucket);
+      }
+
+      const probed = await asRole(TENANT_A, (tx) =>
+        probeTokenExpiryBuckets(tx, TENANT_A)
+      );
+
+      expect(Object.fromEntries(probed.get("youtube")!)).toEqual(
+        Object.fromEntries(expected.get("youtube")!)
+      );
+      // Every bucket occurs, so no edge is untested.
+      expect([...probed.get("youtube")!.keys()].sort()).toEqual(
+        [...TOKEN_EXPIRY_BUCKETS].sort()
+      );
     });
   });
 });

@@ -76,6 +76,8 @@ import {
   channelHealthStateLabel,
   channelHealthTone,
   channelProviderLabel,
+  channelRefreshFailuresLabel,
+  channelTokenStatusLabel,
   providerAvailabilityLabel
 } from "../../lib/i18n/labels/channel-accounts";
 import {
@@ -109,6 +111,8 @@ import {
   listAccountSummaries,
   type AccountSummary
 } from "../../modules/channel-accounts/application/account-summary";
+import { listConnectionRefreshFailures } from "../../modules/channel-accounts/application/connection-token-status";
+import { tokenExpiryStatus } from "../../modules/channel-accounts/domain/channel-token-status";
 import {
   canSeeAllAccounts,
   filterVisibleConnections,
@@ -203,6 +207,7 @@ const screen = await loadAdminScreen({
         connections: [] as ConnectionView[],
         moreConnections: false,
         accountsPerConnection: {} as Record<string, number>,
+        refreshFailures: {} as Record<string, number>,
         summaries: {} as Record<string, AccountSummary>,
         parents: [] as ParentCandidate[],
         scopes: { confined: true, options: [] } as RegistrationScopeOptions
@@ -295,6 +300,17 @@ const screen = await loadAdminScreen({
         (accountsPerConnection[binding.connectionId] ?? 0) + 1;
     }
 
+    // The token status of the connections on this page (ADR-0174 section 4,
+    // slice S4): failed refresh attempts since the last success, one statement
+    // over the connections the caller already sees.
+    const refreshFailures: Record<string, number> = Object.fromEntries(
+      await listConnectionRefreshFailures(
+        tx,
+        ssr.tenantId,
+        connections.map((connection) => connection.id)
+      )
+    );
+
     // Health and "what can it do now" for every loaded account: three
     // statements whatever the number of accounts (no N+1), decided by the same
     // function the detail page uses.
@@ -331,6 +347,7 @@ const screen = await loadAdminScreen({
       connections,
       moreConnections,
       accountsPerConnection,
+      refreshFailures,
       summaries,
       parents,
       scopes
@@ -408,6 +425,33 @@ const summary = filtered
   : undefined;
 
 const summaries = data?.summaries ?? {};
+const refreshFailures = data?.refreshFailures ?? {};
+const pageNow = new Date();
+// The token status of each connection (ADR-0174 section 4, slice S4): days
+// left, the 7-day warning, "Expired", and the failed refresh attempts.
+const tokenViews = new Map(
+  connections.map((connection) => [
+    connection.id,
+    {
+      status: channelTokenStatusLabel(
+        t,
+        tn,
+        tokenExpiryStatus({
+          grantState: connection.grantState,
+          expiresAt:
+            connection.expiresAt === null
+              ? null
+              : new Date(connection.expiresAt),
+          now: pageNow
+        })
+      ),
+      failures: channelRefreshFailuresLabel(
+        tn,
+        refreshFailures[connection.id] ?? 0
+      )
+    }
+  ])
+);
 const canRegister = data?.canRegister ?? false;
 const parentCandidates = data?.parents ?? [];
 const registrationScopes = data?.scopes ?? { confined: true, options: [] };
@@ -1016,13 +1060,14 @@ function scopeText(scope: { type: string; id: string } | null): string {
                 <th scope="col">{t("State")}</th>
                 <th scope="col">{t("Granted scopes")}</th>
                 <th scope="col">{t("Expires")}</th>
+                <th scope="col">{t("Token")}</th>
                 <th scope="col">{t("Accounts")}</th>
               </tr>
             </thead>
             <tbody>
               {connections.length === 0 ? (
                 <tr>
-                  <td colspan={6}>
+                  <td colspan={7}>
                     <span class="cell-muted">
                       {t("No provider connections yet.")}
                     </span>
@@ -1071,6 +1116,49 @@ function scopeText(scope: { type: string; id: string } | null): string {
                     </td>
                     <td data-label={t("Expires")}>
                       {formatUtcMinute(connection.expiresAt)}
+                    </td>
+                    <td
+                      data-label={t("Token")}
+                      data-token-status={
+                        tokenViews.get(connection.id)?.status ? "shown" : "none"
+                      }
+                    >
+                      {tokenViews.get(connection.id)?.status ? (
+                        <>
+                          {tokenViews.get(connection.id)!.status!.tone ===
+                          null ? (
+                            tokenViews.get(connection.id)!.status!.text
+                          ) : (
+                            <span
+                              class="admin-status-pill"
+                              data-tone={
+                                tokenViews.get(connection.id)!.status!.tone
+                              }
+                            >
+                              <span
+                                class="admin-status-pill-dot"
+                                aria-hidden="true"
+                              />
+                              {tokenViews.get(connection.id)!.status!.text}
+                            </span>
+                          )}
+                          {tokenViews.get(connection.id)!.status!.hint !==
+                            null && (
+                            <span class="cell-muted">
+                              {" "}
+                              {tokenViews.get(connection.id)!.status!.hint}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span class="cell-muted">—</span>
+                      )}
+                      {tokenViews.get(connection.id)?.failures && (
+                        <span class="cell-muted">
+                          {" "}
+                          {tokenViews.get(connection.id)!.failures}
+                        </span>
+                      )}
                     </td>
                     <td data-label={t("Accounts")}>
                       {data.accountsPerConnection[connection.id] ?? 0}

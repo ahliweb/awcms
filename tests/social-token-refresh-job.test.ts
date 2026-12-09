@@ -495,7 +495,8 @@ describe("the exit code", () => {
   const summary = (extra: Partial<typeof totals>, failedTenants = 0) => ({
     tenants: 1,
     failedTenants,
-    totals: { ...totals, ...extra }
+    totals: { ...totals, ...extra },
+    expiry: new Map()
   });
 
   test("provider refusals, ended grants and skipped providers are ordinary outcomes", () => {
