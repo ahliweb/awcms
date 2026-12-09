@@ -12,6 +12,8 @@
  * version, and the runtime role must be refused a direct write).
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 /** Same normalisation as `normalizePolicyExpression` in security-readiness. */
 function normalizePolicyExpression(expression: string): string {
   return expression.replace(/\s+/g, " ").trim();
@@ -302,6 +304,10 @@ export async function probeAbacPolicyVersionBump(
     if (!(error instanceof ProbeRollback)) {
       finding = `the policy version probe failed: ${error instanceof Error ? error.message : String(error)}`;
     }
+  }
+
+  if (!ranAsApp) {
+    skipProbe("probeAbacPolicyVersionBump (awcms_app refusal half)", null);
   }
 
   return { finding, ranAsApp };

@@ -14,6 +14,7 @@
  * typed in MINUTES; the page converts to the API's seconds and nothing else.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -532,27 +533,38 @@ const messages = {
                 </td>
                 {showActions && (
                   <td data-label={t("Actions")} class="stacked-block">
-                    <div class="row-actions">
-                      {canUpdate && (
-                        <a
-                          class="btn btn-secondary"
-                          href={`/admin/booking/offerings?edit=${offering.id}`}
-                          aria-label={t("Edit {code}", { code: offering.code })}
-                        >
-                          {t("Edit")}
-                        </a>
-                      )}
+                    <RowActions
+                      menuId={`offering-menu-${offering.id}`}
+                      label={t("More actions for {name}", {
+                        name: offering.code
+                      })}
+                      menu={canDelete}
+                    >
+                      <Fragment slot="primary">
+                        {canUpdate && (
+                          <a
+                            class="btn btn-secondary admin-row-primary"
+                            href={`/admin/booking/offerings?edit=${offering.id}`}
+                            aria-label={t("Edit {code}", {
+                              code: offering.code
+                            })}
+                          >
+                            {t("Edit")}
+                          </a>
+                        )}
+                      </Fragment>
                       {canDelete && (
                         <button
                           type="button"
-                          class="module-toggle offering-delete-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger offering-delete-btn"
                           data-offering-id={offering.id}
                           data-offering-code={offering.code}
                         >
                           {t("Delete")}
                         </button>
                       )}
-                    </div>
+                    </RowActions>
                   </td>
                 )}
               </tr>
@@ -636,6 +648,7 @@ const messages = {
 <script>
   // The import is load-bearing for CSP: it makes Astro bundle this script as an
   // external file (an import-free script is inlined, and inline is blocked).
+  import { initRowActions } from "../../../lib/ui/row-actions-client";
   import {
     onAction,
     onSubmit,
@@ -771,4 +784,6 @@ const messages = {
       `/api/v1/booking/offerings/${id}/restore`
     );
   });
+
+  initRowActions();
 </script>

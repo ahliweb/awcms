@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2af7cc508417c6dbfa89633162aedceb56ec727cf0550e984750c73b3c24ccc2 -->
+<!-- i18n-source-hash: sha256:480ef865094e81f7bfe07ffa0bb301d5eaf831de404b01615d8169d27b0e6c47 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-188 target menjalankan berkas di `scripts/`; 78 di antaranya
+190 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -123,6 +123,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `domain-events:consumers:check`                     | `domain-event-consumers-check.ts`                   | ✅   |
 | `domain-events:deliveries:purge`                    | `domain-event-deliveries-purge.ts`                  | —    |
 | `domain-events:dispatch`                            | `domain-events-dispatch.ts`                         | —    |
+| `domain-events:dispatch-email`                      | `domain-events-dispatch-email.ts`                   | —    |
 | `edge-cache:purge`                                  | `edge-cache-purge.ts`                               | —    |
 | `edge-cache:surfaces:check`                         | `edge-cache-surfaces-check.ts`                      | ✅   |
 | `email:dispatch`                                    | `email-dispatch.ts`                                 | —    |
@@ -144,6 +145,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `identity-access:delegated-access:expiry`           | `identity-access-delegated-access-expiry.ts`        | —    |
 | `identity-access:permissions:backfill`              | `identity-access-owner-permission-backfill.ts`      | —    |
 | `identity-access:sod-registry:check`                | `identity-access-sod-registry-check.ts`             | ✅   |
+| `identity-access:sso-jit-display-name:backfill`     | `identity-access-sso-jit-display-name-backfill.ts`  | —    |
 | `identity-access:subscription-lifecycle`            | `identity-access-subscription-lifecycle.ts`         | —    |
 | `identity:mfa-collisions:preflight`                 | `identity-mfa-collisions-preflight.ts`              | —    |
 | `identity:principal-access:check`                   | `identity-principal-access-check.ts`                | ✅   |

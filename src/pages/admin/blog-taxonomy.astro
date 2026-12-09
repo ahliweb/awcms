@@ -65,6 +65,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -319,25 +320,30 @@ const hasFilter = typeFilter !== undefined;
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <div class="row-actions">
-                        <a
-                          class="quick-link"
-                          href={linkWith({ edit: entry.id })}
-                        >
-                          {t("Edit")}
-                          <span class="quick-link-arrow" aria-hidden="true">
-                            →
-                          </span>
-                        </a>
+                      <RowActions
+                        menuId={`term-menu-${entry.id}`}
+                        label={t("More actions for {name}", {
+                          name: String(entry.name)
+                        })}
+                      >
+                        <Fragment slot="primary">
+                          <a
+                            class="btn btn-secondary admin-row-primary"
+                            href={linkWith({ edit: entry.id })}
+                          >
+                            {t("Edit")}
+                          </a>
+                        </Fragment>
                         <button
                           type="button"
-                          class="btn-inline term-delete-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger term-delete-btn"
                           data-term-id={entry.id}
                           data-term-name={entry.name}
                         >
                           {t("Delete")}
                         </button>
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -504,6 +510,7 @@ const hasFilter = typeFilter !== undefined;
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     blankToNull,
     field,
@@ -645,4 +652,6 @@ const hasFilter = typeFilter !== undefined;
       "Creating…"
     );
   });
+
+  initRowActions();
 </script>

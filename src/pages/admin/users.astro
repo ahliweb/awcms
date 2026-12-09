@@ -1,7 +1,7 @@
 ---
 /**
  * User (tenant users) management screen (Issue #166 read + Issue #171 writes).
- * SSR-reads via the same `listTenantUsers` the `GET /api/v1/users` endpoint
+ * SSR-reads via `listTenantUsersPage`, the same data layer `GET /api/v1/users`
  * uses, gated on `identity_access.access_control.read`. Login identifiers are
  * masked (PII) both in the render and everywhere they are logged.
  *
@@ -25,17 +25,28 @@
  * `dir`, `cursor`, `limit`) rendered on the server, so it works with JavaScript
  * disabled and the page's existing script is untouched.
  *
- * What the data layer supports TODAY, honestly: `listTenantUsers` (and
- * `GET /api/v1/users`) take no query, sort or cursor — they return the tenant's
- * users, `LIMIT 100`, ordered by login identifier. This issue forbids changing
- * the API, so search, filter, sort and paging are applied here, on that already
- * loaded and already authorized list, through the same URL contract and cursor
- * shape a SQL-backed list will use (`sliceKeyset`). Two consequences are worth
- * stating: the search matches what the page SHOWS — the MASKED login identifier
- * and the role codes — never the raw identifier (PII that is not loaded), and
- * the totals are exact for the loaded rows, not for a tenant with more than 100
- * users. Moving the query into SQL is a follow-up that changes the data source
- * and nothing the reader or a bookmark can see.
+ * ## SQL-backed search and paging (Issue #1727)
+ *
+ * Search, the status and role filters, sorting and paging all run IN SQL
+ * (`listTenantUsersPage`) — the earlier in-memory pass over a `LIMIT 100`
+ * slice could not reach user 101 at all. Paging is keyset in both directions;
+ * the cursor carries only an anchor user id (no name, address or status ever
+ * enters a URL). There is no total: the pager states how many rows are on THIS
+ * page and whether more exist.
+ *
+ * What the search matches is a deliberate PII decision (owner, 9 December
+ * 2026): a case-insensitive SUBSTRING of the profile's DISPLAY NAME, plus an
+ * EXACT match of the whole login identifier after trim and lower-casing. It
+ * never matches part of an identifier — "which addresses contain `rina`" would
+ * enumerate every address in the tenant, and the list shows them masked on
+ * purpose. The exact form only confirms an address the operator already typed
+ * in full, within this tenant (RLS FORCE), and answers with the same shape
+ * whether or not it exists. The login identifier stays masked in every
+ * response.
+ *
+ * `ILIKE '%q%'` over the display name has no trigram index; on a tenant with a
+ * very large user table and a rare term it scans the tenant's users. Recorded
+ * as a known limit, not worked around here.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import DataEmptyState from "../../components/admin/DataEmptyState.astro";
@@ -56,14 +67,19 @@ import {
   buildSortHeaderState,
   hasActiveFilters,
   parseDataPageQuery,
-  sliceKeyset,
   type DataPageSpec
 } from "../../lib/ui/admin-data-page";
 import {
+  decodeIdCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
+import {
   listRoles,
-  listTenantUsers,
+  listTenantUsersPage,
   type RoleView,
-  type TenantUserView
+  type TenantUserPageItem,
+  type TenantUsersPage,
+  type TenantUserSortKey
 } from "../../modules/identity-access/application/access-directory";
 
 const ssr = Astro.locals.ssrContext!;
@@ -78,6 +94,26 @@ function userStatusLabel(value: string): string {
   return (USER_STATUS_LABEL as Record<string, string>)[value] ?? value;
 }
 
+// ---- Data-page state (ADR-0149) ------------------------------------------
+const USERS_PATH = "/admin/users";
+const USERS_SPEC: DataPageSpec = {
+  filterKeys: ["status", "role"],
+  sortKeys: ["identifier", "status", "name"],
+  defaultSort: "identifier",
+  defaultDir: "asc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, USERS_SPEC);
+const filtered = hasActiveFilters(query);
+const statusFilter =
+  query.filters.status === "active" || query.filters.status === "inactive"
+    ? query.filters.status
+    : undefined;
+const roleFilter = query.filters.role;
+const sortKey = query.sort as TenantUserSortKey;
+const searchTerm = sanitizeSearchTerm(query.q);
+// An unreadable cursor shows the first page, never an error (ADR-0149).
+const pageCursor = query.cursor === null ? null : decodeIdCursor(query.cursor);
+
 // Issue #450 — the entry decision and the read share ONE transaction, and the
 // decision is the chokepoint's. This screen lists who holds what in the tenant,
 // so a `deny` a tenant wrote about `access_control` now applies to READING the
@@ -90,49 +126,70 @@ const screen = await loadAdminScreen({
     activityCode: "access_control",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
-    // One transaction, one awaited query at a time. Concurrent queries on a
-    // single transaction connection leak it, so nothing here runs in parallel.
-    users: await listTenantUsers(tx, ssr.tenantId),
-    roles: await listRoles(tx, ssr.tenantId),
-    canConfigure: await can({
-      moduleKey: "identity_access",
-      activityCode: "access_control",
-      action: "configure"
-    }),
-    canAssign: await can({
-      moduleKey: "identity_access",
-      activityCode: "access_control",
-      action: "assign"
-    }),
-    // Gelombang 2 PR 2.2 (#423) — two SEPARATE keys, asked separately, because
-    // they are separately grantable on purpose: an incident responder may hold
-    // `revoke` without `read`, and the page must then show the button that ends
-    // sessions and NOT the one that lists them.
-    canReadSessions: await can({
-      moduleKey: "identity_access",
-      activityCode: "user_sessions",
+  load: async ({ tx, can }) => {
+    // Names are `profile_identity` data, not "roles, permissions and decision
+    // logs" (what `access_control.read` is): the Name column, the name branch
+    // of the search and the Name sort need the profile read permission too.
+    const canReadNames = await can({
+      moduleKey: "profile_identity",
+      activityCode: "profile_management",
       action: "read"
-    }),
-    canRevokeSessions: await can({
-      moduleKey: "identity_access",
-      activityCode: "user_sessions",
-      action: "revoke"
-    }),
-    // The "Invite user" link needs `create` (what the invitation form's submit
-    // checks) AND `read` (what `/admin/invitations` checks before it renders
-    // anything) — see `canInvite` below.
-    canInviteCreate: await can({
-      moduleKey: "identity_access",
-      activityCode: "invitations",
-      action: "create"
-    }),
-    canReadInvitations: await can({
-      moduleKey: "identity_access",
-      activityCode: "invitations",
-      action: "read"
-    })
-  }),
+    });
+
+    return {
+      // One transaction, one awaited query at a time. Concurrent queries on a
+      // single transaction connection leak it, so nothing here runs in parallel.
+      canReadNames,
+      usersPage: await listTenantUsersPage(tx, ssr.tenantId, {
+        includeNames: canReadNames,
+        q: searchTerm,
+        status: statusFilter,
+        role: roleFilter,
+        sort: sortKey,
+        dir: query.dir,
+        cursor: pageCursor,
+        limit: query.limit
+      }),
+      roles: await listRoles(tx, ssr.tenantId),
+      canConfigure: await can({
+        moduleKey: "identity_access",
+        activityCode: "access_control",
+        action: "configure"
+      }),
+      canAssign: await can({
+        moduleKey: "identity_access",
+        activityCode: "access_control",
+        action: "assign"
+      }),
+      // Gelombang 2 PR 2.2 (#423) — two SEPARATE keys, asked separately, because
+      // they are separately grantable on purpose: an incident responder may hold
+      // `revoke` without `read`, and the page must then show the button that ends
+      // sessions and NOT the one that lists them.
+      canReadSessions: await can({
+        moduleKey: "identity_access",
+        activityCode: "user_sessions",
+        action: "read"
+      }),
+      canRevokeSessions: await can({
+        moduleKey: "identity_access",
+        activityCode: "user_sessions",
+        action: "revoke"
+      }),
+      // The "Invite user" link needs `create` (what the invitation form's submit
+      // checks) AND `read` (what `/admin/invitations` checks before it renders
+      // anything) — see `canInvite` below.
+      canInviteCreate: await can({
+        moduleKey: "identity_access",
+        activityCode: "invitations",
+        action: "create"
+      }),
+      canReadInvitations: await can({
+        moduleKey: "identity_access",
+        activityCode: "invitations",
+        action: "read"
+      })
+    };
+  },
   onError: (error) => {
     logAdminPageError(
       "admin/users.astro: failed to load the tenant user directory",
@@ -146,8 +203,12 @@ const canRead = screen.state !== "denied";
 // A pool/circuit-breaker refusal is NOT "this tenant has no users" and NOT a
 // denial — an empty roster would be a lie about who holds access.
 const loadError = screen.state === "error";
-const users: TenantUserView[] =
-  screen.state === "allowed" ? screen.data.users : [];
+const usersPage: TenantUsersPage =
+  screen.state === "allowed"
+    ? screen.data.usersPage
+    : { items: [], nextCursor: null, prevCursor: null };
+const pageUsers: TenantUserPageItem[] = usersPage.items;
+const canReadNames = screen.state === "allowed" && screen.data.canReadNames;
 const roles: RoleView[] = screen.state === "allowed" ? screen.data.roles : [];
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
 const canAssign = screen.state === "allowed" && screen.data.canAssign;
@@ -169,40 +230,6 @@ const roleIdByCode = new Map(roles.map((role) => [role.roleCode, role.id]));
 const showActions =
   canConfigure || canAssign || canReadSessions || canRevokeSessions;
 
-// ---- Data-page state (ADR-0149) ------------------------------------------
-const USERS_PATH = "/admin/users";
-const USERS_SPEC: DataPageSpec = {
-  filterKeys: ["status", "role"],
-  sortKeys: ["identifier", "status"],
-  defaultSort: "identifier",
-  defaultDir: "asc"
-};
-const query = parseDataPageQuery(Astro.url.searchParams, USERS_SPEC);
-const filtered = hasActiveFilters(query);
-
-// The search matches what the page shows: the masked identifier and the role
-// codes. The raw login identifier is PII and is not loaded here at all.
-const needle = query.q.toLowerCase();
-const matchingUsers = users.filter(
-  (user) =>
-    (needle === "" ||
-      user.loginIdentifierMasked.toLowerCase().includes(needle) ||
-      user.roles.some((code) => code.toLowerCase().includes(needle))) &&
-    (query.filters.status === undefined ||
-      user.status === query.filters.status) &&
-    (query.filters.role === undefined ||
-      user.roles.includes(query.filters.role))
-);
-const page = sliceKeyset(matchingUsers, {
-  sortValue: (user) =>
-    query.sort === "status" ? user.status : user.loginIdentifierMasked,
-  id: (user) => user.id,
-  dir: query.dir,
-  limit: query.limit,
-  cursor: query.cursor
-});
-const pageUsers = page.items;
-
 const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
   buildDataPageHref(USERS_PATH, USERS_SPEC, query, change);
 const sortState = (key: string) =>
@@ -219,12 +246,13 @@ const chips = buildActiveFilterChips(
         ? t("Status: {value}", { value: userStatusLabel(value) })
         : t("Role: {value}", { value })
 );
+// Honest about what is known: this page's rows, never a total.
 const summary = filtered
   ? tn(
-      "{count} user matches your search and filters",
-      "{count} users match your search and filters",
-      page.total,
-      { count: page.total }
+      "{count} user on this page matches your search and filters",
+      "{count} users on this page match your search and filters",
+      pageUsers.length,
+      { count: pageUsers.length }
     )
   : undefined;
 ---
@@ -271,6 +299,11 @@ const summary = filtered
         idPrefix="users"
         landmarkLabel={t("Search users")}
         searchLabel={t("Search")}
+        searchPlaceholder={
+          canReadNames
+            ? t("Name, or the full login identifier")
+            : t("The full login identifier")
+        }
         q={query.q}
         filters={[
           {
@@ -299,6 +332,7 @@ const summary = filtered
           value: query.sort,
           options: [
             { value: "identifier", label: t("Login identifier") },
+            ...(canReadNames ? [{ value: "name", label: t("Name") }] : []),
             { value: "status", label: t("Status") }
           ],
           dirLabel: t("Sort order"),
@@ -327,8 +361,8 @@ const summary = filtered
       >
         <table class="data-table data-table--stack" id="users-table">
           <caption id="users-table-caption">
-            {tn("{count} user", "{count} users", page.total, {
-              count: page.total
+            {tn("{count} user", "{count} users", pageUsers.length, {
+              count: pageUsers.length
             })}
           </caption>
           <thead>
@@ -337,6 +371,9 @@ const summary = filtered
                 label={t("Login identifier")}
                 {...sortState("identifier")}
               />
+              {canReadNames && (
+                <SortableHeader label={t("Name")} {...sortState("name")} />
+              )}
               <SortableHeader label={t("Status")} {...sortState("status")} />
               <th scope="col">{t("Roles")}</th>
               {showActions && <th scope="col">{t("Actions")}</th>}
@@ -345,7 +382,7 @@ const summary = filtered
           <tbody>
             {pageUsers.length === 0 ? (
               <DataEmptyState
-                colspan={showActions ? 4 : 3}
+                colspan={(showActions ? 4 : 3) + (canReadNames ? 1 : 0)}
                 filtered={filtered}
                 query={query.q}
                 clearHref={buildClearFiltersHref(USERS_PATH, USERS_SPEC, query)}
@@ -361,6 +398,9 @@ const summary = filtered
                         {user.loginIdentifierMasked}
                       </span>
                     </td>
+                    {canReadNames && (
+                      <td data-label={t("Name")}>{user.displayName}</td>
+                    )}
                     <td data-label={t("Status")} data-status={user.status}>
                       <span
                         class="admin-status-pill"
@@ -499,7 +539,9 @@ const summary = filtered
                       id={`sessions-${user.id}`}
                       hidden
                     >
-                      <td colspan={4}>
+                      <td
+                        colspan={(showActions ? 4 : 3) + (canReadNames ? 1 : 0)}
+                      >
                         <p
                           class="cell-muted js-session-status"
                           data-user-id={user.id}
@@ -520,14 +562,16 @@ const summary = filtered
       </div>
       <KeysetPager
         prevHref={
-          page.prevCursor === null ? null : href({ cursor: page.prevCursor })
+          usersPage.prevCursor === null
+            ? null
+            : href({ cursor: usersPage.prevCursor })
         }
         nextHref={
-          page.nextCursor === null ? null : href({ cursor: page.nextCursor })
+          usersPage.nextCursor === null
+            ? null
+            : href({ cursor: usersPage.nextCursor })
         }
-        from={page.from}
-        to={page.to}
-        total={page.total}
+        shown={pageUsers.length}
         limit={query.limit}
         sizes={DATA_PAGE_SIZES.map((value) => ({
           value,

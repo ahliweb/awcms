@@ -43,8 +43,20 @@
  * left over — a hand-written INSERT naming another module's table — is exactly
  * the undeclared coupling this exists to catch.
  *
+ * ## Tooling exceptions are per FILE (Issue #1902)
+ *
+ * The rolled-back readiness probes under `scripts/**` write module-owned tables
+ * on purpose. Each such permission names ONE exact script path, one table, and
+ * a reason; the list is derived from this scanner's own inventory. A new script
+ * writing a table that already has a tooling exception is a finding until it is
+ * named, and an entry whose file is missing, no longer writes the table, is not
+ * an exact path (glob or directory) or is not needed is red too
+ * (`findToolingExceptionProblems`).
+ *
  * Pure: reads `listModules()` and the source tree. No database, no network.
  */
+import { existsSync } from "node:fs";
+
 import { listModules } from "../src/modules";
 import { collectClaims, resolveOwner, routeOf } from "./validate-module-routes";
 import { stripComments } from "./lib/source-text";
@@ -81,12 +93,7 @@ export type SharedTableWrite = {
   writers: TableWriter[];
 };
 
-/**
- * Sharing that is real, intentional, and cannot be removed without making
- * something else worse. Each needs a reason a reviewer can disagree with — an
- * entry without one is worse than no gate.
- */
-export const DOCUMENTED_EXCEPTIONS: readonly {
+export type DocumentedException = {
   table: string;
   /**
    * The EXTRA writer being forgiven — never the table's real owner. Subtracted
@@ -102,14 +109,48 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
    */
   excusedOwner: string;
   /**
-   * Optional: narrows the forgiveness to ONE file. Without it the exception
-   * forgives every writer of `excusedOwner` on that table, and for the tooling
-   * owner that is every script (the #1840 audit: "per table, not per file").
-   * With it, a second script that writes the same table is a finding again.
+   * The ONE file the exception forgives, as an exact repository path (no glob,
+   * no directory). REQUIRED when `excusedOwner` is `(scripts tooling)`: that
+   * owner is every script, so an exception without a file would forgive a
+   * script nobody reviewed (the #1840 audit: "per table, not per file";
+   * Issue #1902). A tooling entry without it forgives NOTHING, and
+   * `findToolingExceptionProblems` reports it. Optional for module owners.
    */
   excusedFile?: string;
   reason: string;
-}[] = [
+};
+
+/**
+ * One reviewed tooling writer: ONE file, the tables it writes inside its
+ * rolled-back probe, and why. Expands to one `DocumentedException` per table so
+ * the gate and its problem report stay per (table, file).
+ */
+function toolingProbe(
+  excusedFile: string,
+  tables: readonly string[],
+  reason: string
+): DocumentedException[] {
+  return tables.map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    excusedFile,
+    reason
+  }));
+}
+
+const SECURITY_READINESS = "scripts/security-readiness.ts";
+
+/**
+ * Sharing that is real, intentional, and cannot be removed without making
+ * something else worse. Each needs a reason a reviewer can disagree with — an
+ * entry without one is worse than no gate.
+ *
+ * Tooling entries are per FILE and per table (Issue #1902): the data below is
+ * the inventory of the scripts that really write each table, produced by this
+ * gate's own scanner. Adding a script that writes a table already listed here
+ * is a finding until it is named, with a reason.
+ */
+export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ...[
     "awcms_profiles",
     "awcms_identities",
@@ -137,45 +178,44 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "without the other two enabled. Confined to that ONE file — a second " +
       "bootstrap-shaped writer is a finding, not a precedent."
   })),
-  ...[
-    "awcms_tenants",
-    "awcms_channel_secrets",
-    "awcms_channel_provider_connections",
-    "awcms_channel_accounts",
-    "awcms_channel_account_capabilities"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeSocialDispatchSecretVisibility` " +
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_provider_connections",
+      "awcms_channel_accounts",
+      "awcms_channel_account_capabilities"
+    ],
+    "`scripts/security-readiness.ts` `probeSocialDispatchSecretVisibility` " +
       "(Issue #1145, M-1 of the PR #1261 audit) seeds a throwaway tenant and " +
       "negative channel rows inside ONE transaction that it ALWAYS rolls back " +
       "(it throws a sentinel), assumes `awcms_social_dispatch`, and proves the " +
-      "role sees exactly one secret. Nothing it writes is ever committed, so it " +
-      "is a behavioural probe of the row policy, not a second writer of these " +
-      "tables."
-  })),
-  ...[
-    "awcms_crm_follow_up_tasks",
-    "awcms_crm_follow_up_task_actions",
-    "awcms_crm_follow_up_notifications"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeCrmFollowUpRetentionFloors` " +
+      "role sees exactly one secret. `probeEmailProviderEventRetentionFloor` " +
+      "(Issue #1161, M-3 of the PR #1272 audit) seeds a throwaway tenant and a " +
+      "Mailketing account the same way. Nothing either writes is ever " +
+      "committed, so each is a behavioural probe of a row policy, not a second " +
+      "writer of these tables."
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_crm_follow_up_tasks",
+      "awcms_crm_follow_up_task_actions",
+      "awcms_crm_follow_up_notifications"
+    ],
+    "`scripts/security-readiness.ts` `probeCrmFollowUpRetentionFloors` " +
       "(Issue #1485) seeds a throwaway tenant and back-dated follow-up tasks, " +
       "actions and notifications inside ONE transaction that it ALWAYS rolls " +
       "back (it throws a sentinel), assumes `awcms_worker`, and proves the " +
       "retention DELETE removes exactly the three rows past their window. " +
       "Nothing it writes is ever committed, so it is a behavioural probe of " +
       "the floors, not a second writer of these tables."
-  })),
-  {
-    table: "awcms_visitor_sessions",
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeVisitorSessionRetentionFloors` " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    ["awcms_visitor_sessions"],
+    "`scripts/security-readiness.ts` `probeVisitorSessionRetentionFloors` " +
       "(Issue #1686) seeds a throwaway tenant and visitor sessions idle for 10, " +
       "100 and 400 days inside ONE transaction that it ALWAYS rolls back (it " +
       "throws a sentinel), assumes `awcms_worker`, and proves the sql/610 guard, " +
@@ -183,17 +223,15 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "purge makes and refuse the rest. Nothing it writes is ever committed, " +
       "so it is a behavioural probe of the floors, not a second writer of this " +
       "table."
-  },
-  ...[
-    "awcms_site_profile",
-    "awcms_blog_settings",
-    "awcms_news_media_purge_tombstones"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    excusedFile: "scripts/security-readiness.ts",
-    reason:
-      "`scripts/security-readiness.ts` `probeMediaRegistryRetentionFloors` " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_site_profile",
+      "awcms_blog_settings",
+      "awcms_news_media_purge_tombstones"
+    ],
+    "`scripts/security-readiness.ts` `probeMediaRegistryRetentionFloors` " +
       "(Issue #1819) seeds a throwaway tenant, media registry rows aged on the " +
       "database clock, and ONE referencing row here (a site profile logo, a " +
       "settings document that mentions a media id) inside ONE transaction that " +
@@ -201,17 +239,16 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "proves the sql/870 floor refuses to delete a referenced row. Nothing it " +
       "writes is ever committed, so it is a behavioural probe of the floor, not " +
       "a second writer of this table."
-  })),
-  ...[
-    "awcms_sessions",
-    "awcms_mfa_challenges",
-    "awcms_session_handoff_codes",
-    "awcms_oidc_auth_requests"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeTemporaryCredentialRetentionFloors` " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_sessions",
+      "awcms_mfa_challenges",
+      "awcms_session_handoff_codes",
+      "awcms_oidc_auth_requests"
+    ],
+    "`scripts/security-readiness.ts` `probeTemporaryCredentialRetentionFloors` " +
       "(Issue #1833) seeds back-dated rows of the four temporary-credential " +
       "tables in a throwaway tenant, plus one row of another tenant, inside ONE " +
       "transaction that it ALWAYS rolls back (it throws a sentinel), with the " +
@@ -221,30 +258,32 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "unconditional DELETE remove exactly the rows expired for more than 30 " +
       "days. Nothing it writes is ever committed, so it is a behavioural probe " +
       "of the floors, not a second writer of these tables."
-  })),
-  ...["awcms_access_policies", "awcms_roles", "awcms_subject_requests"].map(
-    (table) => ({
-      table,
-      excusedOwner: TOOLING,
-      reason:
-        "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` " +
-        "(Issue #1834) seeds a throwaway tenant (an owner role, one owner grant) " +
-        "and lets the retention proposer (sql/881) open one request in it, " +
-        "inside ONE transaction that it ALWAYS rolls back (it throws a sentinel), " +
-        "to prove 89 versus 91 days, the last-administrator rule and the tenant " +
-        "binding as `awcms_worker`. Nothing it writes is ever committed, so it is " +
-        "a behavioural probe, not a second writer of these tables."
-    })
   ),
-  ...[
-    "awcms_data_lifecycle_legal_holds",
-    "awcms_profile_identifiers",
-    "awcms_profile_entity_links"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_subject_requests",
+      // The same probe seeds five accounts of the throwaway tenant (and one of
+      // another) to prove the 90-day anonymisation sweep.
+      "awcms_profiles",
+      "awcms_identities",
+      "awcms_tenant_users"
+    ],
+    "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` " +
+      "(Issue #1834) seeds a throwaway tenant (an owner role, one owner grant, " +
+      "five accounts and one of another tenant) and lets the retention " +
+      "proposer (sql/881) open one request in it, inside ONE transaction that " +
+      "it ALWAYS rolls back (it throws a sentinel), to prove 89 versus 91 " +
+      "days, the last-administrator rule and the tenant binding as " +
+      "`awcms_worker`. Nothing it writes is ever committed, so it is a " +
+      "behavioural probe, not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    ["awcms_data_lifecycle_legal_holds", "awcms_profile_identifiers"],
+    "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
       "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
       "with one identifier, younger and live ones, one an account refers to, " +
       "one of another tenant, and one active legal hold) inside ONE " +
@@ -253,25 +292,24 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "exactly the due rows and nothing else. Nothing it writes is ever " +
       "committed, so it is a behavioural probe, not a second writer of these " +
       "tables."
-  })),
-  ...[
-    "awcms_contact_link_evidence",
-    "awcms_crm_lead_contact_points",
-    "awcms_crm_lead_conversions",
-    "awcms_crm_lead_extensions",
-    "awcms_crm_lead_merges",
-    "awcms_crm_lead_milestones",
-    "awcms_crm_lead_notes",
-    "awcms_crm_lead_transitions",
-    "awcms_crm_leads",
-    "awcms_crm_pipeline_revisions",
-    "awcms_crm_pipeline_stages",
-    "awcms_crm_pipelines"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeCrmLeadRetention` (Issue #1682) " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_contact_link_evidence",
+      "awcms_crm_lead_contact_points",
+      "awcms_crm_lead_conversions",
+      "awcms_crm_lead_extensions",
+      "awcms_crm_lead_merges",
+      "awcms_crm_lead_milestones",
+      "awcms_crm_lead_notes",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines"
+    ],
+    "`scripts/security-readiness.ts` `probeCrmLeadRetention` (Issue #1682) " +
       "seeds a throwaway tenant (a pipeline, leads of several ages and classes " +
       "with their contact points, reasons, notes and a conversion, one active " +
       "legal hold, and a due lead of ANOTHER tenant) inside ONE transaction that " +
@@ -283,19 +321,17 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "names also appear in the pinned BODY of the sweep function (a string the " +
       "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
       "behavioural probe, not a second writer of these tables."
-  })),
-  ...[
-    "awcms_crm_lead_intake_rules",
-    "awcms_crm_lead_source_touches",
-    "awcms_crm_leads_settings",
-    "awcms_engagement_sources",
-    "awcms_engagement_submissions"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    excusedFile: "scripts/lib/crm-lead-intake-readiness.ts",
-    reason:
-      "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
+  ),
+  ...toolingProbe(
+    "scripts/lib/crm-lead-intake-readiness.ts",
+    [
+      "awcms_crm_lead_intake_rules",
+      "awcms_crm_lead_source_touches",
+      "awcms_crm_leads_settings",
+      "awcms_engagement_sources",
+      "awcms_engagement_submissions"
+    ],
+    "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
       "(Issue #1674, sql/720) seeds a throwaway tenant, a website source, " +
       "submissions in every state that matters, the module switch and one intake " +
       "rule (the rule table included) inside ONE transaction that it ALWAYS rolls back (it throws a " +
@@ -305,152 +341,51 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "that the intake function and its floors behave. Nothing it writes is " +
       "ever committed, so it is a behavioural probe, not a second writer of " +
       "these tables."
-  })),
-  ...[
-    "awcms_tenants",
-    "awcms_channel_accounts",
-    "awcms_channel_webhook_subscriptions",
-    "awcms_email_provider_events"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeEmailProviderEventRetentionFloor` " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    ["awcms_email_provider_events"],
+    "`scripts/security-readiness.ts` `probeEmailProviderEventRetentionFloor` " +
       "(Issue #1161, M-3 of the PR #1272 audit) seeds a throwaway tenant, a " +
       "Mailketing account, a callback and four back-dated quarantine rows inside " +
       "ONE transaction that it ALWAYS rolls back (it throws a sentinel), assumes " +
       "`awcms_worker`, and proves the retention DELETE removes exactly the two " +
       "rows past their window. Nothing it writes is ever committed, so it is a " +
-      "behavioural probe of the floor, not a second writer of these tables."
-  })),
-  ...[
-    "awcms_tenants",
-    "awcms_channel_accounts",
-    "awcms_channel_provider_connections",
-    "awcms_channel_secrets"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/worker-secret-probe.ts` (used by `security:readiness`, Issue #1160 " +
-      "audit M3) seeds one throwaway tenant, accounts, a connection and secrets " +
-      "INSIDE a transaction it always rolls back, then reads them as " +
-      "`awcms_worker` to measure the worker's real secret visibility. Nothing is " +
-      "ever committed: it is a behavioural probe of a row policy, not a second " +
-      "writer of tenant or channel-account data. Confined to that one function."
-  })),
-  ...[
-    "awcms_tenants",
-    "awcms_channel_secrets",
-    "awcms_channel_accounts",
-    "awcms_telegram_engagement_endpoints",
-    "awcms_telegram_engagement_contacts",
-    // The probe's `refused(...)` forged-opt-in attempt, run as the dispatch
-    // role. It is NOT a seed: the database is expected to refuse it, and the
-    // probe records a finding if it succeeds. It becomes visible only now that
-    // the gate scans `scripts/**` (Issue #1268), and it is excused for the same
-    // reason as the other refused writes, on this one table.
-    "awcms_telegram_engagement_consents"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/telegram-engagement-dispatch-probe.ts` (used by " +
-      "`security:readiness`, Issue #1156, M-A/M-B of the PR #1260 re-audit) seeds " +
-      "two throwaway tenants, channel secrets, customer bot accounts, webhook " +
-      "endpoints and contacts INSIDE one transaction it always rolls back (it " +
-      "throws a sentinel), then assumes `awcms_telegram_engagement_dispatch` to " +
-      "prove what the role can see and that its forbidden writes are refused. " +
-      "Nothing is ever committed: it is a behavioural probe of row policies, not " +
-      "a second writer. Its attempted writes as the role (the forged consent " +
-      "opt-in, domain events and deliveries) are expected to be REFUSED, never " +
-      "succeed, and roll back with the rest."
-  })),
-  {
-    table: "awcms_passkey_challenges",
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/passkey-store-readiness.ts` `findChallengePurgeFloorDrift` " +
-      "(used by `security:readiness`, Issue #1608) seeds three back-dated " +
-      "challenges inside ONE transaction that it ALWAYS rolls back (it throws " +
-      "a sentinel), with triggers and foreign keys suspended through " +
-      "`session_replication_role` (superuser only), assumes `awcms_worker`, and " +
-      "proves the purge floor removes exactly the challenge that expired two " +
-      "days ago. Nothing it writes is ever committed: a behavioural probe of a " +
-      "row policy, not a second writer of the table. Confined to that one " +
-      "function."
-  },
-  {
-    table: "awcms_email_sender_dns_evidence",
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/email-senders-verify-readiness.ts` (used by " +
-      "`security:readiness`, Issue #1479) assumes `awcms_email_senders_verify` " +
-      "INSIDE one transaction it ALWAYS rolls back (it throws a sentinel) and " +
-      "attempts the evidence writes the role must be refused (another domain, an " +
-      "ESP account) plus its one legitimate upsert. Nothing is committed: a " +
-      "behavioural probe of a row policy, not a second writer."
-  },
-  ...[
-    "awcms_channel_account_assignments",
-    "awcms_profiles",
-    "awcms_identities",
-    "awcms_tenant_users"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/channel-accounts-access-guards.ts` (used by " +
-      "`security:readiness`, Issue #1215 M-c) seeds one throwaway tenant, two " +
-      "people, an account and its assignments INSIDE one transaction it ALWAYS " +
-      "rolls back (it throws a sentinel), then attempts the writes the database " +
-      "guards must refuse (demoting the last owner, an unowned switch to " +
-      "`assigned`, re-pointing an assignment) and the ones they must allow. " +
-      "Nothing is ever committed: it is a behavioural probe of triggers, not a " +
-      "second writer of these tables. Confined to that one FILE: the " +
-      "gate excuses per owner, so `tests/table-write-ownership.test.ts` is " +
-      "what enforces it by naming the file (#1215 audit L4). Issue #1834 adds " +
-      "ONE more file for the three tables a person is made of " +
-      "(`awcms_profiles`, `awcms_identities`, `awcms_tenant_users`): " +
-      "`scripts/security-readiness.ts` `probeRetentionAnonymizationSweep` seeds " +
-      "five accounts of a throwaway tenant (and one of another) to prove 89 " +
-      "versus 91 days, the last-administrator rule and the tenant binding of the " +
-      "90-day anonymisation sweep, inside ONE transaction it ALWAYS rolls back. " +
-      "The test names both files."
-  })),
-  ...[
-    "awcms_channel_webhook_subscriptions",
-    "awcms_whatsapp_service_windows",
-    "awcms_whatsapp_webhook_receipts",
-    // sql/394 (#1298 audit LOW-1): the same probe also seeds a fresh sent, an
-    // old queued and an aged failed message, to prove the worker's queue
-    // DELETE floor; rolled back with the rest.
-    "awcms_whatsapp_messages"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeWorkerPurgeDeleteFloors` (Issue " +
+      "behavioural probe of the floor, not a second writer of this table."
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_channel_webhook_subscriptions",
+      "awcms_whatsapp_service_windows",
+      "awcms_whatsapp_webhook_receipts",
+      // sql/394 (#1298 audit LOW-1): the same probe also seeds a fresh sent, an
+      // old queued and an aged failed message, to prove the worker's queue
+      // DELETE floor; rolled back with the rest.
+      "awcms_whatsapp_messages"
+    ],
+    "`scripts/security-readiness.ts` `probeWorkerPurgeDeleteFloors` (Issue " +
       "#1143, L-2 of the PR #1267 review) seeds one fresh and one aged window " +
       "and webhook receipt (and the subscription a receipt references) inside " +
       "ONE transaction that it ALWAYS rolls back (it throws a sentinel), " +
       "assumes `awcms_worker`, and proves the role can delete exactly the aged " +
-      "rows. Nothing it writes is ever committed, so it is a behavioural probe " +
-      "of the purge-only DELETE policies, not a second writer of these tables."
-  })),
-  ...[
-    "awcms_social_publications",
-    "awcms_social_publish_jobs",
-    "awcms_social_publish_attempts",
-    "awcms_channel_account_health",
-    "awcms_audit_events",
-    "awcms_domain_events",
-    "awcms_domain_event_deliveries"
-  ].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeSocialDispatchWriteBoundary` " +
+      "rows. `probeEmailProviderEventRetentionFloor` (Issue #1161) seeds a " +
+      "callback subscription the same way. Nothing it writes is ever " +
+      "committed, so it is a behavioural probe of the purge-only DELETE " +
+      "policies, not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    [
+      "awcms_social_publications",
+      "awcms_social_publish_jobs",
+      "awcms_social_publish_attempts",
+      "awcms_channel_account_health",
+      "awcms_audit_events",
+      "awcms_domain_events",
+      "awcms_domain_event_deliveries"
+    ],
+    "`scripts/security-readiness.ts` `probeSocialDispatchWriteBoundary` " +
       "(Issue #1146, sql/373; the #1145 credential-path review, sql/426 and " +
       "sql/427) seeds a throwaway tenant, a publication and jobs, " +
       "then, as `awcms_social_dispatch`, attempts the legitimate and the " +
@@ -458,12 +393,11 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "ALWAYS rolls back (it throws a sentinel). Nothing it writes is ever " +
       "committed: a behavioural probe of the role's RESTRICTIVE write " +
       "policies, not a second writer of these tables."
-  })),
-  ...["awcms_blog_posts", "awcms_news_media_objects"].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/security-readiness.ts` `probeSocialSourceRecheck` (Issue " +
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
+    ["awcms_blog_posts", "awcms_news_media_objects"],
+    "`scripts/security-readiness.ts` `probeSocialSourceRecheck` (Issue " +
       "#1145, ADR-0157 L8, sql/386) seeds two throwaway tenants with articles " +
       "and media objects in every state that matters INSIDE one transaction it " +
       "ALWAYS rolls back (it throws a sentinel), then, as " +
@@ -471,50 +405,158 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "functions for their verdicts and proves a direct read is refused. " +
       "Nothing it writes is ever committed: a behavioural probe of the " +
       "functions, not a second writer of posts or media."
-  })),
-  ...["awcms_booking_resources", "awcms_hr_attendance_events"].map((table) => ({
-    table,
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/restore-drill.ts` `runBehaviourProbes` (Issue #968, the " +
+  ),
+  ...toolingProbe(
+    "scripts/lib/worker-secret-probe.ts",
+    [
+      "awcms_tenants",
+      "awcms_channel_accounts",
+      "awcms_channel_provider_connections",
+      "awcms_channel_secrets"
+    ],
+    "`scripts/lib/worker-secret-probe.ts` (used by `security:readiness`, Issue #1160 " +
+      "audit M3) seeds one throwaway tenant, accounts, a connection and secrets " +
+      "INSIDE a transaction it always rolls back, then reads them as " +
+      "`awcms_worker` to measure the worker's real secret visibility. Nothing is " +
+      "ever committed: it is a behavioural probe of a row policy, not a second " +
+      "writer of tenant or channel-account data."
+  ),
+  ...toolingProbe(
+    "scripts/lib/telegram-engagement-dispatch-probe.ts",
+    [
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_accounts",
+      "awcms_channel_account_health",
+      "awcms_domain_events",
+      "awcms_domain_event_deliveries",
+      "awcms_telegram_engagement_endpoints",
+      "awcms_telegram_engagement_contacts",
+      // The probe's `refused(...)` forged-opt-in attempt, run as the dispatch
+      // role. It is NOT a seed: the database is expected to refuse it, and the
+      // probe records a finding if it succeeds.
+      "awcms_telegram_engagement_consents"
+    ],
+    "`scripts/lib/telegram-engagement-dispatch-probe.ts` (used by " +
+      "`security:readiness`, Issue #1156, M-A/M-B of the PR #1260 re-audit) seeds " +
+      "two throwaway tenants, channel secrets, customer bot accounts, webhook " +
+      "endpoints and contacts INSIDE one transaction it always rolls back (it " +
+      "throws a sentinel), then assumes `awcms_telegram_engagement_dispatch` to " +
+      "prove what the role can see and that its forbidden writes are refused. " +
+      "Nothing is ever committed: it is a behavioural probe of row policies, not " +
+      "a second writer. Its attempted writes as the role (the forged consent " +
+      "opt-in, health rows, domain events and deliveries) are expected to be " +
+      "REFUSED, never succeed, and roll back with the rest."
+  ),
+  // `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
+  // `awcms_profile_entity_links` had tooling exceptions, but no module writes
+  // them (tooling is the sole owner), so nothing needed forgiving (#1902).
+  ...toolingProbe(
+    "scripts/lib/email-senders-verify-readiness.ts",
+    [
+      "awcms_email_sender_dns_evidence",
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_accounts",
+      "awcms_channel_account_health"
+    ],
+    "`scripts/lib/email-senders-verify-readiness.ts` (used by " +
+      "`security:readiness`, Issue #1479) seeds a throwaway tenant, a secret and " +
+      "an ESP account, assumes `awcms_email_senders_verify` INSIDE one " +
+      "transaction it ALWAYS rolls back (it throws a sentinel) and attempts the " +
+      "evidence writes the role must be refused (another domain, an ESP " +
+      "account), its health rows and account status moves, plus its one " +
+      "legitimate upsert. Nothing is committed: a behavioural probe of a row " +
+      "policy, not a second writer."
+  ),
+  ...toolingProbe(
+    "scripts/lib/channel-accounts-access-guards.ts",
+    [
+      "awcms_channel_account_assignments",
+      "awcms_profiles",
+      "awcms_identities",
+      "awcms_tenant_users",
+      "awcms_tenants",
+      "awcms_channel_accounts",
+      "awcms_channel_secrets",
+      "awcms_audit_events"
+    ],
+    "`scripts/lib/channel-accounts-access-guards.ts` (used by " +
+      "`security:readiness`, Issue #1215 M-c) seeds one throwaway tenant, two " +
+      "people, an account, a secret, an audit row and the assignments INSIDE " +
+      "one transaction it ALWAYS rolls back (it throws a sentinel), then " +
+      "attempts the writes the database guards must refuse (demoting the last " +
+      "owner, an unowned switch to `assigned`, re-pointing an assignment) and " +
+      "the ones they must allow. Nothing is ever committed: it is a " +
+      "behavioural probe of triggers, not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    "scripts/lib/channel-accounts-claim-guards.ts",
+    ["awcms_tenants", "awcms_channel_accounts"],
+    "`scripts/lib/channel-accounts-claim-guards.ts` (used by " +
+      "`security:readiness`, Issue #1215, ADR-0170, sql/416) seeds a throwaway " +
+      "tenant and external-account claims INSIDE one transaction it ALWAYS " +
+      "rolls back, then attempts the claim writes the unique indexes and the " +
+      "claim-basis guard must refuse and the ones they must allow. Nothing is " +
+      "ever committed: a behavioural probe of the claim indexes, not a second " +
+      "writer of tenants or channel accounts."
+  ),
+  ...toolingProbe(
+    "scripts/lib/social-token-probe.ts",
+    [
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_provider_connections",
+      "awcms_channel_accounts",
+      "awcms_audit_events"
+    ],
+    "`scripts/lib/social-token-probe.ts` (used by `security:readiness`, " +
+      "sql/479, ADR-0174 slice S1, Issue #1473) seeds two throwaway tenants " +
+      "with canaries INSIDE one transaction it ALWAYS rolls back (it throws a " +
+      "sentinel), assumes `awcms_social_token` and attempts the legitimate and " +
+      "the forbidden writes (secrets, provider connections, accounts, audit " +
+      "rows). Nothing is ever committed: a behavioural probe of the role's row " +
+      "policies and transition trigger, not a second writer."
+  ),
+  ...toolingProbe(
+    "scripts/lib/media-visibility-guards.ts",
+    ["awcms_tenants", "awcms_news_media_objects"],
+    "`scripts/lib/media-visibility-guards.ts` (used by `security:readiness`, " +
+      "ADR-0186, Issue #1745, sql/890 and sql/892) seeds a throwaway tenant and " +
+      "media objects, then attempts the visibility writes the CHECKs and the " +
+      "set-once trigger must refuse, in a transaction it ALWAYS rolls back. " +
+      "Nothing is ever committed: a behavioural probe of constraints, not a " +
+      "second writer of media objects."
+  ),
+  ...toolingProbe(
+    "scripts/lib/restore-drill.ts",
+    ["awcms_booking_resources", "awcms_hr_attendance_events"],
+    "`scripts/lib/restore-drill.ts` `runBehaviourProbes` (Issue #968, the " +
       "`ops:restore-drill` verification) attempts, AS `awcms_app` on a restored " +
       "database, one cross-tenant INSERT and one UPDATE that the database must " +
       "refuse. Each runs inside ONE transaction that it ALWAYS rolls back (it " +
       "throws a sentinel when the write is wrongly accepted), so nothing is ever " +
       "committed: a behavioural probe of the row policy and the append-only " +
-      "grant, not a second writer of these tables. Confined to that one function."
-  })),
-  {
-    // The probe's `UPDATE awcms_abac_policy_versions`, run as `awcms_app` in a
-    // savepoint. NOT a seed: the database is expected to refuse it (42501),
-    // and the probe reports a finding if it does not.
-    table: "awcms_abac_policy_versions",
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/abac-policy-version-readiness.ts` " +
-      "`probeAbacPolicyVersionBump` (Issue #1482, sql/432) attempts ONE direct " +
-      "UPDATE of the version row as `awcms_app`, inside a savepoint of a " +
-      "transaction it ALWAYS rolls back, and requires it to be refused. The " +
-      "only real writer of the table is the SECURITY DEFINER trigger."
-  },
-  {
-    table: "awcms_abac_policies",
-    excusedOwner: TOOLING,
-    reason:
-      "`scripts/lib/abac-policy-version-readiness.ts` " +
-      "`probeAbacPolicyVersionBump` (used by `security:readiness`, Issue #1482, " +
-      "sql/432) inserts, updates and deletes ONE throwaway policy row of a " +
-      "throwaway tenant INSIDE a transaction it ALWAYS rolls back, to prove the " +
-      "version trigger moves the tenant's version on every write kind. Nothing " +
-      "is ever committed: a behavioural probe of a trigger, not a second " +
-      "writer of ABAC policies."
-  }
+      "grant, not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    "scripts/lib/abac-policy-version-readiness.ts",
+    ["awcms_abac_policies", "awcms_tenants"],
+    "`scripts/lib/abac-policy-version-readiness.ts` `probeAbacPolicyVersionBump` " +
+      "(used by `security:readiness`, Issue #1482, sql/432) inserts, updates " +
+      "and deletes ONE throwaway policy row of a throwaway tenant INSIDE a " +
+      "transaction it ALWAYS rolls back, to prove the version trigger moves the " +
+      "tenant's version on every write kind. Nothing is ever committed: a " +
+      "behavioural probe of a trigger, not a second writer of ABAC policies or " +
+      "tenants."
+  )
 ];
 
 /**
  * The owners that remain accountable for `table` once the reviewed exceptions
  * are subtracted. An exception with `excusedFile` forgives only the writers in
- * that file; one without it forgives the whole owner on that table.
+ * that file; a module-owner one without it forgives the whole owner on that
+ * table; a TOOLING one without it forgives nothing (Issue #1902).
  */
 function accountableOwners(
   table: string,
@@ -532,13 +574,114 @@ function accountableOwners(
             !entries.some(
               (entry) =>
                 entry.excusedOwner === writer.owner &&
-                (entry.excusedFile === undefined ||
-                  entry.excusedFile === writer.file)
+                (entry.excusedFile === undefined
+                  ? // Tooling is every script: no file, no forgiveness.
+                    entry.excusedOwner !== TOOLING
+                  : entry.excusedFile === writer.file)
             )
         )
         .map((writer) => writer.owner)
     )
   ];
+}
+
+export type ToolingExceptionProblem = {
+  kind:
+    | "no-file"
+    | "not-an-exact-path"
+    | "missing-file"
+    | "duplicate"
+    | "stale"
+    | "unneeded";
+  table: string;
+  file: string | undefined;
+  message: string;
+};
+
+/** An exact script path: no glob, no directory, no `..`, one `.ts` file. */
+const EXACT_SCRIPT_PATH = /^scripts\/(?:[\w-]+\/)*[\w.-]+\.ts$/;
+
+/**
+ * Validates the tooling half of `DOCUMENTED_EXCEPTIONS` against the code as it
+ * really is (Issue #1902). A tooling exception is a permission for ONE script
+ * to write ONE table, so it must be:
+ *
+ * - named by an exact file (a glob or a directory would forgive scripts nobody
+ *   reviewed, which is the per-table hole this closes);
+ * - a file that exists, and that really writes that table (an entry whose
+ *   writer is gone or renamed would silently excuse the NEXT script that
+ *   writes the table, so it is red until removed);
+ * - needed: some module owns the table. When tooling is the table's only
+ *   writer it is the owner, not a second writer, and forgives nothing.
+ *
+ * Pure: the writes and the file-existence test are injected so a test can
+ * plant a bad entry.
+ */
+export function findToolingExceptionProblems(
+  entries: readonly DocumentedException[],
+  writes: readonly { table: string; owner: string; file: string }[],
+  fileExists: (path: string) => boolean
+): ToolingExceptionProblem[] {
+  const problems: ToolingExceptionProblem[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of entries) {
+    if (entry.excusedOwner !== TOOLING) {
+      continue;
+    }
+
+    const { table } = entry;
+    const file = entry.excusedFile;
+    const add = (kind: ToolingExceptionProblem["kind"], message: string) =>
+      problems.push({ kind, table, file, message });
+
+    if (file === undefined) {
+      add("no-file", `${table}: tooling exception names no file`);
+      continue;
+    }
+
+    if (!EXACT_SCRIPT_PATH.test(file) || file.split("/").includes("..")) {
+      add(
+        "not-an-exact-path",
+        `${table}: "${file}" is not an exact scripts/**/*.ts path (no glob, no directory)`
+      );
+      continue;
+    }
+
+    if (seen.has(`${table}\u0000${file}`)) {
+      add("duplicate", `${table}: ${file} is listed twice`);
+    }
+
+    seen.add(`${table}\u0000${file}`);
+
+    if (!fileExists(file)) {
+      add("missing-file", `${table}: ${file} does not exist`);
+      continue;
+    }
+
+    if (
+      !writes.some(
+        (write) =>
+          write.table === table &&
+          write.owner === TOOLING &&
+          write.file === file
+      )
+    ) {
+      add("stale", `${table}: ${file} no longer writes this table`);
+      continue;
+    }
+
+    if (
+      !writes.some((write) => write.table === table && write.owner !== TOOLING)
+    ) {
+      add(
+        "unneeded",
+        `${table}: no module writes this table, so tooling is its owner and needs no exception`
+      );
+    }
+  }
+
+  return problems;
 }
 
 /**
@@ -665,6 +808,23 @@ async function main(): Promise<void> {
   const writes = await collectTableWrites();
   const shared = findSharedTableWrites(writes);
   const tableCount = new Set(writes.map((write) => write.table)).size;
+  const problems = findToolingExceptionProblems(
+    DOCUMENTED_EXCEPTIONS,
+    writes,
+    (path) => existsSync(path)
+  );
+
+  if (problems.length > 0) {
+    console.error(
+      `modules:table-writes:check GAGAL — ${problems.length} pengecualian tooling tidak sah (Issue #1902: satu berkas persis per tabel, harus ada, benar-benar menulis, dan dibutuhkan):`
+    );
+
+    for (const problem of problems) {
+      console.error(`  [${problem.kind}] ${problem.message}`);
+    }
+
+    process.exit(1);
+  }
 
   if (shared.length > 0) {
     console.error(
@@ -682,7 +842,7 @@ async function main(): Promise<void> {
     console.error(
       "\nRoute tulisnya lewat modul pemilik tabel (lihat " +
         "`profile-identity/application/person-profile.ts` sebagai contoh), atau " +
-        "tambahkan entri ber-alasan di DOCUMENTED_EXCEPTIONS."
+        "tambahkan entri ber-alasan di DOCUMENTED_EXCEPTIONS (penulis tooling: satu entri per BERKAS persis per tabel)."
     );
     process.exit(1);
   }

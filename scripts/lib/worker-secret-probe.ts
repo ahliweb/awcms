@@ -5,6 +5,8 @@
  * which keeps every other readiness check outside the transaction gate.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 class ProbeRollback extends Error {}
 
 /**
@@ -29,7 +31,7 @@ export async function probeWorkerSecretVisibility(
            OR pg_has_role(current_user, 'awcms_worker', 'MEMBER') AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) return skipProbe("probeWorkerSecretVisibility", null);
 
   let finding: string | null = null;
 

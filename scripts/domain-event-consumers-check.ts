@@ -3,7 +3,7 @@
  *
  * ADR-0134 (Issue #918). Pure code-registry gate, no network and no database,
  * same shape as `site-search:sources:check` and
- * `reporting:projections:registry:check`. Three things, all derived from
+ * `reporting:projections:registry:check`. Four things, all derived from
  * `listModules()` and `src/`:
  *
  * 1. Every module's `domainEventConsumers` passes the SAME validator the runtime
@@ -14,7 +14,13 @@
  * 2. The consumer names that already shipped are still declared. A name keys
  *    delivery rows and the effect ledger, so a rename is not a refactor: pending
  *    deliveries are orphaned and every effect runs again.
- * 3. Nothing outside the runtime calls `applyConsumerEffectOnce` itself,
+ * 3. The `requiresEmailRing` marker is true to the handlers (Issue #1869,
+ *    ADR-0179 section 2): a consumer whose handler statically reaches the keyed
+ *    e-mail recipient hash is marked, and a marked one reaches it. The marker
+ *    decides which dispatcher job runs the consumer, and only
+ *    `domain-events:dispatch-email` holds the ring (`scripts/lib/
+ *    domain-event-consumer-email-reach.ts`).
+ * 4. Nothing outside the runtime calls `applyConsumerEffectOnce` itself,
  *    imports its module (`application/consumer-effect`), or names the ledger
  *    table `awcms_domain_event_consumer_effects`.
  *    Idempotency is applied BY the registry, to a consumer's `handle`, keyed
@@ -34,6 +40,10 @@ import {
 } from "../src/modules/domain-event-runtime/domain/consumer-declarations";
 import { buildDomainEventConsumerRegistry } from "../src/modules/domain-event-runtime/infrastructure/consumer-registry";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
+import {
+  analyseAllConsumers,
+  findEmailRingMarkerProblems
+} from "./lib/domain-event-consumer-email-reach";
 import { stripComments } from "./lib/source-text";
 
 /**
@@ -146,6 +156,14 @@ function main(): void {
     );
   }
 
+  if (result.valid) {
+    for (const problem of findEmailRingMarkerProblems(
+      analyseAllConsumers(result.consumers)
+    )) {
+      failures.push(problem);
+    }
+  }
+
   const bypasses = findEffectGuardBypasses(
     listSourceFiles("src").map((file) => ({
       path: file.split(path.sep).join("/"),
@@ -170,7 +188,7 @@ function main(): void {
   }
 
   console.log(
-    `domain-events:consumers:check OK — ${result.consumers.length} descriptor-declared consumer(s) are valid, unique, subscribed to published events, and idempotency-guarded by the registry.`
+    `domain-events:consumers:check OK — ${result.consumers.length} descriptor-declared consumer(s) are valid, unique, subscribed to published events, and idempotency-guarded by the registry; the requiresEmailRing marker matches what each handler reaches.`
   );
 }
 

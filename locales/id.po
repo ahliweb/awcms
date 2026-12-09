@@ -1468,8 +1468,8 @@ msgstr "Penghapusan"
 msgid "Deliveries"
 msgstr "Pengiriman"
 
-msgid "Delivery attempts, newest first, capped at 100 rows."
-msgstr "Percobaan pengiriman, terbaru dulu, dibatasi 100 baris."
+msgid "Delivery attempts, newest first"
+msgstr "Percobaan pengiriman, terbaru dulu"
 
 msgid "Delivery status"
 msgstr "Status pengiriman"
@@ -2839,8 +2839,8 @@ msgstr "Rekonsiliasi meng-upsert dokumen publik terkini dan membuang yang basi. 
 msgid "Reconciliation ·"
 msgstr "Rekonsiliasi ·"
 
-msgid "Recorded domain events, newest first, capped at 100 rows."
-msgstr "Event domain yang tercatat, terbaru dulu, dibatasi 100 baris."
+msgid "Recorded domain events, newest first"
+msgstr "Event domain yang tercatat, terbaru dulu"
 
 msgid "Recorded runs"
 msgstr "Eksekusi tercatat"
@@ -9050,9 +9050,9 @@ msgstr "Filter aktif"
 msgid "Remove filter: {label}"
 msgstr "Hapus filter: {label}"
 
-msgid "{count} user matches your search and filters"
-msgid_plural "{count} users match your search and filters"
-msgstr[0] "{count} pengguna cocok dengan pencarian dan filter Anda"
+msgid "{count} user on this page matches your search and filters"
+msgid_plural "{count} users on this page match your search and filters"
+msgstr[0] "{count} pengguna di halaman ini cocok dengan pencarian dan filter Anda"
 
 msgid "Connected"
 msgstr "Terhubung"
@@ -13395,3 +13395,49 @@ msgstr "Belum ada draf formulir"
 
 msgid "Drafts appear here as soon as a module's wizard saves one."
 msgstr "Draf muncul di sini begitu wizard sebuah modul menyimpannya."
+
+msgid "Delivery status: {value}"
+msgstr "Status pengiriman: {value}"
+
+msgid "Consumer: {value}"
+msgstr "Konsumen: {value}"
+
+msgid "Event type: {value}"
+msgstr "Tipe event: {value}"
+
+msgid "Aggregate type: {value}"
+msgstr "Tipe agregat: {value}"
+
+msgid "Search domain events"
+msgstr "Cari event domain"
+
+msgid "Event type, aggregate, module or consumer"
+msgstr "Tipe event, agregat, modul, atau konsumen"
+
+msgid "Deliveries pagination"
+msgstr "Pemaginasian pengiriman"
+
+msgid "Events pagination"
+msgstr "Pemaginasian event"
+
+msgid "Create the first role using the form above."
+msgstr "Buat peran pertama dengan formulir di atas."
+
+msgid "Roles defined for this tenant will appear here."
+msgstr "Peran yang didefinisikan untuk tenant ini akan tampil di sini."
+
+msgid "Search roles"
+msgstr "Cari peran"
+
+msgid "Role code or name"
+msgstr "Kode atau nama peran"
+
+msgid "{count} role on this page matches your search"
+msgid_plural "{count} roles on this page match your search"
+msgstr[0] "{count} peran di halaman ini cocok dengan pencarian Anda"
+
+msgid "Name, or the full login identifier"
+msgstr "Nama, atau identifier login lengkap"
+
+msgid "The full login identifier"
+msgstr "Identifier login lengkap"
