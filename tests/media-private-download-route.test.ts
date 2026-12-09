@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
+import { readImports } from "../scripts/lib/job-import-graph";
 import { stripComments } from "../scripts/lib/source-text";
 import { mediaLibraryModule } from "../src/modules/media-library/module";
 import {
@@ -225,7 +226,7 @@ describe("ADR-0186 section 6 — sign AFTER the commit, store nothing", () => {
   });
 });
 
-describe("ADR-0186 section 3 — the private credentials have exactly two readers", () => {
+describe("ADR-0186 section 3 — the private credentials have exactly three readers", () => {
   const NAMES = [
     "NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID",
     "NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY"
@@ -240,7 +241,7 @@ describe("ADR-0186 section 3 — the private credentials have exactly two reader
     }
   }
 
-  test("only media-r2-config.ts (the reader) and private-media-readiness.ts (the equality check) name them", async () => {
+  test("only media-r2-config.ts (the web reader), private-media-readiness.ts (the equality check) and private-media-job-storage.ts (the one job's reader, slice S3) name them", async () => {
     const files: string[] = [];
 
     await walk("src", files);
@@ -255,8 +256,76 @@ describe("ADR-0186 section 3 — the private credentials have exactly two reader
 
     expect(mentioning.sort()).toEqual([
       "src/modules/media-library/domain/media-r2-config.ts",
+      "src/modules/media-library/domain/private-media-job-storage.ts",
       "src/modules/media-library/domain/private-media-readiness.ts"
     ]);
+  });
+
+  /**
+   * Every file under `src` and `scripts` that LOADS `target` (a repo-relative path
+   * without extension), by the job tracer's own import reader: it resolves each
+   * relative specifier against the importing file, so a `.ts` suffix, a path
+   * through another directory and a literal `import("...")` all count, and a type
+   * -only import (erased before Bun runs) does not. A regex over the specifier
+   * text saw none of the first three (audit L1 of PR #1898).
+   */
+  async function importersOf(target: string): Promise<string[]> {
+    const files: string[] = [];
+
+    await walk("src", files);
+    await walk("scripts", files);
+
+    const found: string[] = [];
+
+    for (const file of files) {
+      const { relative } = readImports(await readFile(file, "utf8"));
+
+      for (const specifier of relative) {
+        const resolved = path
+          .relative(process.cwd(), path.resolve(path.dirname(file), specifier))
+          .replace(/\.(ts|tsx|mts|js|mjs|astro)$/, "");
+
+        if (resolved === target) {
+          found.push(file);
+          break;
+        }
+      }
+    }
+
+    return found.sort();
+  }
+
+  test("the reader file is imported by exactly one file, and that file by exactly one script (news-media:reconcile)", async () => {
+    expect(
+      await importersOf(
+        "src/modules/media-library/domain/private-media-job-storage"
+      )
+    ).toEqual([
+      "src/modules/media-library/application/private-reconcile-storage.ts"
+    ]);
+    expect(
+      await importersOf(
+        "src/modules/media-library/application/private-reconcile-storage"
+      )
+    ).toEqual(["scripts/news-media-r2-reconcile.ts"]);
+  });
+
+  test("the importer finder sees the shapes the old regex missed", () => {
+    const shapes = [
+      'import { x } from "./private-media-job-storage.ts";',
+      'export { x } from "../domain/private-media-job-storage";',
+      'const m = await import("./private-media-job-storage");',
+      'import "./private-media-job-storage.ts";'
+    ];
+
+    for (const shape of shapes) {
+      expect(readImports(shape).relative.length, shape).toBe(1);
+    }
+    // And a type-only import, which runs nothing, is not an importer.
+    expect(
+      readImports('import type { X } from "./private-media-job-storage";')
+        .relative
+    ).toEqual([]);
   });
 
   test("the file the public-media jobs import is not handed a private-credential READ outside the one resolver", async () => {

@@ -56,6 +56,12 @@ import {
 } from "./lib/schema-create-and-tenant-policy-readiness";
 import { findViewRlsBypass } from "./lib/view-rls-bypass-readiness";
 import {
+  isStrictReadiness,
+  listSkippedProbes,
+  resetSkippedProbes,
+  skipProbe
+} from "./lib/readiness-probe-skips";
+import {
   CHANNEL_ACCOUNTS_ACCESS_GUARDS,
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
@@ -4267,7 +4273,8 @@ export async function probeSocialDispatchSecretVisibility(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeSocialDispatchSecretVisibility", { ran: false });
 
   let visible: string[] = [];
   let expected = "";
@@ -4619,7 +4626,8 @@ export async function probeSocialTelegramChannelCheck(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeSocialTelegramChannelCheck", { ran: false });
 
   const failures: string[] = [];
 
@@ -4874,6 +4882,13 @@ export async function probeSocialTelegramChannelCheck(
         SELECT pg_has_role(current_user, ${SOCIAL_CREDENTIAL_REPORT_ROLE}, 'SET') AS can
       `) as { can: boolean }[];
 
+      if (!canReport[0]?.can) {
+        skipProbe(
+          "probeSocialTelegramChannelCheck (credential-report owner half)",
+          null
+        );
+      }
+
       if (canReport[0]?.can) {
         await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_CREDENTIAL_REPORT_ROLE}`);
         expect(
@@ -4931,7 +4946,8 @@ export async function probeEmailProviderEventRetentionFloor(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeEmailProviderEventRetentionFloor", { ran: false });
 
   const expectedGone = new Set<string>();
   const gone = new Set<string>();
@@ -5067,7 +5083,8 @@ export async function probeCrmFollowUpRetentionFloors(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeCrmFollowUpRetentionFloors", { ran: false });
 
   const expectedGone = new Set<string>();
   const gone = new Set<string>();
@@ -5252,7 +5269,8 @@ export async function probeTemporaryCredentialRetentionFloors(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeTemporaryCredentialRetentionFloors", { ran: false });
 
   const unexpected: string[] = [];
   // `$1` = tenant, `$2` = hours before now() at which the row expired (a
@@ -5441,7 +5459,8 @@ export async function probeRetentionAnonymizationSweep(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeRetentionAnonymizationSweep", { ran: false });
 
   const unexpected: string[] = [];
 
@@ -6357,7 +6376,7 @@ export async function probeCrmLeadRetention(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can) return skipProbe("probeCrmLeadRetention", { ran: false });
 
   const unexpected: string[] = [];
 
@@ -6880,7 +6899,8 @@ export async function probeRetainedProfileAnonymization(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeRetainedProfileAnonymization", { ran: false });
 
   const unexpected: string[] = [];
 
@@ -7251,7 +7271,8 @@ export async function probeVisitorSessionRetentionFloors(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeVisitorSessionRetentionFloors", { ran: false });
 
   const unexpected: string[] = [];
 
@@ -7428,7 +7449,8 @@ export async function probeMediaRegistryRetentionFloors(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeMediaRegistryRetentionFloors", { ran: false });
 
   const unexpected: string[] = [];
 
@@ -7720,7 +7742,8 @@ export async function probeWorkerPurgeDeleteFloors(
     FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeWorkerPurgeDeleteFloors", { ran: false });
 
   let deleted: string[] = [];
 
@@ -7868,7 +7891,8 @@ export async function probeSocialDispatchWriteBoundary(
     FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeSocialDispatchWriteBoundary", { ran: false });
 
   const failures: string[] = [];
 
@@ -9169,7 +9193,8 @@ export async function probeSocialSourceRecheck(
     FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can)
+    return skipProbe("probeSocialSourceRecheck", { ran: false });
 
   const failures: string[] = [];
 
@@ -14875,7 +14900,8 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
 export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult> {
   const name =
     "Behavioural probes of the dedicated DB roles ran (not only the policy pins)";
-  const severity: CheckSeverity = "warning";
+  // Strict (production): a probe that cannot run blocks go-live (Issue #1837).
+  const severity: CheckSeverity = isStrictReadiness() ? "critical" : "warning";
 
   try {
     if (!process.env.DATABASE_URL) {
@@ -15383,6 +15409,53 @@ export function checkCrmLeadsScopeEnforced(
   };
 }
 
+/**
+ * No behavioural probe was skipped in this run (Issue #1837).
+ *
+ * A probe seeds rows in a rolled-back transaction and assumes the role it
+ * checks, which takes a superuser connection (or a member of that role). On the
+ * application's own `awcms_app` login every one of them used to answer "did not
+ * run" and the report stayed green on the exact catalogue pins alone, which is a
+ * comparison, not a proof. Each skip is now recorded by name
+ * (`scripts/lib/readiness-probe-skips.ts`) and this check, which reads the
+ * register after every probing check has run, fails by name:
+ *
+ *  - `critical` when `APP_ENV=production` (strict: an unproven boundary blocks
+ *    go-live; run readiness from a connection that can probe, see
+ *    `docs/awcms/production-readiness.md`);
+ *  - `warning` elsewhere (a development database may run the pins only, but the
+ *    skip stays visible in every run).
+ *
+ * The caller passes the environment so the severity is testable; the register
+ * is the module's own (reset at the start of `runSecurityReadinessChecks`).
+ */
+export function checkBehaviouralProbesRan(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name =
+    "No behavioural probe was skipped (every rolled-back probe ran, not only the pins)";
+  const strict = isStrictReadiness(env);
+  const severity: CheckSeverity = strict ? "critical" : "warning";
+  const skipped = listSkippedProbes();
+
+  if (skipped.length === 0) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "Every behavioural probe that applies to this database ran on the checking connection."
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "fail",
+    evidence: `${skipped.length} behavioural probe(s) did NOT run, so only the exact catalogue pins stood for them: ${skipped.join(", ")}. A probe seeds rows in a rolled-back transaction and assumes the role it checks, which needs a superuser connection (or a member of that role); ${strict ? "APP_ENV=production is strict, so this blocks go-live: run security:readiness from a connection that can probe" : "outside production this is a warning: run security:readiness from a superuser connection once to prove them"}.`
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Orchestration
 // ---------------------------------------------------------------------------
@@ -15390,6 +15463,9 @@ export function checkCrmLeadsScopeEnforced(
 export async function runSecurityReadinessChecks(): Promise<
   SecurityCheckResult[]
 > {
+  // The skip register is per run: a stale entry must not outlive its run.
+  resetSkippedProbes();
+
   return [
     await checkNoHardcodedSecret(),
     checkEnvNotTracked(),
@@ -15453,6 +15529,9 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
     await checkEmailRecipientHashKeyIds(),
+    // After EVERY probing check (it reads the skip register), and before the
+    // pool-closing check below.
+    checkBehaviouralProbesRan(),
     // MUST stay last: it closes the shared database pool when it finishes.
     await checkEntitlementBlastRadius()
   ];
@@ -15471,6 +15550,16 @@ export function printReport(results: SecurityCheckResult[]): boolean {
       `[${statusIcon(result)}] (${result.severity}) ${result.name}\n    ${result.evidence}`
     );
   }
+
+  // Always printed, empty or not: a skipped probe must be visible in every run.
+  const skippedProbes = listSkippedProbes();
+
+  console.log("");
+  console.log(
+    skippedProbes.length === 0
+      ? "Behavioural probes skipped: none."
+      : `Behavioural probes skipped (${skippedProbes.length}): ${skippedProbes.join(", ")}.`
+  );
 
   console.log("");
   console.log("Out of scope for this base (documented, not silently dropped):");

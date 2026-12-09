@@ -1217,7 +1217,19 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
               }
             ]
     }))
-  )
+  ),
+  ...["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((suffix) => ({
+    name: `NEWS_MEDIA_R2_PRIVATE_${suffix}`,
+    reason:
+      "a secret: the key pair of the PRIVATE media bucket (ADR-0186 section 3, Issue #1745), scoped to that bucket and nothing else. It signs the presigned GET that serves private bytes (the web process) and, in slice S3, lets the reconciliation job list that bucket and delete a private row's expired pending upload or an orphan",
+    jobs: [
+      {
+        target: "news-media:reconcile",
+        reason:
+          "reconciles the PRIVATE bucket against the registry (ADR-0186 section 8): listing and deleting there needs the private pair, and the public pair must never be used for it. Read only in private-media-job-storage.ts, which only application/private-reconcile-storage.ts imports (and only the job script imports that). It holds neither sync-storage's R2 pair nor the signing path of the download route"
+      }
+    ]
+  }))
 ];
 
 /**
@@ -1361,6 +1373,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
     kind: "tooling",
     reason:
       "CI gate (#1471) that walks the module registry to compare declared expected privileges with the central matrices; it runs in the repository checkout, reads no secret and calls no provider"
+  },
+  {
+    target: "domain-events:consumers:check",
+    kind: "tooling",
+    reason:
+      "CI gate (#1869) that traces each consumer handler's import closure to hold the requiresEmailRing marker to the code; it loads the tracer and the whole checkout, runs in the repository checkout, reads no secret and calls no provider"
   }
 ];
 
@@ -1408,7 +1426,7 @@ export const READER_FILE_EXCUSES: readonly {
     file: "src/modules/media-library/domain/media-r2-config.ts",
     readerCalls: ["resolveNewsMediaR2PrivateConfig"],
     reason:
-      "media-r2-config.ts is imported by news-media:reconcile and blog:publish:scheduled for the PUBLIC block; only the download-url route (through private-media-readiness.ts, which no job imports) resolves the private key pair (ADR-0186 section 3)"
+      "media-r2-config.ts is imported by news-media:reconcile and blog:publish:scheduled for the PUBLIC block; only the web routes (the download-url and upload-session routes, through private-media-readiness.ts, which no job imports) and security:readiness resolve the private key pair here. The one job that holds the pair reads it in private-media-job-storage.ts (ADR-0186 section 3 and 8)"
   })),
   ...["SETUP_DATABASE_URL", "DATABASE_POOL_MAX_SETUP"].map((name) => ({
     name,
@@ -1549,11 +1567,6 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
  * typed `NodeJS.ProcessEnv` with no default), so nothing flagged the stale entry.
  */
 export const WEB_ONLY: readonly { name: string; reason: string }[] = [
-  ...["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((suffix) => ({
-    name: `NEWS_MEDIA_R2_PRIVATE_${suffix}`,
-    reason:
-      "a secret: the key pair of the PRIVATE media bucket (ADR-0186 section 3, Issue #1745), scoped to that bucket and nothing else; it signs the presigned GET that serves private bytes. Read only by the download-url route and security:readiness through resolveNewsMediaR2PrivateConfig. No job reads it in slice S2; the S3 reconcile and purge steps will, and will move it to JOB_SCOPED for exactly those jobs in that PR"
-  })),
   {
     name: "REALTIME_LISTEN_DATABASE_URL",
     reason:
@@ -1924,15 +1937,94 @@ export async function validateDescriptorEnvironment(
   });
 }
 
+/**
+ * Grants that are refused BY DECISION, whatever the import graph says (Issue
+ * #1869). The reach test (`tests/jobs-env-scoped-reach.test.ts`) only forces a
+ * grant for a job that reaches a reader, so a job that starts reading the
+ * secret again and is handed it in the same change would pass it. Each entry
+ * names a job that must stay out of a secret's hands and why; adding the grant
+ * needs a new decision (an ADR amendment), not an edit that happens to turn the
+ * gate green.
+ */
+export const DENIED_JOB_GRANTS: readonly {
+  name: string;
+  target: string;
+  reason: string;
+}[] = [
+  {
+    name: "EMAIL_RECIPIENT_HASH_KEYS",
+    target: "domain-events:dispatch",
+    reason:
+      "ADR-0179 section 2 as amended 2026-12-09 (Issue #1869): the consumers that enqueue e-mail run in domain-events:dispatch-email, the only dispatcher that holds the recipient-hash ring. domain-events:dispatch runs every other consumer and must stay ring-free; a consumer that needs the ring is marked requiresEmailRing and moves, it does not bring the ring here"
+  }
+];
+
+/**
+ * The denied grants that exist in the given maps (audit L-1 of #1897): the
+ * scoped map, the job-only secret file, and the GLOBAL list, which reaches every
+ * job and so the denied one too.
+ */
+export function deniedGrantProblems(maps: {
+  scoped: readonly JobScopedSecret[];
+  secretFiles?: readonly JobSecretFile[];
+  /** Names in the generated global list (`collectJobEnvNames()`); omitted when the caller has none. */
+  globalNames?: readonly string[];
+}): string[] {
+  const problems: string[] = [];
+
+  for (const denied of DENIED_JOB_GRANTS) {
+    const where: string[] = [];
+
+    if (
+      maps.scoped.some(
+        (secret) =>
+          secret.name === denied.name &&
+          secret.jobs.some((job) => job.target === denied.target)
+      )
+    ) {
+      where.push("JOB_SCOPED");
+    }
+    if (
+      (maps.secretFiles ?? []).some(
+        (file) =>
+          file.target === denied.target &&
+          [...file.required, ...file.optional].includes(denied.name)
+      )
+    ) {
+      where.push("JOB_SECRET_FILE");
+    }
+    if (maps.globalNames?.includes(denied.name)) {
+      where.push("the global list (it reaches every job)");
+    }
+
+    if (where.length > 0) {
+      problems.push(
+        `${denied.name}: reaches ${denied.target} through ${where.join(" and ")}, which is denied by decision. ${denied.reason}.`
+      );
+    }
+  }
+
+  return problems;
+}
+
 /** Mistakes in the maps themselves, independent of the code. */
 export function validateJobScoped(
-  reads: ReadonlyMap<string, string[]>
+  reads: ReadonlyMap<string, string[]>,
+  scoped: readonly JobScopedSecret[] = JOB_SCOPED,
+  extra: {
+    secretFiles?: readonly JobSecretFile[];
+    globalNames?: readonly string[];
+  } = {}
 ): string[] {
-  const problems: string[] = [];
+  const problems: string[] = deniedGrantProblems({
+    scoped,
+    secretFiles: extra.secretFiles ?? JOB_SECRET_FILE,
+    globalNames: extra.globalNames
+  });
   const webOnly = new Set(WEB_ONLY.map((entry) => entry.name));
   const seenNames = new Set<string>();
 
-  for (const secret of JOB_SCOPED) {
+  for (const secret of scoped) {
     if (seenNames.has(secret.name)) {
       problems.push(`${secret.name}: listed twice in JOB_SCOPED.`);
     }
@@ -1999,7 +2091,9 @@ function readIfPresent(file: string): string | null {
 async function main(): Promise<void> {
   const allReads = await collectEnvReads();
   const problems = [
-    ...validateJobScoped(allReads),
+    ...validateJobScoped(allReads, JOB_SCOPED, {
+      globalNames: await collectJobEnvNames()
+    }),
     ...(await validateDescriptorEnvironment(
       allReads,
       declaredInEnvExample(

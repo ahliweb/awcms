@@ -232,8 +232,10 @@ and the provider callback refuse or queue nothing (details below).
 `config:validate` also refuses a malformed ring or one that shares a key with ANY
 other secret rule (the list is derived from the rules marked `secret: true`). It is
 held by the request role and by the three jobs that enqueue mail
-(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch`),
-never by `email:dispatch` (`jobScoped` on this module's descriptor,
+(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`),
+never by `email:dispatch` and never by `domain-events:dispatch` (the consumers that
+enqueue mail are declared `requiresEmailRing` and run in the `-email` job, Issue
+#1869) (`jobScoped` on this module's descriptor,
 `jobs:env-allowlist`). Back it up with the other rings: a lost key makes a
 hash-only row, a suppression above all, unmatchable. Details in the section
 "Keyed recipient hash" below.

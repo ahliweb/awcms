@@ -109,6 +109,7 @@ describe("fetchModuleJobs", () => {
         "bun run data-lifecycle:retention-anonymization:propose",
         "bun run domain-events:deliveries:purge",
         "bun run domain-events:dispatch",
+        "bun run domain-events:dispatch-email",
         "bun run email:dispatch",
         "bun run email:provider:health",
         "bun run email:queue:purge",

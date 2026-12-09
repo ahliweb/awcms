@@ -7,6 +7,11 @@ import {
   validateDomainEventConsumerDeclarations,
   type DeclaredDomainEventConsumer
 } from "../domain/consumer-declarations";
+import {
+  consumerRequiresEmailRing,
+  filterConsumersByPartition,
+  type DomainEventConsumerPartition
+} from "../domain/consumer-partition";
 import type { ModuleDescriptor } from "../../_shared/module-contract";
 
 /**
@@ -78,6 +83,7 @@ function resolveConsumer(
     eventTypes: declaration.eventTypes,
     eventVersions: declaration.eventVersions,
     maxAttempts: declaration.maxAttempts ?? DEFAULT_CONSUMER_MAX_ATTEMPTS,
+    requiresEmailRing: consumerRequiresEmailRing(declaration),
     handler: guarded
       ? async (tx, event, ctx) => {
           await applyConsumerEffectOnce(
@@ -133,6 +139,17 @@ export function registerDomainEventConsumerForTests(
 /** Test-only. Drops every consumer added by `registerDomainEventConsumerForTests`. */
 export function resetDomainEventConsumersForTests(): void {
   testExtras = [];
+}
+
+/**
+ * The consumers ONE dispatcher job drains (Issue #1869). The partitions are
+ * disjoint and together cover the registry, so no consumer is skipped by both
+ * jobs and none runs in both.
+ */
+export function listDomainEventConsumersForPartition(
+  partition: DomainEventConsumerPartition
+): readonly DomainEventConsumerDefinition[] {
+  return filterConsumersByPartition(listDomainEventConsumers(), partition);
 }
 
 export function getConsumersForEventType(

@@ -14,7 +14,9 @@
  *   Omit it when a row has no obvious main action.
  * - default slot: the menu items, each a `<button type="button" role="menuitem"
  *   class="admin-row-menu-item …">` that keeps its `js-*` hook and `data-*`
- *   attributes, so the page's `onAction()` handlers work unchanged.
+ *   attributes, so the page's `onAction()` handlers work unchanged. A pure
+ *   navigation item may be `<a role="menuitem" class="admin-row-menu-item"
+ *   href=...>`; the client makes Space activate it like a button.
  *   **Destructive items go LAST** and add `admin-row-menu-item--danger`; they
  *   keep their confirmation dialog (`confirmAction()`).
  * - `menuId` must be unique on the page (one per row); `label` is the already

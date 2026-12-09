@@ -10,6 +10,8 @@
  * superuser, or a member of the role); otherwise it does not run (`ran: false`)
  * and the exact pins are the only guard. The caller says so in its evidence.
  */
+
+import { skipProbe } from "./readiness-probe-skips";
 const RUNTIME_ROLE = "awcms_app";
 const TABLE = "public.awcms_email_test_recipients";
 
@@ -21,7 +23,16 @@ export async function probeEmailTestRecipientsGrants(
            (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super
   `) as { present: boolean; super: boolean }[];
 
-  if (!can[0]?.present || !can[0].super) return { ran: false, findings: [] };
+  // An absent role is "nothing to probe"; a present role this connection cannot
+  // probe is a skip, and the register says so (Issue #1837).
+  if (!can[0]?.present) return { ran: false, findings: [] };
+
+  if (!can[0].super) {
+    return skipProbe("probeEmailTestRecipientsGrants", {
+      ran: false,
+      findings: []
+    });
+  }
 
   const findings: string[] = [];
 

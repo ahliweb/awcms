@@ -52,13 +52,21 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../_shared/idempotency";
-import type { NewsMediaR2Config } from "../domain/media-r2-config";
+import type {
+  NewsMediaR2Config,
+  NewsMediaR2PrivateConfig
+} from "../domain/media-r2-config";
+import {
+  resolveReadyPrivateMediaConfig,
+  type ReadyPrivateMediaConfig
+} from "../domain/private-media-readiness";
 import {
   fetchNewsMediaObjectById,
   markNewsMediaObjectFailed,
   markNewsMediaObjectUploaded,
   markNewsMediaObjectVerified,
-  revertNewsMediaObjectUploadClaim
+  revertNewsMediaObjectUploadClaim,
+  type NewsMediaVisibility
 } from "./media-object-directory";
 import {
   createNewsMediaR2Client,
@@ -81,6 +89,10 @@ type PrecheckResult =
       objectId: string;
       objectKey: string;
       claimedMimeType: string;
+      /** The bucket the row was recorded against; compared again when the client is chosen. */
+      bucketName: string;
+      /** The class the row was CREATED in (ADR-0186): it, not the request, picks the bucket and the client. */
+      visibility: NewsMediaVisibility;
       actorTenantUserId: string;
     };
 
@@ -117,6 +129,16 @@ export type FinalizeNewsMediaUploadSessionDeps = {
   config: NewsMediaR2Config;
   /** Test-only injection point — defaults to a real `Bun.S3Client`-backed client built from `deps.config`. */
   createR2Client?: (config: NewsMediaR2Config) => NewsMediaR2Client;
+  /**
+   * ADR-0186: the PRIVATE bucket's config, or `null` when private media is not
+   * ready on this deployment. Defaults to `resolveReadyPrivateMediaConfig()`, so
+   * the verdict is the one the download route and the upload route use.
+   */
+  resolvePrivateConfig?: () => ReadyPrivateMediaConfig | null;
+  /** Test-only injection point for the private client; defaults to a real one built from the private config. */
+  createPrivateR2Client?: (
+    config: NewsMediaR2PrivateConfig
+  ) => NewsMediaR2Client;
 };
 
 function defaultR2ClientFactory(config: NewsMediaR2Config): NewsMediaR2Client {
@@ -126,6 +148,25 @@ function defaultR2ClientFactory(config: NewsMediaR2Config): NewsMediaR2Client {
     secretAccessKey: config.secretAccessKey,
     bucket: config.bucket
   });
+}
+
+function defaultPrivateR2ClientFactory(
+  config: NewsMediaR2PrivateConfig
+): NewsMediaR2Client {
+  return createNewsMediaR2Client({
+    accountId: config.accountId,
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
+    bucket: config.bucket
+  });
+}
+
+function privateUnavailable(): Response {
+  return fail(
+    503,
+    "MEDIA_PRIVATE_UNAVAILABLE",
+    "Private media is not available on this deployment."
+  );
 }
 
 export async function finalizeNewsMediaUploadSession(
@@ -139,6 +180,10 @@ export async function finalizeNewsMediaUploadSession(
   const requestHash = computeRequestHash({ objectId, claimedChecksumSha256 });
   const { sql, config } = deps;
   const createR2Client = deps.createR2Client ?? defaultR2ClientFactory;
+  const resolvePrivateConfig =
+    deps.resolvePrivateConfig ?? (() => resolveReadyPrivateMediaConfig());
+  const createPrivateR2Client =
+    deps.createPrivateR2Client ?? defaultPrivateR2ClientFactory;
 
   const precheck = await withTenant<PrecheckResult>(
     sql,
@@ -239,6 +284,22 @@ export async function finalizeNewsMediaUploadSession(
         };
       }
 
+      // ADR-0186: a private row is verified in the PRIVATE bucket, with the
+      // private client, or not at all. Decided BEFORE the claim so a deployment
+      // without (or with a mismatched) private bucket leaves the session
+      // `pending_upload` — retryable once the operator fixes it — instead of
+      // claiming it and then having nothing to read it with. A row recorded
+      // against a bucket other than the configured private one is refused the
+      // same way: reading its key from the configured bucket would verify
+      // somebody else's object, or nothing.
+      if (row.visibility === "private") {
+        const ready = resolvePrivateConfig();
+
+        if (!ready || row.bucketName !== ready.config.bucket) {
+          return { kind: "response", response: privateUnavailable() };
+        }
+      }
+
       // Atomic claim — see this module's header. Must happen BEFORE any R2
       // call, and BEFORE this transaction commits, so Postgres's own
       // row-update serialization is what does the mutual exclusion.
@@ -260,6 +321,8 @@ export async function finalizeNewsMediaUploadSession(
         objectId: row.id,
         objectKey: row.objectKey,
         claimedMimeType: row.mimeType,
+        bucketName: row.bucketName,
+        visibility: row.visibility,
         actorTenantUserId: auth.context.tenantUserId
       };
     }
@@ -280,8 +343,6 @@ export async function finalizeNewsMediaUploadSession(
   // At this point THIS call, and only this call, holds the `uploaded` claim
   // for this object — no other concurrent `finalize` call can reach here
   // for the same objectId until this one reverts or resolves it.
-  const r2Client = createR2Client(config);
-
   // Reverts the claim (`uploaded -> pending_upload`) — called both for the
   // handled `provider_error` outcome AND for any UNEXPECTED exception
   // between the claim commit and this call's own resolution (reviewer +
@@ -307,6 +368,33 @@ export async function finalizeNewsMediaUploadSession(
       });
     });
   };
+
+  // The client follows the class the row was CREATED in. A private row is never
+  // verified through the public client: that would read its key from the public
+  // bucket (a different object, or none) and, worse, would be the one place a
+  // "private" object's bytes could be addressed through the public credentials.
+  // If the private config vanished between the precheck and now (an operator
+  // edit), the claim is reverted and the answer is the same 503.
+  let r2Client: NewsMediaR2Client;
+
+  if (precheck.visibility === "private") {
+    const ready = resolvePrivateConfig();
+
+    // The precheck's comparison is repeated: the config is resolved a second
+    // time here (an operator edit can land in between), and the bucket that
+    // answers now must still be the one the row was recorded against. A client
+    // for any other bucket would verify some other object's bytes under this
+    // row's key (audit L2 of PR #1898).
+    if (!ready || precheck.bucketName !== ready.config.bucket) {
+      await revertClaim();
+
+      return privateUnavailable();
+    }
+
+    r2Client = createPrivateR2Client(ready.config);
+  } else {
+    r2Client = createR2Client(config);
+  }
 
   let verification: Awaited<ReturnType<typeof verifyNewsMediaR2Object>>;
 

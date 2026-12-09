@@ -14,6 +14,8 @@
  * The pinned bodies below are the bodies of the migrations, verbatim.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 const AWCMS_CHANNEL_ACCOUNTS_IDENTITY_GUARD_BODY = `
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
@@ -489,7 +491,9 @@ export async function probeChannelAccountsAccessGuards(
            ) AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) {
+    return skipProbe("probeChannelAccountsAccessGuards", null);
+  }
 
   // Issue #1712 (sql/660): two of its checks need more than the seed above: the
   // application's role to assume (the INSERT refusal is for every role but a
@@ -503,6 +507,19 @@ export async function probeChannelAccountsAccessGuards(
   `) as { app: boolean; secrets: boolean }[];
   const canAssumeApp = reach[0]?.app === true;
   const canSeedSecret = reach[0]?.secrets === true;
+
+  // Two halves of the probe need more than the seed above; a connection that
+  // lacks either has skipped them, and the register says so (Issue #1837).
+  if (!canAssumeApp) {
+    skipProbe(
+      "probeChannelAccountsAccessGuards (awcms_app refusal half)",
+      null
+    );
+  }
+
+  if (!canSeedSecret) {
+    skipProbe("probeChannelAccountsAccessGuards (secret-row half)", null);
+  }
 
   const findings: string[] = [];
 

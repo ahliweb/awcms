@@ -15,6 +15,8 @@
  * is readiness code that opens a transaction (always rolled back).
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 /** The NOLOGIN owner of the locator. */
 export const CLAIM_LOCATOR_ROLE = "awcms_channel_claim_locator";
 
@@ -317,7 +319,9 @@ export async function probeChannelAccountsClaimGuards(
            OR has_table_privilege(current_user, 'awcms_tenants', 'INSERT') AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) {
+    return skipProbe("probeChannelAccountsClaimGuards", null);
+  }
 
   const findings: string[] = [];
 

@@ -111,6 +111,16 @@ export type NewsMediaReconciliationInput = {
   dbRows: NewsMediaReconciliationDbRow[];
   /** The full, already-paginated-and-merged R2 listing for this tenant's own key prefix. */
   r2Objects: NewsMediaReconciliationR2Object[];
+  /**
+   * ADR-0186: object keys that some row names but that are NOT in `dbRows` — the
+   * rows of the OTHER bucket class, when `dbRows` holds one bucket's rows only.
+   * They are never categorised (the other bucket's own pass does that), but they
+   * DO count as "tracked" for `orphanInR2`: an object this bucket's listing shows
+   * under a key another row claims is not an orphan, and deleting it would be
+   * deleting through a bucket the row does not name. Conservative on purpose: the
+   * only effect is that fewer objects are ever eligible for deletion.
+   */
+  alsoTrackedObjectKeys?: Iterable<string>;
   now: Date;
   pendingTtlMinutes: number;
   /**
@@ -194,6 +204,7 @@ export function categorizeNewsMediaReconciliation(
 
   const r2KeySet = new Set(r2Objects.map((object) => object.key));
   const dbKeySet = new Set(dbRows.map((row) => row.objectKey));
+  for (const key of input.alsoTrackedObjectKeys ?? []) dbKeySet.add(key);
 
   const pendingCutoff = new Date(now.getTime() - pendingTtlMinutes * 60_000);
 

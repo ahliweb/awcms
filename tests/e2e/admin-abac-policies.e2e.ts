@@ -60,6 +60,10 @@ test.describe("admin ABAC policies write (authenticated)", () => {
     const newRow = page.locator("#abac-policies-table tbody tr", {
       hasText: newCode
     });
+    // The toggle lives in the row's More menu (RowActions, #1728/#1796).
+    const newTrigger = newRow.locator("[data-row-menu-trigger]");
+    await newTrigger.click();
+    await expect(newTrigger).toHaveAttribute("aria-expanded", "true");
     const toggle = newRow.locator("button.policy-toggle");
     await expect(toggle).toHaveText("Disable");
 
@@ -69,6 +73,9 @@ test.describe("admin ABAC policies write (authenticated)", () => {
     const reloadedRow = page.locator("#abac-policies-table tbody tr", {
       hasText: newCode
     });
+    const reloadedTrigger = reloadedRow.locator("[data-row-menu-trigger]");
+    await reloadedTrigger.click();
+    await expect(reloadedTrigger).toHaveAttribute("aria-expanded", "true");
     await expect(reloadedRow.locator("button.policy-toggle")).toHaveText(
       "Enable"
     );
