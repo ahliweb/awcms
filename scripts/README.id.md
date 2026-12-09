@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5b1ab275032bbf99a637289f6e3b7ab093ebc9ddffb05165c0c08adb84e2477e -->
+<!-- i18n-source-hash: sha256:480ef865094e81f7bfe07ffa0bb301d5eaf831de404b01615d8169d27b0e6c47 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-189 target menjalankan berkas di `scripts/`; 78 di antaranya
+190 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -145,6 +145,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `identity-access:delegated-access:expiry`           | `identity-access-delegated-access-expiry.ts`        | —    |
 | `identity-access:permissions:backfill`              | `identity-access-owner-permission-backfill.ts`      | —    |
 | `identity-access:sod-registry:check`                | `identity-access-sod-registry-check.ts`             | ✅   |
+| `identity-access:sso-jit-display-name:backfill`     | `identity-access-sso-jit-display-name-backfill.ts`  | —    |
 | `identity-access:subscription-lifecycle`            | `identity-access-subscription-lifecycle.ts`         | —    |
 | `identity:mfa-collisions:preflight`                 | `identity-mfa-collisions-preflight.ts`              | —    |
 | `identity:principal-access:check`                   | `identity-principal-access-check.ts`                | ✅   |
