@@ -78,6 +78,13 @@ export const POST = defineTenantRoute<{
 
     const actor = auth.context.tenantUserId;
     const scopeActor = leadScopeActorFor(context);
+    // The source key is namespaced by the RECORDING service account: the body
+    // names no channel account, so one integration can neither pre-claim nor
+    // collide with another's event ids (Issue #1685, audit MEDIUM-1).
+    const input: MachineIntakeInput = {
+      ...prepared.input,
+      source: { ...prepared.input.source, channelAccountId: actor }
+    };
 
     // The pipeline's scope must be covered by the service account (ADR-0181
     // section 4), decided BEFORE the idempotent runner and answered like an
@@ -86,7 +93,7 @@ export const POST = defineTenantRoute<{
       !(await pipelineVisible(
         scopeActor,
         CRM_LEADS_GUARDS.createLeads,
-        prepared.input.pipelineId
+        input.pipelineId
       ))
     ) {
       return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
@@ -98,13 +105,13 @@ export const POST = defineTenantRoute<{
       MACHINE_INTAKE_REQUEST_SCOPE,
       prepared.idempotencyKey,
       actor,
-      prepared.input,
+      input,
       async () => {
         const result = await createLead(
           tx,
           tenantId,
           actor,
-          prepared.input,
+          input,
           rings,
           emitContext(context, prepared.idempotencyKey),
           // No owner is ever named by an intake, so this is never asked.
@@ -162,7 +169,10 @@ export const POST = defineTenantRoute<{
             contactPointCount: result.lead.contactPoints.length,
             // Not named "credential": the audit redactor masks such a key. The
             // credential itself is in the decision log (`machine_credential_id`).
-            intake: "machine"
+            intake: "machine",
+            // The credential that acted (the audit redactor masks any key that
+            // contains the word credential, so it is named by what it is).
+            integrationId: context.auth.context.machineCredentialId ?? null
           }
         });
 

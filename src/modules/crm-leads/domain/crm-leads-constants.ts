@@ -193,8 +193,18 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
  * O8); neither consumer exists yet, so both are refused rather than accepted
  * from a caller who merely claims them.
  */
-export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import", "api"] as const;
+export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import"] as const;
 export type HttpIntakeSourceKind = (typeof HTTP_INTAKE_SOURCE_KINDS)[number];
+
+/**
+ * The kind of a MACHINE intake (Issue #1685). A person cannot name it: its source
+ * key is namespaced by the recording service account (`channel_account_id` is
+ * that account's tenant-user id, set by the route), so a person (or another
+ * integration) claiming `api` could squat on an integration's event ids.
+ */
+export const MACHINE_INTAKE_SOURCE_KIND = "api" as const;
+export type IntakeSourceKind =
+  HttpIntakeSourceKind | typeof MACHINE_INTAKE_SOURCE_KIND;
 
 /** Recorded, never decided (ADR-0153 section 7, O5). Never a consent grant. */
 export const LEGAL_BASES = [

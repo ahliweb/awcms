@@ -452,12 +452,12 @@ paths:
       operationId: createCrmLead
       tags:
         - CRM Leads
-      summary: Lead intake (manual, import, api)
+      summary: Lead intake by a person (manual, import)
       description:
         "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel
         account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200`
         with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to
-        read it) and writes nothing. `import` and `api` sources must carry `externalEventId`.
+        read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`).
         `website_form` and `inbound_message` are not accepted over HTTP (their consumers are
         follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED`
         while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person
@@ -550,7 +550,7 @@ paths:
         "Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other
         mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is
         refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The
-        source kind is `api`, fixed by the route (the body names none), `source.externalEventId`
+        source kind is `api`, fixed by the route (the body names none, nor a channel account or a legal basis: the source key belongs to the recording SERVICE ACCOUNT, so one integration cannot collide with another's event ids or with staff, and the legal basis is `not_stated`), `source.externalEventId`
         is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate:
         true}` and writes nothing) and no owner can be named (a person assigns afterwards).
         Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the
@@ -3879,12 +3879,12 @@ components:
           enum:
             - manual
             - import
-            - api
+          description: "`api` is not accepted here: it is the kind of the machine intake only (`POST /intake`), whose source key belongs to the recording service account."
         externalEventId:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
           description:
-            "Required for import and api: the intake replay key. An OPAQUE id of
+            "Required for import: the intake replay key. An OPAQUE id of
             the source event: never an email, a phone, a name or any other personal value
             (it is stored in clear and appears in events)."
         channelAccountId:
@@ -3932,11 +3932,9 @@ components:
           description:
             "Required: the intake replay key. An OPAQUE id of the source event: never an email,
             a phone, a name or any other personal value (it is stored in clear and appears
-            in events). Unique per tenant together with the (optional) channel account, so an
-            integration namespaces its own ids."
-        channelAccountId:
-          type: string
-          format: uuid
+            in events). Unique per recording SERVICE ACCOUNT (the route files the source under it:
+            the body names no channel account), so one integration cannot collide with
+            another's ids. The legal basis of the touch is always `not_stated`."
         campaignRef:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,64}$
@@ -3955,14 +3953,6 @@ components:
         referrerHost:
           type: string
           maxLength: 253
-        legalBasis:
-          type: string
-          enum:
-            - consent
-            - contract_steps
-            - legitimate_interest
-            - not_stated
-          description: Recorded, never decided, never a consent grant.
         occurredAt:
           type: string
           format: date-time

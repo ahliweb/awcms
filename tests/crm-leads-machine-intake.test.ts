@@ -28,10 +28,15 @@ import {
 } from "../src/modules/crm-leads/application/route-support";
 import {
   CRM_LEADS_GUARDS,
+  HTTP_INTAKE_SOURCE_KINDS,
   MACHINE_INTAKE_RATE_LIMIT,
   MACHINE_INTAKE_REQUEST_SCOPE
 } from "../src/modules/crm-leads/domain/crm-leads-constants";
-import { validateMachineIntake } from "../src/modules/crm-leads/domain/crm-leads-validation";
+import {
+  validateAddTouch,
+  validateCreateLead,
+  validateMachineIntake
+} from "../src/modules/crm-leads/domain/crm-leads-validation";
 import {
   MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS,
   isMachineCredentialWriteRefused
@@ -58,6 +63,7 @@ describe("validateMachineIntake: the closed body", () => {
       expect(result.value.ownerTenantUserId).toBeNull();
       expect(result.value.source.externalEventId).toBe("evt-1");
       expect(result.value.source.legalBasis).toBe("not_stated");
+      expect(result.value.source.channelAccountId).toBeNull();
     }
   });
 
@@ -76,6 +82,48 @@ describe("validateMachineIntake: the closed body", () => {
         ]);
       }
     }
+  });
+
+  test("the body cannot name a channel account or a legal basis: the route files the source under the service account, and the basis is not_stated", () => {
+    for (const extra of [
+      { channelAccountId: "22222222-2222-4222-8222-222222222222" },
+      { legalBasis: "consent" }
+    ]) {
+      const result = validateMachineIntake({
+        ...valid,
+        source: { ...valid.source, ...extra }
+      });
+
+      expect(result.valid).toBe(false);
+
+      if (!result.valid) {
+        expect(result.errors).toEqual([
+          {
+            field: `source.${Object.keys(extra)[0]}`,
+            message: "Unknown field."
+          }
+        ]);
+      }
+    }
+  });
+
+  test("a person cannot name `api`: it is a machine-only source kind", () => {
+    expect([...HTTP_INTAKE_SOURCE_KINDS]).toEqual(["manual", "import"]);
+
+    for (const raw of [
+      { pipelineId: PIPELINE, source: { kind: "api", externalEventId: "e1" } },
+      { source: { kind: "api", externalEventId: "e1" } }
+    ]) {
+      expect(validateCreateLead(raw).valid).toBe(false);
+    }
+
+    expect(
+      validateAddTouch({ source: { kind: "api", externalEventId: "e1" } }).valid
+    ).toBe(false);
+    expect(
+      validateAddTouch({ source: { kind: "import", externalEventId: "e1" } })
+        .valid
+    ).toBe(true);
   });
 
   test("the body cannot name an owner", () => {
@@ -247,6 +295,18 @@ const READ_ONLY_POSTS: Readonly<Record<string, string>> = {
 /** The ONE mutation a machine credential may reach, with the refusal it must call instead. */
 const MACHINE_ROUTE = "intake.ts#POST";
 
+/**
+ * The refusal is only a refusal if it is RETURNED: `const r = mutationRefusal(..)`
+ * with no `if (r) return r` refuses nothing (audit LOW-2). The pattern of the
+ * printed statement is `const x = <refusal>(..); if (x) return x;` and nothing
+ * else is accepted.
+ */
+function refusalIsReturned(text: string, helper: string): boolean {
+  return new RegExp(
+    `const (\\w+) = ${helper}\\([^)]*\\);\\s*if \\(\\1\\)\\s*return \\1;`
+  ).test(text);
+}
+
 /** What breaks the rule on a set of handlers: a mutation that does not refuse a machine credential. */
 function machineBoundaryProblems(handlers: RouteHandler[]): string[] {
   const problems: string[] = [];
@@ -258,6 +318,10 @@ function machineBoundaryProblems(handlers: RouteHandler[]): string[] {
     if (handler.id === MACHINE_ROUTE) {
       if (!callsHelper(handler.text, ["machineIntakeRefusal"])) {
         problems.push(`${handler.id} must call machineIntakeRefusal`);
+      } else if (!refusalIsReturned(handler.text, "machineIntakeRefusal")) {
+        problems.push(
+          `${handler.id} must return machineIntakeRefusal's answer`
+        );
       }
 
       if (callsHelper(handler.text, ["mutationRefusal"])) {
@@ -269,6 +333,8 @@ function machineBoundaryProblems(handlers: RouteHandler[]): string[] {
 
     if (!callsHelper(handler.text, ["mutationRefusal"])) {
       problems.push(`${handler.id} must call mutationRefusal`);
+    } else if (!refusalIsReturned(handler.text, "mutationRefusal")) {
+      problems.push(`${handler.id} must return mutationRefusal's answer`);
     }
   }
 
@@ -305,6 +371,43 @@ describe("a machine credential reaches ONE crm_leads write (Issue #1685)", () =>
     expect(handlers.some((h) => h.id === "leads/[id]/move.ts#POST")).toBe(true);
     expect(machineBoundaryProblems(handlers)).toEqual([
       "leads/[id]/move.ts#POST must call mutationRefusal"
+    ]);
+  });
+
+  test("a refusal that is called and then ignored refuses nothing, and is a finding (audit LOW-2)", () => {
+    const ignored = `
+      export const POST = defineTenantRoute({
+        handler: async (context) => {
+          const refused = mutationRefusal(context.auth);
+          return ok({});
+        }
+      });
+    `;
+    const returned = `
+      export const POST = defineTenantRoute({
+        handler: async (context) => {
+          const refused = mutationRefusal(context.auth);
+          if (refused) return refused;
+          return ok({});
+        }
+      });
+    `;
+    const otherVariable = `
+      export const POST = defineTenantRoute({
+        handler: async (context) => {
+          const refused = mutationRefusal(context.auth);
+          if (other) return refused;
+          return ok({});
+        }
+      });
+    `;
+
+    expect(machineBoundaryProblems(handlersOf("a.ts", ignored))).toEqual([
+      "a.ts#POST must return mutationRefusal's answer"
+    ]);
+    expect(machineBoundaryProblems(handlersOf("b.ts", returned))).toEqual([]);
+    expect(machineBoundaryProblems(handlersOf("c.ts", otherVariable))).toEqual([
+      "c.ts#POST must return mutationRefusal's answer"
     ]);
   });
 

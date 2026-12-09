@@ -36,7 +36,8 @@ import {
   TRANSITION_GUARDS,
   type ContactPointKind,
   type ConversionMode,
-  type HttpIntakeSourceKind,
+  type IntakeSourceKind,
+  MACHINE_INTAKE_SOURCE_KIND,
   type LegalBasis,
   type StageCategory,
   type TransitionGuard
@@ -731,7 +732,7 @@ function readContactPoints(reader: Reader, name: string): ContactPointInput[] {
 }
 
 export type SourceInput = {
-  kind: HttpIntakeSourceKind;
+  kind: IntakeSourceKind;
   externalEventId: string | null;
   channelAccountId: string | null;
   campaignRef: string | null;
@@ -753,23 +754,21 @@ function readSource(
    * claim of the caller, so `kind` is not an accepted key at all (an unknown
    * field, like any other) and the source is `api`.
    */
-  fixedKind?: HttpIntakeSourceKind
+  fixedKind?: typeof MACHINE_INTAKE_SOURCE_KIND
 ): SourceInput | undefined {
   const reader = parent.child(name, true);
 
   if (!reader) return undefined;
 
   reader.closed([
-    ...(fixedKind ? [] : ["kind"]),
+    ...(fixedKind ? [] : ["kind", "channelAccountId", "legalBasis"]),
     "externalEventId",
-    "channelAccountId",
     "campaignRef",
     "utmSource",
     "utmMedium",
     "utmCampaign",
     "landingPath",
     "referrerHost",
-    "legalBasis",
     "occurredAt"
   ]);
   const kind =
@@ -778,7 +777,12 @@ function readSource(
     max: 128,
     pattern: REF_PATTERN
   });
-  const channelAccountId = reader.uuid("channelAccountId");
+  // A machine intake names neither: the route files the source under the
+  // recording service account, and the legal basis is `not_stated` (the
+  // integration's claim is not a controller's statement, ADR-0153 section 5).
+  const channelAccountId = fixedKind
+    ? undefined
+    : reader.uuid("channelAccountId");
   const campaignRef = reader.text("campaignRef", {
     max: 64,
     pattern: CAMPAIGN_PATTERN
@@ -803,7 +807,9 @@ function readSource(
     max: 253,
     pattern: HOST_PATTERN
   });
-  const legalBasis = reader.oneOf("legalBasis", LEGAL_BASES);
+  const legalBasis = fixedKind
+    ? undefined
+    : reader.oneOf("legalBasis", LEGAL_BASES);
   const occurredAt = reader.instant("occurredAt", now);
 
   // An import or API intake is replayable only if it names its own event id

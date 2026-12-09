@@ -1529,8 +1529,8 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
 
     test("a duplicate source event of a lead the caller may not reach is a uniform 409 with no lead data and no id", async () => {
-      const hiddenSource = { kind: "api", externalEventId: "evt-hidden-1" };
-      const ownSource = { kind: "api", externalEventId: "evt-own-1" };
+      const hiddenSource = { kind: "import", externalEventId: "evt-hidden-1" };
+      const ownSource = { kind: "import", externalEventId: "evt-own-1" };
       const hidden = await lead(
         world.owner.token,
         world.pipe.hidden,

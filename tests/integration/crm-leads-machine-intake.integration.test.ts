@@ -553,7 +553,7 @@ suite("crm_leads machine-credential intake (Issue #1685)", () => {
           {
             path: `${BASE}/leads/${id}/touches`,
             params: { id },
-            body: { source: { kind: "api", externalEventId: "evt-sweep" } }
+            body: { source: { kind: "import", externalEventId: "evt-sweep" } }
           }
         ],
         [
@@ -723,22 +723,10 @@ suite("crm_leads machine-credential intake (Issue #1685)", () => {
         body(world.pipe.a, "evt-dup-mine"),
         "k-dup-mine"
       );
-      const elsewhere = await fx.lead(
-        world.owner.token,
-        world.pipe.b,
-        "Other office",
-        null,
-        { kind: "api", externalEventId: "evt-dup-other" }
-      );
       const inScope = await intake(
         a.token,
         body(world.pipe.a, "evt-dup-mine"),
         "k-dup-mine-2"
-      );
-      const outOfScope = await intake(
-        a.token,
-        body(world.pipe.a, "evt-dup-other"),
-        "k-dup-other"
       );
 
       expect(inScope.status).toBe(200);
@@ -746,9 +734,166 @@ suite("crm_leads machine-credential intake (Issue #1685)", () => {
         id: mine.body.data!.id,
         duplicate: true
       });
-      expect(outOfScope.status).toBe(409);
-      expect(outOfScope.body.error!.code).toBe("SOURCE_EVENT_ALREADY_RECORDED");
-      expect(JSON.stringify(outOfScope.body)).not.toContain(elsewhere.id);
+
+      // The service account's scope moves to office B: its OWN earlier lead (of
+      // pipeline A) is now out of reach, and the same event id answers the
+      // uniform 409 with no id (the source key is the account's namespace).
+      const admin = getHandlerAdminSql();
+
+      await admin`
+        UPDATE awcms_business_scope_assignments SET scope_id = ${world.office.b}
+        WHERE tenant_id = ${world.tenantId}
+          AND tenant_user_id = ${world.svcA.tenantUserId}
+      `;
+
+      try {
+        const outOfScope = await intake(
+          a.token,
+          body(world.pipe.b, "evt-dup-mine"),
+          "k-dup-out"
+        );
+
+        expect(outOfScope.status).toBe(409);
+        expect(outOfScope.body.error!.code).toBe(
+          "SOURCE_EVENT_ALREADY_RECORDED"
+        );
+        expect(JSON.stringify(outOfScope.body)).not.toContain(
+          mine.body.data!.id
+        );
+      } finally {
+        await admin`
+          UPDATE awcms_business_scope_assignments SET scope_id = ${world.office.a}
+          WHERE tenant_id = ${world.tenantId}
+            AND tenant_user_id = ${world.svcA.tenantUserId}
+        `;
+      }
+    });
+  });
+
+  describe("the source key is the recording service account's (audit MEDIUM-1)", () => {
+    test("two integrations that reuse one event id each get their own lead, and neither learns of the other", async () => {
+      const x = await issue(world.svcWide, ["crm_leads.leads.create"], {
+        write: WRITE
+      });
+      const y = await issue(world.svcAll, ["crm_leads.leads.create"], {
+        write: WRITE
+      });
+      const fromX = await intake(
+        x.token,
+        body(world.pipe.wide, "shared-event-1"),
+        "k-ns-x"
+      );
+      const fromY = await intake(
+        y.token,
+        body(world.pipe.wide, "shared-event-1"),
+        "k-ns-y"
+      );
+
+      expect(fromX.status).toBe(201);
+      expect(fromY.status).toBe(201);
+      expect(fromY.body.data!.id).not.toBe(fromX.body.data!.id);
+      expect(fromY.body.data!.duplicate).toBe(false);
+
+      const rows = (await getHandlerAdminSql()`
+        SELECT lead_id, channel_account_id, legal_basis, source_kind
+        FROM awcms_crm_lead_source_touches
+        WHERE lead_id IN (${fromX.body.data!.id}, ${fromY.body.data!.id})
+        ORDER BY lead_id
+      `) as {
+        lead_id: string;
+        channel_account_id: string;
+        legal_basis: string;
+        source_kind: string;
+      }[];
+      const byLead = new Map(rows.map((row) => [row.lead_id, row]));
+
+      expect(byLead.get(fromX.body.data!.id)!.channel_account_id).toBe(
+        world.svcWide.tenantUserId
+      );
+      expect(byLead.get(fromY.body.data!.id)!.channel_account_id).toBe(
+        world.svcAll.tenantUserId
+      );
+      for (const row of rows) {
+        expect(row.legal_basis).toBe("not_stated");
+        expect(row.source_kind).toBe("api");
+      }
+    });
+
+    test("the body cannot name a channel account or a legal basis (a 400, nothing written)", async () => {
+      const count = await leadCount();
+
+      for (const extra of [
+        { channelAccountId: world.svcAll.tenantUserId },
+        { legalBasis: "consent" }
+      ]) {
+        const res = await intake(
+          wide.token,
+          body(world.pipe.wide, "evt-ns-body", {
+            source: { externalEventId: "evt-ns-body", ...extra }
+          })
+        );
+
+        expect(res.status).toBe(400);
+      }
+
+      expect(await leadCount()).toBe(count);
+    });
+
+    test("a person cannot name `api` on the intake or on a later touch, so no one can squat an integration's event ids", async () => {
+      const count = await leadCount();
+      const squat = await call(createLead, {
+        method: "POST",
+        path: `${BASE}/leads`,
+        body: {
+          pipelineId: world.pipe.wide,
+          source: {
+            kind: "api",
+            externalEventId: "shared-event-1",
+            channelAccountId: world.svcWide.tenantUserId
+          }
+        },
+        token: world.owner.token
+      });
+
+      expect(squat.status).toBe(400);
+      expect(await leadCount()).toBe(count);
+
+      const target = await fx.lead(
+        world.owner.token,
+        world.pipe.wide,
+        "Touch target",
+        null,
+        { kind: "manual" }
+      );
+      const touch = await call(addTouch, {
+        method: "POST",
+        path: `${BASE}/leads/${target.id}/touches`,
+        params: { id: target.id },
+        body: {
+          source: {
+            kind: "api",
+            externalEventId: "shared-event-1",
+            channelAccountId: world.svcWide.tenantUserId
+          }
+        },
+        token: world.owner.token
+      });
+
+      expect(touch.status).toBe(400);
+    });
+
+    test("the audit row names the credential that acted, under a key the redactor keeps", async () => {
+      const res = await intake(
+        wide.token,
+        body(world.pipe.wide, "evt-audit-id"),
+        "k-audit-id"
+      );
+      const rows = (await getHandlerAdminSql()`
+        SELECT attributes->>'integrationId' AS id FROM awcms_audit_events
+        WHERE resource_id = ${res.body.data!.id} AND action = 'crm_leads.lead.create'
+      `) as { id: string }[];
+
+      expect(rows[0]!.id).toBe(wide.id);
     });
   });
 

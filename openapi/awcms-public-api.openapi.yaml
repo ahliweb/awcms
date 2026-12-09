@@ -13759,7 +13759,7 @@ paths:
       tags:
         - CRM Leads
       summary: Lead intake by an integration (machine credential, no person)
-      description: "Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The source kind is `api`, fixed by the route (the body names none), `source.externalEventId` is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate: true}` and writes nothing) and no owner can be named (a person assigns afterwards). Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the credential must be a WRITE credential (ADR-0092: it names the `create` action, a CIDR allow-list that contains the caller's address, and a lifetime of at most 30 days) whose allow-list names this key, issued for a service account that holds it. Its own idempotency scope: the same `Idempotency-Key` replays the stored `{id, duplicate}`, a different body with it is `409 IDEMPOTENCY_CONFLICT`. The answer never carries a display name or a contact point (the key `leads.create` is not a right to read). Per-credential budget of 120 requests a minute, counted before any other work (a replay and a refusal spend it): `429 RATE_LIMITED` with `Retry-After`. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Business scope (ADR-0181) - the service account may be confined to a brand or an office: the pipeline's scope must then be covered, and a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the service account may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` with no lead data and no id. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The source kind is `api`, fixed by the route (the body names none, nor a channel account or a legal basis: the source key belongs to the recording SERVICE ACCOUNT, so one integration cannot collide with another's event ids or with staff, and the legal basis is `not_stated`), `source.externalEventId` is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate: true}` and writes nothing) and no owner can be named (a person assigns afterwards). Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the credential must be a WRITE credential (ADR-0092: it names the `create` action, a CIDR allow-list that contains the caller's address, and a lifetime of at most 30 days) whose allow-list names this key, issued for a service account that holds it. Its own idempotency scope: the same `Idempotency-Key` replays the stored `{id, duplicate}`, a different body with it is `409 IDEMPOTENCY_CONFLICT`. The answer never carries a display name or a contact point (the key `leads.create` is not a right to read). Per-credential budget of 120 requests a minute, counted before any other work (a replay and a refusal spend it): `429 RATE_LIMITED` with `Retry-After`. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Business scope (ADR-0181) - the service account may be confined to a brand or an office: the pipeline's scope must then be covered, and a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the service account may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` with no lead data and no id. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13969,8 +13969,8 @@ paths:
       operationId: createCrmLead
       tags:
         - CRM Leads
-      summary: Lead intake (manual, import, api)
-      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
+      summary: Lead intake by a person (manual, import)
+      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -46432,10 +46432,7 @@ components:
         externalEventId:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
-          description: "Required: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). Unique per tenant together with the (optional) channel account, so an integration namespaces its own ids."
-        channelAccountId:
-          type: string
-          format: uuid
+          description: "Required: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). Unique per recording SERVICE ACCOUNT (the route files the source under it: the body names no channel account), so one integration cannot collide with another's ids. The legal basis of the touch is always `not_stated`."
         campaignRef:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,64}$
@@ -46454,14 +46451,6 @@ components:
         referrerHost:
           type: string
           maxLength: 253
-        legalBasis:
-          type: string
-          enum:
-            - consent
-            - contract_steps
-            - legitimate_interest
-            - not_stated
-          description: Recorded, never decided, never a consent grant.
         occurredAt:
           type: string
           format: date-time
@@ -46750,11 +46739,11 @@ components:
           enum:
             - manual
             - import
-            - api
+          description: "`api` is not accepted here: it is the kind of the machine intake only (`POST /intake`), whose source key belongs to the recording service account."
         externalEventId:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
-          description: "Required for import and api: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events)."
+          description: "Required for import: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events)."
         channelAccountId:
           type: string
           format: uuid

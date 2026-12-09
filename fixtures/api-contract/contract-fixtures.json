@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b4473c5c576f319f32426829ae38354efba4240c134d29bdc376f3a7ccdd3d05",
-  "contentSha256": "489ded5fe8b2e3a16dcd8d6542fa1a26e55e68df0d74ce21786047c7195a1e2e",
+  "contractSha256": "ae070d94d9bbe95bfd9d246ba3ec550858429e0b69c7f1bd57a09dae8fba016a",
+  "contentSha256": "f3851947ee00dac6984cf498f2fd9b144d2feaaa7803f9a9cbfa985a92e58a66",
   "summary": {
     "operations": 781,
     "fixtures": 1913,
@@ -16099,14 +16099,12 @@
           ],
           "source": {
             "externalEventId": "example",
-            "channelAccountId": "00000000-0000-4000-8000-000000000000",
             "campaignRef": "example",
             "utmSource": "example",
             "utmMedium": "example",
             "utmCampaign": "example",
             "landingPath": "example",
             "referrerHost": "example",
-            "legalBasis": "consent",
             "occurredAt": "2026-01-01T00:00:00Z"
           }
         }
