@@ -1,5 +1,5 @@
 -- Composite-key parents for the phase-4 tenant-scoped foreign keys of the
--- identity_access roles/access group, the email module and the omes module
+-- identity_access role grants, the email module and the omes module
 -- (Issue #1640, step 1 of 3; sql/704 adds the child keys, sql/705 validates
 -- them). Phase 1 is sql/540-542, phase 2 is sql/780-782, phase 3 is sql/700-702.
 --
@@ -11,10 +11,9 @@
 --   email: awcms_email_messages
 --   omes:  awcms_omes_operation_requests
 --
--- awcms_roles (the parent of the role keys in sql/704) carries
--- `awcms_roles_tenant_id_key UNIQUE (tenant_id, id)` and awcms_tenant_users
--- carries `awcms_tenant_users_tenant_id_key UNIQUE (tenant_id, id)`, both from
--- long before #1640, so neither needs anything here.
+-- awcms_roles (the parent of the role key in sql/704) carries
+-- `awcms_roles_tenant_id_key UNIQUE (tenant_id, id)` from long before #1640, so
+-- it needs nothing here.
 --
 -- ## Locks (read this before running on a live database)
 --

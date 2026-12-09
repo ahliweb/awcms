@@ -1,15 +1,18 @@
 /**
  * Phase 4 of the composite `(tenant_id, id)` foreign keys (Issue #1640,
- * migrations sql/703-705): the identity_access roles/access group, email and
- * omes. The identity group, the workflow group and the domain-events group are
- * NOT part of this phase.
+ * migrations sql/703-705): the identity_access role grants, email and omes.
+ * The identity group, the workflow group, the domain-events group and the two
+ * keys of the retired legacy table `awcms_access_assignments` are NOT part of
+ * this phase: that table is read-only history (ADR-0079) that may hold rows
+ * naming another tenant's role or subject (the ADR-0078 backfill leaves them
+ * behind), so a composite key would fail its VALIDATE on a populated database.
  *
  * The single-column keys (`child.col -> parent(id)`) prove a parent EXISTS, not
- * that it belongs to the child's tenant. Five of them, every one inside one
+ * that it belongs to the child's tenant. Three of them, every one inside one
  * module, gained a composite twin. This file proves, per key, that:
  *
  * - the catalog holds the composite key, VALIDATED (sql/705 ran), with the old
- *   key's ON DELETE action (NO ACTION for four; `SET NULL (operation_request_id)`
+ *   key's ON DELETE action (NO ACTION for two; `SET NULL (operation_request_id)`
  *   for `awcms_omes_jobs`, which must null the reference column only, never
  *   `tenant_id`);
  * - a same-tenant child row is accepted (legitimate data stays valid);
@@ -24,7 +27,7 @@
  *   still there (dropped one release later);
  * - each key column is reachable by an index (the lookup PostgreSQL runs when a
  *   parent row changes), so no new index was needed;
- * - the ledger shrank: no entry is left for any of the five keys, the catalog
+ * - the ledger shrank: no entry is left for any of the three keys, the catalog
  *   gate (G1) is green, and deleting or un-validating any one composite key
  *   turns it red (a mutation run against the REAL catalog, in a transaction that
  *   is always rolled back).
@@ -32,7 +35,7 @@
  * ## Why the connection is the admin one
  *
  * The admin connection bypasses RLS, so the only thing standing between tenant
- * A's row and tenant B's parent is the foreign key under test (none of the five
+ * A's row and tenant B's parent is the foreign key under test (none of the three
  * tables has a same-tenant trigger that refuses a foreign parent; the
  * owner-exclusion trigger of `awcms_role_permissions` looks the role up inside
  * the row's own tenant and lets a foreign role through to the key). Run against
@@ -87,7 +90,6 @@ const B = "c0a4c0a4-1c0a-4c0a-8c0a-c0a4c0a4b002";
 type Fixture = {
   tenant: string;
   role: string;
-  tenantUser: string;
   message: string;
   operationRequest: string;
 };
@@ -120,20 +122,6 @@ async function seedTenant(
     INSERT INTO awcms_roles (tenant_id, role_code, role_name)
     VALUES (${tenant}, ${"role-" + code}, 'role') RETURNING id
   `);
-  const profile = await one(sql`
-    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
-    VALUES (${tenant}, 'person', ${code}) RETURNING id
-  `);
-  const identity = await one(sql`
-    INSERT INTO awcms_identities
-      (tenant_id, profile_id, login_identifier, password_hash)
-    VALUES (${tenant}, ${profile}, ${code + "@example.test"}, 'x')
-    RETURNING id
-  `);
-  const tenantUser = await one(sql`
-    INSERT INTO awcms_tenant_users (tenant_id, identity_id)
-    VALUES (${tenant}, ${identity}) RETURNING id
-  `);
   const message = await one(sql`
     INSERT INTO awcms_email_messages
       (tenant_id, category, to_address, to_address_hash, to_address_masked,
@@ -148,7 +136,7 @@ async function seedTenant(
     VALUES (${tenant}, ${"req-" + uuid()}, 'srv', 'op') RETURNING id
   `);
 
-  fx[label] = { tenant, role, tenantUser, message, operationRequest };
+  fx[label] = { tenant, role, message, operationRequest };
 }
 
 /**
@@ -182,36 +170,6 @@ const keys: KeyCase[] = [
       await getAdminSql()`
         INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
         VALUES (${own.tenant}, ${parent}, ${permissionId})
-      `;
-    }
-  },
-  {
-    name: "awcms_access_assignments.role_id -> awcms_roles",
-    table: "awcms_access_assignments",
-    col: "role_id",
-    constraint: "awcms_access_assignments_role_tenant_fk",
-    parentTable: "awcms_roles",
-    del: "a",
-    pick: (f) => f.role,
-    insert: async (own, parent) => {
-      await getAdminSql()`
-        INSERT INTO awcms_access_assignments (tenant_id, tenant_user_id, role_id)
-        VALUES (${own.tenant}, ${own.tenantUser}, ${parent})
-      `;
-    }
-  },
-  {
-    name: "awcms_access_assignments.tenant_user_id -> awcms_tenant_users",
-    table: "awcms_access_assignments",
-    col: "tenant_user_id",
-    constraint: "awcms_access_assignments_tenant_user_tenant_fk",
-    parentTable: "awcms_tenant_users",
-    del: "a",
-    pick: (f) => f.tenantUser,
-    insert: async (own, parent) => {
-      await getAdminSql()`
-        INSERT INTO awcms_access_assignments (tenant_id, tenant_user_id, role_id)
-        VALUES (${own.tenant}, ${parent}, ${own.role})
       `;
     }
   },
@@ -253,7 +211,7 @@ const keys: KeyCase[] = [
 
 /**
  * The parents of the keys above. Two gain `UNIQUE (tenant_id, id)` in sql/703;
- * awcms_roles and awcms_tenant_users have had one since long before #1640.
+ * awcms_roles has had one since long before #1640.
  * Derived from the table of keys, so a key added without a parent key behind it
  * fails the parent test.
  */
@@ -282,7 +240,7 @@ const ledgerKeyOf = (k: KeyCase): string =>
 const ROLLBACK = new Error("rollback sentinel");
 
 suite(
-  "phase-4 composite tenant-scoped foreign keys: roles/access, email, omes (#1640)",
+  "phase-4 composite tenant-scoped foreign keys: role grants, email, omes (#1640)",
   () => {
     beforeAll(async () => {
       await setupIntegrationDatabase();
@@ -303,14 +261,13 @@ suite(
       await seedTenant("B", B, "cfk4-b");
     });
 
-    test("the table covers five keys, each constraint name unique and within 63 bytes", () => {
-      expect(keys).toHaveLength(5);
-      expect(new Set(keys.map((k) => k.constraint)).size).toBe(5);
+    test("the table covers three keys, each constraint name unique and within 63 bytes", () => {
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys.map((k) => k.constraint)).size).toBe(3);
       expect(parents).toEqual([
         "awcms_email_messages",
         "awcms_omes_operation_requests",
-        "awcms_roles",
-        "awcms_tenant_users"
+        "awcms_roles"
       ]);
 
       for (const k of keys) {
@@ -521,7 +478,7 @@ suite(
     // The ledger shrank, and G1 is what keeps it honest.
     // ---------------------------------------------------------------------
 
-    test("the ledger holds no entry for any of the 5 phase-4 keys or the earlier twinned keys", () => {
+    test("the ledger holds no entry for any of the 3 phase-4 keys or the earlier twinned keys", () => {
       for (const k of keys) {
         expect(SINGLE_COLUMN_LEDGER_KEYS.has(ledgerKeyOf(k)), k.name).toBe(
           false
@@ -532,13 +489,22 @@ suite(
         expect(SINGLE_COLUMN_LEDGER_KEYS.has(key), key).toBe(false);
       }
 
-      // The role grant, access assignment, email delivery attempt and omes
-      // tables left the ledger entirely.
+      // The role grant, email delivery attempt and omes tables left the ledger
+      // entirely.
       expect(
         [...SINGLE_COLUMN_LEDGER_KEYS].filter((key) =>
-          /^awcms_(role_permissions|access_assignments|email_|omes_)/.test(key)
+          /^awcms_(role_permissions|email_|omes_)/.test(key)
         )
       ).toEqual([]);
+    });
+
+    test("the two keys of the retired awcms_access_assignments table stay in the ledger (ADR-0078 rows may be cross-tenant)", () => {
+      for (const key of [
+        "awcms_access_assignments.role_id -> awcms_roles(id)",
+        "awcms_access_assignments.tenant_user_id -> awcms_tenant_users(id)"
+      ]) {
+        expect(SINGLE_COLUMN_LEDGER_KEYS.has(key), key).toBe(true);
+      }
     });
 
     type World = Omit<CatalogueInput, "tables" | "fks">;

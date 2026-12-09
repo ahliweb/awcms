@@ -1,5 +1,5 @@
 -- Validate the phase-4 composite tenant-scoped foreign keys of the
--- identity_access roles/access group, the email module and the omes module
+-- identity_access role grants, the email module and the omes module
 -- (Issue #1640, step 3 of 3; keys added NOT VALID by sql/704).
 --
 -- A key added NOT VALID already checks every new and updated child row; this
@@ -28,7 +28,7 @@
 -- `statement_timeout` (15 min, runner default) on it is not a data problem: run
 -- the failing VALIDATE by hand without the limit, then rerun the migration (the
 -- statement is a no-op on an already validated key). The other tables
--- (role grants, access assignments, omes jobs) are small.
+-- (role grants, omes jobs) are small.
 --
 -- ## Rollback
 --
@@ -36,12 +36,6 @@
 -- the key (see sql/704) is the rollback of the whole phase.
 ALTER TABLE awcms_role_permissions
   VALIDATE CONSTRAINT awcms_role_permissions_role_tenant_fk;
-
-ALTER TABLE awcms_access_assignments
-  VALIDATE CONSTRAINT awcms_access_assignments_role_tenant_fk;
-
-ALTER TABLE awcms_access_assignments
-  VALIDATE CONSTRAINT awcms_access_assignments_tenant_user_tenant_fk;
 
 ALTER TABLE awcms_email_delivery_attempts
   VALIDATE CONSTRAINT awcms_email_delivery_attempts_message_tenant_fk;
