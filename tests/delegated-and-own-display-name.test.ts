@@ -10,10 +10,12 @@
  * - Restore `displayName: principal.emailNormalized` in `redeemDelegatedAccess`
  *   -> "the delegated redemption never names the profile after the principal's
  *   email" goes RED (and the e2e assertion with it).
- * - Replace `normalizeOwnDisplayName(trimmed)` in `auth/profile.ts` by `trimmed`
+ * - Replace `normalizeOwnDisplayName(raw)` in `auth/profile.ts` by `raw`
  *   -> "the self-service rename is gated by the shared normaliser" goes RED, and
  *   the integration rename tests with it.
  * - Make `normalizeOwnDisplayName` accept `@` -> the address cases go RED.
+ * - Send `displayName` unconditionally from `admin-account-client.ts` -> "sends
+ *   displayName only when it was edited" goes RED.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -28,6 +30,10 @@ const STORE = readFileSync(
   "utf8"
 );
 const PROFILE_ROUTE = readFileSync("src/pages/api/v1/auth/profile.ts", "utf8");
+const ACCOUNT_CLIENT = readFileSync(
+  "src/lib/ui/admin-account-client.ts",
+  "utf8"
+);
 
 /** The body of one exported function, up to the next top-level export. */
 function bodyOf(source: string, name: string): string {
@@ -64,8 +70,19 @@ describe("the self-service rename", () => {
     expect(PROFILE_ROUTE).toContain("normalizeOwnDisplayName(");
     // The stored value is the normaliser's output, never the raw trim.
     expect(PROFILE_ROUTE).toMatch(
-      /const displayName =[\s\S]*?normalizeOwnDisplayName\(trimmed\)/
+      /const normalized = normalizeOwnDisplayName\(raw\);[\s\S]*?displayName = normalized;/
     );
+  });
+});
+
+describe("the account form (Issue #1908)", () => {
+  test("sends displayName only when it was edited", () => {
+    // A stored name that no longer passes the rule must not block a byline
+    // change, so the form compares against the input's own default value.
+    expect(ACCOUNT_CLIENT).toMatch(
+      /account-display-name"\)\s+as HTMLInputElement\)\s*\.defaultValue/
+    );
+    expect(ACCOUNT_CLIENT).toMatch(/\? undefined\s*:\s*name/);
   });
 });
 
@@ -94,6 +111,12 @@ describe("normalizeOwnDisplayName", () => {
 
   test("removes invisible and bidirectional characters from an otherwise good name", () => {
     expect(normalizeOwnDisplayName("Ada‮ Lovelace")).toBe("Ada Lovelace");
+  });
+
+  test("counts the ceiling in code points", () => {
+    expect(normalizeOwnDisplayName("\u{20000}".repeat(150))).not.toBeNull();
+    expect(normalizeOwnDisplayName("\u{20000}".repeat(200))).not.toBeNull();
+    expect(normalizeOwnDisplayName("\u{20000}".repeat(201))).toBeNull();
   });
 
   test("keeps the ceiling", () => {

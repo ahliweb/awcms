@@ -13,6 +13,10 @@
  * - Make `normalizeIdpNameClaim` skip the `@` check -> the address and
  *   lookalike tests go RED.
  * - Make it skip the visible-character check -> the blank-name tests go RED.
+ * - Put a `trimmed.length <= 200` (UTF-16) pre-check back in front of the
+ *   normaliser -> "the ceiling counts code points" goes RED.
+ * - Make `displayName` required again in `prepare` -> "a save that sends only
+ *   the byline works ..." goes RED.
  *
  * WORLD 2 (harness.ts): real route handler against the migrated database.
  */
@@ -148,6 +152,58 @@ describeOrSkip(
       if (!handlerReady) return;
       expect((await rename("a".repeat(200))).status).toBe(200);
       expect((await rename("a".repeat(201))).status).toBe(400);
+    });
+
+    test("the ceiling counts code points, not UTF-16 units", async () => {
+      if (!handlerReady) return;
+      // 150 astral characters are 300 UTF-16 units but a valid 150-character
+      // name, which is what the OpenAPI `maxLength` says.
+      const astral = "\u{20000}";
+
+      expect((await rename(astral.repeat(150))).status).toBe(200);
+      expect(await stored()).toBe(astral.repeat(150));
+      expect((await rename(astral.repeat(200))).status).toBe(200);
+      expect((await rename(astral.repeat(201))).status).toBe(400);
+    });
+
+    test("a save that sends only the byline works even when the stored name is an address", async () => {
+      if (!handlerReady) return;
+      // A name written before #1901 can be the login email, which no rename would
+      // accept now; it must not block every other change on the same form.
+      await getHandlerAdminSql()`
+      UPDATE awcms_profiles SET display_name = ${LOGIN} WHERE id = ${PROFILE}
+    `;
+
+      const res = await invoke<{
+        data?: { displayName: string; publicBylineName: string | null };
+      }>(profilePATCH, {
+        method: "PATCH",
+        path: "/api/v1/auth/profile",
+        headers: headers(),
+        body: { publicBylineName: "Reporter" }
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data?.publicBylineName).toBe("Reporter");
+      // The answer still carries the (unchanged) stored name, and nothing wrote it.
+      expect(res.body.data?.displayName).toBe(LOGIN);
+      expect(await stored()).toBe(LOGIN);
+    });
+
+    test("a body with neither field, or a null name, is refused", async () => {
+      if (!handlerReady) return;
+      for (const body of [{}, { displayName: null }, { displayName: 5 }]) {
+        const res = await invoke(profilePATCH, {
+          method: "PATCH",
+          path: "/api/v1/auth/profile",
+          headers: headers(),
+          body
+        });
+
+        expect(res.status).toBe(400);
+      }
+
+      expect(await stored()).toBe(ORIGINAL);
     });
 
     test("the login email itself is refused, and the name is left as it was", async () => {

@@ -39,7 +39,10 @@ import {
 } from "../../../../lib/security/rate-limit";
 import { normalizeOwnDisplayName } from "../../../../modules/identity-access/domain/sso-display-name";
 import { resolveActiveSession } from "../../../../modules/identity-access/application/session-lookup";
-import { updateOwnDisplayName } from "../../../../modules/profile-identity/application/person-profile";
+import {
+  readOwnDisplayName,
+  updateOwnDisplayName
+} from "../../../../modules/profile-identity/application/person-profile";
 import {
   readOwnPublicByline,
   updateOwnPublicBylineName,
@@ -142,7 +145,8 @@ export const GET = defineSelfServiceTenantRoute({
 });
 
 export const PATCH = defineSelfServiceTenantRoute<{
-  displayName: string;
+  /** `undefined` = leave it alone (Issue #1908). */
+  displayName?: string;
   /** `undefined` = leave it alone; `null` = clear it; a string = set it. */
   publicBylineName?: string | null;
 }>({
@@ -189,12 +193,23 @@ export const PATCH = defineSelfServiceTenantRoute<{
 
     const body: unknown = bodyRead.value;
 
-    const raw =
-      body && typeof body === "object" && "displayName" in body
-        ? (body as { displayName: unknown }).displayName
-        : undefined;
+    // `displayName` is OPTIONAL (Issue #1908): absent means "unchanged", like
+    // `publicBylineName`. The account form used to resend the stored name on
+    // every save, so a person whose stored name no longer passes the rule below
+    // (an address written before #1901) could not even change their byline.
+    const hasName =
+      body !== null &&
+      typeof body === "object" &&
+      "displayName" in body &&
+      (body as { displayName: unknown }).displayName !== undefined;
 
-    if (typeof raw !== "string") {
+    // Absent means "unchanged", so the key's PRESENCE is what is tested, not
+    // its value — `publicBylineName: null` is a real instruction (clear it) and
+    // must not be read as "not supplied".
+    const hasByline =
+      body !== null && typeof body === "object" && "publicBylineName" in body;
+
+    if (!hasName && !hasByline) {
       return fail(
         400,
         "VALIDATION_ERROR",
@@ -205,40 +220,50 @@ export const PATCH = defineSelfServiceTenantRoute<{
       );
     }
 
-    // Issue #1908 — the same shape the SSO JIT name must have (#1901): no
-    // control, bidirectional or other invisible characters, at least one letter
-    // or digit, and nothing that reads as an address (a plain `@` or its
-    // Unicode lookalikes). Trim and length alone let a person type their login
-    // email, or a name that renders blank, back into the column the directory
-    // screens show and search. The refusal is one fixed message and never echoes
-    // the value.
-    const trimmed = raw.trim();
-    const displayName =
-      trimmed.length > 0 && trimmed.length <= MAX_DISPLAY_NAME_LENGTH
-        ? normalizeOwnDisplayName(trimmed)
-        : null;
+    let displayName: string | undefined;
 
-    if (displayName === null) {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "displayName is invalid.",
-        {},
-        [
-          {
-            field: "displayName",
-            message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
-          }
-        ],
-        NO_STORE_HEADERS
-      );
+    if (hasName) {
+      const raw = (body as { displayName: unknown }).displayName;
+
+      if (typeof raw !== "string") {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "displayName is required.",
+          {},
+          [{ field: "displayName", message: "displayName must be a string." }],
+          NO_STORE_HEADERS
+        );
+      }
+
+      // Issue #1908 — the same shape the SSO JIT name must have (#1901): no
+      // control, bidirectional or other invisible characters, at least one
+      // letter or digit, nothing that reads as an address (a plain `@` or its
+      // Unicode lookalikes), and at most MAX_DISPLAY_NAME_LENGTH CODE POINTS
+      // (what the OpenAPI `maxLength` counts; a UTF-16 pre-check here would
+      // refuse 150 astral characters that are a valid 150-character name). The
+      // normaliser also bounds how much of the raw string it ever scans. The
+      // refusal is one fixed message and never echoes the value.
+      const normalized = normalizeOwnDisplayName(raw);
+
+      if (normalized === null) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "displayName is invalid.",
+          {},
+          [
+            {
+              field: "displayName",
+              message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
+            }
+          ],
+          NO_STORE_HEADERS
+        );
+      }
+
+      displayName = normalized;
     }
-
-    // Absent means "unchanged", so the key's PRESENCE is what is tested, not
-    // its value — `publicBylineName: null` is a real instruction (clear it) and
-    // must not be read as "not supplied".
-    const hasByline =
-      body !== null && typeof body === "object" && "publicBylineName" in body;
 
     if (!hasByline) {
       return { displayName };
@@ -276,12 +301,15 @@ export const PATCH = defineSelfServiceTenantRoute<{
     // The service takes an IDENTITY id, never a profile id, which is what keeps
     // this self-service rather than administrative: there is nothing for the
     // caller to point elsewhere.
-    const profile = await updateOwnDisplayName(
-      tx,
-      tenantId,
-      session.identity_id,
-      prepared.displayName
-    );
+    const profile =
+      prepared.displayName !== undefined
+        ? await updateOwnDisplayName(
+            tx,
+            tenantId,
+            session.identity_id,
+            prepared.displayName
+          )
+        : await readOwnDisplayName(tx, tenantId, session.identity_id);
 
     if (!profile) return authRequired();
 
