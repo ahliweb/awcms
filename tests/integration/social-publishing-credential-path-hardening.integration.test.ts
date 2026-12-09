@@ -72,12 +72,13 @@ const ROLE = "awcms_social_dispatch";
 const ROLE_PASSWORD = "t1145c-fixture-password";
 const TELEGRAM_ROLE = "awcms_telegram_engagement_dispatch";
 const TELEGRAM_PASSWORD = "t1145c-telegram-fixture-password";
-const REPORT_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
-const BOUNDS_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+// Issue #1147: sql/775 re-created the credential-rejected function, the four
+// write policies and the secret policy; it is the CURRENT definition of each.
+const REPORT_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
+const BOUNDS_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
 // Issue #1712: sql/661 re-created the secret policy (now requiring the bot's
 // "may publish" marker); the CURRENT definition is what a mutation is restored to.
-const SECRETS_POLICY_FILE =
-  "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
+const SECRETS_POLICY_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(
@@ -400,15 +401,16 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
       });
     });
 
-    test("the definer refuses another tenant, and leaves WhatsApp, Instagram and deleted accounts alone", async () => {
+    test("the definer refuses another tenant, and leaves WhatsApp, YouTube (no connector) and deleted accounts alone", async () => {
       const page = await seedPage(TENANT_A);
       const whatsapp = await seedPage(TENANT_A, {
         provider: "whatsapp_cloud",
         kind: "waba_phone_number"
       });
+      // sql/775 (Issue #1147) admits Instagram; YouTube has no connector yet.
       const instagram = await seedPage(TENANT_A, {
-        provider: "instagram",
-        kind: "professional_account"
+        provider: "youtube",
+        kind: "channel"
       });
       const call = (tenantArg: string, accountId: string) =>
         asRole(
@@ -513,9 +515,13 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
         ).map((row) => row.id)
       );
 
-      expect(visible).toEqual([live.accessSecretId]);
+      // sql/775 (Issue #1147): Instagram is admitted exactly like Facebook;
+      // YouTube (no connector yet) is still not.
+      expect([...visible].sort()).toEqual(
+        [live.accessSecretId, instagram.accessSecretId].sort()
+      );
 
-      for (const hidden of [degraded, expired, instagram, youtube]) {
+      for (const hidden of [degraded, expired, youtube]) {
         expect(visible).not.toContain(hidden.accessSecretId);
       }
     });
@@ -538,12 +544,16 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
           )
       ],
       [
-        "Instagram admitted (no connector)",
+        "YouTube admitted (no connector)",
         (s) =>
           s.replace(
-            "c.provider = 'facebook'",
-            "c.provider IN ('facebook', 'instagram')"
+            "c.provider IN ('facebook', 'instagram')",
+            "c.provider IN ('facebook', 'instagram', 'youtube')"
           )
+      ],
+      [
+        "the provider test dropped",
+        (s) => s.replace("AND c.provider IN ('facebook', 'instagram')", "")
       ]
     ];
 

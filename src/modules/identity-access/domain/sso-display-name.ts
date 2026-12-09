@@ -95,6 +95,19 @@ export function normalizeIdpNameClaim(value: unknown): string | null {
   return cleaned;
 }
 
+/**
+ * The same rule for a name a person types into the self-service rename
+ * (`PATCH /api/v1/auth/profile`, Issue #1908). The rename used to trim and
+ * measure only, so a user could type their address, an invisible string or a
+ * fullwidth-`@` lookalike straight back into the column #1901 keeps clean.
+ * Returns the stored form (control characters and invisibles removed, runs of
+ * white space collapsed) or `null` when the value is not a usable name; there
+ * is no placeholder here, because a person who typed something unusable can
+ * simply be told so.
+ */
+export const normalizeOwnDisplayName: (value: unknown) => string | null =
+  normalizeIdpNameClaim;
+
 export type IdpNameClaims = {
   name?: unknown;
   givenName?: unknown;
