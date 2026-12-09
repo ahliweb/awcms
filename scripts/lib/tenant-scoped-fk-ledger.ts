@@ -46,17 +46,21 @@
  *   active_version_id and awcms_theming_preview_sessions.version_id) and
  *   profile_identity (3, awcms_profiles.merged_into_profile_id,
  *   awcms_profile_identifiers.profile_id, awcms_profile_entity_links.profile_id).
+ * - Phase 4 (sql/703-705, 5 keys): identity_access roles/access (3,
+ *   awcms_role_permissions.role_id, awcms_access_assignments.role_id and
+ *   .tenant_user_id), email (1, awcms_email_delivery_attempts.message_id) and
+ *   omes (1, awcms_omes_jobs.operation_request_id, `SET NULL (col)`).
  * - Already twinned before #1640 (1 key, an older entry the ledger never
  *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
  *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
  *
  * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`,
- * `...-phase2.integration.test.ts` and `...-phase3.integration.test.ts` pin the
- * twins; what remains below (28) is the identity phase (identities, sessions,
- * mfa_*, oidc_*, password reset, registration requests, tenant_users,
- * passkey challenges, external identities, `awcms_identities.profile_id`), the
- * workflow group, the domain-events group, roles/access, and email delivery
- * attempts.
+ * `...-phase2.integration.test.ts`, `...-phase3.integration.test.ts` and
+ * `...-phase4.integration.test.ts` pin the twins; what remains below (23) is the
+ * identity phase (identities, sessions, mfa_*, oidc_*, password reset,
+ * registration requests, tenant_users, passkey challenges, external identities,
+ * `awcms_identities.profile_id`), the workflow group and the domain-events
+ * group.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -71,14 +75,6 @@ export type TenantScopedForeignKeyEntry = {
 
 export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEntry[] =
   [
-    {
-      key: "awcms_access_assignments.role_id -> awcms_roles(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_access_assignments.tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
     {
       key: "awcms_delegated_access_grants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
       classification: "cross-tenant-by-design",
@@ -98,10 +94,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_domain_event_replays.replay_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_email_delivery_attempts.message_id -> awcms_email_messages(id)",
       classification: "app-lookup"
     },
     {
@@ -133,10 +125,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_omes_jobs.operation_request_id -> awcms_omes_operation_requests(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_partner_managed_tenants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
       classification: "cross-tenant-by-design",
       note: "The partner tenant is a different tenant than the row owner by definition of the delegation; the reference is the point of the table."
@@ -159,10 +147,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_registration_requests.reviewed_by_tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_role_permissions.role_id -> awcms_roles(id)",
       classification: "app-lookup"
     },
     {
