@@ -85,10 +85,15 @@ export const WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE =
 /**
  * The derived event the projection emits when it applies a verified inbound for
  * the first time (ADR-0187 section 2). Declared and registered in slice S1 so its
- * consumer (`crm_follow_up.contact_signals`) validates; EMITTED from slice S2.
+ * consumer (`crm_follow_up.contact_signals`) validates; EMITTED by the consumer
+ * `omnichannel_inbox.projector` since slice S2, never by a rebuild.
  */
 export const CONTACT_REPLIED_EVENT_TYPE =
   "awcms.omnichannel_inbox.conversation.contact_replied";
+export const CONTACT_REPLIED_EVENT_VERSION = "1.0";
+/** The aggregate of the derived event is the CONVERSATION, so one conversation's events keep their order (ADR-0187 section 2). */
+export const INBOX_CONVERSATION_AGGREGATE_TYPE =
+  "omnichannel_inbox.conversation";
 
 export const PROJECTED_EVENT_TYPES = [
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE,

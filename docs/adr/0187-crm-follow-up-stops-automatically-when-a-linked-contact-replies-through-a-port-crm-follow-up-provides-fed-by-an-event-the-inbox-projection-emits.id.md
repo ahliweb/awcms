@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:1fced190ad41f40201e71c04d4221d7942daa14d342128d134ec006331a6c658 -->
+<!-- i18n-source-hash: sha256:5639049c12ce6c09334eed538ee0f8b2891894d6220d3b1f3613248d8c193309 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -126,6 +126,17 @@ Bagian ini mencatat apa yang dibangun S1 dan tafsir pemilik atas bagian 4 sampai
 - **Payload diikat ke event sumbernya.** `sourceKind` harus cocok dengan jenis event sumber, event sumber harus diproduksi modul pemilik amplop itu, dan akun kanal serta referensi kontak harus yang dibawa event sumber (submission website tidak punya akun sendiri, jadi tidak ada yang diklaim). Event yang ditolak dicatat pada warning (tenant, id event, alasan) dan tidak diulang.
 - **Huruf besar-kecil referensi kontak.** Referensi berbentuk uuid dibandingkan tanpa peka huruf pada pencarian, karena tautan adalah bukti yang tak dapat diubah dan tak bisa ditulis ulang; tautan tidak dikanonisasi saat ditulis, agar jalur tulis `crm_leads` tidak tersentuh.
 - **Stempel pipeline ADR-0183**: dibuat oleh DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, sql/750, setelah #1813 merged); consumer tidak menulis `pipeline_id`. Diuji, termasuk mutasi "lewati stempel" (trigger dimatikan).
+
+## Implementasi, irisan S2 (dicatat 2026-12-09)
+
+Bagian ini mencatat apa yang dibangun S2. Bila berbeda dari bagian 2 di atas, **bagian ini yang berlaku**.
+
+- **Satu titik panggil.** Consumer proyektor (`omnichannel_inbox.conversation_projector`, `module.ts`) memanggil `emitContactReplied` tepat setelah `projectEvent`; `rebuildProjection`, sapuan SLA, dan rute rebuild memanggil `projectEvent` dan tidak pernah sampai ke emitter. "Tidak pernah saat rebuild atau replay" karena itu berlaku secara konstruksi, bukan lewat flag, dan `tests/omnichannel-inbox-contact-replied-contract.test.ts` mengunci satu titik panggil itu dari sumber. Amplop yang dikirim ulang atau delivery yang di-replay operator menemukan penanda ledger efek (`runtime_effect_once`) dan handler, beserta pemancarannya, tidak berjalan lagi.
+- **Hanya inbound Telegram.** Emitter membaca amplop dengan pembaca milik proyeksi sendiri (`readEnvelope`), sehingga hanya inbound terverifikasi yang dapat memancarkan. Ia juga mewajibkan akun kanal: kontrak payload menjadikan `channelAccountId` wajib (tautan mengikat lead, akun, dan kontak), dan submission website tidak menyebut akun. "(interaksi Telegram, submission website)" di bagian 2 dikoreksi: submission website diproyeksikan seperti semula dan **tidak memancarkan apa pun**. Ia satu pesan, dan lead yang dibuatnya dibuat olehnya, sehingga ia tidak pernah bisa menjadi balasan yang berurutan setelah cadence dimulai; kanal website kemudian yang punya akun dapat mengangkat batas ini lewat ADR-nya sendiri.
+- **Hak append diverifikasi, sebagai role sungguhan.** `awcms_worker` memegang `SELECT, INSERT` pada tabel event dan delivery sejak `sql/022`; tidak ada hibah yang ditambahkan. `tests/integration/omnichannel-inbox-contact-replied.integration.test.ts` menjalankan seluruh rantai lewat `dispatchDomainEventsForTenant` sebagai `awcms_worker`: inbound, proyeksi, pemancaran, delivery follow-up, penghentian. Opsi C tidak diperlukan.
+- **Append yang gagal membatalkan proyeksi.** Append berjalan di transaksi consumer sendiri: dengan append ditolak (trigger pada tabel event dalam tes) tidak ada percakapan, tidak ada event, dan delivery dicoba ulang. Tidak ada percakapan tanpa event-nya.
+- **Pemancaran dilewati bila tak ada yang diproyeksikan.** Dengan inbox dimatikan, atau modulnya mati untuk tenant, consumer kembali sebelum memproyeksikan; dan emitter mencari percakapannya lalu tidak memancarkan apa pun bila tidak ada. Event tidak ditekan ketika tak ada consumer yang berlangganan: biayanya satu baris outbox, seperti tertulis di Keputusan; catatan "lewati bila tak ada consumer aktif" di Risiko tidak diimplementasikan (descriptor modul, bukan deployment, yang menentukan consumer apa yang ada, dan retensi log event membatasi barisnya).
+- **Field.** `aggregateType` event adalah `omnichannel_inbox.conversation`, id aggregate-nya percakapan, `causationId`-nya id event inbound, `correlationId`-nya milik inbound, `occurredAt`-nya instan inbound; payload persis `contractVersion`, `privacyClass`, `sourceKind`, `channelAccountId`, `contactRef`, `sourceEventId`, `inboundAt` (AsyncAPI `OmnichannelInboxContactReplied`). Himpunan kuncinya dikunci di tes unit dan tes integrasi.
 
 ## Keputusan pemilik (2026-12-08)
 
