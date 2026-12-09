@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:110b062bd04e5c14d0ce37f25b38a8737337344bd6cbafe52ed1168e7c79e8a5 -->
+<!-- i18n-source-hash: sha256:6f20206131adc4c111d32c954f494951ea244956cb79f712563144bbc2d86a99 -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
@@ -175,7 +175,7 @@ Audit independen S3 (putusan PASS-WITH-FOLLOWUPS, 2026-12-07) meninggalkan enam 
 
 ### Konektor pertama di atas mesin: Instagram (Issue #1147)
 
-Instagram Professional adalah konektor pertama yang mendaftar pada mesin exchange dan refresh, sesuai urutan yang ditetapkan pemilik pada 2026-12-09 (Instagram, lalu Threads, YouTube, dan TikTok). Ia memakai **Instagram API with Instagram Login**: satu grant per profil (exchange menjawab `grant`, bukan `subjects`), token 60 hari yang dirinya sendiri di-refresh (tanpa refresh token, `rotatesRefreshToken: false`), dan tanpa secret aplikasi di job refresh (permintaan refresh terdokumentasi tidak membawanya). Secret App-nya adalah `SOCIAL_META_APP_SECRET_INSTAGRAM`, yang mempertahankan awalan `SOCIAL_META_APP_SECRET` sehingga setiap penjaga penempatan bagian 3 mencakupnya tanpa daftar kedua. Gerbang Q10 adalah kode: kedua saklar konektor ditolak kecuali `APP_ENV` persis `development` atau `test`. Fakta penyedia (diverifikasi 2026-12-09) dan yang tak dapat diverifikasi ada di `src/modules/social-publishing/README.md`; tak ada `sql` ADR ini yang berubah, dan pelebaran dispatcher adalah `sql/775`. Adapter URL otorisasi sudah ditulis dan diuji tetapi tidak didaftarkan, seperti Facebook.
+Instagram Professional adalah konektor pertama yang mendaftar pada mesin exchange dan refresh, sesuai urutan yang ditetapkan pemilik pada 2026-12-09 (Instagram, lalu Threads, YouTube, dan TikTok). Ia memakai **Instagram API with Instagram Login**: satu grant per profil (exchange menjawab `grant`, bukan `subjects`), token 60 hari yang dirinya sendiri di-refresh (tanpa refresh token, `rotatesRefreshToken: false`), dan tanpa secret aplikasi di job refresh (permintaan refresh terdokumentasi tidak membawanya). Secret App-nya adalah `SOCIAL_META_APP_SECRET_INSTAGRAM`, yang mempertahankan awalan `SOCIAL_META_APP_SECRET` sehingga setiap penjaga penempatan bagian 3 mencakupnya tanpa daftar kedua. Gerbang Q10 adalah kode: kedua saklar konektor ditolak kecuali `APP_ENV`, setelah spasi di sekelilingnya dipangkas, persis `development` atau `test` (peka huruf besar-kecil; tidak diset, kosong, `production`, `staging`, dan yang mirip seperti `Development` dianggap produksi). Fakta penyedia (diverifikasi 2026-12-09) dan yang tak dapat diverifikasi ada di `src/modules/social-publishing/README.md`; tak ada `sql` ADR ini yang berubah, dan pelebaran dispatcher adalah `sql/775`. Adapter URL otorisasi sudah ditulis dan diuji tetapi tidak didaftarkan, seperti Facebook.
 
 ### Tindak lanjut audit PR #1824 (Issue #1825, audit M-1 dan L-a sampai L-d; `sql/831`)
 

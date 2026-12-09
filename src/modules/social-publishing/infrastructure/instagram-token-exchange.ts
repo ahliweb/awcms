@@ -5,7 +5,7 @@
  *
  * ## Off by default, and not production-ready
  *
- * Composed only when `SOCIAL_TOKEN_INSTAGRAM_ENABLED="true"` (default off), and
+ * Composed only when the `SOCIAL_TOKEN_INSTAGRAM_ENABLED` switch is exactly true (default off), and
  * `config:validate` plus the job itself refuse that switch on a production
  * deployment (the Q10 gate: Meta app review and business verification).
  *
@@ -76,8 +76,13 @@ export function isSocialTokenInstagramEnabled(
 /** The scope the connector exists for: without it a grant could not publish. */
 const PUBLISH_SCOPE = "instagram_business_content_publish";
 
-/** Longest token life accepted: the documented 60 days, with generous slack, below the guard's one year. */
-const MAX_EXPIRES_IN_SECONDS = 400 * 24 * 3600;
+/**
+ * Longest token life accepted: the documented 60 days with slack (90). It must
+ * stay far inside the database guard (an expiry at most one year ahead,
+ * sql/479 and sql/830), so an answer outside it is refused here with a closed
+ * code instead of reaching a swap the database would refuse.
+ */
+export const INSTAGRAM_MAX_EXPIRES_IN_SECONDS = 90 * 24 * 3600;
 
 const CALL_STEPS = [
   "IG_CODE_EXCHANGE",
@@ -239,7 +244,7 @@ export function createInstagramTokenExchanger(
         typeof expiresIn !== "number" ||
         !Number.isInteger(expiresIn) ||
         expiresIn < 1 ||
-        expiresIn > MAX_EXPIRES_IN_SECONDS
+        expiresIn > INSTAGRAM_MAX_EXPIRES_IN_SECONDS
       ) {
         return fail("IG_LONG_LIVED_UNREADABLE", true);
       }

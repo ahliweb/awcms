@@ -17,6 +17,8 @@ import {
 import { composePublishCredentialPort } from "../scripts/social-publishing-dispatch";
 import type { SsrfGuardResult } from "../src/lib/auth/ssrf-guard";
 import { mintingAuthorityNamesIn } from "../src/lib/security/minting-authority-placement";
+import { PROVIDER_CALL_TIMEOUT_MS } from "../src/modules/social-publishing/domain/social-publishing-constants";
+import { INSTAGRAM_MAX_EXPIRES_IN_SECONDS } from "../src/modules/social-publishing/infrastructure/instagram-token-exchange";
 import { noPublishCredentialPort } from "../src/modules/social-publishing/application/social-publish-dispatch";
 import type {
   SocialPublishContent,
@@ -32,6 +34,8 @@ import {
 import {
   INSTAGRAM_CAPABILITIES,
   INSTAGRAM_ERROR_CODES,
+  INSTAGRAM_PREPARE_BUDGET_MS,
+  INSTAGRAM_PUBLISH_RESERVE_MS,
   classifyInstagramError,
   createInstagramPublishingAdapter,
   instagramPublishingAdapter
@@ -1403,5 +1407,78 @@ describe("the authorisation URL", () => {
       state: "state-nonce"
     });
     expect(() => createInstagramOAuthAdapter("not-numeric")).toThrow();
+  });
+});
+
+describe("Issue #1147 audit follow-ups", () => {
+  test("LOW-3: a 2xx media_publish whose id is not a media id is unknown, never published", async () => {
+    for (const body of [
+      { id: "abc" },
+      { id: "../me" },
+      { id: "0123" },
+      { id: 7 }
+    ]) {
+      const http = fakeGraph({
+        [ME]: [meOk()],
+        [CREATE]: [created()],
+        [CONTAINER]: [finished()],
+        [PUBLISH]: [json(200, body)]
+      });
+
+      expect(await adapter.publish(request(http))).toEqual({
+        outcome: "unknown",
+        errorCode: "IG_RESPONSE_UNREADABLE"
+      });
+    }
+  });
+
+  test("LOW-2: the preparation budget leaves room for media_publish inside the dispatcher's call bound", () => {
+    expect(
+      INSTAGRAM_PREPARE_BUDGET_MS + INSTAGRAM_PUBLISH_RESERVE_MS
+    ).toBeLessThanOrEqual(PROVIDER_CALL_TIMEOUT_MS);
+    expect(INSTAGRAM_PUBLISH_RESERVE_MS).toBeGreaterThan(0);
+  });
+
+  test("LOW-1: an expiry beyond the bound is refused by the exchange and by the refresh, and the bound sits inside the database guard", async () => {
+    // sql/479 and sql/830 refuse an expiry more than one year ahead.
+    expect(INSTAGRAM_MAX_EXPIRES_IN_SECONDS).toBeLessThanOrEqual(
+      365 * 24 * 3600
+    );
+
+    const over = INSTAGRAM_MAX_EXPIRES_IN_SECONDS + 1;
+    const exchange = await exchanger(
+      fakeGraph({
+        [EXCHANGE.step1]: [step1Ok()],
+        [EXCHANGE.step2]: [json(200, { access_token: LONG, expires_in: over })]
+      })
+    ).exchange(INPUT);
+    const refresh = await refresher(
+      fakeGraph({
+        [REFRESH]: [json(200, { access_token: REFRESHED, expires_in: over })]
+      })
+    ).refresh(REFRESH_INPUT);
+    const atBound = await refresher(
+      fakeGraph({
+        [REFRESH]: [
+          json(200, {
+            access_token: REFRESHED,
+            expires_in: INSTAGRAM_MAX_EXPIRES_IN_SECONDS
+          })
+        ]
+      })
+    ).refresh(REFRESH_INPUT);
+
+    expect(exchange).toEqual({
+      outcome: "failed",
+      code: "IG_LONG_LIVED_UNREADABLE",
+      unknown: true
+    });
+    expect(refresh).toEqual({
+      outcome: "failed",
+      code: "IG_REFRESH_UNREADABLE",
+      permanent: false,
+      unknown: true
+    });
+    expect(atBound.outcome).toBe("refreshed");
   });
 });

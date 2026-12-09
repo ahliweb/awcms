@@ -6,7 +6,7 @@
  *
  * ## Off by default, and not production-ready
  *
- * Composed only when `SOCIAL_PUBLISHING_INSTAGRAM_ENABLED="true"` AND the
+ * Composed only when the `SOCIAL_PUBLISHING_INSTAGRAM_ENABLED` switch is exactly true AND the
  * deployment is explicitly non-production (the Q10 gate of ADR-0174: Meta app
  * review and business verification are a hard gate, `isExplicitlyNonProduction`).
  * It is exercised against a fake Graph in tests; no real account was ever used.
@@ -129,6 +129,15 @@ export type InstagramErrorCode = (typeof INSTAGRAM_ERROR_CODES)[number];
 
 /** How long the adapter may spend before `media_publish` (the call is 20 s in all). */
 export const INSTAGRAM_PREPARE_BUDGET_MS = 12_000;
+
+/**
+ * What is left of the dispatcher's call bound for `media_publish` itself and
+ * its answer once preparing stops. `tests/social-publishing-instagram.test.ts`
+ * holds `INSTAGRAM_PREPARE_BUDGET_MS + INSTAGRAM_PUBLISH_RESERVE_MS` inside
+ * `PROVIDER_CALL_TIMEOUT_MS`: a budget that eats the reserve would make the
+ * dispatcher time out a call whose `media_publish` may already have run.
+ */
+export const INSTAGRAM_PUBLISH_RESERVE_MS = 6_000;
 
 const REAUTH_SUBCODES = new Set([458, 459, 460, 463, 464, 467, 492]);
 const THROTTLE_CODES = new Set([4, 17, 32, 341, 613, 80001, 80002]);

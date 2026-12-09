@@ -43,11 +43,11 @@ import {
   graphRequest,
   raceAbort
 } from "./instagram-graph";
-import { isSocialTokenInstagramEnabled } from "./instagram-token-exchange";
+import {
+  INSTAGRAM_MAX_EXPIRES_IN_SECONDS,
+  isSocialTokenInstagramEnabled
+} from "./instagram-token-exchange";
 import type { TokenRefresherFactory } from "./social-token-refreshers";
-
-/** The documented 60 days with slack, below the transition guard's one year. */
-const MAX_EXPIRES_IN_SECONDS = 400 * 24 * 3600;
 
 export const INSTAGRAM_REFRESH_FAILURE_CODES: readonly string[] = [
   "IG_REFRESH_NOT_SENT",
@@ -153,7 +153,7 @@ export function createInstagramTokenRefresher(
         typeof expiresIn !== "number" ||
         !Number.isInteger(expiresIn) ||
         expiresIn < 1 ||
-        expiresIn > MAX_EXPIRES_IN_SECONDS
+        expiresIn > INSTAGRAM_MAX_EXPIRES_IN_SECONDS
       ) {
         return failed("IG_REFRESH_UNREADABLE", false, true);
       }

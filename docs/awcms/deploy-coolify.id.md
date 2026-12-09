@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:ea3607c8eec314ac4a7fcd338f269ba83858f7dd9b23c598ea2ead7fe30802f1 -->
+<!-- i18n-source-hash: sha256:44ea13c45345f5a423f1be1d32948c969dde26344811eb55a84d2e1f20276e5c -->
 
 # Deploy Coolify
 
