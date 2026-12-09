@@ -23,8 +23,9 @@
  *
  *   - `SOCIAL_PUBLISHING_ENABLED` is not `"true"`: skipped, exit 0, no
  *     connection opened (safe on every profile, offline/LAN included);
- *   - no refresher is composed: skipped, exit 0, no connection opened. No
- *     connector registers one yet (`social-token-refreshers.ts`): Facebook Page
+ *   - no refresher is composed: skipped, exit 0, no connection opened. Only
+ *     Instagram registers one (`social-token-refreshers.ts`, Issue #1147, behind
+ *     `SOCIAL_TOKEN_INSTAGRAM_ENABLED` and refused in production): Facebook Page
  *     tokens have no refresh, and each remaining provider's connector adds its
  *     own.
  *

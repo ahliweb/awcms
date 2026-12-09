@@ -60,6 +60,7 @@ export type ProviderEntry = {
 export const PROVIDER_HOSTS: readonly string[] = [
   "graph.facebook.com",
   "graph.instagram.com",
+  "api.instagram.com",
   "api.telegram.org",
   "api.mailketing.co.id",
   "fcm.googleapis.com",
@@ -80,7 +81,7 @@ export const WARN_DAYS = 14;
 export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
   {
     id: "meta-graph-facebook-pages",
-    hosts: ["graph.facebook.com", "graph.instagram.com"],
+    hosts: ["graph.facebook.com"],
     provider: "Meta Graph API",
     surface:
       "Facebook Pages publishing (`/{page-id}/feed`, `/{page-id}/photos`)",
@@ -101,6 +102,34 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     maxAgeDays: 90,
     owner: "maintainer",
     note: "Graph versions are supported for a limited window and then silently upgraded by Meta; read the versions page, not only the changelog."
+  },
+  {
+    id: "meta-instagram-login",
+    hosts: ["graph.instagram.com", "api.instagram.com"],
+    provider: "Meta Instagram API with Instagram Login",
+    surface:
+      "Instagram Professional publishing (`/me`, `/{ig-id}/media`, `/{ig-id}/media_publish`), code exchange, long-lived token exchange and refresh (Issue #1147; off by default, locked outside non-production until Meta app review, ADR-0174 Q10)",
+    status: "active",
+    usedVersion: "Graph API v27.0 on graph.instagram.com",
+    changelogUrl: "https://developers.facebook.com/docs/graph-api/changelog",
+    pins: [
+      {
+        file: "src/modules/social-publishing/infrastructure/instagram-graph.ts",
+        literal: 'INSTAGRAM_GRAPH_API_VERSION = "v27.0"'
+      }
+    ],
+    files: [
+      "src/modules/social-publishing/infrastructure/instagram-graph.ts",
+      "src/modules/social-publishing/infrastructure/instagram-publishing-adapter.ts",
+      "src/modules/social-publishing/infrastructure/instagram-token-exchange.ts",
+      "src/modules/social-publishing/infrastructure/instagram-token-refresh.ts",
+      "src/modules/social-publishing/module.ts"
+    ],
+    recordedOn: "2026-12-09",
+    lastReview: null,
+    maxAgeDays: 90,
+    owner: "maintainer",
+    note: "Read from developers.facebook.com on 2026-12-09 (Instagram API with Instagram Login). The version v27.0 is the one the Instagram Login examples use; Meta versions the Graph API, so re-verify before the production gate is lifted. The refresh and long-lived exchange endpoints carry the token in the query, the only documented form."
   },
   {
     id: "meta-whatsapp-cloud",
