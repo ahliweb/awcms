@@ -67,12 +67,16 @@ export const mediaLibraryModule = defineModule({
   // upload visibility choice on /admin/media ship in that screen's script (the
   // download client `src/lib/ui/media-download-client.ts` plus its page wiring).
   // The client was first shrunk (no duplicated English copy, a code table, one
-  // try/catch; the APP surface went from +1,145 B to +0 B over), and the APP
-  // surface then met 786 B over the budget after #1900 landed on main. This
-  // allowance is that 786 B (measured with a local build against main on
-  // 2026-12-09) plus a 144 B margin; the central budget is unchanged.
+  // try/catch). The allowance is the screen's own GROWTH, not the amount by
+  // which the APP surface happened to exceed the budget: a first figure of
+  // 930 B was sized to the overage (786 B) and so silently spent the central
+  // headroom, which other merges then used, and the build failed by 39 B. The
+  // /admin/media script is 1,813 B larger than on main a88193f5 (local build,
+  // 2026-12-09: 17,485 B -> 19,298 B, every other APP file unchanged); this
+  // allowance is that growth plus a 147 B margin (~8%), and the central budget
+  // and its headroom are unchanged.
   clientAssetAllowance: {
-    appBytes: 930,
+    appBytes: 1960,
     reason:
       "Private-media Download action and upload visibility choice on /admin/media (ADR-0186 S4, #1745)."
   },
