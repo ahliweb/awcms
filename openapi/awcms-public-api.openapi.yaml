@@ -2975,6 +2975,7 @@ paths:
                 - displayName
               properties:
                 displayName:
+                  description: "Issue #1908 — refused with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed) unless it is a visible name: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` (or a Unicode lookalike of it) is rejected so the sign-in address cannot be typed back in as a name. The stored value is the normalised form."
                   type: string
                   minLength: 1
                   maxLength: 200

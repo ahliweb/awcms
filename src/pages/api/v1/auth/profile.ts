@@ -37,6 +37,7 @@ import {
   checkSharedRateLimit,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
+import { normalizeOwnDisplayName } from "../../../../modules/identity-access/domain/sso-display-name";
 import { resolveActiveSession } from "../../../../modules/identity-access/application/session-lookup";
 import { updateOwnDisplayName } from "../../../../modules/profile-identity/application/person-profile";
 import {
@@ -204,12 +205,20 @@ export const PATCH = defineSelfServiceTenantRoute<{
       );
     }
 
-    const displayName = raw.trim();
+    // Issue #1908 — the same shape the SSO JIT name must have (#1901): no
+    // control, bidirectional or other invisible characters, at least one letter
+    // or digit, and nothing that reads as an address (a plain `@` or its
+    // Unicode lookalikes). Trim and length alone let a person type their login
+    // email, or a name that renders blank, back into the column the directory
+    // screens show and search. The refusal is one fixed message and never echoes
+    // the value.
+    const trimmed = raw.trim();
+    const displayName =
+      trimmed.length > 0 && trimmed.length <= MAX_DISPLAY_NAME_LENGTH
+        ? normalizeOwnDisplayName(trimmed)
+        : null;
 
-    if (
-      displayName.length === 0 ||
-      displayName.length > MAX_DISPLAY_NAME_LENGTH
-    ) {
+    if (displayName === null) {
       return fail(
         400,
         "VALIDATION_ERROR",
@@ -218,7 +227,7 @@ export const PATCH = defineSelfServiceTenantRoute<{
         [
           {
             field: "displayName",
-            message: `displayName must be a non-empty string of at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+            message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
           }
         ],
         NO_STORE_HEADERS
