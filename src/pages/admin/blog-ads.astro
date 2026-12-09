@@ -41,6 +41,7 @@
  * the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -284,25 +285,30 @@ function formatWindow(placement: AdPlacementView): string {
                     </td>
                     {canConfigure && (
                       <td data-label={t("Actions")}>
-                        <div class="row-actions">
-                          <a
-                            class="quick-link"
-                            href={`/admin/blog-ads?edit=${placement.id}`}
-                          >
-                            {t("Edit")}
-                            <span class="quick-link-arrow" aria-hidden="true">
-                              →
-                            </span>
-                          </a>
+                        <RowActions
+                          menuId={`ad-menu-${placement.id}`}
+                          label={t("More actions for {name}", {
+                            name: placement.name
+                          })}
+                        >
+                          <Fragment slot="primary">
+                            <a
+                              class="btn btn-secondary admin-row-primary"
+                              href={`/admin/blog-ads?edit=${placement.id}`}
+                            >
+                              {t("Edit")}
+                            </a>
+                          </Fragment>
                           <button
                             type="button"
-                            class="btn-inline ad-delete-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item admin-row-menu-item--danger ad-delete-btn"
                             data-ad-id={placement.id}
                             data-ad-name={placement.name}
                           >
                             {t("Delete")}
                           </button>
-                        </div>
+                        </RowActions>
                       </td>
                     )}
                   </tr>
@@ -634,6 +640,7 @@ function formatWindow(placement: AdPlacementView): string {
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     blankToNull,
     checkboxChecked,
@@ -737,4 +744,6 @@ function formatWindow(placement: AdPlacementView): string {
       adId ? "Saving…" : "Booking…"
     );
   });
+
+  initRowActions();
 </script>

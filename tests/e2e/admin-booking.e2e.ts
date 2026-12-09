@@ -286,6 +286,8 @@ test.describe("booking admin screens (keyboard-only)", () => {
     page
   }) => {
     await page.goto("/admin/booking/resources");
+    // Delete lives in the row's More menu (RowActions, #1728/#1796).
+    await press(page, `tr:has-text("${poolCode}") [data-row-menu-trigger]`);
     await press(page, `tr:has-text("${poolCode}") .pool-delete-btn`);
     await confirmByKeyboard(page);
     await expect(page.locator("#pool-action-error")).toBeVisible();
@@ -424,6 +426,8 @@ test.describe("booking admin screens (keyboard-only)", () => {
 
   test("resources: delete and restore by keyboard", async ({ page }) => {
     await page.goto("/admin/booking/resources");
+    // Delete lives in the row's More menu (RowActions, #1728/#1796).
+    await press(page, `tr:has-text("${resourceCode}") [data-row-menu-trigger]`);
     await press(page, `tr:has-text("${resourceCode}") .resource-delete-btn`);
     await confirmByKeyboard(page);
     await expect(page.locator("#deleted-resources")).toContainText(
