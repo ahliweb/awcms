@@ -214,6 +214,22 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ),
   ...toolingProbe(
     SECURITY_READINESS,
+    [
+      "awcms_comments_threads",
+      "awcms_comments_comments",
+      "awcms_comments_reports"
+    ],
+    "`scripts/security-readiness.ts` `probeCommentsReportRetentionFloors` " +
+      "(Issue #1933) seeds a throwaway tenant, thread and comment and abuse " +
+      "reports of several ages and statuses inside ONE transaction that it " +
+      "ALWAYS rolls back (it throws a sentinel), assumes `awcms_worker`, and " +
+      "proves the sql/985 guard, column grants and DELETE floor allow exactly " +
+      "the writes the report retention makes and refuse the rest. Nothing it " +
+      "writes is ever committed, so it is a behavioural probe of the floors, " +
+      "not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    SECURITY_READINESS,
     ["awcms_visitor_sessions"],
     "`scripts/security-readiness.ts` `probeVisitorSessionRetentionFloors` " +
       "(Issue #1686) seeds a throwaway tenant and visitor sessions idle for 10, " +

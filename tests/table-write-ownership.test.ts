@@ -124,6 +124,10 @@ describe("findSharedTableWrites", () => {
       "awcms_channel_account_capabilities",
       // #1686: the rolled-back visitor-session retention-floor probe.
       "awcms_visitor_sessions",
+      // #1933: the rolled-back comments-report retention-floor probe.
+      "awcms_comments_threads",
+      "awcms_comments_comments",
+      "awcms_comments_reports",
       // #1819: the rolled-back media-registry retention-floor probe.
       "awcms_site_profile",
       "awcms_blog_settings",

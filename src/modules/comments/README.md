@@ -73,21 +73,21 @@ engine be driven from a fixture registry in tests.
 
 ## Layout
 
-| Path                                         | What lives there                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------- |
-| `domain/comment-sanitization.ts`             | The escape-then-autolink renderer. The security spine.               |
-| `domain/comment-policy.ts`                   | Accept/reject plus initial status, from policy mode and author kind. |
-| `domain/comment-status.ts`                   | The moderation state machine and its legal transitions.              |
-| `domain/comment-thread.ts`                   | Bounded-depth tree builder, hard cap 4.                              |
-| `domain/comment-settings.ts`                 | Shape, defaults, validation. Bounds mirror the sql/066 CHECKs.       |
-| `domain/anti-abuse.ts`                       | Honeypot, timing floor, blocked terms, duplicate fingerprint.        |
-| `domain/timing-token.ts`                     | HMAC-signed render-time token.                                       |
-| `domain/subscriber-crypto.ts`                | AES-256-GCM for notification recipients.                             |
-| `domain/commentable-resource-registry.ts`    | Aggregate + validate the contributed descriptors.                    |
-| `application/commentable-resource-engine.ts` | Parameterized publication query; URL resolution.                     |
-| `application/comment-service.ts`             | Submit, list, edit, report, delete-request.                          |
-| `application/comment-moderation.ts`          | Queue and the moderator transitions.                                 |
-| `application/comment-retention.ts`           | Anonymization sweep and unconfirmed-subscription purge.              |
+| Path                                         | What lives there                                                                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain/comment-sanitization.ts`             | The escape-then-autolink renderer. The security spine.                                                                                    |
+| `domain/comment-policy.ts`                   | Accept/reject plus initial status, from policy mode and author kind.                                                                      |
+| `domain/comment-status.ts`                   | The moderation state machine and its legal transitions.                                                                                   |
+| `domain/comment-thread.ts`                   | Bounded-depth tree builder, hard cap 4.                                                                                                   |
+| `domain/comment-settings.ts`                 | Shape, defaults, validation. Bounds mirror the sql/066 CHECKs.                                                                            |
+| `domain/anti-abuse.ts`                       | Honeypot, timing floor, blocked terms, duplicate fingerprint.                                                                             |
+| `domain/timing-token.ts`                     | HMAC-signed render-time token.                                                                                                            |
+| `domain/subscriber-crypto.ts`                | AES-256-GCM for notification recipients.                                                                                                  |
+| `domain/commentable-resource-registry.ts`    | Aggregate + validate the contributed descriptors.                                                                                         |
+| `application/commentable-resource-engine.ts` | Parameterized publication query; URL resolution.                                                                                          |
+| `application/comment-service.ts`             | Submit, list, edit, report, delete-request.                                                                                               |
+| `application/comment-moderation.ts`          | Queue and the moderator transitions.                                                                                                      |
+| `application/comment-retention.ts`           | Anonymization sweep, unconfirmed-subscription purge and abuse-report retention (anonymise at 90 days, delete at 395 days after resolved). |
 
 ## Operations
 
@@ -98,19 +98,49 @@ engine be driven from a fixture registry in tests.
   aged comments **in place** (never deletes: the append-only moderation history
   must keep pointing at a row), appends an `anonymize` moderation event, and
   deletes unconfirmed reply subscriptions. Skips any tenant under an active
-  legal hold on `comments.comments`.
+  legal hold on `comments.comments`. Also ages abuse reports, see below.
 
-## Retention of abuse reports (decided, not yet enforced)
+## Retention of abuse reports (enforced, Issue #1933)
 
-`awcms_comments_reports` follows the **telemetry** class (owner decision of
-2026-12-09, Issue #1690, epic #1397): `reporter_ip_hash` is anonymised after 90
-days and the row is deleted 13 months after the report is resolved. Open
-reports are never aged out. **None of this runs today**: no code deletes or
-anonymises a report row, `awcms_worker` holds no grant on the table, and the
-table has no resolution timestamp to count from. The table therefore stays on
-the legacy ledger (`TABLES_PREDATING_THE_RULE`) with no `dataLifecycle`
-descriptor until Issue #1933 builds the path. `reporter_email_hash` is always
-`NULL` (the report route passes `null`) and is slated for removal by ADR-0179.
+`awcms_comments_reports` follows the **telemetry** class (owner decisions of
+2026-12-09, Issues #1690 and #1933, epic #1397). Both stages count from the day
+the report was **resolved** (`status` `reviewed` or `dismissed`); a report that
+is still `open` is never touched, whatever its age:
+
+- after **90 days** the reporter address hash is replaced by
+  `anonymized:<uuid>` and the free text `detail` is emptied (`NULL`). The reason,
+  status and reported comment stay as moderation evidence;
+- after **395 days (13 months)** the row is deleted.
+
+`bun run comments:retention` runs both passes (delete first, so a report old
+enough to go is not rewritten), per tenant, in bounded batches, skipping a tenant
+under an active legal hold on `comments.reports` (or tenant-wide). The windows
+are the owner's numbers, not settings (`domain/report-retention-windows.ts`).
+
+- **The clock** is `resolved_at` (`sql/985`). The database stamps it when
+  `status` leaves `open` and ignores a value a statement supplies, so no writer
+  can back-date it; re-opening clears it. Reports already resolved before the
+  migration start counting at the migration (their real decision time was never
+  recorded and `created_at` is earlier than it), so they are anonymised and
+  deleted later than the rule, never earlier.
+- **The replacement is not `NULL` or a constant.** `reporter_ip_hash` is `NOT
+NULL` and part of the unique dedup index, so each anonymised row gets its own
+  `anonymized:<uuid>` (one-way, and it can never be mistaken for a real
+  `sha256:` hash). An anonymised row no longer represents a reporter, so it
+  never suppresses a new report; a report still inside the window keeps blocking
+  duplicates from the same address.
+- **The database binds the role that runs it.** `awcms_worker` reads five
+  columns, writes only `reporter_ip_hash` and `detail` (and only in one
+  statement that anonymises a whole report resolved for 90 days, with the exact
+  `anonymized:<uuid>` shape), and may delete only a report resolved for 395 days
+  (a RESTRICTIVE policy). `security:readiness` pins the policy and both triggers
+  exactly and probes them on back-dated rows. The legal hold itself is checked by
+  the application, not the database.
+- **The descriptor** `comments.reports` is `delegated` to this job, and the table
+  left the legacy ledger (`TABLES_PREDATING_THE_RULE`) in the same change.
+
+`reporter_email_hash` is always `NULL` (the report route passes `null`) and is
+slated for removal by ADR-0179.
 
 ## Configuration
 

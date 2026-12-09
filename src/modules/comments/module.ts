@@ -6,6 +6,10 @@ import {
   COMMENTS_SETTINGS_ACTIVITY_CODE
 } from "./domain/comments-permissions";
 import {
+  REPORT_ANONYMIZE_AFTER_DAYS,
+  REPORT_DELETE_AFTER_DAYS
+} from "./domain/report-retention-windows";
+import {
   COMMENT_APPROVED_EVENT_TYPE,
   COMMENT_SUBMITTED_EVENT_TYPE,
   REPLY_CREATED_EVENT_TYPE
@@ -16,6 +20,8 @@ export const COMMENTS_ABUSE_EVENTS_LIFECYCLE_KEY = "comments.abuse_events";
 export const COMMENTS_REPLY_SUBSCRIPTIONS_LIFECYCLE_KEY =
   "comments.reply_subscriptions";
 export const COMMENTS_CONTENT_LIFECYCLE_KEY = "comments.comments";
+/** Issue #1933: the abuse-report ledger (`awcms_comments_reports`, sql/985). */
+export const COMMENTS_REPORTS_LIFECYCLE_KEY = "comments.reports";
 
 /**
  * `comments` — admitted by ADR-0041, ported from awcms-micro Issue #271 as a
@@ -198,7 +204,7 @@ export const commentsModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Bounded, per-tenant retention/anonymization sweep: NULL author identity fields on comments older than the retention cutoff (retaining row + body + append-only moderation history), and delete unconfirmed reply subscriptions past the confirmation window. Skips a tenant whose comment content descriptor is under an active legal hold (legal hold overrides retention).",
+        "Bounded, per-tenant retention/anonymization sweep: NULL author identity fields on comments older than the retention cutoff (retaining row + body + append-only moderation history), delete unconfirmed reply subscriptions past the confirmation window, and age abuse reports from the day they were resolved (anonymise the reporter hash and free text at 90 days, delete at 395; an open report is never touched, Issue #1933). Skips a tenant whose comment content or report descriptor is under an active legal hold (legal hold overrides retention).",
       recommendedSchedule: "daily (off-peak)",
       safeInOfflineLan: true
     }
@@ -449,6 +455,61 @@ export const commentsModule = defineModule({
           "src/modules/comments/application/comment-retention.ts#anonymizeAgedComments",
         description:
           "Anonymizes (NULLs author identity on) comments older than COMMENTS_RETENTION_DAYS (default 365d) in bounded batches, skipping a tenant under an active legal hold on this descriptor. data_lifecycle may read this table for dry-run counts (read-only); the retention job owns all mutation."
+      }
+    },
+    {
+      // Issue #1933, owner decision of 9 December 2026 (#1690), class
+      // "Telemetri". This replaces the ledger entry
+      // (`TABLES_PREDATING_THE_RULE`) for `awcms_comments_reports`.
+      key: COMMENTS_REPORTS_LIFECYCLE_KEY,
+      tableName: "awcms_comments_reports",
+      ownerModuleKey: COMMENTS_MODULE_KEY,
+      scope: "tenant",
+      // The clock is the RESOLUTION, not the creation: a report still `open`
+      // never ages. `resolved_at` is stamped by a trigger and is not writable by
+      // the worker (sql/985), which is what the floors rest on.
+      cursorColumn: "resolved_at",
+      retentionClass: "analytics_telemetry",
+      // The DELETE stage. It is not a suggestion: it is the floor sql/985
+      // enforces on `awcms_worker` (a RESTRICTIVE DELETE policy), and it equals
+      // the default, so lowering it needs a migration.
+      retentionMinDays: REPORT_DELETE_AFTER_DAYS,
+      retentionMaxDays: 730,
+      defaultRetentionDays: REPORT_DELETE_AFTER_DAYS,
+      partition: {
+        eligible: false,
+        rationale:
+          "An abuse-report ledger bounded by the dedup index (one flag per comment, reporter address hash and reason) and by this retention window; the partial (tenant, resolved_at) indexes of sql/985 keep both sweep passes cheap without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Moderation evidence for a comment that is itself retained; it is minimised (anonymised) and then deleted, never archived: retaining a reporter's free text longer would work against the module's privacy posture."
+      },
+      deletion: {
+        mode: "anonymize",
+        rationale: `Two stages, both from the day the report was RESOLVED: after ${REPORT_ANONYMIZE_AFTER_DAYS} days the reporter address hash is replaced by anonymized:<uuid> (unique per row, so the dedup index never collides and no new report is suppressed by it) and the free text 'detail' is emptied, keeping the reason, status and reported comment as moderation evidence; after ${REPORT_DELETE_AFTER_DAYS} days (13 months) the row is hard-deleted. An open report is never touched. A report row is referenced by nothing, so nothing is left dangling.`
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "resolved_at"],
+          purpose:
+            "awcms_comments_reports_anonymize_idx and awcms_comments_reports_resolved_idx (sql/985) — the partial (tenant, resolved_at) indexes of the anonymise pass and the delete pass."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact (archive.archivable is false). Restoring a backup older than the windows revives reports already anonymised or deleted: the sweep re-applies both stages on its next run.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run comments:retention",
+        purgeFunctionRef:
+          "src/modules/comments/application/comment-retention.ts#anonymizeResolvedReports",
+        description: `Anonymises (replaces the reporter address hash with anonymized:<uuid> and empties the free text of) reports resolved more than ${REPORT_ANONYMIZE_AFTER_DAYS} days ago, then deletes reports resolved more than ${REPORT_DELETE_AFTER_DAYS} days ago (purgeResolvedReports), in bounded batches per tenant, skipping a tenant under an active legal hold on this descriptor. The database clock decides; sql/985 binds awcms_worker to the same windows (UPDATE guard trigger and RESTRICTIVE DELETE floor, pinned and probed by security:readiness). data_lifecycle reads this table only for the dry-run backlog count.`
       }
     }
   ]
