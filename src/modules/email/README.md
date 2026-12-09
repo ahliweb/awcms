@@ -369,14 +369,14 @@ pin the unkeyed shape.
   test-recipient allow-list now leaves 180 days after `created_at` through
   `email:queue:purge` (`awcms_worker`, SELECT and DELETE only; also in its `--dry-run`),
   with a 30-day DATABASE floor: a RESTRICTIVE `FOR DELETE TO awcms_worker` policy and a
-  worker-keyed BEFORE DELETE trigger refuse any younger row, and a BEFORE INSERT
+  worker-keyed BEFORE DELETE trigger (`pg_has_role(current_user, 'awcms_worker', 'USAGE')`, so members of the role are held too, superusers excluded) refuse any younger row, and a BEFORE INSERT
   trigger clamps a future `created_at` to the database clock, so neither role can move
   the clock the floor rests on (the worker holds no INSERT or UPDATE; the request role
   holds no UPDATE). The request role still removes a row of any age through
   `DELETE /email/test-recipients/{id}`. An administrator re-adds an address that is
   still wanted after the 180 days. The policy and both trigger bodies are pinned
   exactly by `security:readiness`, whose own check ("Email test-recipient allowlist
-  retention") also probes the real worker role in a rolled-back transaction.
+  retention") also probes the real worker role in a rolled-back transaction (INSERT, UPDATE and TRUNCATE refused, a member of the role held to the floor). Its worker/setup grant matrix also refuses TRUNCATE, TRIGGER and REFERENCES as excess, and `email:queue:purge` logs `email.queue_purge.not_worker_role` when it runs as another role.
   `awcms_email_test_recipients` is therefore no longer a bounded-by-design exception
   of the lifecycle coverage gate: it has a `dataLifecycle` descriptor
   (`email.test_recipients`, a legal hold applies).

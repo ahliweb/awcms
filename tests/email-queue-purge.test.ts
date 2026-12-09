@@ -298,3 +298,16 @@ describe("the test-recipient allowlist step (Issue #1829, sql/735)", () => {
     );
   });
 });
+
+describe("the job warns when it is not running as the worker role (#1909 LOW-2)", () => {
+  test("main() asks and logs a named warning, never a refusal and never a connection string", () => {
+    const job = readFileSync(JOB, "utf8");
+    const main = job.slice(job.indexOf("async function main()"));
+
+    expect(main).toContain("await roleWhenNotWorker(sql)");
+    expect(main).toContain('"warning"');
+    expect(main).toContain("NOT_WORKER_ROLE_MARKER");
+    expect(main).not.toContain("WORKER_DATABASE_URL}");
+    expect(job).toContain("pg_has_role(current_user, 'awcms_worker', 'USAGE')");
+  });
+});

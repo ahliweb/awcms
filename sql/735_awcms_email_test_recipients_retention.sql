@@ -17,6 +17,12 @@
 --     a RESTRICTIVE policy `FOR DELETE TO awcms_worker` (filters the purge's
 --     DELETE silently), and a BEFORE DELETE trigger that refuses, with
 --     SQLSTATE 23514, a young row for the worker where the policy is gone.
+--     The trigger asks `pg_has_role(current_user, 'awcms_worker', 'USAGE')`
+--     (privileges of the role, inherited or not: the same test a policy
+--     `TO awcms_worker` applies), so a login that is a MEMBER of the worker role
+--     is held to the floor as well, not only the literal role name. A
+--     superuser is excluded explicitly (`pg_has_role` is true for it): it is
+--     bound by no policy and keeps the maintenance paths a superuser has.
 --   * The clock cannot be pushed into the future: a BEFORE INSERT trigger
 --     clamps `created_at` to the database clock when a statement names a later
 --     one. The retention floor rests on `created_at`; the worker holds no
@@ -31,8 +37,8 @@
 --
 --   * It does not restrict the request role: an administrator removes a row of
 --     any age with the management route (`sql/490`), and that must keep
---     working, so the delete trigger is keyed on the worker (`current_user`),
---     not on every role. A deployment that runs the purge as the SAME role as
+--     working, so the delete trigger is keyed on the worker role and its
+--     members, not on every role. A deployment that runs the purge as the SAME role as
 --     the app has the 30-day floor in the job's own cut-off only.
 --   * It does not add a column or change a grant of `awcms_app`.
 --
@@ -80,7 +86,10 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
 BEGIN
-  IF current_user = 'awcms_worker'
+  IF pg_has_role(current_user, 'awcms_worker', 'USAGE')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper
+     )
      AND OLD.created_at >= now() - interval '30 days' THEN
     RAISE EXCEPTION 'a test recipient is purged only past its retention window'
       USING ERRCODE = '23514';
