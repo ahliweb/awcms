@@ -58,6 +58,7 @@ import {
 } from "./consent-withdrawal-sweep";
 import { fetchSettings, isActiveForTenant } from "./settings-directory";
 import {
+  contactConsentHolds,
   isActiveTenantUser,
   leadStopApplies,
   lockLead,
@@ -325,6 +326,16 @@ async function dispatchDueNotices(
     // The ONE ordering predicate (sql/970): a stop ordered before the start of
     // the lead's cadence never applies; one after it does, for every task.
     if (await leadStopApplies(tx, tenantId, task.lead_id, null)) {
+      await settle(tx, tenantId, notice.id, "cancelled", "lead_stopped");
+      pass.cancelled += 1;
+      continue;
+    }
+
+    // An opt-out IN FORCE of the lead's linked contact holds the cadence (ADR-0187
+    // slice S3): a running cadence whose opt-out is ordered before its start is
+    // never recorded as a stop, so the re-check asks the state itself (audit of
+    // #1904, LOW-A).
+    if (await contactConsentHolds(tx, tenantId, task.lead_id)) {
       await settle(tx, tenantId, notice.id, "cancelled", "lead_stopped");
       pass.cancelled += 1;
       continue;

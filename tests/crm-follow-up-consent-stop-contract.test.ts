@@ -182,38 +182,55 @@ describe("the sweep cannot be forgotten by the job's wiring (audit of #1904, MED
   });
 });
 
-describe("sql/972 pins (the consent state decides)", () => {
+describe("sql/972 pins (the consent state decides, read from the LEDGER)", () => {
   const sql = read("sql/972_awcms_crm_follow_up_consent_hold.sql");
   const code = sql
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("--"))
     .join("\n");
 
-  test("one function states 'opt-out in force' (per purpose, latest event, any purpose) and the predicate calls it only for consent stops from an inbound event", () => {
-    expect(code).toContain("SELECT DISTINCT ON (e.payload->>'purpose')");
+  test("the port reads the LEDGER (latest row of each purpose by evidence_seq, any purpose) and never the event log", () => {
+    expect(code).toContain("FROM awcms_telegram_engagement_consents c");
+    expect(code).toContain("SELECT DISTINCT ON (c.purpose) c.action");
+    expect(code).toContain("ORDER BY c.purpose, c.evidence_seq DESC");
     expect(code).toContain(
-      "ORDER BY e.payload->>'purpose', e.event_sequence DESC"
+      "COALESCE(bool_or(latest.action = 'opt_out'), false)"
     );
-    expect(code).toContain("WHERE latest.action = 'opt_out'");
+    expect(code).toContain("k.account_id = p_account_id");
+    // The hold must not read the event log.
+    expect(code).not.toMatch(/awcms_domain_events/);
+  });
+
+  test("crm_follow_up asks the port through ONE function, the predicate calls it only for consent stops from an inbound event, and the insert guard refuses a held lead", () => {
     expect(code).toContain("ev.revoked_at IS NULL");
+    expect(code).toContain("awcms_telegram_engagement_contact_opted_out(");
     expect(code).toMatch(
       /s\.source <> 'inbound_event'\s+OR s\.kind NOT IN \('consent_withdrawn', 'sender_blocked'\)\s+OR awcms_crm_follow_up_contact_opted_out\(p_tenant_id, p_lead_id\)/
     );
+    expect(code).toContain("CRM_FOLLOW_UP_CONSENT_HOLD");
   });
 
-  test("SECURITY INVOKER and STABLE, EXECUTE for the app and the worker only, and it writes nothing", () => {
-    expect(code).not.toMatch(/SECURITY DEFINER/);
-    expect(code).toMatch(/RETURNS boolean\s+LANGUAGE sql\s+STABLE/);
+  test("the port is a narrow definer: dedicated NOLOGIN owner, pinned search path, STABLE, EXECUTE for the app and the worker only, five and three column grants, no write", () => {
     expect(code).toMatch(
-      /REVOKE ALL ON FUNCTION awcms_crm_follow_up_contact_opted_out[^;]*FROM PUBLIC/
+      /CREATE ROLE awcms_telegram_consent_state_reader\s+NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE/
     );
+    expect(code).toContain(
+      "GRANT SELECT (tenant_id, contact_id, purpose, action, evidence_seq)"
+    );
+    expect(code).toContain("GRANT SELECT (tenant_id, id, account_id)");
     expect(code).toMatch(
-      /GRANT EXECUTE ON FUNCTION awcms_crm_follow_up_contact_opted_out\(uuid, uuid\)\s+TO awcms_app, awcms_worker/
+      /RETURNS boolean\s+LANGUAGE plpgsql\s+STABLE\s+SECURITY DEFINER\s+SET search_path = public, pg_temp/
     );
-    expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/);
+    expect(code).toMatch(/OWNER TO awcms_telegram_consent_state_reader/);
+    expect(code).toMatch(
+      /GRANT EXECUTE ON FUNCTION awcms_telegram_engagement_contact_opted_out\(uuid, uuid, text\)\s+TO awcms_app, awcms_worker/
+    );
+    expect(code).not.toMatch(
+      /\b(INSERT INTO|UPDATE awcms_|DELETE FROM|TRUNCATE)\b/
+    );
   });
 
-  test("the creation guard and the simulation ask the same function", () => {
+  test("the creation guard, the dispatch re-check and the simulation ask the same crm_follow_up function", () => {
     const engine = read("src/modules/crm-follow-up/application/task-engine.ts");
 
     expect(engine).toContain("awcms_crm_follow_up_contact_opted_out(");
@@ -221,5 +238,33 @@ describe("sql/972 pins (the consent state decides)", () => {
     expect(
       read("src/modules/crm-follow-up/application/simulation.ts")
     ).toContain("contactConsentHolds(");
+    expect(
+      read("src/modules/crm-follow-up/application/follow-up-dispatch.ts")
+    ).toContain("contactConsentHolds(tx, tenantId, task.lead_id)");
+  });
+});
+
+describe("the consent_state port (audit of #1904, MEDIUM-A)", () => {
+  test("a neutral port imports nothing, is provided by telegram_engagement and consumed (optionally) by crm_follow_up, and is versioned", () => {
+    const port = read("src/modules/_shared/ports/consent-state-port.ts")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+
+    expect(port).not.toMatch(/^\s*import\s/m);
+    expect(CAPABILITY_CONTRACT_VERSIONS.consent_state).toBe("1.0.0");
+    expect(read("src/modules/telegram-engagement/module.ts")).toContain(
+      'provides: ["consent_state"]'
+    );
+    expect(read("src/modules/crm-follow-up/module.ts")).toMatch(
+      /capability: "consent_state",\s+providedBy: "telegram_engagement",\s+optional: true/
+    );
+  });
+
+  test("the sweep keeps a candidate only while the ledger says opted out now", () => {
+    expect(
+      read("src/modules/crm-follow-up/application/consent-withdrawal-sweep.ts")
+    ).toContain(
+      "awcms_telegram_engagement_contact_opted_out(\n            e.tenant_id, l.channel_account_id, e.aggregate_id::text)"
+    );
   });
 });

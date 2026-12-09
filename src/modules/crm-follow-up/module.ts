@@ -164,6 +164,15 @@ export const crmFollowUpModule = defineModule({
       // A staff stop signal is accepted only for a lead that exists in the
       // tenant (audit of PR #1266, LOW-4), read through `CrmLeadPort`.
       { capability: "crm_lead", providedBy: "crm_leads" },
+      // The CURRENT consent state of a linked contact (an opt-out in force holds a
+      // cadence), read from `telegram_engagement`'s ledger through its SQL
+      // function (ADR-0187 slice S3). Optional: with no Telegram module there is
+      // no ledger and nothing is held.
+      {
+        capability: "consent_state",
+        providedBy: "telegram_engagement",
+        optional: true
+      },
       {
         capability: "workflow_notification",
         providedBy: "email",

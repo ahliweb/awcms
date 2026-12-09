@@ -335,6 +335,11 @@ contracts:
     # 1.1.0 (#1485 O2, ADR-0187 slice S3) adds the request kinds
     # `consent_withdrawn` and `sender_blocked`.
     crm_follow_up_stop: "1.1.0"
+    # consent_state is owned (provided) by the base `telegram_engagement` module
+    # (#1485 O2, ADR-0187 slice S3), port `_shared/ports/consent-state-port.ts`:
+    # the current opt-out state of a contact from the consent ledger. First
+    # assigned number.
+    consent_state: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"

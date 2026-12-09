@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 376   |
+| Migrations                          | 378   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1168  |
+| Test files                          | 1172  |
 | Route files                         | 740   |
 | ADR                                 | 382   |
 
@@ -438,9 +438,11 @@
 | 371 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
 | 372 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
 | 373 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 374 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 375 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 376 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 374 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 375 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 376 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 377 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 378 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -744,9 +746,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 829        |
+| `(root)`      | 831        |
 | `e2e`         | 35         |
-| `integration` | 302        |
+| `integration` | 304        |
 | `unit`        | 2          |
 
 ### Routes

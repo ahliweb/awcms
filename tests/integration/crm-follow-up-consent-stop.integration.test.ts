@@ -48,6 +48,7 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { grantTasksReadTenantWide } from "./crm-follow-up-key-grant";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { DomainEventForHandler } from "../../src/modules/_shared/domain-event-consumer-contract";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
@@ -124,6 +125,10 @@ async function seedUser(tenantId: string, tag: string): Promise<string> {
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
+
+  // A recipient of a notice can open the task (Issue #1877: the dispatcher
+  // suppresses a notice to someone who cannot).
+  await grantTasksReadTenantWide(sql, tenantId, user[0]!.id);
 
   return user[0]!.id;
 }
@@ -259,8 +264,48 @@ async function append(
   return { id: result.eventId, sequence: String(result.eventSequence) };
 }
 
-/** The consent envelope, built by the producer's OWN payload builder. */
-function consent(
+let contactSerial = 0;
+
+/**
+ * The AUTHORITATIVE fact: a row of the consent ledger (what `recordConsent`
+ * writes), for a contact of `account`. The contact row is created on first use.
+ * Written past FK checks (the fixture accounts are not real bots), never past the
+ * ledger's own CHECKs.
+ */
+async function ledger(
+  tenantId: string,
+  contact: string,
+  account: string,
+  purpose: string,
+  action: "opt_in" | "opt_out"
+): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    contactSerial += 1;
+    await tx`
+      INSERT INTO awcms_telegram_engagement_contacts
+        (id, tenant_id, account_id, contact_hash, chat_ciphertext, masked_label)
+      VALUES (${contact}, ${tenantId}, ${account},
+              ${`k1:${contact.replaceAll("-", "").padEnd(64, "0")}`},
+              'v2:k1:AAAA:BBBB:CCCC', 'tg-1234')
+      ON CONFLICT (id) DO NOTHING
+    `;
+    await tx`
+      INSERT INTO awcms_telegram_engagement_consents
+        (tenant_id, contact_id, purpose, action, method, notice_version, occurred_at)
+      VALUES (${tenantId}, ${contact}, ${purpose}, ${action},
+              ${action === "opt_out" ? "stop_command" : "consent_button"},
+              ${action === "opt_in" ? "v1" : null}, now())
+    `;
+  });
+}
+
+/**
+ * The consent envelope, built by the producer's OWN payload builder, AFTER the
+ * ledger row it announces (as `recordConsent` does). `over.ledger = false` writes
+ * the EVENT only, which is what a forged event is.
+ */
+async function consent(
   tenantId: string,
   contact: string,
   over: {
@@ -271,8 +316,21 @@ function consent(
     producer?: string;
     payload?: Record<string, unknown>;
     aggregate?: string;
+    ledger?: boolean;
   } = {}
 ): Promise<Appended> {
+  const action = over.action ?? "opt_out";
+
+  if (over.ledger !== false && (action === "opt_in" || action === "opt_out")) {
+    await ledger(
+      tenantId,
+      contact,
+      over.account ?? ACCOUNT,
+      over.purpose ?? "marketing",
+      action
+    );
+  }
+
   return append(
     tenantId,
     CONSENT_TYPE,
@@ -284,7 +342,7 @@ function consent(
         channelAccountId: over.account ?? ACCOUNT,
         contactId: contact,
         purpose: over.purpose ?? "marketing",
-        action: over.action ?? "opt_out",
+        action,
         method: (over.method ?? "stop_command") as never,
         noticeVersion: null,
         occurredAt: new Date()
@@ -771,6 +829,150 @@ suite(
         }
       });
 
+      test("(audit of #1904, MEDIUM-A) a FORGED opt-in EVENT (no ledger row) does not lift the hold; the legitimate opt-in, a ledger row, does", async () => {
+        const contact = crypto.randomUUID();
+        const lead = await seedLead(TENANT_A, pipe);
+
+        await link(TENANT_A, lead, contact, owner);
+        await consent(TENANT_A, contact, { purpose: "marketing" });
+        // Appended by anyone who may append the event type, as the dispatcher
+        // role may (its policy bounds the type and the producer, not the payload).
+        await consent(TENANT_A, contact, {
+          purpose: "marketing",
+          action: "opt_in",
+          method: "consent_button",
+          ledger: false
+        });
+        await startCadence(TENANT_A, lead, owner);
+
+        expect(await tasksOf(TENANT_A, lead)).toHaveLength(0);
+
+        await optIn(contact, "marketing");
+        await startCadence(TENANT_A, lead, owner);
+
+        expect(await tasksOf(TENANT_A, lead)).toEqual([
+          { status: "open", cancel_reason: null }
+        ]);
+      });
+
+      test("(audit of #1904, MEDIUM-A) a FORGED opt-out EVENT (no ledger row) stops nothing: the sweep keeps a candidate only while the ledger says opted out", async () => {
+        const { lead, contact } = await liveLead();
+
+        await consent(TENANT_A, contact, { ledger: false });
+
+        const pass = await passAsWorker(TENANT_A);
+
+        expect(pass.stopped).toBe(0);
+        expect(await stopsOf(TENANT_A, lead)).toHaveLength(0);
+        expect(await tasksOf(TENANT_A, lead)).toEqual([
+          { status: "open", cancel_reason: null }
+        ]);
+      });
+
+      test("(audit of #1904, LOW-A) a running cadence whose opt-out is ordered BEFORE its start (the link was recorded later) mails nothing: the dispatch re-check asks the state", async () => {
+        const contact = crypto.randomUUID();
+        const lead = await seedLead(TENANT_A, pipe);
+
+        await consent(TENANT_A, contact, { purpose: "marketing" });
+        // No link yet: the cadence starts (nothing is known to hold it).
+        await startCadence(TENANT_A, lead, owner);
+        expect(await tasksOf(TENANT_A, lead)).toHaveLength(1);
+
+        await link(TENANT_A, lead, contact, owner);
+
+        const done = await passAsWorker(TENANT_A);
+
+        // The event is ordered before the cadence start, so the sweep records
+        // nothing; the re-check does the work.
+        expect(done.stopped).toBe(0);
+        expect(done.cancelled).toBe(1);
+        expect(await queuedMails(TENANT_A)).toHaveLength(0);
+      });
+
+      test("(audit of #1904, LOW-B) the sweep keeps only events PRODUCED by telegram_engagement: an opted-out ledger and a foreign producer's event stop nothing", async () => {
+        const { lead, contact } = await liveLead();
+
+        await consent(TENANT_A, contact, { producer: "crm_leads" });
+
+        expect((await passAsWorker(TENANT_A)).stopped).toBe(0);
+        expect(await stopsOf(TENANT_A, lead)).toHaveLength(0);
+      });
+
+      test("(audit of #1904, LOW-B) the sweep keeps only events whose payload account is the LINK's account: an opted-out ledger and an event naming another account stop nothing", async () => {
+        const { lead, contact } = await liveLead();
+
+        await consent(TENANT_A, contact, {
+          payload: { channelAccountId: OTHER_ACCOUNT }
+        });
+
+        expect((await passAsWorker(TENANT_A)).stopped).toBe(0);
+        expect(await stopsOf(TENANT_A, lead)).toHaveLength(0);
+      });
+
+      test("(audit of #1904, LOW-B) the stop predicate counts a consent stop from an inbound event ONLY while the contact is opted out; a reply stop always counts", async () => {
+        const contact = crypto.randomUUID();
+        const lead = await seedLead(TENANT_A, pipe);
+        const applies = async (): Promise<boolean> =>
+          (
+            (await withTenantOrThrow(
+              worker(),
+              TENANT_A,
+              (tx) =>
+                tx`SELECT awcms_crm_follow_up_stop_applies(
+                     ${TENANT_A}::uuid, ${lead}::uuid, false, NULL::bigint) AS applies`
+            )) as { applies: boolean }[]
+          )[0]!.applies;
+        const stop = (kind: string) =>
+          getAdminSql()`
+            INSERT INTO awcms_crm_follow_up_stop_signals
+              (tenant_id, lead_id, kind, source, source_event_id,
+               source_event_sequence, occurred_at)
+            VALUES (${TENANT_A}, ${lead}, ${kind}, 'inbound_event',
+                    ${crypto.randomUUID()}, 9000000000000000000, now())
+          `;
+
+        await link(TENANT_A, lead, contact, owner);
+        await consent(TENANT_A, contact);
+        await stop("consent_withdrawn");
+        expect(await applies()).toBe(true);
+
+        await optIn(contact, "marketing");
+        expect(await applies()).toBe(false);
+
+        await stop("reply_received");
+        expect(await applies()).toBe(true);
+      });
+
+      test("(audit of #1904, LOW-B) the task INSERT guard refuses a task for a lead whose contact is opted out, whatever path inserts it (fail-closed in the database)", async () => {
+        const { lead: running } = await liveLead();
+        const contact = crypto.randomUUID();
+        const held = await seedLead(TENANT_A, pipe);
+
+        await link(TENANT_A, held, contact, owner);
+        await consent(TENANT_A, contact);
+
+        const error = await assertRejected(
+          withTenantOrThrow(
+            worker(),
+            TENANT_A,
+            (tx) =>
+              tx`INSERT INTO awcms_crm_follow_up_tasks
+                   (tenant_id, lead_id, rule_id, rule_revision_id, source_event_id,
+                    source_event_sequence, trigger_kind, title, assignee_mode, due_at)
+                 SELECT tenant_id, ${held}, rule_id, rule_revision_id,
+                        gen_random_uuid(), source_event_sequence + 1000,
+                        trigger_kind, title, assignee_mode, due_at
+                   FROM awcms_crm_follow_up_tasks
+                  WHERE tenant_id = ${TENANT_A} AND lead_id = ${running}` as Promise<unknown>
+          ),
+          "a task for a lead whose contact is opted out"
+        );
+
+        expect(String((error as Error).message)).toContain(
+          "CRM_FOLLOW_UP_CONSENT_HOLD"
+        );
+      });
+
       test("the simulation answers as the engine: a lead whose cadence an opt-out holds is reported stopped", async () => {
         const contact = crypto.randomUUID();
         const lead = await seedLead(TENANT_A, pipe);
@@ -938,6 +1140,7 @@ suite(
       test("one event that cannot be handled stays pending and stops neither the other stops nor the tenant's notices; it is handled once it can", async () => {
         const poison = await liveLead();
         const healthy = await liveLead();
+        await liveLead(); // the bystander: a cadence whose contact never opted out
 
         await consent(TENANT_A, poison.contact);
         await consent(TENANT_A, healthy.contact);
@@ -958,8 +1161,10 @@ suite(
           expect(pass.stopFailed).toBe(1);
           expect(await stopsOf(TENANT_A, healthy.lead)).toHaveLength(1);
           expect(await stopsOf(TENANT_A, poison.lead)).toHaveLength(0);
-          // The poison lead's own notice is still handed over (its stop is not
-          // recorded yet); the healthy one's is cancelled. The pass completed.
+          // The poison lead's own notice is cancelled by the hold re-check (its
+          // opt-out is in force even though its stop could not be written yet),
+          // the healthy one's by its stop; the bystander's, whose contact never
+          // opted out, IS handed over: the failure did not stop the pass.
           expect(await queuedMails(TENANT_A)).toHaveLength(1);
         } finally {
           await getAdminSql().unsafe(

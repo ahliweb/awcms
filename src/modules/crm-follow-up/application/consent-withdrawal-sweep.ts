@@ -33,6 +33,15 @@
  * resolved again, the ordering rule is the same one predicate, and the audit row
  * is the same.
  *
+ * ## The event is a trigger, the LEDGER is the state (audit of #1904, MEDIUM-A)
+ *
+ * An event names a contact the sweep has not yet looked at; it does not prove
+ * the contact is opted out (the dispatcher role may append an event of any
+ * payload). So a candidate is kept only while the AUTHORITATIVE consent ledger,
+ * through the `consent_state` port (`awcms_telegram_engagement_contact_opted_out`),
+ * says the contact is opted out NOW: a forged event stops nothing, and an
+ * opt-out that a later opt-in already lifted needs no stop.
+ *
  * ## Ordering
  *
  * The ordering rule of sql/970 still filters here in SQL: an `opt_out` ordered
@@ -179,6 +188,8 @@ async function pendingConsentEventsOfLinks(
           AND s.lead_id = l.lead_id)
       AND NOT awcms_crm_follow_up_reply_precedes_cadence(
             e.tenant_id, l.lead_id, e.event_sequence)
+      AND awcms_telegram_engagement_contact_opted_out(
+            e.tenant_id, l.channel_account_id, e.aggregate_id::text)
     ORDER BY order_seq, e.id
     LIMIT ${limit}
   `) as Candidate[];

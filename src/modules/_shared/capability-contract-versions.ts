@@ -202,5 +202,12 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // directly yet. First assigned number. 1.1.0 (Issue #1485 O2, ADR-0187
     // slice S3) ADDS the request kinds `consent_withdrawn` and `sender_blocked`
     // (additive: a caller that sends `reply_received` is unchanged).
-    crm_follow_up_stop: "1.1.0"
+    crm_follow_up_stop: "1.1.0",
+    // consent_state is provided by `telegram_engagement` (Issue #1485 O2, ADR-0187
+    // slice S3, audit of #1904 MEDIUM-A), port `_shared/ports/consent-state-port.ts`:
+    // the CURRENT opt-out state of a contact, read from the consent ledger (never
+    // the event log). Consumed by `crm_follow_up`'s hold and stop predicate, in SQL
+    // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
+    // number.
+    consent_state: "1.0.0"
   });
