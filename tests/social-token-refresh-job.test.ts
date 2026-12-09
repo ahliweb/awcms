@@ -496,7 +496,8 @@ describe("the exit code", () => {
     tenants: 1,
     failedTenants,
     totals: { ...totals, ...extra },
-    expiry: new Map()
+    expiry: new Map(),
+    probeFailures: 0
   });
 
   test("provider refusals, ended grants and skipped providers are ordinary outcomes", () => {
@@ -512,6 +513,12 @@ describe("the exit code", () => {
         0
       )
     ).toBe(0);
+  });
+
+  test("a failed expiry probe is not an ordinary outcome: monitoring is blind", () => {
+    expect(tokenRefreshExitCode({ ...summary({}), probeFailures: 1 }, 0)).toBe(
+      1
+    );
   });
 
   test("an unexpected error, a failed tenant or a refused connector is not", () => {

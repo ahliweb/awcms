@@ -43,6 +43,7 @@ import {
   mergeExpiryCounts,
   recordTokenExchangeOutcome,
   recordTokenExpiryGauges,
+  recordTokenExpiryProbeFailures,
   recordTokenRefreshOutcome,
   tokenProviderLabel,
   type TokenExpiryCounts
@@ -183,6 +184,15 @@ describe("the metric registry", () => {
   const defined = (name: keyof typeof METRIC_DEFINITIONS) =>
     METRIC_DEFINITIONS[name];
 
+  test("the probe-failure counter has NO label at all", () => {
+    expect([
+      ...defined("channel_token_expiry_probe_failures_total").allowedLabelKeys
+    ]).toEqual([]);
+    expect(defined("channel_token_expiry_probe_failures_total").type).toBe(
+      "counter"
+    );
+  });
+
   test("three series with EXACT label keys: provider and a closed enum, nothing else", () => {
     expect([
       ...defined("channel_token_refresh_total").allowedLabelKeys
@@ -236,7 +246,8 @@ describe("the metric registry", () => {
       for (const name of [
         "channel_token_refresh_total",
         "channel_token_exchange_total",
-        "channel_token_connections"
+        "channel_token_connections",
+        "channel_token_expiry_probe_failures_total"
       ]) {
         expect(text).toContain(name);
       }
@@ -348,6 +359,24 @@ describe("the recorders", () => {
     });
   });
 
+  test("a failed probe is counted without a label, zero counts nothing, and the line says unknown, never none", () => {
+    const port = createInMemoryMetricsPort();
+
+    setMetricsPort(port);
+    recordTokenExpiryProbeFailures(0);
+    expect(port.getSnapshot().counters).toEqual({});
+    recordTokenExpiryProbeFailures(2);
+    expect(port.getSnapshot().counters).toEqual({
+      "channel_token_expiry_probe_failures_total{}": 2
+    });
+    expect(formatTokenHealthLine(new Map(), 1)).toBe(
+      "expiry unknown (1 tenant not probed)"
+    );
+    expect(formatTokenHealthLine(counts({ youtube: { later: 4 } }), 3)).toBe(
+      "expiry unknown (3 tenants not probed)"
+    );
+  });
+
   test("the job-log line lists only non-empty cells, in code order, and says none when empty", () => {
     expect(formatTokenHealthLine(new Map())).toBe("expiry none");
     expect(
@@ -377,6 +406,22 @@ describe("both screens show the status, and read the failure count once per page
     );
     expect(list).toContain("tokenExpiryStatus(");
     expect(list).toContain('t("Token")');
+  });
+
+  test("the failure counts are asked ONLY about the connections the caller already sees", () => {
+    const call = list.slice(
+      list.indexOf("listConnectionRefreshFailures("),
+      list.indexOf("listConnectionRefreshFailures(") + 200
+    );
+
+    // `connections` is what `filterVisibleConnections` kept; `listedConnections`
+    // is the unfiltered page, and asking about it would read rows the caller
+    // may not see.
+    expect(call).toContain("connections.map((connection) => connection.id)");
+    expect(call).not.toContain("listedConnections");
+    expect(list).toMatch(
+      /const connections = await filterVisibleConnections\(/
+    );
   });
 
   test("the table's column count equals the empty row's colspan", () => {

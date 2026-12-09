@@ -127,18 +127,20 @@ export type TokenExpiryCounts = Map<string, Map<TokenExpiryBucket, number>>;
  */
 export async function probeTokenExpiryBuckets(
   tx: Bun.SQL,
-  tenantId: string
+  tenantId: string,
+  /** Tests only: the instant the buckets are measured at (the database clock when absent), so the exact edges can be probed. */
+  at: Date | null = null
 ): Promise<TokenExpiryCounts> {
   const rows = (await tx`
     SELECT provider,
            CASE
              WHEN grant_state = 'expired' THEN 'expired'
              WHEN expires_at IS NULL THEN 'no_expiry'
-             WHEN expires_at <= now() THEN 'expired'
-             WHEN expires_at <= now()
+             WHEN expires_at <= COALESCE(${at}::timestamptz, now()) THEN 'expired'
+             WHEN expires_at <= COALESCE(${at}::timestamptz, now())
                   + make_interval(secs => ${TOKEN_EXPIRY_WARNING_DAYS * SECONDS_PER_DAY}::float8)
                THEN 'within_7d'
-             WHEN expires_at <= now()
+             WHEN expires_at <= COALESCE(${at}::timestamptz, now())
                   + make_interval(secs => ${TOKEN_EXPIRY_WINDOW_DAYS * SECONDS_PER_DAY}::float8)
                THEN 'within_14d'
              ELSE 'later'
@@ -208,12 +210,34 @@ export function recordTokenExpiryGauges(counts: TokenExpiryCounts): void {
 }
 
 /**
+ * A tenant whose expiry probe failed makes the whole snapshot UNKNOWN, not
+ * zero. The gauge is then NOT set (a gauge of zeros would read "no grant is
+ * expiring" while one tenant's grants were never looked at: fail-open), and this
+ * closed, label-free counter says how many tenants were not probed, so the
+ * blindness is itself visible to whoever watches the metrics.
+ */
+export function recordTokenExpiryProbeFailures(tenants: number): void {
+  if (tenants <= 0) return;
+
+  recordCounter("channel_token_expiry_probe_failures_total", {}, tenants);
+}
+
+/**
  * The fixed job-log line: only the non-empty cells, in code order, so an
  * operator without an adapter still sees the days-to-expiry picture of the run.
- * `expiry none` when no live social grant was seen. Values are counts of
- * closed labels: nothing here can carry a token, an id or a tenant.
+ * `expiry none` when no live social grant was seen; `expiry unknown (N tenants
+ * not probed)` when any probe failed, because a partial count is not a picture
+ * and "none" would be a false all-clear. Values are counts of closed labels:
+ * nothing here can carry a token, an id or a tenant.
  */
-export function formatTokenHealthLine(counts: TokenExpiryCounts): string {
+export function formatTokenHealthLine(
+  counts: TokenExpiryCounts,
+  probeFailures = 0
+): string {
+  if (probeFailures > 0) {
+    return `expiry unknown (${probeFailures} ${probeFailures === 1 ? "tenant" : "tenants"} not probed)`;
+  }
+
   const cells: string[] = [];
 
   for (const provider of SOCIAL_TOKEN_PROVIDERS) {

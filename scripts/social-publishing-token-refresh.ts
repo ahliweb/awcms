@@ -55,6 +55,7 @@ import {
   mergeExpiryCounts,
   probeTokenExpiryBuckets,
   recordTokenExpiryGauges,
+  recordTokenExpiryProbeFailures,
   type TokenExpiryCounts
 } from "../src/modules/channel-accounts/application/token-metrics";
 import {
@@ -80,10 +81,17 @@ export type TokenRefreshJobSummary = {
   totals: TenantRefreshResult;
   /**
    * The live social grants this run saw, by provider and days-to-expiry bucket
-   * (ADR-0174 section 4, slice S4), summed across the tenants it visited. A
-   * tenant whose probe failed contributes nothing and does not fail the job.
+   * (ADR-0174 section 4, slice S4), summed across the tenants it visited. Only
+   * meaningful when `probeFailures` is 0.
    */
   expiry: TokenExpiryCounts;
+  /**
+   * Tenants whose expiry probe failed. When above 0 the snapshot is UNKNOWN: the
+   * gauge is not set, the failure counter is, the log line says "unknown", and
+   * the exit code is non-zero (an operator must look: monitoring is blind).
+   * Refreshing is unaffected: the tenant's pass ran before its probe.
+   */
+  probeFailures: number;
 };
 
 /**
@@ -95,8 +103,10 @@ export async function runTokenRefreshJob(
   options: Omit<Parameters<typeof runTokenRefreshForTenant>[2], "store"> & {
     store?: Parameters<typeof runTokenRefreshForTenant>[2]["store"];
     onTenantFailure?: (tenantId: string, error: unknown) => void;
-    /** The expiry probe of one tenant failed (not a refresh failure: the job goes on and its exit code is unchanged). */
+    /** The expiry probe of one tenant failed (not a refresh failure: the job goes on, but the snapshot is unknown and the exit code non-zero). */
     onProbeFailure?: (tenantId: string, error: unknown) => void;
+    /** Tests only: replaces the expiry probe, to make it fail. */
+    probeExpiry?: (tx: Bun.SQL, tenantId: string) => Promise<TokenExpiryCounts>;
   }
 ): Promise<TokenRefreshJobSummary> {
   const tenants = (await sql`
@@ -113,6 +123,7 @@ export async function runTokenRefreshJob(
   };
   const expiry: TokenExpiryCounts = new Map();
   let failedTenants = 0;
+  let probeFailures = 0;
 
   for (const tenant of tenants) {
     try {
@@ -132,40 +143,56 @@ export async function runTokenRefreshJob(
     }
 
     // Read AFTER the tenant's pass, so the picture includes what this run just
-    // refreshed or ended. A probe that fails is not the job failing: observing
-    // the grants must never stop the refreshing of the next tenant.
+    // refreshed or ended. A probe that fails never stops the refreshing of the
+    // next tenant, but it makes the snapshot UNKNOWN (counted below).
     try {
       mergeExpiryCounts(
         expiry,
         await withTenantOrThrow(
           sql,
           tenant.id,
-          (tx) => probeTokenExpiryBuckets(tx, tenant.id),
+          (tx) =>
+            (options.probeExpiry ?? probeTokenExpiryBuckets)(tx, tenant.id),
           { workClass: "background_sync" }
         )
       );
     } catch (error) {
       // tx-swallow-ok: no transaction is open here (pooled `sql`); the probe's
       // own read-only transaction rolled back as a whole.
+      probeFailures += 1;
       options.onProbeFailure?.(tenant.id, error);
     }
   }
 
-  recordTokenExpiryGauges(expiry);
+  // Fail-closed: a snapshot with a tenant missing is not a snapshot. A gauge of
+  // zeros would read "no grant is expiring" while that tenant's grants were
+  // never looked at, so the gauge is left alone and the blindness is counted.
+  if (probeFailures > 0) recordTokenExpiryProbeFailures(probeFailures);
+  else recordTokenExpiryGauges(expiry);
 
-  return { tenants: tenants.length, failedTenants, totals, expiry };
+  return {
+    tenants: tenants.length,
+    failedTenants,
+    totals,
+    expiry,
+    probeFailures
+  };
 }
 
 /**
  * Non-zero when anything failed that an operator must look at: a tenant pass
  * that threw, a connection whose swap was refused, a switched-on connector that
- * could not be composed, or an invalid window or interval.
+ * could not be composed, an invalid window or interval, or a days-to-expiry
+ * probe that failed (the refreshing was unaffected, but monitoring is blind).
  */
 export function tokenRefreshExitCode(
   summary: TokenRefreshJobSummary,
   refusals: number
 ): 0 | 1 {
-  return summary.failedTenants > 0 || summary.totals.errors > 0 || refusals > 0
+  return summary.failedTenants > 0 ||
+    summary.totals.errors > 0 ||
+    summary.probeFailures > 0 ||
+    refusals > 0
     ? 1
     : 0;
 }
@@ -284,7 +311,7 @@ export async function main(seam: TokenRefreshMainSeam = {}): Promise<void> {
         ),
       onProbeFailure: (_tenantId, error) =>
         logScriptFailure(
-          "social-publishing:token-refresh expiry probe FAILED (the run goes on)",
+          "social-publishing:token-refresh expiry probe FAILED (the snapshot is unknown; refreshing is unaffected)",
           error
         )
     });
@@ -300,7 +327,7 @@ export async function main(seam: TokenRefreshMainSeam = {}): Promise<void> {
         `providersSkipped=${t.providersSkipped} errors=${t.errors}`
     );
     console.log(
-      `social-publishing:token-refresh health — ${formatTokenHealthLine(summary.expiry)}`
+      `social-publishing:token-refresh health — ${formatTokenHealthLine(summary.expiry, summary.probeFailures)}`
     );
 
     if (tokenRefreshExitCode(summary, composed.refused.length) !== 0) {

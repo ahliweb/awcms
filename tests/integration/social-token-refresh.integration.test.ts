@@ -83,7 +83,10 @@ import {
   probeSocialDispatchSecretVisibility
 } from "../../scripts/security-readiness";
 import { probeSocialTokenRole } from "../../scripts/lib/social-token-probe";
-import { runTokenRefreshJob } from "../../scripts/social-publishing-token-refresh";
+import {
+  runTokenRefreshJob,
+  tokenRefreshExitCode
+} from "../../scripts/social-publishing-token-refresh";
 
 const TENANT_A = "a1473c03-0000-4000-8000-00000000000a";
 const TENANT_B = "a1473c03-0000-4000-8000-00000000000b";
@@ -1585,6 +1588,116 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
       expect(Object.fromEntries(summary.expiry.get("youtube")!)).toEqual({
         within_7d: 1
       });
+    });
+
+    test("an expiry probe that fails makes the snapshot UNKNOWN: no gauge, a closed counter, a non-zero exit, and refreshing still happened", async () => {
+      const a = await seedLive(TENANT_A, { expiresIn: "1 day" });
+
+      await seedLive(TENANT_B, { expiresIn: "2 days" });
+
+      const probeFailures: string[] = [];
+      const summary = await runTokenRefreshJob(roleLogin!, {
+        refreshers: [refresher(() => ok())],
+        correlationId: CORRELATION,
+        store,
+        // Tenant B's probe fails; tenant A's is the real one.
+        probeExpiry: async (tx, tenantId) => {
+          if (tenantId === TENANT_B) throw new Error("probe boom");
+
+          return probeTokenExpiryBuckets(tx, tenantId);
+        },
+        onProbeFailure: (tenantId) => probeFailures.push(tenantId)
+      });
+
+      // Refreshing is unaffected: both tenants' connections were refreshed
+      // (the pass ran before the probe).
+      expect(summary.totals.refreshed).toBe(2);
+      expect((await connection(a.id)).expires_later).toBe(true);
+      expect(summary.probeFailures).toBe(1);
+      expect(probeFailures).toEqual([TENANT_B]);
+      // Tenant A's count is there, but a snapshot with a tenant missing is not
+      // shown as one: the gauge is not set at all, not even to zeros.
+      const snapshot = port.getSnapshot();
+
+      expect(
+        Object.keys(snapshot.gauges).filter((key) =>
+          key.startsWith("channel_token_connections")
+        )
+      ).toEqual([]);
+      expect(
+        snapshot.counters["channel_token_expiry_probe_failures_total{}"]
+      ).toBe(1);
+      expect(formatTokenHealthLine(summary.expiry, summary.probeFailures)).toBe(
+        "expiry unknown (1 tenant not probed)"
+      );
+      expect(tokenRefreshExitCode(summary, 0)).toBe(1);
+    });
+
+    test("when every probe works the gauge is set and the failure counter is not", async () => {
+      await seedLive(TENANT_A, { expiresIn: "1 day" });
+
+      const summary = await runJob([
+        refresher(() => ok(), { provider: "tiktok" })
+      ]);
+      const snapshot = port.getSnapshot();
+
+      expect(summary.probeFailures).toBe(0);
+      expect(
+        Object.keys(snapshot.gauges).filter((key) =>
+          key.startsWith("channel_token_connections")
+        )
+      ).toHaveLength(30);
+      expect(
+        Object.keys(snapshot.counters).filter((key) =>
+          key.startsWith("channel_token_expiry_probe_failures_total")
+        )
+      ).toEqual([]);
+      expect(tokenRefreshExitCode(summary, 0)).toBe(0);
+    });
+
+    test("the exact edges: 7 days and 14 days are INCLUSIVE in SQL and in the pure rule alike", async () => {
+      const live = await seedLive(TENANT_A, { expiresIn: "30 days" });
+
+      // Millisecond-aligned, so the instants below are exact in JS and in SQL.
+      await getAdminSql()`
+        UPDATE awcms_channel_provider_connections
+        SET expires_at = date_trunc('milliseconds', expires_at)
+        WHERE id = ${live.id}
+      `;
+
+      const expires = (
+        (await getAdminSql()`
+          SELECT expires_at FROM awcms_channel_provider_connections WHERE id = ${live.id}
+        `) as { expires_at: Date }[]
+      )[0]!.expires_at;
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const instants = [
+        [7 * DAY_MS, "within_7d"],
+        [7 * DAY_MS + 1, "within_14d"],
+        [14 * DAY_MS, "within_14d"],
+        [14 * DAY_MS + 1, "later"],
+        [1, "within_7d"],
+        [0, "expired"]
+      ] as const;
+
+      for (const [leftMs, expected] of instants) {
+        const at = new Date(expires.getTime() - leftMs);
+        const probed = await asRole(TENANT_A, (tx) =>
+          probeTokenExpiryBuckets(tx, TENANT_A, at)
+        );
+
+        expect({ leftMs, sql: [...probed.get("youtube")!.keys()] }).toEqual({
+          leftMs,
+          sql: [expected]
+        });
+        expect(
+          tokenExpiryBucket({
+            grantState: "active",
+            expiresAt: expires,
+            now: at
+          })
+        ).toBe(expected);
+      }
     });
 
     test("the SQL buckets equal the pure rule on both sides of each edge, as the role", async () => {

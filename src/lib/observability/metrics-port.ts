@@ -272,6 +272,17 @@ export const METRIC_DEFINITIONS = {
       "`provider` is the closed social-provider list; `expiryBucket` is a closed five-value enum computed from `grant_state` and `expires_at`, never an expiry instant. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  channel_token_expiry_probe_failures_total: {
+    name: "channel_token_expiry_probe_failures_total",
+    type: "counter",
+    description:
+      "Count of tenants whose days-to-expiry probe failed in a token-refresh run (Issue #1473 slice S4). When any probe failed the channel_token_connections gauge is NOT set for that run (a partial snapshot would read as an all-clear), so this counter is what makes the blindness visible. Per run and per process.",
+    allowedLabelKeys: [],
+    approxCardinality: "Exactly 1 series: unlabeled.",
+    privacyNote:
+      "No label at all: not even which tenant failed (a tenant id is never a label). " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   provider_circuit_state: {
     name: "provider_circuit_state",
     type: "gauge",
