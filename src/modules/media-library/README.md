@@ -397,7 +397,7 @@ becoming gaps:
   mint endpoint decides, and a refusal (403, 404, 409, 429, 503) is worded as one
   from a fixed, server-translated sentence per category. The browser half
   (`src/lib/ui/media-download-client.ts`) mints the link, follows it only if it is
-  `http(s)`, uses it once in a throwaway anchor (clicked and removed in the same
+  `https:` (never plain `http:`), uses it once in a throwaway anchor (clicked and removed in the same
   tick; the signature fixes `Content-Disposition: attachment`) and never writes it
   to the page, storage, a message or the console. The call carries **no
   `Idempotency-Key`** (it changes no resource state; a replay mints a new link, as

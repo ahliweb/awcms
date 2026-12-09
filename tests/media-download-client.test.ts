@@ -5,7 +5,7 @@
  *
  * What matters is what the function does NOT do with a bearer link: it is handed
  * to `start` once and is never returned, stored or put in a message; only an
- * `http(s)` URL is followed; a failure is a fixed category, never the response.
+ * `https:` URL is followed; a failure is a fixed category, never the response.
  */
 import { readFileSync } from "node:fs";
 
@@ -115,6 +115,9 @@ describe("downloadPrivateObject", () => {
   test.each([
     ["javascript:alert(1)"],
     ["data:text/html,<script>alert(1)</script>"],
+    [
+      "http://acct.r2.cloudflarestorage.com/private/key.png?X-Amz-Signature=abc"
+    ],
     ["blob:https://x/y"],
     ["file:///etc/passwd"],
     ["/relative/path"],
@@ -147,9 +150,10 @@ describe("downloadPrivateObject", () => {
 });
 
 describe("isFollowableDownloadUrl", () => {
-  test("only absolute http and https", () => {
+  test("only absolute https", () => {
     expect(isFollowableDownloadUrl("https://a.example/x?y=1")).toBe(true);
-    expect(isFollowableDownloadUrl("http://lan.example/x")).toBe(true);
+    // Audit L5: a plain-http link would send its bearer signature in the clear.
+    expect(isFollowableDownloadUrl("http://lan.example/x")).toBe(false);
     expect(isFollowableDownloadUrl("ftp://a.example/x")).toBe(false);
     expect(isFollowableDownloadUrl("HTTPS:\u0000//a")).toBe(false);
   });

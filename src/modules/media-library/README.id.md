@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ab237eaf2c47cb34cae2dc9e5b66fc0db863c3833450805481160ee988350f51 -->
+<!-- i18n-source-hash: sha256:760c347bd9f05eee2e8851bb65200dfb92a3d5649236bfae28ea0cb316198e9a -->
 
 # media_library
 
@@ -405,7 +405,7 @@ celah:
   bucket privat yang siap (`evaluatePrivateMediaReadiness`). Ia petunjuk, bukan
   gerbang: endpoint pencetak yang memutuskan, dan penolakan (403, 404, 409, 429, 503) diungkapkan sebagai penolakan lewat satu kalimat tetap yang diterjemahkan
   server per kategori. Separuh browser (`src/lib/ui/media-download-client.ts`)
-  mencetak tautan, mengikutinya hanya bila `http(s)`, memakainya sekali pada
+  mencetak tautan, mengikutinya hanya bila `https:`, memakainya sekali pada
   anchor sekali-pakai (diklik dan dilepas dalam tick yang sama; tanda tangan
   menetapkan `Content-Disposition: attachment`) dan tidak pernah menuliskannya ke
   halaman, penyimpanan, pesan, atau konsol. Panggilan ini **tanpa

@@ -12,9 +12,12 @@
  *   page, a `data-*` attribute, `sessionStorage`, a console line or an error
  *   message, so a shared screenshot, a DOM dump or a bug report cannot carry
  *   it. A failure reports a FIXED category, never the response.
- * - **Only `http(s)` is followed.** The URL comes from our own endpoint, but a
+ * - **Only `https:` is followed.** The URL comes from our own endpoint, but a
  *   `javascript:` or `data:` value would run in the admin origin if the response
- *   were ever wrong, so anything else is refused here rather than trusted.
+ *   were ever wrong, and a plain `http:` link would carry a bearer signature in
+ *   the clear, so anything else is refused here rather than trusted. The link
+ *   is a presigned GET on R2's S3 endpoint, which is always `https:` (audit L5
+ *   of PR #1903).
  * - **No `Idempotency-Key`.** The call changes no resource state and a replay
  *   mints a new short-lived link by design (ADR-0186 section 6); the page's own
  *   mutations (restore, purge, rights) carry one, this does not.
@@ -58,14 +61,14 @@ export type DownloadDeps = {
   start(url: string): void;
 };
 
-/** `true` only for an absolute `http:` or `https:` URL. */
+/** `true` only for an absolute `https:` URL: a bearer link is never followed in the clear. */
 export function isFollowableDownloadUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0) return false;
 
   try {
     const url = new URL(value);
 
-    return url.protocol === "https:" || url.protocol === "http:";
+    return url.protocol === "https:";
   } catch {
     return false;
   }
