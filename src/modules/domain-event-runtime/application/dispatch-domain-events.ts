@@ -12,7 +12,14 @@ import type {
   DomainEventForHandler
 } from "../domain/consumer-types";
 import { evaluateDomainEventDeliveryRetry } from "../domain/delivery-retry";
-import { listDomainEventConsumers } from "../infrastructure/consumer-registry";
+import {
+  consumerInPartition,
+  type DomainEventConsumerPartition
+} from "../domain/consumer-partition";
+import {
+  listDomainEventConsumers,
+  listDomainEventConsumersForPartition
+} from "../infrastructure/consumer-registry";
 
 /**
  * The dispatcher ("claim/dispatch/finalize using the shared worker runner,
@@ -324,6 +331,17 @@ export type DispatchDomainEventsOptions = {
   limit?: number;
   now?: Date;
   correlationId?: string;
+  /**
+   * Which consumers this pass drains (Issue #1869). Defaults to `"ring_free"`,
+   * the consumers that need no e-mail recipient-hash ring: a caller that forgets
+   * the option skips the e-mail-enqueuing consumers, it does not run them in a
+   * process that may hold no ring (an enqueue without a ring queues nothing and
+   * its caller reads that as "handled"). `"email_ring"` is for the one job whose
+   * environment holds the ring; `"all"` is for a test or tool that holds it too.
+   * Every state is per (tenant, consumer name), so the two job partitions never
+   * share a row, a pause flag or an ordering key.
+   */
+  partition?: DomainEventConsumerPartition;
 };
 
 export type DispatchDomainEventsResult = {
@@ -365,7 +383,9 @@ export async function dispatchDomainEventsForTenant(
     skipped: 0
   };
 
-  for (const consumer of listDomainEventConsumers()) {
+  for (const consumer of listDomainEventConsumersForPartition(
+    options.partition ?? "ring_free"
+  )) {
     if (await isConsumerPaused(sql, tenantId, consumer.name)) {
       continue;
     }
@@ -501,6 +521,35 @@ export async function recordDomainEventBacklogGauges(
   if (aggregate === undefined) {
     flushDomainEventBacklogGauges(target);
   }
+}
+
+/**
+ * The backlog rows a dispatcher job REPORTS (Issue #1869, audit M-3 of #1897).
+ * The ring-free job reports EVERY consumer's backlog and oldest-pending age: the
+ * gauges are read from the database, idempotent, and the ring-free job is the one
+ * that is always scheduled, so a deployment that never scheduled
+ * `domain-events:dispatch-email` still sees the marked consumer's deliveries
+ * piling up (`domain_event_delivery_oldest_pending_seconds`) instead of a stall
+ * with no signal. The e-mail job reports its own consumers only; the two write the
+ * same values for those, so the order they run in does not matter.
+ */
+export function filterBacklogRowsByPartition(
+  rows: readonly DomainEventBacklogRow[],
+  partition: DomainEventConsumerPartition
+): DomainEventBacklogRow[] {
+  if (partition === "all" || partition === "ring_free") return [...rows];
+
+  const declared = new Map(
+    listDomainEventConsumers().map((consumer) => [consumer.name, consumer])
+  );
+
+  return rows.filter((row) => {
+    const consumer = declared.get(row.consumer_name);
+
+    return (
+      consumer !== undefined && consumerInPartition(consumer, "email_ring")
+    );
+  });
 }
 
 export async function collectDomainEventBacklogRows(

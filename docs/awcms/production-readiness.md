@@ -127,6 +127,37 @@ Exits non-zero if **even a single** `critical` check has status `fail`.
 | Login rate limiting (source+tenant)                 | **Automatic** (warning) — pure `checkRateLimit()`, asserting the 4th attempt is rejected after `maxAttempts=3`                                                                                                                                                                       |
 | Email provider config complete when enabled         | **Automatic** (critical) — `checkEmailProviderConfigReady` reuses `checkEmailConfig`; skipped (pass) when `EMAIL_ENABLED` is not `"true"`                                                                                                                                            |
 
+### Behavioural probes: a skipped probe is a named failure in production (Issue #1837)
+
+Many checks pin the exact catalogue shape (policy expressions, grants) **and** run
+a _behavioural probe_: a rolled-back transaction that seeds rows and assumes the
+role it checks, so the pin cannot go green while the database does something
+else. A probe needs a superuser connection, or a member of the role it probes;
+the application's own `awcms_app` login is neither. Such a probe used to answer
+"did not run" and the report stayed green on the pins alone.
+
+Every skip now goes through `skipProbe` (`scripts/lib/readiness-probe-skips.ts`),
+which records the probe by name, and the check **"No behavioural probe was
+skipped"** reads that register after every probing check has run:
+
+| `APP_ENV`                       | A probe could not run                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `production` (strict)           | **`critical` failure that names each skipped probe: `GO-LIVE DIBLOKIR`**. Run readiness from a connection that can probe |
+| anything else (development, CI) | `warning` failure that names each skipped probe; allowed, and visible in every run                                       |
+
+The aggregate check "Behavioural probes of the dedicated DB roles ran" escalates the
+same way. The report prints a `Behavioural probes skipped: none.` (or the count and
+names) line on **every** run. Strict mode is `APP_ENV=production` and nothing else:
+there is no switch that turns the gate off. Run the production readiness from a
+superuser or migrator connection (`DATABASE_URL` pointing at it for that one run,
+never the runtime role); a deployment that cannot provide one is an exception to be
+recorded, not a quiet pass.
+
+`tests/security-readiness-probe-skips.test.ts` fails on a bare `return { ran: false }` /
+`return null` (every early exit must pass through `skipProbe`), and
+`tests/integration/security-readiness-probe-skips.integration.test.ts` runs the real probes as
+`awcms_app` and as a superuser.
+
 ### Items out of scope or needing AWCMS scope adjustment
 
 Printed explicitly in the `security:readiness` report as an "Out of

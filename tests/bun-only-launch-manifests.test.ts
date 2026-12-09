@@ -104,7 +104,8 @@ const CHANNEL_WORKER_TARGETS = [
   "whatsapp:dispatch",
   "push:dispatch",
   "telegram:dispatch",
-  "domain-events:dispatch"
+  "domain-events:dispatch",
+  "domain-events:dispatch-email"
 ] as const;
 
 // ---------------------------------------------------------------------------

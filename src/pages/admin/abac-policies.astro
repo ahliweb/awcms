@@ -20,6 +20,7 @@
  * expected default, not an error.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -240,26 +241,34 @@ const canUpdate = canConfigure;
                 </td>
                 {canUpdate && (
                   <td data-label={t("Actions")} class="stacked-block">
-                    <div class="row-actions">
+                    <RowActions
+                      menuId={`policy-menu-${policy.id}`}
+                      label={t("More actions for {name}", {
+                        name: policy.policyCode
+                      })}
+                    >
+                      <Fragment slot="primary">
+                        <button
+                          type="button"
+                          class="btn-secondary admin-row-primary policy-edit"
+                          data-policy-id={policy.id}
+                          data-policy-code={policy.policyCode}
+                          data-effect={policy.effect}
+                          data-description={policy.description ?? ""}
+                        >
+                          {t("Edit")}
+                        </button>
+                      </Fragment>
                       <button
                         type="button"
-                        class="module-toggle policy-edit"
-                        data-policy-id={policy.id}
-                        data-policy-code={policy.policyCode}
-                        data-effect={policy.effect}
-                        data-description={policy.description ?? ""}
-                      >
-                        {t("Edit")}
-                      </button>
-                      <button
-                        type="button"
-                        class="module-toggle policy-toggle"
+                        role="menuitem"
+                        class="admin-row-menu-item policy-toggle"
                         data-policy-id={policy.id}
                         data-active={policy.isActive ? "true" : "false"}
                       >
                         {policy.isActive ? "Disable" : "Enable"}
                       </button>
-                    </div>
+                    </RowActions>
                   </td>
                 )}
               </tr>
@@ -278,6 +287,7 @@ const canUpdate = canConfigure;
   // lookups below find nothing and no listener binds. The import forces Astro to
   // bundle this script EXTERNAL — an import-free script would be inlined, and
   // inline scripts are blocked by this app's CSP. See admin-form-client.ts.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     field,
     messageBox,
@@ -366,4 +376,6 @@ const canUpdate = canConfigure;
       "Could not change the policy state. Please try again."
     );
   });
+
+  initRowActions();
 </script>

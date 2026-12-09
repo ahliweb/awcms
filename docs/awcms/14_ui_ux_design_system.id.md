@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:27ccfe434dfaa03f5409b10023b3ff86a32fd616d7a76124818de7cdfb0b3f39 -->
+<!-- i18n-source-hash: sha256:8141a71a29b6061d6e193a778910154498ca052f816920d34bca640c54673696 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -247,6 +247,28 @@ Ketiganya hanya memakai token yang sudah ada (`src/styles/tokens.css`) —
 fill gelap save bar memakai ulang
 `--color-sidebar-bg`/`--color-sidebar-surface` alih-alih warna baru, karena
 perannya sama seperti topbar/sidebar: "chrome gelap di atas kanvas terang".
+
+### Komponen layar System: AdminFormCard, RowActions, petunjuk bidang (Isu #1725, #1726, #1728, #1796)
+
+Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebelum menulis markup sendiri.
+
+**`AdminFormCard`** (`src/components/AdminFormCard.astro`) menampilkan form buat/ubah sebagai kartu berjudul.
+
+- Prop: `formId` dan `headingId` (pertahankan id yang sudah dipakai skrip halaman dan tes kontraknya), `title`, `note` opsional (kaki, kiri) dan `headingLevel` (`3` bila berada di bawah `<h2>` seksi).
+- Slot: default (bidang, lalu `<p class="admin-create-error">` milik skrip halaman), `actions` (tombol kirim, dengan kelas tombol), dan `aside` opsional (sebuah `<h3>` dan paragraf pendek; turun ke bawah kartu di bawah 56rem dan pada 360 px).
+- Skrip halaman tetap mengikat form lewat `formId` memakai `onSubmit`.
+
+**Petunjuk bidang dan pengantar seksi.** Teks bantu di bawah satu kontrol adalah `<p class="admin-field-hint" id="...">` dan kontrolnya menunjuk ke sana dengan `aria-describedby`. Pengantar di bawah judul seksi, di luar form, adalah `<p class="admin-card-hint">`. `CheckboxChoiceList` menerima `describedby` (id satu `.admin-field-hint` yang menjelaskan seluruh daftar) dan memasangnya pada grup. Jangan memakai `.form-hint` atau `<p>` polos untuk keperluan ini.
+
+**`RowActions`** (`src/components/RowActions.astro`, klien `src/lib/ui/row-actions-client.ts`) adalah sel aksi sebuah baris tabel: satu aksi utama dan menu "More".
+
+- Slot `primary`: satu `<button class="btn-secondary admin-row-primary ...">` (atau `<a class="btn btn-secondary admin-row-primary">` untuk tautan). Hilangkan bila tak ada aksi yang jelas utama.
+- Slot default: butir menu, masing-masing `<button type="button" role="menuitem" class="admin-row-menu-item ...">` yang mempertahankan kait `js-*`/`data-*`, sehingga handler `onAction()` berjalan tanpa diubah. Butir navigasi murni (Revisions, Preview) boleh berupa `<a role="menuitem" class="admin-row-menu-item" href="...">`; klien membuat Spasi mengaktifkannya seperti tombol. **Butir destruktif paling akhir**, memakai `admin-row-menu-item--danger` dan tetap berkonfirmasi (`confirmAction()` atau `data-confirm`).
+- `menuId` unik per baris; `label` adalah nama aksesibel terjemahan dan memuat kata "More" (WCAG 2.5.3). Beri `menu={false}` bila tak ada butir menu yang berlaku.
+- Skrip halaman mengimpor `initRowActions` dari klien dan memanggilnya sekali (CSP: hanya skrip ter-bundel yang berjalan). Menu terbuka dengan klik atau Enter/Spasi, berpindah dengan tombol panah, dan menutup dengan Esc atau Tab. Tes e2e membuka `[data-row-menu-trigger]` baris dulu sebelum mengeklik butir menu.
+- **Pakai** untuk baris dengan beberapa tombol polos setara. **Jangan pakai** untuk baris yang aksinya membuka panel alasan per baris (`data-reason-*`) atau form ubah tersembunyi: itu butuh rancangan sendiri. Sapuan Isu #1796 mencatat layar mana yang diubah dan mana yang dikecualikan, beserta alasannya.
+
+`tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
 ### Pola halaman data (ADR-0149)
 

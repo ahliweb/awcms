@@ -27,7 +27,10 @@ import {
 const JOBS = [
   { name: "crm-follow-up:dispatch", file: "scripts/crm-follow-up-dispatch.ts" },
   { name: "omnichannel-inbox:sla", file: "scripts/omnichannel-inbox-sla.ts" },
-  { name: "domain-events:dispatch", file: "scripts/domain-events-dispatch.ts" }
+  {
+    name: "domain-events:dispatch-email",
+    file: "scripts/domain-events-dispatch-email.ts"
+  }
 ] as const;
 
 const validRing = () => `k1:${randomBytes(32).toString("base64")}`;

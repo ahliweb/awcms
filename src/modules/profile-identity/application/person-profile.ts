@@ -132,3 +132,62 @@ export async function updateOwnDisplayName(
 
   return row ? { id: row.id, displayName: row.display_name } : null;
 }
+
+/**
+ * Replaces a display name that is just the account's LOGIN IDENTIFIER with a
+ * neutral one — the write half of the SSO JIT backfill (Issue #1901).
+ *
+ * SSO JIT provisioning used to store the login email as the profile name. The
+ * caller (`identity_access`, which owns the notion of "JIT-provisioned") picks
+ * the profiles; this is the only place that writes them, for the reason the
+ * create above records (ADR-0013 section 6, `awcms_profiles` is this module's
+ * table).
+ *
+ * ## The guards live in the UPDATE, not in the caller's SELECT
+ *
+ * The caller selects candidates in one statement and calls this in another, and
+ * a person can rename themselves in between. So the statement re-asserts both
+ * facts that make a rewrite safe, atomically with the write:
+ *
+ * - the name STILL equals the identifier (compared case-folded and trimmed, the
+ *   way a name typed by a person would differ from the stored address); and
+ * - the profile is live (`deleted_at IS NULL`), and has NEVER been touched since
+ *   it was created
+ *   (`updated_at = created_at`). Every writer of a name or status bumps
+ *   `updated_at` (`updateOwnDisplayName`, `updateParty`), so a profile a human
+ *   or an operator has edited is left alone even when the edit happened to leave
+ *   the address in place: that name was chosen, not defaulted.
+ *
+ * Nothing but `display_name` and the update stamp is written, and the value is
+ * the caller's placeholder, never derived from the row.
+ *
+ * Returns the ids actually rewritten, so the caller audits exactly those.
+ */
+export async function neutraliseLoginIdentifierDisplayNames(
+  tx: Bun.SQL,
+  tenantId: string,
+  profileIds: readonly string[],
+  placeholder: string
+): Promise<string[]> {
+  if (profileIds.length === 0) {
+    return [];
+  }
+
+  const rows = (await tx`
+    UPDATE awcms_profiles p
+    SET display_name = ${placeholder},
+        updated_at = now()
+    FROM awcms_identities i
+    WHERE p.tenant_id = ${tenantId}
+      AND p.id = ANY(${tx.array([...profileIds], "uuid")})
+      AND p.profile_type = 'person'
+      AND p.deleted_at IS NULL
+      AND p.updated_at = p.created_at
+      AND i.tenant_id = p.tenant_id
+      AND i.profile_id = p.id
+      AND lower(btrim(p.display_name)) = lower(btrim(i.login_identifier))
+    RETURNING p.id
+  `) as Array<{ id: string }>;
+
+  return rows.map((row) => row.id);
+}

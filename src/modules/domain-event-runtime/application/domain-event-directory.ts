@@ -1,3 +1,15 @@
+import {
+  encodeKeysetCursor,
+  keysetCursorCreatedAtSql
+} from "../../_shared/keyset-pagination";
+import {
+  containsPattern,
+  encodeSequenceCursor,
+  withDirection,
+  type DirectionalCursor,
+  type PageDirection,
+  type SequenceCursor
+} from "../../_shared/keyset-search";
 import { redactEventPayloadForResponse } from "../domain/payload-redaction";
 
 /**
@@ -75,20 +87,55 @@ export type ListDomainEventsOptions = {
   eventType?: string;
   aggregateType?: string;
   aggregateId?: string;
+  /**
+   * Issue #1727 — search text, matched case-insensitively as a SUBSTRING of
+   * the event type, aggregate type, aggregate id and producer module. NEVER the
+   * payload: it is JSON (redacted only on the way out), and searching it would
+   * turn a list filter into a scan of every payload and an oracle over values
+   * the response itself masks (owner decision, 9 December 2026).
+   */
+  q?: string | null;
   limit?: number;
+  /** Issue #1727 — position (an `event_sequence`) and direction of travel. */
+  cursor?: SequenceCursor | null;
 };
 
-export async function listDomainEvents(
+export type DomainEventsPage = {
+  items: DomainEventView[];
+  /** Opaque cursor for older events, or `null` when there are none. */
+  nextCursor: string | null;
+  /** Opaque cursor for newer events, or `null` on the first page. */
+  prevCursor: string | null;
+};
+
+const DEFAULT_EVENTS_LIMIT = 100;
+const MAX_EVENTS_LIMIT = 200;
+
+/**
+ * One keyset page of the outbox, newest `event_sequence` first.
+ *
+ * The position is the monotonic sequence, compared as a number — NOT
+ * `recorded_at`/`occurred_at`: the sequence is the ordering the dispatcher
+ * itself uses, and two events can share a timestamp. Fetches `limit + 1` so
+ * "more" is proven rather than guessed (see `listAuditEventsPage`).
+ */
+export async function listDomainEventsPage(
   tx: Bun.SQL,
   tenantId: string,
   options: ListDomainEventsOptions = {}
-): Promise<DomainEventView[]> {
-  const limit = Math.min(options.limit ?? 100, 200);
+): Promise<DomainEventsPage> {
+  const limit = Math.min(
+    Math.max(options.limit ?? DEFAULT_EVENTS_LIMIT, 1),
+    MAX_EVENTS_LIMIT
+  );
   const eventType = options.eventType ?? null;
   const aggregateType = options.aggregateType ?? null;
   const aggregateId = options.aggregateId ?? null;
+  const pattern = containsPattern(options.q ?? null);
+  const going = options.cursor?.direction === "before";
+  const cursorSequence = options.cursor ? options.cursor.sequence : null;
 
-  const rows = (await tx`
+  const fetched = (await tx`
     SELECT id, event_sequence, event_type, event_version, aggregate_type, aggregate_id,
       aggregate_version, order_key, correlation_id, causation_id, producer_module, schema_ref,
       payload, occurred_at, recorded_at
@@ -97,11 +144,49 @@ export async function listDomainEvents(
       AND (${eventType}::text IS NULL OR event_type = ${eventType})
       AND (${aggregateType}::text IS NULL OR aggregate_type = ${aggregateType})
       AND (${aggregateId}::uuid IS NULL OR aggregate_id = ${aggregateId})
-    ORDER BY event_sequence DESC
-    LIMIT ${limit}
+      AND (
+        ${pattern}::text IS NULL
+        OR event_type ILIKE ${pattern} ESCAPE '\\'
+        OR aggregate_type ILIKE ${pattern} ESCAPE '\\'
+        OR aggregate_id::text ILIKE ${pattern} ESCAPE '\\'
+        OR producer_module ILIKE ${pattern} ESCAPE '\\'
+      )
+      AND (
+        ${cursorSequence}::bigint IS NULL
+        OR event_sequence ${tx.unsafe(going ? ">" : "<")} ${cursorSequence}::bigint
+      )
+    ORDER BY event_sequence ${tx.unsafe(going ? "ASC" : "DESC")}
+    LIMIT ${limit + 1}
   `) as DomainEventRow[];
 
-  return rows.map(toEventView);
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  // Newest first, whichever way we travelled.
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const arrivedByCursor =
+    options.cursor !== null && options.cursor !== undefined;
+  const olderExists = going ? arrivedByCursor : hasMore;
+  const newerExists = going ? hasMore : arrivedByCursor;
+
+  return {
+    items: rows.map(toEventView),
+    nextCursor:
+      olderExists && last ? encodeSequenceCursor(last.event_sequence) : null,
+    prevCursor:
+      newerExists && first
+        ? withDirection("before", encodeSequenceCursor(first.event_sequence))
+        : null
+  };
+}
+
+export async function listDomainEvents(
+  tx: Bun.SQL,
+  tenantId: string,
+  options: ListDomainEventsOptions = {}
+): Promise<DomainEventView[]> {
+  return (await listDomainEventsPage(tx, tenantId, options)).items;
 }
 
 export async function fetchDomainEventById(
@@ -200,34 +285,102 @@ export type ListDomainEventDeliveriesOptions = {
   status?: string;
   consumerName?: string;
   eventType?: string;
+  /**
+   * Issue #1727 — search text, matched case-insensitively as a SUBSTRING of
+   * the consumer name, event type and status. Never the error text or the event
+   * payload.
+   */
+  q?: string | null;
   limit?: number;
+  /** Issue #1727 — `(created_at, id)` position and direction of travel. */
+  cursor?: DirectionalCursor | null;
 };
+
+export type DomainEventDeliveriesPage = {
+  items: DomainEventDeliveryView[];
+  nextCursor: string | null;
+  prevCursor: string | null;
+};
+
+/**
+ * One keyset page of deliveries, newest first. Ordered `(created_at, id)` — the
+ * previous `ORDER BY created_at` alone had no tiebreaker, so rows sharing an
+ * instant could swap places between two reads and a cursor over it would skip.
+ */
+export async function listDomainEventDeliveriesPage(
+  tx: Bun.SQL,
+  tenantId: string,
+  options: ListDomainEventDeliveriesOptions = {}
+): Promise<DomainEventDeliveriesPage> {
+  const limit = Math.min(Math.max(options.limit ?? 100, 1), 200);
+  const status = options.status ?? null;
+  const consumerName = options.consumerName ?? null;
+  const eventType = options.eventType ?? null;
+  const pattern = containsPattern(options.q ?? null);
+  const direction: PageDirection = options.cursor?.direction ?? "after";
+  const going = direction === "before";
+  const cursorCreatedAt = options.cursor
+    ? options.cursor.cursor.createdAt
+    : null;
+  const cursorId = options.cursor ? options.cursor.cursor.id : null;
+
+  const fetched = (await tx`
+    SELECT id, event_id, event_type, event_version, order_key, consumer_name, status,
+      attempt_count, max_attempts, next_attempt_at, last_error_code, last_error_message,
+      last_retry_classification, delivered_at, dead_letter_at, dead_letter_reason,
+      replay_of_delivery_id, correlation_id, created_at, updated_at,
+      ${tx.unsafe(keysetCursorCreatedAtSql())} AS created_at_cursor
+    FROM awcms_domain_event_deliveries
+    WHERE tenant_id = ${tenantId}
+      AND (${status}::text IS NULL OR status = ${status})
+      AND (${consumerName}::text IS NULL OR consumer_name = ${consumerName})
+      AND (${eventType}::text IS NULL OR event_type = ${eventType})
+      AND (
+        ${pattern}::text IS NULL
+        OR consumer_name ILIKE ${pattern} ESCAPE '\\'
+        OR event_type ILIKE ${pattern} ESCAPE '\\'
+        OR status ILIKE ${pattern} ESCAPE '\\'
+      )
+      AND (
+        ${cursorCreatedAt}::timestamptz IS NULL
+        OR (created_at, id) ${tx.unsafe(going ? ">" : "<")} (${cursorCreatedAt}::timestamptz, ${cursorId}::uuid)
+      )
+    ORDER BY created_at ${tx.unsafe(going ? "ASC" : "DESC")}, id ${tx.unsafe(going ? "ASC" : "DESC")}
+    LIMIT ${limit + 1}
+  `) as Array<DomainEventDeliveryRow & { created_at_cursor: string }>;
+
+  const hasMore = fetched.length > limit;
+  const kept = hasMore ? fetched.slice(0, limit) : fetched;
+  const rows = going ? kept.reverse() : kept;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const arrivedByCursor =
+    options.cursor !== null && options.cursor !== undefined;
+  const olderExists = going ? arrivedByCursor : hasMore;
+  const newerExists = going ? hasMore : arrivedByCursor;
+
+  return {
+    items: rows.map(toDeliveryView),
+    nextCursor:
+      olderExists && last
+        ? encodeKeysetCursor(last.created_at_cursor, last.id)
+        : null,
+    prevCursor:
+      newerExists && first
+        ? withDirection(
+            "before",
+            encodeKeysetCursor(first.created_at_cursor, first.id)
+          )
+        : null
+  };
+}
 
 export async function listDomainEventDeliveries(
   tx: Bun.SQL,
   tenantId: string,
   options: ListDomainEventDeliveriesOptions = {}
 ): Promise<DomainEventDeliveryView[]> {
-  const limit = Math.min(options.limit ?? 100, 200);
-  const status = options.status ?? null;
-  const consumerName = options.consumerName ?? null;
-  const eventType = options.eventType ?? null;
-
-  const rows = (await tx`
-    SELECT id, event_id, event_type, event_version, order_key, consumer_name, status,
-      attempt_count, max_attempts, next_attempt_at, last_error_code, last_error_message,
-      last_retry_classification, delivered_at, dead_letter_at, dead_letter_reason,
-      replay_of_delivery_id, correlation_id, created_at, updated_at
-    FROM awcms_domain_event_deliveries
-    WHERE tenant_id = ${tenantId}
-      AND (${status}::text IS NULL OR status = ${status})
-      AND (${consumerName}::text IS NULL OR consumer_name = ${consumerName})
-      AND (${eventType}::text IS NULL OR event_type = ${eventType})
-    ORDER BY created_at DESC
-    LIMIT ${limit}
-  `) as DomainEventDeliveryRow[];
-
-  return rows.map(toDeliveryView);
+  return (await listDomainEventDeliveriesPage(tx, tenantId, options)).items;
 }
 
 export async function fetchDomainEventDeliveryById(

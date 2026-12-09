@@ -148,7 +148,22 @@ export const domainEventRuntimeModule = defineModule({
         "Claim/execute/finalize due awcms_domain_event_deliveries rows for every active tenant and every registered consumer, applying per-order-key ordering, exponential backoff, and dead-letter transitions. A no-op tick when there is no due backlog.",
       recommendedSchedule: "Every 30-60 seconds via cron/systemd timer.",
       environmentNotes:
-        "Pure PostgreSQL/in-process operation — no external network egress, no optional broker required. Safe in offline/LAN deployments.",
+        "Pure PostgreSQL/in-process operation — no external network egress, no optional broker required. Safe in offline/LAN deployments. Runs every consumer EXCEPT those declared `requiresEmailRing: true` (those run in domain-events:dispatch-email) and holds no e-mail recipient-hash ring (Issue #1869).",
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run domain-events:dispatch-email",
+      schedule: {
+        mode: "cron",
+        expression: "* * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Same claim/execute/finalize loop as domain-events:dispatch, for the registered consumers that ENQUEUE e-mail (descriptor `requiresEmailRing: true`, today hr_workforce's attendance-correction settler). The only dispatcher whose environment holds EMAIL_RECIPIENT_HASH_KEYS; with EMAIL_ENABLED=true and no usable ring it refuses to start so no pending work is consumed. A no-op tick when there is no due backlog.",
+      recommendedSchedule:
+        "Every 30-60 seconds via cron/systemd timer, the same cadence as domain-events:dispatch.",
+      environmentNotes:
+        "Pure PostgreSQL/in-process operation — no external network egress. Needs EMAIL_RECIPIENT_HASH_KEYS when EMAIL_ENABLED=true (job-scoped, ADR-0179 section 2). Safe in offline/LAN deployments.",
       safeInOfflineLan: true
     },
     {

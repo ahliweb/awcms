@@ -66,6 +66,19 @@ async function press(page: Page, selector: string, key = "Enter") {
 }
 
 /**
+ * Open a row's More menu by keyboard and wait until it is really open
+ * (`aria-expanded="true"`) before the caller touches an item.
+ */
+async function openRowMenu(page: Page, rowText: string) {
+  const trigger = page
+    .locator(`tr:has-text("${rowText}") [data-row-menu-trigger]`)
+    .first();
+
+  await press(page, `tr:has-text("${rowText}") [data-row-menu-trigger]`);
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+}
+
+/**
  * Focus a control and set its value. `fill` (not typed keystrokes) because a
  * `type="date"` / `"time"` control is segmented by locale: typing digits into it
  * lands in the wrong segment, while `fill` writes the ISO value the control stores.
@@ -286,6 +299,8 @@ test.describe("booking admin screens (keyboard-only)", () => {
     page
   }) => {
     await page.goto("/admin/booking/resources");
+    // Delete lives in the row's More menu (RowActions, #1728/#1796).
+    await openRowMenu(page, poolCode);
     await press(page, `tr:has-text("${poolCode}") .pool-delete-btn`);
     await confirmByKeyboard(page);
     await expect(page.locator("#pool-action-error")).toBeVisible();
@@ -424,6 +439,8 @@ test.describe("booking admin screens (keyboard-only)", () => {
 
   test("resources: delete and restore by keyboard", async ({ page }) => {
     await page.goto("/admin/booking/resources");
+    // Delete lives in the row's More menu (RowActions, #1728/#1796).
+    await openRowMenu(page, resourceCode);
     await press(page, `tr:has-text("${resourceCode}") .resource-delete-btn`);
     await confirmByKeyboard(page);
     await expect(page.locator("#deleted-resources")).toContainText(

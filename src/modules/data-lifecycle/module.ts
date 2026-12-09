@@ -261,6 +261,18 @@ export const dataLifecycleModule = defineModule({
         "How far the purge engine has walked each descriptor. A resume point with no author column; resetting one would re-scan or skip a retention window."
     }
   ],
+  // Issue #1696 (epic #1397, owner decision of 6 Dec 2026, class "Bukti tata
+  // kelola"): the legal-hold register is governance evidence and is NOT purged
+  // by age, and says why.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_data_lifecycle_legal_holds",
+        reason:
+          "Issue #1696, class 'Bukti tata kelola' (owner decision 2026-12-06): governance evidence, retained as audit evidence with NO age-based purge, and no code deletes a row. A row is one HUMAN-AUTHORED hold, created only through createLegalHold by a holder of `legal_hold.create` (a descriptor key or the whole tenant, the authority reference, the reason) and ended only by releaseLegalHold, which flips status to released and stamps released_by, released_at and release_reason while the row stays. Growth follows administrator actions on a legal or regulatory matter, never traffic or a job, and has NO time ceiling by decision, deliberately. Basis: a hold is the record that a retention rule was suspended and on whose authority; deleting it by age could erase the evidence that data was kept (or purged) lawfully, and an age-based `generic` descriptor would also delete a still-active hold. The three actor stamps (requested_by, approved_by, released_by) are retained under the obligation the hold represents (the subjectData entry, ADR-0037, retain_under_obligation). OPEN, recorded not decided: scope_description and reason are free text an operator writes and may name the data subject; their PII status is `unknown` in the inventory and is HELD until sampling, as the owner decided for every unknown column, so no column decision is taken here. If volume ever proves the no-ceiling choice wrong, the fix is a reviewed retention descriptor for RELEASED holds only, never an age cut on active ones."
+      }
+    ]
+  },
   dataLifecycle: [
     {
       key: "data_lifecycle.subject_requests",

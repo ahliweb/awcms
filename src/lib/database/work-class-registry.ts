@@ -209,6 +209,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Outbox dispatcher (domain-events:dispatch, Issue #742), recommended every 30-60 seconds — same recurring dispatcher profile as email/object-sync/social-publish dispatch; its own internal withTenantOrThrow calls already pass workClass: "background_sync" explicitly.'
   },
+  "scripts/domain-events-dispatch-email.ts": {
+    workClass: "background_sync",
+    rationale:
+      'The e-mail-enqueuing half of the outbox dispatcher (domain-events:dispatch-email, Issue #1869, ADR-0179 section 2), recommended every 30-60 seconds — the same loop and the same profile as domain-events:dispatch, over the consumers declared requiresEmailRing; its own internal withTenantOrThrow calls already pass workClass: "background_sync" explicitly.'
+  },
   "scripts/blog-scheduled-publish.ts": {
     workClass: "background_sync",
     rationale:

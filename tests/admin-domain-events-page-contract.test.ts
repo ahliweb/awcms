@@ -257,3 +257,54 @@ describe("/admin/domain-events permission gates", () => {
     // labelKey→SIDEBAR_LABELS; this pins the gate specifically.
   });
 });
+
+describe("/admin/domain-events search and paging (Issue #1727)", () => {
+  test("pages in SQL through the shared components, with no total and no new script", async () => {
+    const page = await readFile(PAGE, "utf8");
+
+    expect(page).toContain("listDomainEventsPage(");
+    expect(page).toContain("listDomainEventDeliveriesPage(");
+    expect(page).toContain("<DataListToolbar");
+    expect(page).toContain("<KeysetPager");
+    expect(page).toContain("<DataEmptyState");
+    // No `COUNT(*)`/total: the outbox only grows.
+    expect(page).not.toMatch(/\btotal=\{/);
+    // The only client script is the pre-existing reason-panel/resume one.
+    expect(page.match(/^<script/gm)).toHaveLength(1);
+    // The old fixed-cap lists are gone.
+    expect(page).not.toContain("capped at 100 rows");
+  });
+
+  test("search is metadata-only: the directory never matches the payload", async () => {
+    const directory = await readFile(
+      "src/modules/domain-event-runtime/application/domain-event-directory.ts",
+      "utf8"
+    );
+    const search = directory.match(
+      /\$\{pattern\}::text IS NULL[\s\S]*?\n\s*\)/g
+    );
+
+    expect(search).toHaveLength(2);
+    for (const block of search ?? []) {
+      expect(block).not.toMatch(/payload|last_error|dead_letter_reason/);
+    }
+  });
+
+  test("the endpoints validate q/cursor/limit only after the authorization decision", async () => {
+    for (const route of [
+      "src/pages/api/v1/domain-events/events/index.ts",
+      "src/pages/api/v1/domain-events/deliveries/index.ts"
+    ]) {
+      const source = await readFile(route, "utf8");
+      const authorized = source.indexOf("authorizeInTransaction(");
+      expect(authorized).toBeGreaterThan(-1);
+      expect(source.indexOf("parseSearchTerm(")).toBeGreaterThan(authorized);
+      expect(source.indexOf('searchParams.get("cursor")')).toBeGreaterThan(
+        authorized
+      );
+      expect(source.indexOf('searchParams.get("limit")')).toBeGreaterThan(
+        authorized
+      );
+    }
+  });
+});

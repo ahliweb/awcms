@@ -20,7 +20,11 @@ import {
   validateCreateNewsMediaUploadSessionInput,
   type CreateNewsMediaUploadSessionInput
 } from "../../../../../../modules/media-library/domain/media-upload-session-validation";
-import { createPendingNewsMediaObject } from "../../../../../../modules/media-library/application/media-object-directory";
+import { resolveReadyPrivateMediaConfig } from "../../../../../../modules/media-library/domain/private-media-readiness";
+import {
+  createPendingNewsMediaObject,
+  type NewsMediaVisibility
+} from "../../../../../../modules/media-library/application/media-object-directory";
 import { createNewsMediaR2Client } from "../../../../../../modules/media-library/infrastructure/media-r2-client";
 
 const CREATE_GUARD = {
@@ -48,8 +52,17 @@ type CreateTxResult =
       objectId: string;
       objectKey: string;
       mimeType: string;
+      visibility: NewsMediaVisibility;
       createdAt: Date;
     };
+
+function privateUnavailable(): Response {
+  return fail(
+    503,
+    "MEDIA_PRIVATE_UNAVAILABLE",
+    "Private media is not available on this deployment."
+  );
+}
 
 /**
  * `POST /api/v1/media/news-images/upload-sessions` (Issue #634) — step 1 of
@@ -60,6 +73,26 @@ type CreateTxResult =
  * (`presignUploadUrl` — a local signature computation, not a network round
  * trip) happens strictly AFTER the DB transaction commits, never inside it
  * (ADR-0006).
+ *
+ * ## `visibility` (ADR-0186 sections 3 and 4, slice S3)
+ *
+ * The body may carry `visibility: "public" | "private"`; absent is `public`, so
+ * every client written before ADR-0186 behaves as it did. The class is set HERE,
+ * once, and cannot change afterwards (`sql/892`). A `private` session:
+ *
+ * - is refused with `503 MEDIA_PRIVATE_UNAVAILABLE` unless the deployment has its
+ *   own private bucket and key pair (`evaluatePrivateMediaReadiness`) — it never
+ *   falls back to the public bucket, which would be the one way to turn a
+ *   private upload into a public one. That refusal is HELD until authorization
+ *   has answered, like every other refusal here, so it is not a probe of the
+ *   deployment's configuration;
+ * - creates the row against the PRIVATE bucket's name with NO `public_url`;
+ * - gets its presigned PUT signed with the PRIVATE key pair, for the private
+ *   bucket. The public pair never signs a private key.
+ *
+ * Creation has no `Idempotency-Key` today (a retry makes a second `pending_upload`
+ * row that the reconciliation job expires); `visibility` therefore joins no
+ * request fingerprint. See the module README.
  */
 export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
@@ -123,6 +156,14 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       config.maxUploadBytes
     );
 
+    // ADR-0186 section 3: fail closed. Decided from the same one place the
+    // download route uses, so the two cannot disagree about "available".
+    if (validation.valid && validation.value.visibility === "private") {
+      if (resolveReadyPrivateMediaConfig() === null) {
+        return { kind: "refusal", response: privateUnavailable() };
+      }
+    }
+
     return validation.valid
       ? { kind: "input", value: validation.value }
       : {
@@ -166,6 +207,20 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
 
       const input = held.value;
 
+      // The readiness check above refuses a private session on a deployment with
+      // no private bucket, and `createPendingNewsMediaObject` refuses it again
+      // (`PrivateNewsMediaBucketUnavailableError`). Answered HERE as well, before
+      // any statement, so the 503 never depends on catching an error inside the
+      // transaction (a swallowed failure in an open transaction is what
+      // `db:transaction-swallow:check` exists to refuse) and the deployment
+      // changing between the check and here still ends as the same 503.
+      if (
+        input.visibility === "private" &&
+        config.privateBucket.trim().length === 0
+      ) {
+        return { kind: "response", response: privateUnavailable() };
+      }
+
       const created = await createPendingNewsMediaObject(
         tx,
         tenantId,
@@ -173,6 +228,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         config,
         {
           mimeType: input.mimeType,
+          visibility: input.visibility,
           originalFilename: input.originalFilename ?? undefined,
           altText: input.altText ?? undefined,
           caption: input.caption ?? undefined
@@ -185,6 +241,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         objectId: created.id,
         objectKey: created.objectKey,
         mimeType: created.mimeType,
+        visibility: created.visibility,
         createdAt: created.createdAt
       };
     }
@@ -202,12 +259,33 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   // Outside the DB transaction (ADR-0006) — presign is local/synchronous,
   // never a network call, but this discipline is kept uniform regardless
   // (see news-media-r2-client.ts's own header comment).
-  const r2Client = createNewsMediaR2Client({
-    accountId: config.accountId,
-    accessKeyId: config.accessKeyId,
-    secretAccessKey: config.secretAccessKey,
-    bucket: config.bucket
-  });
+  //
+  // The client is chosen by the class the row was CREATED in, never by the
+  // request again: a `private` row is signed with the private key pair for the
+  // private bucket, and a failure to resolve that pair is a 503, not a fall back
+  // to the public client (the row stays `pending_upload` and the reconciliation
+  // job expires it).
+  let r2Client: ReturnType<typeof createNewsMediaR2Client>;
+
+  if (txResult.visibility === "private") {
+    const ready = resolveReadyPrivateMediaConfig();
+
+    if (!ready) return privateUnavailable();
+
+    r2Client = createNewsMediaR2Client({
+      accountId: ready.config.accountId,
+      accessKeyId: ready.config.accessKeyId,
+      secretAccessKey: ready.config.secretAccessKey,
+      bucket: ready.config.bucket
+    });
+  } else {
+    r2Client = createNewsMediaR2Client({
+      accountId: config.accountId,
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+      bucket: config.bucket
+    });
+  }
 
   const presignedUrl = r2Client.presignUploadUrl({
     objectKey: txResult.objectKey,
@@ -223,6 +301,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   return ok({
     objectId: txResult.objectId,
     objectKey: txResult.objectKey,
+    visibility: txResult.visibility,
     presignedUrl,
     expiresAt: expiresAt.toISOString()
   });

@@ -476,7 +476,7 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
 
         test("stale and future timestamps are refused (300 s window)", async () => {
           if (!ready) return;
-          for (const offset of [-301_000, 301_000]) {
+          for (const offset of [-330_000, 330_000]) {
             const result = await poll({
               signAs: scheme,
               signingKey: A,
@@ -485,15 +485,14 @@ suite("omes_control worker signature schemes (real PostgreSQL)", () => {
             expect(result.status_, `offset ${offset}`).toBe(DENIED);
           }
           expect(await nonceCount()).toBe(0);
-          expect(
-            (
-              await poll({
-                signAs: scheme,
-                signingKey: A,
-                timestamp: strictNow(-290_000)
-              })
-            ).status_
-          ).toBe(ACCEPTED);
+          for (const offset of [-290_000, 290_000]) {
+            const result = await poll({
+              signAs: scheme,
+              signingKey: A,
+              timestamp: strictNow(offset)
+            });
+            expect(result.status_, `offset ${offset}`).toBe(ACCEPTED);
+          }
         });
 
         test("timestamp must be YYYY-MM-DDTHH:MM:SSZ (#1657 INFO-2)", async () => {

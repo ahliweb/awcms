@@ -28,6 +28,8 @@
  * there. Takes the SQL client as an argument.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 /** Whitespace collapsed, schema qualification dropped (the deparse differs by search_path). */
 export function normalizePasskeyCatalogText(text: string): string {
   return text
@@ -488,7 +490,9 @@ export async function findChallengePurgeFloorDrift(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return findings;
+  if (!can[0]?.can) {
+    return skipProbe("findChallengePurgeFloorDrift", findings);
+  }
 
   const tenant = crypto.randomUUID();
   const ids = { old: "", recent: "", live: "" };
