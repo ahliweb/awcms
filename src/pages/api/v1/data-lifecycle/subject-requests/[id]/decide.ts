@@ -30,6 +30,7 @@ import {
   type SubjectResolution
 } from "../../../../../../modules/data-lifecycle/application/subject-request-service";
 import { descriptorsForScope } from "../../../../../../modules/data-lifecycle/domain/subject-request-scope";
+import { authorizeInTransaction } from "../../../../../../modules/identity-access/application/access-guard";
 import {
   listLiveCredentialsCreatedBy,
   type CreatedCredentialsReport
@@ -70,8 +71,10 @@ import {
  * revoking them would stop a job nobody asked to stop (owner decision of
  * 2026-12-09). They are therefore listed in the approval's response
  * (`credentialsCreatedBySubject`: id, name, status, created and expiry instants,
- * never a secret) and their ids in the audit row, so an administrator revokes
- * them by hand. The same credentials appear, as actor-stamped metadata, in the
+ * never a secret; the name and instants only for a caller who ALSO holds
+ * `identity_access.machine_credentials.read`, otherwise ids and the count) and
+ * their ids in the audit row, so an administrator revokes them by hand. The
+ * stored replay body keeps ids only. The same credentials appear, as actor-stamped metadata, in the
  * subject-access export.
  */
 const IDEMPOTENCY_SCOPE = "data_lifecycle_subject_erasure_decide";
@@ -144,7 +147,15 @@ export const POST = defineTenantRoute<Prepared>({
     activityCode: "subject_erasure",
     action: "approve"
   },
-  handler: async ({ tx, auth, prepared, params, tenantId, locals }) => {
+  handler: async ({
+    tx,
+    auth,
+    prepared,
+    params,
+    tenantId,
+    tokenHash,
+    locals
+  }) => {
     const requestId = params.id;
 
     if (!requestId) {
@@ -282,6 +293,7 @@ export const POST = defineTenantRoute<Prepared>({
       credentials: [],
       truncated: false
     };
+    let namesVisible = false;
     let rowsAffected = 0;
     let tablesUnanswered = 0;
 
@@ -342,6 +354,29 @@ export const POST = defineTenantRoute<Prepared>({
         claim.request.subjectTenantUserId
       );
 
+      // The NAMES of those credentials are the machine-credential directory's
+      // data, and approving an erasure is not the right to read that directory
+      // (audit LOW-4 of #1914). The caller sees names only when it ALSO holds
+      // `identity_access.machine_credentials.read`, decided here, in the same
+      // transaction, by the same chokepoint as every other decision (a deny is
+      // logged like any other). Otherwise: ids and the count, which is all
+      // the approver needs to know that something is left to revoke.
+      if (createdCredentials.credentials.length > 0) {
+        const readDirectory = await authorizeInTransaction(
+          tx,
+          tenantId,
+          tokenHash,
+          new Date(),
+          {
+            moduleKey: "identity_access",
+            activityCode: "machine_credentials",
+            action: "read"
+          }
+        );
+
+        namesVisible = readDirectory.allowed;
+      }
+
       await recordErasureOutcome(tx, tenantId, requestId, {
         tablesAnswered: targets.length,
         tablesUnanswered,
@@ -377,18 +412,19 @@ export const POST = defineTenantRoute<Prepared>({
         rowsAffected,
         // Which tables were written and how many rows each (no value of any
         // row): the evidence of WHAT the approval touched, kept in the audit
-        // trail rather than only in a response body that is not stored.
+        // trail: the idempotency record below keeps a (reduced) copy of the
+        // response, but the audit row is what a reviewer reads later.
         erasedTables: erasedTables.map((table) => ({
           tableName: table.tableName,
           rowsAffected: table.rowsAffected
         })),
         // Carried into the audit row, not just the response: a column the
         // engine could not write is the one thing a compliance reviewer would
-        // most want to find later, and the response body is not kept.
+        // most want to find later.
         skippedColumns,
         // Which credentials the subject created are still live after the
         // erasure (ids only: the audit trail never carries a name chosen by a
-        // person, and the response body is not kept). The attribute names avoid
+        // person). The attribute names avoid
         // the words the shared redaction masks (`credential`, `token`, ...), or
         // the ids would print as [REDACTED].
         stillLiveCreatedIds: createdCredentials.credentials.map(
@@ -399,14 +435,26 @@ export const POST = defineTenantRoute<Prepared>({
       correlationId: locals.correlationId ?? undefined
     });
 
-    const successResponse = ok({
+    // What the CALLER may see of the credentials (audit LOW-4 of #1914): names
+    // and instants only with the directory's own read permission, else ids.
+    const reportBody = (withNames: boolean) => ({
       request: { ...claim.request, rowsAffected, tablesUnanswered },
       erasedTables,
       skippedColumns,
-      credentialsCreatedBySubject: createdCredentials.credentials,
-      credentialsCreatedBySubjectTruncated: createdCredentials.truncated
+      credentialsCreatedBySubject: createdCredentials.credentials.map(
+        (credential) =>
+          withNames ? credential : ({ id: credential.id } as const)
+      ),
+      credentialsCreatedBySubjectCount: createdCredentials.credentials.length,
+      credentialsCreatedBySubjectTruncated: createdCredentials.truncated,
+      credentialsCreatedBySubjectDetail: withNames
     });
-    const successBody = await successResponse.clone().json();
+    const successResponse = ok(reportBody(namesVisible));
+    // The idempotency record is STORED and replayed, so it never holds the
+    // names: a replay by the same person after they lost the read permission
+    // must not return what they could no longer read. A replay carries ids and
+    // the count (`...Detail: false`).
+    const successBody = await ok(reportBody(false)).json();
 
     await saveIdempotencyRecord(
       tx,

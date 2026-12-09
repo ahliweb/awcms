@@ -60,6 +60,8 @@ import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as decideRoute } from "../../src/pages/api/v1/data-lifecycle/subject-requests/[id]/decide";
 
 const OWNER_PASSWORD = "integration-test-owner-password";
+/** The machine-credential directory's own read permission (the names are its data). */
+const READ_DIRECTORY = "identity_access.machine_credentials.read";
 
 type Bootstrap = { tenantId: string; token: string; tenantUserId: string };
 
@@ -111,7 +113,9 @@ async function bootstrap(): Promise<Bootstrap> {
  */
 async function seedChecker(
   tenantId: string,
-  label = "checker"
+  label = "checker",
+  /** `module.activity.action` keys held IN ADDITION to the approval. */
+  extraPermissions: readonly string[] = []
 ): Promise<Bootstrap> {
   const sql = getHandlerAdminSql();
   const profile = (await sql`
@@ -146,6 +150,21 @@ async function seedChecker(
     INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
     VALUES (${tenantId}, ${role[0]!.id}, ${permission[0]!.id})
   `;
+
+  for (const key of extraPermissions) {
+    const [moduleKey, activityCode, action] = key.split(".");
+    const extra = (await sql`
+      SELECT id FROM awcms_permissions
+      WHERE module_key = ${moduleKey!} AND activity_code = ${activityCode!}
+        AND action = ${action!}
+    `) as { id: string }[];
+
+    if (extra.length !== 1) throw new Error(`permission ${key} is not seeded`);
+    await sql`
+      INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+      VALUES (${tenantId}, ${role[0]!.id}, ${extra[0]!.id})
+    `;
+  }
 
   await withTenantOrThrow(getHandlerDatabaseClient(), tenantId, (tx) =>
     grantRolePolicy(tx, tenantId, {
@@ -258,8 +277,10 @@ function decide(
   return invoke<{
     data?: {
       request: { status: string };
-      credentialsCreatedBySubject: Report[];
+      credentialsCreatedBySubject: Partial<Report>[];
+      credentialsCreatedBySubjectCount: number;
       credentialsCreatedBySubjectTruncated: boolean;
+      credentialsCreatedBySubjectDetail: boolean;
     };
     error?: { code: string };
   }>(decideRoute, {
@@ -317,7 +338,9 @@ suite(
       if (skipUnlessHandlerReady()) return;
 
       const owner = await bootstrap();
-      const checker = await seedChecker(owner.tenantId);
+      const checker = await seedChecker(owner.tenantId, "checker", [
+        READ_DIRECTORY
+      ]);
       const subjectId = await seedPerson(owner.tenantId, "leaver", 120);
       const serviceAccount = await seedPerson(owner.tenantId, "service", null);
       const tenantId = owner.tenantId;
@@ -375,6 +398,8 @@ suite(
       expect(result.body.data!.credentialsCreatedBySubjectTruncated).toBe(
         false
       );
+      expect(result.body.data!.credentialsCreatedBySubjectCount).toBe(1);
+      expect(result.body.data!.credentialsCreatedBySubjectDetail).toBe(true);
 
       const serialised = JSON.stringify(result.body);
 
@@ -424,6 +449,100 @@ suite(
       expect(JSON.stringify(audit[0]!.attributes)).not.toContain(
         "ci-deploy-key"
       );
+    });
+
+    test("WITHOUT the directory's read permission the approver gets ids and the count, never a name or an instant (LOW-4 of #1914); a replay keeps ids only even for a caller who may read", async () => {
+      if (skipUnlessHandlerReady()) return;
+
+      const owner = await bootstrap();
+      const approverOnly = await seedChecker(owner.tenantId, "approver");
+      const subjectId = await seedPerson(owner.tenantId, "leaver", 120);
+      const serviceAccount = await seedPerson(owner.tenantId, "service", null);
+      const live = await seedCredential(owner.tenantId, {
+        name: "ci-deploy-key",
+        forAccount: serviceAccount,
+        createdBy: subjectId
+      });
+      const requestId = await openProposal(owner.tenantId, {
+        tenantUserId: subjectId
+      });
+      const result = await decide(approverOnly, requestId, "approve");
+
+      expect(result.status).toBe(200);
+      // NON-VACUOUS: there IS a credential left, and the approver learns so.
+      expect(result.body.data!.credentialsCreatedBySubject).toEqual([
+        { id: live }
+      ]);
+      expect(result.body.data!.credentialsCreatedBySubjectCount).toBe(1);
+      expect(result.body.data!.credentialsCreatedBySubjectDetail).toBe(false);
+
+      const serialised = JSON.stringify(result.body);
+
+      for (const leaked of ["ci-deploy-key", "expiresAt", "createdAt"]) {
+        expect(serialised, leaked).not.toContain(leaked);
+      }
+    });
+
+    test("the stored idempotency record never holds a name, so a replay by a caller who may read still gets ids only", async () => {
+      if (skipUnlessHandlerReady()) return;
+
+      const owner = await bootstrap();
+      const checker = await seedChecker(owner.tenantId, "checker", [
+        READ_DIRECTORY
+      ]);
+      const subjectId = await seedPerson(owner.tenantId, "leaver", 120);
+      const serviceAccount = await seedPerson(owner.tenantId, "service", null);
+
+      await seedCredential(owner.tenantId, {
+        name: "ci-deploy-key",
+        forAccount: serviceAccount,
+        createdBy: subjectId
+      });
+
+      const requestId = await openProposal(owner.tenantId, {
+        tenantUserId: subjectId
+      });
+      const key = crypto.randomUUID();
+      const call = () =>
+        invoke<{
+          data?: {
+            credentialsCreatedBySubject: { id: string; name?: string }[];
+            credentialsCreatedBySubjectDetail: boolean;
+          };
+        }>(decideRoute, {
+          method: "POST",
+          path: `/api/v1/data-lifecycle/subject-requests/${requestId}/decide`,
+          headers: {
+            "content-type": "application/json",
+            "x-awcms-tenant-id": checker.tenantId,
+            authorization: `Bearer ${checker.token}`,
+            "idempotency-key": key
+          },
+          params: { id: requestId },
+          body: {
+            decision: "approve",
+            reason: "Decided by the integration test checker."
+          }
+        });
+      const first = await call();
+
+      expect(first.body.data!.credentialsCreatedBySubject[0]!.name).toBe(
+        "ci-deploy-key"
+      );
+
+      const stored = (await getHandlerAdminSql()`
+        SELECT response_body::text AS body FROM awcms_idempotency_keys
+        WHERE tenant_id = ${checker.tenantId} AND idempotency_key = ${key}
+      `) as { body: string }[];
+
+      expect(stored).toHaveLength(1);
+      expect(stored[0]!.body).not.toContain("ci-deploy-key");
+
+      const replay = await call();
+
+      expect(replay.status).toBe(200);
+      expect(replay.body.data!.credentialsCreatedBySubjectDetail).toBe(false);
+      expect(JSON.stringify(replay.body)).not.toContain("ci-deploy-key");
     });
 
     test("a rejection executes nothing and reports an empty list", async () => {

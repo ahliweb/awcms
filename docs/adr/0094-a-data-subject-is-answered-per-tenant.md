@@ -148,23 +148,32 @@ keeps them consciously:
   credentials the person created that are still live (not revoked, not
   expired), oldest first, capped at 100 with `credentialsCreatedBySubjectTruncated`
   saying so. The audit row carries their ids (`stillLiveCreatedIds`), never a
-  name. A rejection reports an empty list.
+  name. Names and instants go only to a caller who ALSO holds
+  `identity_access.machine_credentials.read` (decided in the same transaction);
+  without it the items are `{id}` plus `credentialsCreatedBySubjectCount`. The
+  stored idempotency record never holds a name (a replay carries ids only). A
+  rejection reports an empty list.
 - Running this for the first time found that the erasure of a person holding a
   LIVE machine credential aborted with SQLSTATE 23514: the
   `status_transition_then_purge` UPDATE wrote `revoked_at` without
   `revoked_by_tenant_user_id`, which the table's own CHECK refuses, so the whole
   approval rolled back. The executor now writes the approver as the revoker
-  (the erased account itself when none is named), and the registry gate refuses
+  (REQUIRED, no fallback to the erased account), and the registry gate refuses
   the mode on a table without that column.
 
-**F-5: mail.** The test email a person queued to their own address leaves with
-the allow-list retention of Issue #1829 (180 days, `sql/735`) and with the email
-queue's own retention. **The mail a person RECEIVED is a recorded residual:** a
-queued message is keyed by an address hash, not by the account, so the erasure
-does not reach it until the queue retention removes it (90 days after it
-settles), and the export does not return it. The `to_address` of such a row is
-the address as written; the erasure anonymises the account's own login address,
-not the queue.
+**F-5: mail.** Every message addressed to a person, the test email they queued
+to their OWN address included, is a row of `awcms_email_messages` (`to_address`
+is the address as written, which the provider needs). It leaves with the email
+queue's own retention (a terminal row, 90 days after it settles,
+`email:queue:purge`), and with nothing else. In particular it does NOT leave
+with the test-recipient allow-list of Issue #1829 (180 days, `sql/735`): that
+table holds the THIRD-PARTY addresses an administrator allowed a test to go to,
+as keyed hashes plus a masked form, and a person's own login address is never on
+it. **The mail a person sent to themselves or RECEIVED is a recorded
+residual:** the message is keyed by an address hash, not by the account, so the
+erasure does not reach it until the queue retention removes it, and the export
+does not return it. The erasure anonymises the account's own login address, not
+the queue.
 
 ## Rejected
 

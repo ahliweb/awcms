@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:049fd99a52e3de9dfdb0e5bce3c3ce128c4c17161764833ef52aa00c3ff26582 -->
+<!-- i18n-source-hash: sha256:56ce3f38a569cd1bb3d83767104369b10bdd25700ed36bbd6d5b7e8cc6af07a0 -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -150,24 +150,33 @@ mempertahankannya:
   kredensial yang dibuat orang itu yang masih hidup (belum dicabut, belum
   kedaluwarsa), terlama dahulu, dibatasi 100 dengan
   `credentialsCreatedBySubjectTruncated` yang menyatakannya. Baris audit memuat
-  id-nya (`stillLiveCreatedIds`), tidak pernah nama. Penolakan melaporkan daftar
-  kosong.
+  id-nya (`stillLiveCreatedIds`), tidak pernah nama. Nama dan instan hanya
+  dikirim ke pemanggil yang JUGA memegang izin baca
+  `identity_access.machine_credentials` (diputuskan di transaksi yang sama);
+  tanpa itu, item hanya `{id}` plus `credentialsCreatedBySubjectCount`. Catatan
+  idempotency yang disimpan tidak pernah memuat nama (replay membawa id saja).
+  Penolakan melaporkan daftar kosong.
 - Menjalankan ini untuk pertama kali menemukan bahwa penghapusan orang yang
   memegang kredensial mesin HIDUP gagal dengan SQLSTATE 23514: UPDATE
   `status_transition_then_purge` menulis `revoked_at` tanpa
   `revoked_by_tenant_user_id`, yang ditolak CHECK tabelnya sendiri, sehingga
   seluruh persetujuan di-rollback. Eksekutor kini menulis penyetuju sebagai
-  pencabut (akun yang dihapus sendiri bila tak ada yang disebut), dan gerbang
-  registry menolak mode itu pada tabel tanpa kolom tersebut.
+  pencabut (WAJIB, tanpa fallback ke akun yang dihapus), dan gerbang registry
+  menolak mode itu pada tabel tanpa kolom tersebut.
 
-**F-5: surat.** Email uji yang diantrekan seseorang ke alamatnya sendiri hilang
-bersama retensi daftar izin Issue #1829 (180 hari, `sql/735`) dan retensi
-antrean email sendiri. **Surat yang DITERIMA seseorang adalah residu yang
-dicatat:** pesan antrean dikunci hash alamat, bukan akun, sehingga penghapusan
-tidak menjangkaunya sampai retensi antrean menghapusnya (90 hari setelah
-selesai), dan ekspor tidak mengembalikannya. `to_address` baris semacam itu
-adalah alamat apa adanya; penghapusan menganonimkan alamat login akun itu
-sendiri, bukan antreannya.
+**F-5: surat.** Setiap pesan yang ditujukan kepada seseorang, termasuk email uji
+yang ia antrekan ke alamatnya SENDIRI, adalah baris `awcms_email_messages`
+(`to_address` adalah alamat apa adanya, yang dibutuhkan provider). Ia hilang
+bersama retensi antrean email sendiri (baris terminal, 90 hari setelah selesai,
+`email:queue:purge`), dan hanya dengannya. Khususnya ia TIDAK hilang bersama
+retensi daftar penerima uji Issue #1829 (180 hari, `sql/735`): tabel itu memuat
+alamat PIHAK KETIGA yang diizinkan administrator menerima uji, sebagai hash
+berkunci dan bentuk tersamar, dan alamat login seseorang tidak pernah ada di
+dalamnya. **Surat yang dikirim seseorang ke dirinya atau DITERIMANYA adalah
+residu yang dicatat:** pesan dikunci hash alamat, bukan akun, sehingga
+penghapusan tidak menjangkaunya sampai retensi antrean menghapusnya, dan ekspor
+tidak mengembalikannya. Penghapusan menganonimkan alamat login akun itu sendiri,
+bukan antreannya.
 
 ## Ditolak
 
