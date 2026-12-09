@@ -9,8 +9,11 @@
  *     `sender_blocked`, every other withdrawal `consent_withdrawn`;
  *   * contact to lead ONLY through ACTIVE link evidence (none, revoked, another
  *     account, another tenant: nothing stops, and it is not an error);
- *   * the ordering rule of sql/970 applies unchanged: an opt-out ordered BEFORE
- *     the cadence began writes nothing, one after it stops the lead for good;
+ *   * the CURRENT consent state decides (owner decision of 9 December 2026): an
+ *     opt-out in force holds a cadence that would start, a consent stop applies
+ *     only while it is in force, an opt-in that leaves no purpose opted out lifts
+ *     it for the next cadence; an opt-out ordered before a started cadence writes
+ *     nothing;
  *   * the sweep runs BEFORE the notices of its own pass, so a notice of a
  *     withdrawn contact's lead is cancelled, not handed to the e-mail outbox;
  *   * bounded and starvation-free: more events than one batch are all handled,
@@ -55,6 +58,8 @@ import {
   runCrmFollowUpDispatch,
   runFollowUpDispatchPass
 } from "../../src/modules/crm-follow-up/application/follow-up-dispatch";
+import { simulateRevision } from "../../src/modules/crm-follow-up/application/simulation";
+import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { handleLeadSignal } from "../../src/modules/crm-follow-up/application/lead-event-consumer";
 import { createRule } from "../../src/modules/crm-follow-up/application/rule-directory";
 import { CONSENT_SWEEP_BATCH } from "../../src/modules/crm-follow-up/domain/crm-follow-up-constants";
@@ -356,14 +361,14 @@ async function startCadence(
   return created;
 }
 
-function passAsWorker(tenantId: string, withSweep = true) {
+function passAsWorker(tenantId: string) {
   return withTenantOrThrow(worker(), tenantId, (tx) =>
     runFollowUpDispatchPass(
       tx,
       tenantId,
       port,
-      new Date(Date.now() + 60_000),
-      withSweep ? deps : undefined
+      deps,
+      new Date(Date.now() + 60_000)
     )
   );
 }
@@ -613,14 +618,89 @@ suite(
       });
     });
 
-    describe("ordering: the sql/970 rule applies unchanged", () => {
-      test("an opt_out BEFORE the cadence began stops nothing and writes no stop row and no audit row; one AFTER it stops for good", async () => {
+    describe("the CURRENT consent state decides (owner decision 9 Dec 2026): an active opt-out holds a cadence", () => {
+      const PURPOSES = ["support", "marketing", "transactional"] as const;
+      const optIn = (contact: string, purpose: (typeof PURPOSES)[number]) =>
+        consent(TENANT_A, contact, {
+          purpose,
+          action: "opt_in",
+          method: "consent_button"
+        });
+
+      for (const purpose of PURPOSES) {
+        test(`an opt-out of ${purpose} IN FORCE when a cadence would start holds it: no task, a warning audit row, no stop row`, async () => {
+          const contact = crypto.randomUUID();
+          const lead = await seedLead(TENANT_A, pipe);
+
+          await link(TENANT_A, lead, contact, owner);
+          await consent(TENANT_A, contact, { purpose });
+          await startCadence(TENANT_A, lead, owner);
+
+          expect(await tasksOf(TENANT_A, lead)).toHaveLength(0);
+          expect(await stopsOf(TENANT_A, lead)).toHaveLength(0);
+          expect(await queuedMails(TENANT_A)).toHaveLength(0);
+
+          const held = (await getAdminSql()`
+            SELECT severity, attributes::text AS attributes FROM awcms_audit_events
+            WHERE action = 'crm_follow_up.cadence.held'
+          `) as { severity: string; attributes: string }[];
+
+          expect(held).toHaveLength(1);
+          expect(held[0]!.severity).toBe("warning");
+          expect(held[0]!.attributes).toContain("consent_withdrawn");
+          expect(held[0]!.attributes).not.toContain(contact);
+        });
+      }
+
+      test("a later opt-in that leaves NO purpose opted out lets the NEXT cadence start; the held one never existed", async () => {
         const contact = crypto.randomUUID();
         const lead = await seedLead(TENANT_A, pipe);
 
         await link(TENANT_A, lead, contact, owner);
-        // Ordered BEFORE the lead's cadence-opening event.
+
+        for (const purpose of PURPOSES) {
+          await consent(TENANT_A, contact, { purpose });
+        }
+
+        await startCadence(TENANT_A, lead, owner);
+        expect(await tasksOf(TENANT_A, lead)).toHaveLength(0);
+
+        // Two of three purposes opted back in: the third still holds.
+        await optIn(contact, "support");
+        await optIn(contact, "marketing");
+        await startCadence(TENANT_A, lead, owner);
+        expect(await tasksOf(TENANT_A, lead)).toHaveLength(0);
+
+        await optIn(contact, "transactional");
+        await startCadence(TENANT_A, lead, owner);
+        expect(await tasksOf(TENANT_A, lead)).toEqual([
+          { status: "open", cancel_reason: null }
+        ]);
+      });
+
+      test("a contact with no consent event at all, or a revoked link, holds nothing", async () => {
+        const fresh = crypto.randomUUID();
+        const freshLead = await seedLead(TENANT_A, pipe);
+        const revoked = crypto.randomUUID();
+        const revokedLead = await seedLead(TENANT_A, pipe);
+
+        await link(TENANT_A, freshLead, fresh, owner);
+        await link(TENANT_A, revokedLead, revoked, owner, { revoked: true });
+        await consent(TENANT_A, revoked);
+        await startCadence(TENANT_A, freshLead, owner);
+        await startCadence(TENANT_A, revokedLead, owner);
+
+        expect(await tasksOf(TENANT_A, freshLead)).toHaveLength(1);
+        expect(await tasksOf(TENANT_A, revokedLead)).toHaveLength(1);
+      });
+
+      test("an opt-out BEFORE a started cadence that was lifted by an opt-in stops nothing; one AFTER the start stops it", async () => {
+        const contact = crypto.randomUUID();
+        const lead = await seedLead(TENANT_A, pipe);
+
+        await link(TENANT_A, lead, contact, owner);
         await consent(TENANT_A, contact, { purpose: "marketing" });
+        await optIn(contact, "marketing");
         await startCadence(TENANT_A, lead, owner);
 
         const before = await passAsWorker(TENANT_A);
@@ -640,15 +720,83 @@ suite(
         ]);
       });
 
-      test("the stop is permanent: a lead event ordered after a withdrawal creates no task", async () => {
+      test("a running cadence stopped by an opt-out stays stopped WHILE it is in force, and the stop is lifted by an opt-in for the next cadence; cancelled tasks stay cancelled", async () => {
         const { lead, contact } = await liveLead();
 
-        await consent(TENANT_A, contact);
+        await consent(TENANT_A, contact, { purpose: "marketing" });
         await passAsWorker(TENANT_A);
         await startCadence(TENANT_A, lead, owner);
 
-        expect(await tasksOf(TENANT_A, lead)).toHaveLength(1);
-        expect((await tasksOf(TENANT_A, lead))[0]!.status).toBe("cancelled");
+        // Still opted out: the permanent-while-in-force stop (or the hold) blocks.
+        expect(await tasksOf(TENANT_A, lead)).toEqual([
+          { status: "cancelled", cancel_reason: "stop_consent_withdrawn" }
+        ]);
+
+        await optIn(contact, "marketing");
+        await startCadence(TENANT_A, lead, owner);
+
+        const tasks = await tasksOf(TENANT_A, lead);
+
+        expect(tasks).toHaveLength(2);
+        expect(tasks.map((task) => task.status).sort()).toEqual([
+          "cancelled",
+          "open"
+        ]);
+      });
+
+      test("only a consent stop from an INBOUND event lifts: a staff stop of the same kind, a reply stop and a lead-event stop stay permanent", async () => {
+        for (const stop of [
+          { kind: "consent_withdrawn", source: "staff" },
+          { kind: "reply_received", source: "inbound_event" },
+          { kind: "lost", source: "lead_event" }
+        ]) {
+          const contact = crypto.randomUUID();
+          const lead = await seedLead(TENANT_A, pipe);
+
+          await link(TENANT_A, lead, contact, owner);
+          await consent(TENANT_A, contact);
+          await optIn(contact, "marketing");
+          await getAdminSql()`
+            INSERT INTO awcms_crm_follow_up_stop_signals
+              (tenant_id, lead_id, kind, source, source_event_id,
+               source_event_sequence, recorded_by, occurred_at)
+            VALUES (${TENANT_A}, ${lead}, ${stop.kind}, ${stop.source},
+                    ${stop.source === "staff" ? null : crypto.randomUUID()},
+                    ${stop.source === "inbound_event" ? "9000000000000000000" : null}::bigint,
+                    ${stop.source === "staff" ? owner : null}, now())
+          `;
+          await startCadence(TENANT_A, lead, owner);
+
+          expect(await tasksOf(TENANT_A, lead), stop.kind).toHaveLength(0);
+        }
+      });
+
+      test("the simulation answers as the engine: a lead whose cadence an opt-out holds is reported stopped", async () => {
+        const contact = crypto.randomUUID();
+        const lead = await seedLead(TENANT_A, pipe);
+
+        await link(TENANT_A, lead, contact, owner);
+        await consent(TENANT_A, contact);
+
+        const simulate = () =>
+          withTenantOrThrow(app(), TENANT_A, (tx) =>
+            simulateRevision(tx, TENANT_A, {
+              definition: definition(),
+              trigger: {
+                kind: "lead_created",
+                pipelineId: null,
+                stageCategory: null,
+                stageKey: null,
+                ownerTenantUserId: owner,
+                occurredAt: new Date()
+              },
+              leadId: lead
+            })
+          );
+
+        expect((await simulate()).lead?.stopped).toBe(true);
+        await optIn(contact, "marketing");
+        expect((await simulate()).lead?.stopped).toBe(false);
       });
     });
 
@@ -702,7 +850,6 @@ suite(
           worker(),
           { dryRun: false },
           port,
-          undefined,
           deps
         );
 
@@ -723,6 +870,10 @@ suite(
 
           await link(TENANT_A, lead, contact, owner);
           await consent(TENANT_A, contact);
+          await consent(TENANT_A, contact, {
+            action: "opt_in",
+            method: "consent_button"
+          });
           await startCadence(TENANT_A, lead, owner);
         }
 
@@ -775,7 +926,6 @@ suite(
           worker(),
           { dryRun: true },
           port,
-          undefined,
           deps
         );
 
@@ -825,6 +975,81 @@ suite(
       });
     });
 
+    describe("a head of failing events cannot starve the healthy ones behind it (audit of #1904, LOW-1)", () => {
+      test(`${CONSENT_SWEEP_BATCH} events that keep failing and one healthy event behind them: the healthy one is stopped in the FIRST pass, the failing ones stay pending and are retried`, async () => {
+        const poisoned: string[] = [];
+
+        for (let index = 0; index < CONSENT_SWEEP_BATCH; index += 1) {
+          const bad = await liveLead();
+
+          poisoned.push(bad.lead);
+          await consent(TENANT_A, bad.contact);
+        }
+
+        const healthy = await liveLead();
+
+        await consent(TENANT_A, healthy.contact);
+        await getAdminSql().unsafe(`
+          CREATE OR REPLACE FUNCTION test_poison_many() RETURNS trigger AS $f$
+          BEGIN
+            IF NEW.lead_id = ANY('{${poisoned.join(",")}}'::uuid[]) THEN
+              RAISE EXCEPTION 'poison stop';
+            END IF;
+            RETURN NEW;
+          END $f$ LANGUAGE plpgsql;
+          CREATE TRIGGER test_poison_many BEFORE INSERT ON awcms_crm_follow_up_stop_signals
+            FOR EACH ROW EXECUTE FUNCTION test_poison_many();
+        `);
+
+        try {
+          const first = await passAsWorker(TENANT_A);
+
+          expect(first.stopped).toBe(1);
+          expect(first.stopFailed).toBe(CONSENT_SWEEP_BATCH);
+          expect(await stopsOf(TENANT_A, healthy.lead)).toHaveLength(1);
+
+          // Retried (and still failing) next pass; the healthy one is done.
+          const second = await passAsWorker(TENANT_A);
+
+          expect(second.stopped).toBe(0);
+          expect(second.stopFailed).toBe(CONSENT_SWEEP_BATCH);
+        } finally {
+          await getAdminSql().unsafe(
+            "DROP TRIGGER IF EXISTS test_poison_many ON awcms_crm_follow_up_stop_signals; DROP FUNCTION IF EXISTS test_poison_many();"
+          );
+        }
+
+        const third = await passAsWorker(TENANT_A);
+
+        expect(third.stopFailed).toBe(0);
+        expect(third.stopped).toBe(CONSENT_SWEEP_BATCH);
+
+        for (const lead of poisoned) {
+          expect(await stopsOf(TENANT_A, lead)).toHaveLength(1);
+        }
+      });
+    });
+
+    describe("the production wiring of the job runs the consent sweep (audit of #1904, MEDIUM-1)", () => {
+      test("runCrmFollowUpDispatch with the composition the SCHEDULED JOB uses records the consent stop, as the worker", async () => {
+        const { lead, contact } = await liveLead();
+
+        await consent(TENANT_A, contact);
+
+        const composition = createCrmFollowUpDispatchComposition();
+        const run = await runCrmFollowUpDispatch(
+          worker(),
+          { dryRun: false },
+          composition.port,
+          composition.contactStop
+        );
+
+        expect(run.failedTenants).toHaveLength(0);
+        expect(run.totals.stopped).toBe(1);
+        expect(await stopsOf(TENANT_A, lead)).toHaveLength(1);
+      });
+    });
+
     describe("a forged or malformed consent event stops nothing and breaks nothing", () => {
       test("another producer, a payload that names another contact than its aggregate, an unknown action and garbage", async () => {
         const { lead, contact } = await liveLead();
@@ -867,7 +1092,6 @@ suite(
             worker(),
             { dryRun: false },
             port,
-            undefined,
             deps
           );
 

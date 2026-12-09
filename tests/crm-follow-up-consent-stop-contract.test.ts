@@ -152,3 +152,74 @@ describe("sql/971 pins", () => {
     );
   });
 });
+
+describe("the sweep cannot be forgotten by the job's wiring (audit of #1904, MEDIUM-1)", () => {
+  const dispatch = read(
+    "src/modules/crm-follow-up/application/follow-up-dispatch.ts"
+  );
+
+  test("the pass, the job and the dry-run count take the sweep's dependencies as a REQUIRED parameter", () => {
+    expect(dispatch).not.toMatch(/contactStop\?:/);
+    expect(
+      [...dispatch.matchAll(/contactStop: ConsentSweepDeps/g)].length
+    ).toBeGreaterThanOrEqual(3);
+    expect(dispatch).not.toMatch(/if \(contactStop\)/);
+  });
+
+  test("the scheduled job builds its dependencies from the composition and passes both", () => {
+    const script = read("scripts/crm-follow-up-dispatch.ts");
+    const composition = read(
+      "scripts/lib/crm-follow-up-dispatch-composition.ts"
+    );
+
+    expect(script).toContain("createCrmFollowUpDispatchComposition()");
+    expect(script).toMatch(
+      /runCrmFollowUpDispatch\(\s*sql,\s*ctx,\s*composition\.port,\s*composition\.contactStop\s*\)/
+    );
+    expect(composition).toContain(
+      "contactStop: { leadPort: createCrmLeadPortAdapter() }"
+    );
+  });
+});
+
+describe("sql/972 pins (the consent state decides)", () => {
+  const sql = read("sql/972_awcms_crm_follow_up_consent_hold.sql");
+  const code = sql
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+
+  test("one function states 'opt-out in force' (per purpose, latest event, any purpose) and the predicate calls it only for consent stops from an inbound event", () => {
+    expect(code).toContain("SELECT DISTINCT ON (e.payload->>'purpose')");
+    expect(code).toContain(
+      "ORDER BY e.payload->>'purpose', e.event_sequence DESC"
+    );
+    expect(code).toContain("WHERE latest.action = 'opt_out'");
+    expect(code).toContain("ev.revoked_at IS NULL");
+    expect(code).toMatch(
+      /s\.source <> 'inbound_event'\s+OR s\.kind NOT IN \('consent_withdrawn', 'sender_blocked'\)\s+OR awcms_crm_follow_up_contact_opted_out\(p_tenant_id, p_lead_id\)/
+    );
+  });
+
+  test("SECURITY INVOKER and STABLE, EXECUTE for the app and the worker only, and it writes nothing", () => {
+    expect(code).not.toMatch(/SECURITY DEFINER/);
+    expect(code).toMatch(/RETURNS boolean\s+LANGUAGE sql\s+STABLE/);
+    expect(code).toMatch(
+      /REVOKE ALL ON FUNCTION awcms_crm_follow_up_contact_opted_out[^;]*FROM PUBLIC/
+    );
+    expect(code).toMatch(
+      /GRANT EXECUTE ON FUNCTION awcms_crm_follow_up_contact_opted_out\(uuid, uuid\)\s+TO awcms_app, awcms_worker/
+    );
+    expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/);
+  });
+
+  test("the creation guard and the simulation ask the same function", () => {
+    const engine = read("src/modules/crm-follow-up/application/task-engine.ts");
+
+    expect(engine).toContain("awcms_crm_follow_up_contact_opted_out(");
+    expect(engine).toContain("contactConsentHolds(tx, tenantId, facts.leadId)");
+    expect(
+      read("src/modules/crm-follow-up/application/simulation.ts")
+    ).toContain("contactConsentHolds(");
+  });
+});

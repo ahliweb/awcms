@@ -55,6 +55,7 @@ import { appendDomainEvent } from "../../src/modules/domain-event-runtime/applic
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { buildDomainEventConsumerRegistry } from "../../src/modules/domain-event-runtime/infrastructure/consumer-registry";
 import { createEmailWorkflowNotificationAdapter } from "../../src/modules/email/application/workflow-notification-port-adapter";
+import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { DEFAULT_EMAIL_TEMPLATES } from "../../src/modules/email/domain/email-default-templates";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { handleContactReplied } from "../../src/modules/crm-follow-up/application/contact-reply-consumer";
@@ -473,7 +474,13 @@ async function queuedMails(tenantId: string) {
 
 function dispatchNotices(tenantId: string) {
   return withTenantOrThrow(worker(), tenantId, (tx) =>
-    runFollowUpDispatchPass(tx, tenantId, port, new Date(Date.now() + 60_000))
+    runFollowUpDispatchPass(
+      tx,
+      tenantId,
+      port,
+      createCrmFollowUpDispatchComposition().contactStop,
+      new Date(Date.now() + 60_000)
+    )
   );
 }
 

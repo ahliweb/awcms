@@ -35,10 +35,12 @@
  *
  * ## Ordering
  *
- * The ordering rule of sql/970 applies unchanged: an `opt_out` ordered BEFORE
- * the start of the lead's cadence (the contact opted out before any task of this
- * lead existed) writes nothing and is filtered out here in SQL; one ordered
- * after it stops the lead permanently; an unknown start means the stop applies.
+ * The ordering rule of sql/970 still filters here in SQL: an `opt_out` ordered
+ * BEFORE the start of a cadence that is already running writes nothing; one
+ * ordered after it stops the lead; an unknown start means the stop applies.
+ * What an opt-out in force does to a cadence that is about to START is the
+ * creation guard's job (ADR-0187 S3, owner decision of 9 December 2026, sql/972):
+ * it holds it, and a consent stop applies only while the opt-out is in force.
  * Order is the event's insertion-order `event_sequence`, never a clock.
  *
  * ## Bounded, and every row is eventually reached
@@ -131,7 +133,8 @@ async function pendingConsentEventsOfLinks(
   tx: Sql,
   tenantId: string,
   links: { leadId: string; channelAccountId: string; contactRef: string }[],
-  limit: number
+  limit: number,
+  excluded: readonly string[]
 ): Promise<Candidate[]> {
   // Telegram contacts are uuids; another channel's opaque reference is not an
   // aggregate id of this envelope and cannot match.
@@ -163,7 +166,8 @@ async function pendingConsentEventsOfLinks(
       ON e.tenant_id = ${tenantId}
      AND e.aggregate_type = ${CONSENT_CHANGED_AGGREGATE_TYPE}
      AND e.aggregate_id = l.contact
-    WHERE e.event_type = ${CONSENT_CHANGED_EVENT}
+    WHERE e.id <> ALL(${tx.array([...excluded], "uuid")}::uuid[])
+      AND e.event_type = ${CONSENT_CHANGED_EVENT}
       AND e.event_version = '1.0'
       AND e.producer_module = ${CONSENT_CHANGED_PRODUCER_MODULE}
       AND e.payload->>'action' = 'opt_out'
@@ -188,7 +192,8 @@ async function pendingConsentEvents(
   tx: Sql,
   tenantId: string,
   deps: ActiveLeadPort,
-  limit: number | null
+  limit: number | null,
+  excluded: readonly string[] = []
 ): Promise<Candidate[]> {
   const found: Candidate[] = [];
   const seen = new Set<string>();
@@ -205,7 +210,8 @@ async function pendingConsentEvents(
       tx,
       tenantId,
       page.links,
-      room
+      room,
+      excluded
     )) {
       if (!seen.has(candidate.event_id)) {
         seen.add(candidate.event_id);
@@ -230,53 +236,82 @@ export async function countPendingConsentStops(
   return (await pendingConsentEvents(tx, tenantId, deps, null)).length;
 }
 
+/** Attempts per pass, failures included: the bound that keeps a pass finite when events keep failing. */
+const MAX_ATTEMPTS_PER_PASS = CONSENT_SWEEP_BATCH * 5;
+
 export async function sweepConsentWithdrawals(
   tx: Bun.TransactionSQL,
   tenantId: string,
   deps: ConsentSweepDeps
 ): Promise<ConsentSweepResult> {
   const result: ConsentSweepResult = { events: 0, stopped: 0, failed: 0 };
-  const candidates = await pendingConsentEvents(
-    tx,
-    tenantId,
-    deps.leadPort,
-    CONSENT_SWEEP_BATCH
-  );
+  const failedIds: string[] = [];
+  let handled = 0;
 
-  for (const candidate of candidates) {
-    result.events += 1;
+  // A failed event is EXCLUDED for the rest of this pass and the batch is
+  // refilled behind it (the cap stays at CONSENT_SWEEP_BATCH handled events and
+  // MAX_ATTEMPTS_PER_PASS attempts), so a head of failing events cannot keep
+  // the healthy ones behind it from ever being reached. A failed event stays
+  // pending: the next pass retries it.
+  while (
+    handled < CONSENT_SWEEP_BATCH &&
+    result.events < MAX_ATTEMPTS_PER_PASS
+  ) {
+    const candidates = await pendingConsentEvents(
+      tx,
+      tenantId,
+      deps.leadPort,
+      Math.min(
+        CONSENT_SWEEP_BATCH - handled,
+        MAX_ATTEMPTS_PER_PASS - result.events
+      ),
+      failedIds
+    );
 
-    try {
-      const counts = await tx.savepoint((sp) =>
-        recordContactStop(
-          sp,
+    if (candidates.length === 0) break;
+
+    let failedInRound = 0;
+
+    for (const candidate of candidates) {
+      result.events += 1;
+
+      try {
+        const counts = await tx.savepoint((sp) =>
+          recordContactStop(
+            sp,
+            tenantId,
+            {
+              channelAccountId: candidate.channel_account_id,
+              contactRef: candidate.contact_ref,
+              kind: stopKindForConsentMethod(candidate.method),
+              sourceEventId: candidate.event_id,
+              sourceSequence: candidate.seq,
+              occurredAt: candidate.occurred_at
+            },
+            deps
+          )
+        );
+
+        result.stopped += counts.stopped;
+        handled += 1;
+      } catch (error) {
+        const errno = (error as { errno?: unknown } | null)?.errno;
+
+        result.failed += 1;
+        failedInRound += 1;
+        failedIds.push(candidate.event_id);
+        log("error", "crm_follow_up.consent_sweep_event_failed", {
           tenantId,
-          {
-            channelAccountId: candidate.channel_account_id,
-            contactRef: candidate.contact_ref,
-            kind: stopKindForConsentMethod(candidate.method),
-            sourceEventId: candidate.event_id,
-            sourceSequence: candidate.seq,
-            occurredAt: candidate.occurred_at
-          },
-          deps
-        )
-      );
-
-      result.stopped += counts.stopped;
-    } catch (error) {
-      const errno = (error as { errno?: unknown } | null)?.errno;
-
-      result.failed += 1;
-      log("error", "crm_follow_up.consent_sweep_event_failed", {
-        tenantId,
-        moduleKey: CRM_FOLLOW_UP_MODULE_KEY,
-        eventId: candidate.event_id,
-        errorClass:
-          error instanceof Error ? error.constructor.name : typeof error,
-        ...(typeof errno === "string" ? { errorCode: errno } : {})
-      });
+          moduleKey: CRM_FOLLOW_UP_MODULE_KEY,
+          eventId: candidate.event_id,
+          errorClass:
+            error instanceof Error ? error.constructor.name : typeof error,
+          ...(typeof errno === "string" ? { errorCode: errno } : {})
+        });
+      }
     }
+
+    if (failedInRound === 0) break;
   }
 
   return result;

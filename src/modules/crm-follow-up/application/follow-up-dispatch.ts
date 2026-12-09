@@ -491,8 +491,13 @@ export async function runFollowUpDispatchPass(
   tx: Bun.TransactionSQL,
   tenantId: string,
   port: WorkflowNotificationPort,
-  now: Date = new Date(),
-  contactStop?: ConsentSweepDeps
+  /**
+   * REQUIRED (audit of #1904, MEDIUM-1): a caller that forgot it would silently
+   * run a pass with no consent sweep, so the type refuses it. The production
+   * wiring is `createDispatchComposition` in `scripts/crm-follow-up-dispatch.ts`.
+   */
+  contactStop: ConsentSweepDeps,
+  now: Date = new Date()
 ): Promise<DispatchPass> {
   if (!(await isActiveForTenant(tx, tenantId))) return { ...EMPTY_PASS };
 
@@ -501,12 +506,10 @@ export async function runFollowUpDispatchPass(
   // BEFORE the escalation and the notices (ADR-0187 slice S3): a consent
   // withdrawal recorded before this pass is applied before any notice of the
   // same pass is handed over, because the dispatch re-check reads the stop.
-  if (contactStop) {
-    const swept = await sweepConsentWithdrawals(tx, tenantId, contactStop);
+  const swept = await sweepConsentWithdrawals(tx, tenantId, contactStop);
 
-    pass.stopped = swept.stopped;
-    pass.stopFailed = swept.failed;
-  }
+  pass.stopped = swept.stopped;
+  pass.stopFailed = swept.failed;
 
   pass.escalated = await escalateDueTasks(tx, tenantId, now);
   await dispatchDueNotices(tx, tenantId, port, now, pass);
@@ -526,14 +529,16 @@ export async function runFollowUpDispatchPass(
 export async function countDueFollowUpWork(
   tx: Sql,
   tenantId: string,
-  now: Date = new Date(),
-  contactStop?: ConsentSweepDeps
+  contactStop: ConsentSweepDeps,
+  now: Date = new Date()
 ): Promise<number> {
   if (!(await isActiveForTenant(tx, tenantId))) return 0;
 
-  const owedStops = contactStop
-    ? await countPendingConsentStops(tx, tenantId, contactStop.leadPort)
-    : 0;
+  const owedStops = await countPendingConsentStops(
+    tx,
+    tenantId,
+    contactStop.leadPort
+  );
 
   const rows = (await tx`
     SELECT
@@ -579,8 +584,8 @@ export async function runCrmFollowUpDispatch(
   sql: Sql,
   ctx: Pick<JobContext, "dryRun"> & Partial<Pick<JobContext, "signal">>,
   port: WorkflowNotificationPort,
-  now: () => Date = () => new Date(),
-  contactStop?: ConsentSweepDeps
+  contactStop: ConsentSweepDeps,
+  now: () => Date = () => new Date()
 ): Promise<FollowUpDispatchJobResult> {
   if (!isCrmFollowUpEnabled()) {
     return {
@@ -600,7 +605,7 @@ export async function runCrmFollowUpDispatch(
       totals.enqueued += await withTenantOrThrow(
         sql,
         tenant.id,
-        (tx) => countDueFollowUpWork(tx, tenant.id, now(), contactStop),
+        (tx) => countDueFollowUpWork(tx, tenant.id, contactStop, now()),
         { workClass: "maintenance" }
       );
     }
@@ -624,7 +629,7 @@ export async function runCrmFollowUpDispatch(
           sql,
           tenantId,
           (tx) =>
-            runFollowUpDispatchPass(tx, tenantId, port, now(), contactStop),
+            runFollowUpDispatchPass(tx, tenantId, port, contactStop, now()),
           { workClass: "maintenance" }
         );
 

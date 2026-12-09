@@ -32,8 +32,7 @@ import {
   installEmailRecipientRingFromEnv
 } from "../src/modules/email/domain/email-recipient-ring-env";
 import { runCrmFollowUpDispatch } from "../src/modules/crm-follow-up/application/follow-up-dispatch";
-import { createCrmLeadPortAdapter } from "../src/modules/crm-leads/application/crm-lead-port-adapter";
-import { createEmailWorkflowNotificationAdapter } from "../src/modules/email/application/workflow-notification-port-adapter";
+import { createCrmFollowUpDispatchComposition } from "./lib/crm-follow-up-dispatch-composition";
 
 // Composition root (ADR-0179 section 2, amended by slice 2b): this process
 // enqueues e-mail through the workflow port, which hashes the recipient under
@@ -63,14 +62,12 @@ async function main() {
         description:
           "First stops the staff cadence of a lead whose linked contact withdrew consent or blocked the sender (a sweep of the consent envelope in the event log, ADR-0187), then escalates overdue follow-up tasks and hands due staff notices to the e-mail outbox through the workflow_notification port, after re-checking the task, the lead's stop signals, the recipient, working hours and the hourly cap. Database-only: no provider call.",
         handler: async (ctx) => {
+          const composition = createCrmFollowUpDispatchComposition();
           const run = await runCrmFollowUpDispatch(
             sql,
             ctx,
-            createEmailWorkflowNotificationAdapter(),
-            undefined,
-            // The composition root joins `crm_follow_up` to `crm_leads`' port
-            // (ids only) for the consent sweep, as it joins it to e-mail.
-            { leadPort: createCrmLeadPortAdapter() }
+            composition.port,
+            composition.contactStop
           );
           const hitPassLimit = run.tenantsHitPassLimit.length > 0;
 

@@ -47,6 +47,7 @@ import { appendDomainEvent } from "../../src/modules/domain-event-runtime/applic
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { buildDomainEventConsumerRegistry } from "../../src/modules/domain-event-runtime/infrastructure/consumer-registry";
 import { createEmailWorkflowNotificationAdapter } from "../../src/modules/email/application/workflow-notification-port-adapter";
+import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { DEFAULT_EMAIL_TEMPLATES } from "../../src/modules/email/domain/email-default-templates";
 import {
   runCrmFollowUpDispatch,
@@ -67,6 +68,7 @@ const TENANT_A = "a1165000-0000-4000-8000-00000000000a";
 const TENANT_B = "a1165000-0000-4000-8000-00000000000b";
 const CONSUMER = "crm_follow_up.lead_signals";
 const port = createEmailWorkflowNotificationAdapter();
+const composition = createCrmFollowUpDispatchComposition();
 
 let counter = 0;
 let savedEnabled: string | undefined;
@@ -225,7 +227,7 @@ function dispatchEvents(tenantId: string) {
 
 function dispatchNotices(tenantId: string, now: Date) {
   return withTenantOrThrow(worker(), tenantId, (tx) =>
-    runFollowUpDispatchPass(tx, tenantId, port, now)
+    runFollowUpDispatchPass(tx, tenantId, port, composition.contactStop, now)
   );
 }
 
@@ -949,6 +951,7 @@ suite("crm_follow_up engine on the least-privilege roles (#1165)", () => {
       worker(),
       { dryRun: false },
       port,
+      composition.contactStop,
       () => {
         calls += 1;
         if (calls === 1) throw new Error("injected tenant failure");
