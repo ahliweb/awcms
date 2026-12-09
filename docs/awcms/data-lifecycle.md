@@ -159,6 +159,8 @@ can create a hold cannot automatically release it. Release requires a
 passed STAYS `active` until an explicit release action — preventing a hold
 from "silently expiring" while the protected data is still legally relevant.
 
+**The register cannot be edited or erased by the runtime role** (Issue #1918, `sql/710`, a gate for ADR-0185 S5): every purge and anonymisation path consults `awcms_data_lifecycle_legal_holds`, so a floor that rested on a row `awcms_app` could write would be no floor. `awcms_app` holds `SELECT`, `INSERT` and `UPDATE` and no `DELETE` (a hold is released, never erased), and a `BEFORE UPDATE` trigger turns the table into a state machine that binds every role, the owner included: an `active` hold moves to `released` and nowhere else, changing only `status`, `released_by`, `released_at` (which must equal the database clock), `release_reason` and `updated_at`, so `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be moved; a `released` hold is final (no revival, no rewritten stamp). `security:readiness` pins the trigger body exactly, the trigger set of the table and the `awcms_app` grant matrix, and probes the behaviour in a rolled-back transaction as `awcms_app` (`checkLegalHoldIntegrity`). Not covered: a role that owns the table or is a superuser can still `DELETE` or `TRUNCATE` a hold (the privilege revoke does not bind it).
+
 ## Dry-run lifecycle planning
 
 `GET /api/v1/data-lifecycle/registry` (descriptor list) →

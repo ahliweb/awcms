@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d1f7c1dfae4059a2a32b3602e19b79a311a12aa18656997c1b4d9ef7b781836d -->
+<!-- i18n-source-hash: sha256:95734a14f876976c2a629ec51213ef03abcdb0e7141bcaf0f49e6719baad5521 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -159,6 +159,8 @@ yang bisa membuat hold tidak otomatis bisa melepasnya. Release wajib
 dan audit `critical`. Hold yang `endsAt`-nya sudah lewat TETAP `active`
 sampai ada aksi release eksplisit — mencegah hold "kedaluwarsa diam-diam"
 saat data yang dilindungi masih relevan secara hukum.
+
+**Register tidak bisa diubah atau dihapus oleh role runtime** (Issue #1918, `sql/710`, gerbang untuk ADR-0185 S5): setiap jalur purge dan anonimisasi berkonsultasi ke `awcms_data_lifecycle_legal_holds`, sehingga lantai yang bertumpu pada baris yang bisa ditulis `awcms_app` bukan lantai. `awcms_app` memegang `SELECT`, `INSERT` dan `UPDATE` tanpa `DELETE` (hold dilepas, tidak pernah dihapus), dan trigger `BEFORE UPDATE` menjadikan tabel ini mesin status yang mengikat setiap role, termasuk owner: hold `active` hanya berpindah ke `released`, dengan hanya mengubah `status`, `released_by`, `released_at` (wajib sama dengan jam database), `release_reason` dan `updated_at`, sehingga `descriptor_key`, `starts_at`, `ends_at` dan sisa cakupan tidak dapat digeser; hold `released` bersifat final (tidak bisa dihidupkan lagi, stempel tidak bisa ditulis ulang). `security:readiness` mem-pin isi trigger secara persis, himpunan trigger tabel dan matriks grant `awcms_app`, lalu memeriksa perilakunya dalam transaksi ber-rollback sebagai `awcms_app` (`checkLegalHoldIntegrity`). Tidak tercakup: role pemilik tabel atau superuser tetap dapat `DELETE` atau `TRUNCATE` hold (pencabutan hak tidak mengikatnya).
 
 ## Dry-run lifecycle planning
 
