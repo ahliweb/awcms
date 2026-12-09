@@ -251,7 +251,6 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_workflow_task_assignments",
       "awcms_workflow_decisions",
       "awcms_workflow_join_arrivals",
-      "awcms_workflow_purge_tombstones",
       "awcms_omes_operation_requests"
     ],
     "`probeWorkflowRetentionExpand` and `probeWorkflowPurge` (Issue #1818, ADR-0185) seed a " +

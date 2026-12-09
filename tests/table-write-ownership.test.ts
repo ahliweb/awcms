@@ -206,7 +206,6 @@ describe("findSharedTableWrites", () => {
       "awcms_workflow_task_assignments",
       "awcms_workflow_decisions",
       "awcms_workflow_join_arrivals",
-      "awcms_workflow_purge_tombstones",
       "awcms_omes_operation_requests"
     ];
 
@@ -299,7 +298,11 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       "awcms_pgbouncer_verify",
       "awcms_passkey_challenges",
       "awcms_abac_policy_versions",
-      "awcms_profile_entity_links"
+      "awcms_profile_entity_links",
+      // Issue #1818: only the pinned body of the purge function in
+      // `scripts/lib/workflow-retention-readiness.ts` spells INSERT INTO it (a
+      // string compared with pg_proc.prosrc); no module writes it literally.
+      "awcms_workflow_purge_tombstones"
     ]);
 
     for (const table of TOOLING_OWNED) {
