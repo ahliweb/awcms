@@ -67,6 +67,17 @@ const PHONE_PATTERN = /^\+?[0-9]{6,20}$/;
 const PLATFORM_ID_PATTERN = /^[A-Za-z0-9._:@-]{1,128}$/;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
+/**
+ * The shapes the attribution fields of a source touch must have, exported so a
+ * second writer of touches (the website-form intake, Issue #1674) shares the
+ * ONE definition instead of re-declaring it.
+ */
+export const SOURCE_ATTRIBUTION_PATTERNS = {
+  utm: UTM_PATTERN,
+  landingPath: PATH_PATTERN,
+  referrerHost: HOST_PATTERN
+} as const;
+
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
 }

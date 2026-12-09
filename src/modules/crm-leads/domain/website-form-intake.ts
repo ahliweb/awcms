@@ -1,0 +1,220 @@
+/**
+ * The decision core of the `website_form` intake (Issue #1674, ADR-0153 section
+ * 4, ADR-0155): what a `website_engagement.submission.received` event means for
+ * `crm_leads`, as a PURE function of the event and the tenant's rule. No
+ * database, no I/O, so every refusal below is a unit test.
+ *
+ * ## What it decides
+ *
+ *   - the event is what it says it is: the registered type and version, produced
+ *     by `website_engagement` (an event another module appended under that type
+ *     is `forged`, never acted on), with the shape the producer's contract
+ *     promises (`malformed` otherwise: a retry cannot repair it);
+ *   - it is a submission the website AUTHENTICATED and Origin-verified (the
+ *     producer only ever writes `true`; anything else is `malformed`);
+ *   - the tenant's RULE for that source says to create a lead: no rule, a
+ *     disabled rule (the default) or a `kind` the rule does not name is a
+ *     `skip`, never a lead. `interaction` can never create a lead (it carries no
+ *     contact detail and no consent: there would be nobody to follow up);
+ *   - the touch the lead would be born with: kind `website_form`, the website
+ *     SOURCE as the channel reference, the SUBMISSION id as the event key, the
+ *     legal basis the RULE states (the controller's statement, ADR-0153 section
+ *     5: never the visitor's tick and never `not_stated`), and the attribution
+ *     the browser reported, shape-checked and DROPPED (not refused) when it does
+ *     not fit.
+ *
+ * ## What it never does
+ *
+ * It copies NO identifier: the event carries none (ADR-0155 section 6), and this
+ * function ignores any key the contract does not name, so a producer that one day
+ * put a name or an address into the payload would still not reach a lead. It
+ * grants no consent and creates no profile (N2, N3); the submission's consent
+ * block is evidence for the consent-reference work of #1676, not read here.
+ *
+ * ## The intake key
+ *
+ * `(website_form, source id, submission id)`. The submission id is the server's
+ * own identifier of `(source, clientEventId)`, which ADR-0155 makes unique, so a
+ * replayed submission is the same key; using it instead of the client-supplied
+ * `clientEventId` keeps a value the visitor's browser chose out of the key.
+ */
+import {
+  type LegalBasis,
+  WEBSITE_ENGAGEMENT_PRODUCER_MODULE,
+  WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE,
+  WEBSITE_FORM_LEAD_KINDS,
+  type WebsiteFormLeadKind
+} from "./crm-leads-constants";
+import { SOURCE_ATTRIBUTION_PATTERNS, isUuid } from "./crm-leads-validation";
+
+/** What the tenant states for one website source (O8: absent or disabled means no lead). */
+export type WebsiteFormRule = {
+  sourceId: string;
+  pipelineId: string;
+  /** The submission kinds that create a lead; never `interaction`. */
+  kinds: readonly WebsiteFormLeadKind[];
+  /** The controller's stated basis; `not_stated` can never be enabled. */
+  legalBasis: Exclude<LegalBasis, "not_stated">;
+  enabled: boolean;
+};
+
+/** The event, as `DomainEventForHandler` narrows it (only what is read here). */
+export type WebsiteSubmissionEvent = {
+  eventType: string;
+  eventVersion: string;
+  producerModule: string;
+  payload: Record<string, unknown> | null;
+};
+
+export type WebsiteFormTouch = {
+  kind: "website_form";
+  /** The website source id: the channel reference of the touch. */
+  channelAccountId: string;
+  /** The submission id: the replay key of the touch. */
+  externalEventId: string;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  landingPath: string | null;
+  referrerHost: string | null;
+  legalBasis: Exclude<LegalBasis, "not_stated">;
+  occurredAt: Date;
+};
+
+export type WebsiteFormPlan =
+  | {
+      outcome: "create";
+      pipelineId: string;
+      touch: WebsiteFormTouch;
+    }
+  | { outcome: "skip"; reason: SkipReason }
+  | { outcome: "refuse"; reason: RefuseReason };
+
+export type SkipReason = "no_rule" | "rule_disabled" | "kind_not_ruled";
+export type RefuseReason = "ignored" | "forged" | "malformed";
+
+const SUBMISSION_KINDS = ["contact", "lead", "interaction"] as const;
+const MAX_ISO_LENGTH = 40;
+
+function isoInstant(value: unknown): Date | null {
+  if (typeof value !== "string" || value.length > MAX_ISO_LENGTH) return null;
+
+  const parsed = new Date(value);
+
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/** A shape-checked attribution string, or `null` when it does not fit (dropped, never echoed, never refused). */
+function attribution(
+  raw: unknown,
+  key: string,
+  pattern: RegExp
+): string | null {
+  if (typeof raw !== "object" || raw === null) return null;
+
+  const value = (raw as Record<string, unknown>)[key];
+
+  return typeof value === "string" && pattern.test(value) ? value : null;
+}
+
+/**
+ * The plan for one event under the tenant's rule for its source (`null` when the
+ * tenant has no rule for it). Total: never throws on any payload.
+ */
+export function planWebsiteFormLead(
+  event: WebsiteSubmissionEvent,
+  rule: WebsiteFormRule | null
+): WebsiteFormPlan {
+  if (event.eventType !== WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE) {
+    return { outcome: "refuse", reason: "ignored" };
+  }
+
+  if (event.producerModule !== WEBSITE_ENGAGEMENT_PRODUCER_MODULE) {
+    return { outcome: "refuse", reason: "forged" };
+  }
+
+  const payload = event.payload;
+
+  if (
+    event.eventVersion !== "1.0" ||
+    payload === null ||
+    typeof payload !== "object"
+  ) {
+    return { outcome: "refuse", reason: "malformed" };
+  }
+
+  const provenance = payload.provenance as Record<string, unknown> | undefined;
+  const occurredAt = isoInstant(payload.occurredAt);
+
+  if (
+    payload.contractVersion !== "1" ||
+    !isUuid(payload.submissionId) ||
+    !isUuid(payload.sourceId) ||
+    typeof payload.kind !== "string" ||
+    !(SUBMISSION_KINDS as readonly string[]).includes(payload.kind) ||
+    occurredAt === null ||
+    typeof provenance !== "object" ||
+    provenance === null ||
+    provenance.sourceAuthenticated !== true ||
+    provenance.originVerified !== true
+  ) {
+    return { outcome: "refuse", reason: "malformed" };
+  }
+
+  const sourceId = payload.sourceId.toLowerCase();
+  const submissionId = payload.submissionId.toLowerCase();
+
+  // The rule must be the rule OF THIS SOURCE: a caller that hands the planner
+  // another source's rule gets no lead, not a lead in that rule's pipeline.
+  if (rule === null || rule.sourceId.toLowerCase() !== sourceId) {
+    return { outcome: "skip", reason: "no_rule" };
+  }
+
+  if (!rule.enabled) return { outcome: "skip", reason: "rule_disabled" };
+
+  if (
+    !(WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(payload.kind) ||
+    !rule.kinds.includes(payload.kind as WebsiteFormLeadKind)
+  ) {
+    return { outcome: "skip", reason: "kind_not_ruled" };
+  }
+
+  const reported = payload.attribution;
+
+  return {
+    outcome: "create",
+    pipelineId: rule.pipelineId,
+    touch: {
+      kind: "website_form",
+      channelAccountId: sourceId,
+      externalEventId: submissionId,
+      utmSource: attribution(
+        reported,
+        "utmSource",
+        SOURCE_ATTRIBUTION_PATTERNS.utm
+      ),
+      utmMedium: attribution(
+        reported,
+        "utmMedium",
+        SOURCE_ATTRIBUTION_PATTERNS.utm
+      ),
+      utmCampaign: attribution(
+        reported,
+        "utmCampaign",
+        SOURCE_ATTRIBUTION_PATTERNS.utm
+      ),
+      landingPath: attribution(
+        reported,
+        "landingPath",
+        SOURCE_ATTRIBUTION_PATTERNS.landingPath
+      ),
+      referrerHost: attribution(
+        reported,
+        "referrerHost",
+        SOURCE_ATTRIBUTION_PATTERNS.referrerHost
+      ),
+      legalBasis: rule.legalBasis,
+      occurredAt
+    }
+  };
+}
