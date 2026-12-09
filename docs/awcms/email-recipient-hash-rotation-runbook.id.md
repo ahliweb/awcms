@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:ed883b28878ebc01ad7cdbfa68d8424843d205dd925e659036a0e57fe301e9ec -->
+<!-- i18n-source-hash: sha256:d52f4e1ca5768c3b23f197bc3647e491e8769e7521492192fbb19d4414f9798e -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -47,7 +47,7 @@ Rilis **sebelum** ADR-0179 irisan 2b menulis suppression dalam bentuk `sha256` t
 
 ## 5. Residu yang diterima
 
-Hash request idempotency `POST /email/test-recipients` dan test send membawa **alamat ternormalisasi** di dalam HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`. Rahasia itu dipegang setiap job (`ops/awcms-jobs.env-global`), jadi pemegang salinan basis data **dan** env job dapat menguji kamus alamat terhadap `request_hash` selama retensi baris idempotency (keanggotaan biner saja, tanpa pemulihan tanpa kandidat). Alternatifnya, mengikat request ke hash turunan cincin, berubah di setiap rotasi dan mengubah replay kunci lama menjadi 409 (audit F-4 #1775). Dicatat sebagai keputusan terbuka #1829; tanpa perubahan kode.
+Hash request idempotency `POST /email/test-recipients` dan test send membawa **alamat ternormalisasi** di dalam HMAC di bawah `IDEMPOTENCY_HMAC_SECRET`. Rahasia itu dipegang setiap job (`ops/awcms-jobs.env-global`), jadi pemegang salinan basis data **dan** env job dapat menguji kamus alamat terhadap `request_hash` selama retensi baris idempotency (keanggotaan biner saja, tanpa pemulihan tanpa kandidat). Alternatifnya, mengikat request ke hash turunan cincin, berubah di setiap rotasi dan mengubah replay kunci lama menjadi 409 (audit F-4 #1775). **Diterima pemilik pada 2026-12-09 (Issue #1829)** sebagai risiko tercatat: keterpaparannya hanya keanggotaan biner, dan hanya selama baris idempotency dipertahankan; tanpa perubahan kode. Daftar izin penerima uji sendiri hilang setelah 180 hari (`sql/735`), sehingga barisnya pun tak melampaui jendela itu.
 
 ## 6. Deploy yang memecah dispatcher domain-event (sekali, Issue #1869)
 

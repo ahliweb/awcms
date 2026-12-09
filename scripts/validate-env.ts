@@ -161,6 +161,43 @@ export function keyMaterialOf(env: EnvBag, name: string): Buffer[] {
 }
 
 /**
+ * Every form of key material an arbitrary SECRET variable can carry, for the
+ * comparison of a ring against it (Issue #1829, residual of audit F-3 of
+ * #1775). `keyMaterialOf` reads a variable as base64 only, so a secret written
+ * as HEX (`openssl rand -hex 32`) or as free text (a token) was invisible to
+ * it: the same 32 bytes re-encoded as base64 in a ring shared a key with the
+ * secret and nothing noticed. This adds, per entry, the HEX-decoded bytes and
+ * the raw UTF-8 bytes. A superset of `keyMaterialOf`, used only on the FOREIGN
+ * side of a comparison (the ring's own keys are base64 by construction), so it
+ * can only find more reuse, never less. No value is ever echoed.
+ */
+export function foreignKeyMaterialOf(env: EnvBag, name: string): Buffer[] {
+  const raw = (env[name] ?? "").trim();
+
+  if (raw === "") return [];
+
+  const forms = keyMaterialOf(env, name);
+  const entries = raw.includes(":") ? raw.split(",") : [raw];
+
+  for (const entry of entries) {
+    const separator = entry.indexOf(":");
+    const body = (separator >= 1 ? entry.slice(separator + 1) : entry).trim();
+
+    for (const text of new Set([body, entry.trim()])) {
+      if (text === "") continue;
+
+      forms.push(Buffer.from(text, "utf8"));
+
+      if (/^(?:[0-9a-fA-F]{2})+$/.test(text)) {
+        forms.push(Buffer.from(text, "hex"));
+      }
+    }
+  }
+
+  return forms;
+}
+
+/**
  * The secret variables a ring must not share key material with: every rule that
  * declares itself `secret: true` (the central `RULES` and every module
  * descriptor's `environment.rules`) except the ring's OWN variables. DERIVED,
@@ -288,7 +325,7 @@ export function websiteEngagementKeyProblems(env: EnvBag): string[] {
     ["WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS", legacy.keys]
   ] as const) {
     for (const other of websiteEngagementForeignKeyVariables()) {
-      const shares = keyMaterialOf(env, other).some((material) =>
+      const shares = foreignKeyMaterialOf(env, other).some((material) =>
         keys.some((key) => key.key.equals(material))
       );
 
@@ -348,7 +385,7 @@ export function crmLeadsKeyProblems(env: EnvBag): string[] {
     ["CRM_LEADS_HASH_KEYS", hash]
   ] as const) {
     for (const other of crmLeadsForeignKeyVariables()) {
-      const shares = keyMaterialOf(env, other).some((material) =>
+      const shares = foreignKeyMaterialOf(env, other).some((material) =>
         ring.keys.some((key) => key.key.equals(material))
       );
 
@@ -411,7 +448,7 @@ export function emailRecipientKeyProblems(env: EnvBag): string[] {
   const problems: string[] = [];
 
   for (const other of emailRecipientForeignKeyVariables()) {
-    const shares = keyMaterialOf(env, other).some((material) =>
+    const shares = foreignKeyMaterialOf(env, other).some((material) =>
       ring.keys.some((key) => key.key.equals(material))
     );
 
@@ -525,7 +562,7 @@ export function identifierProtectionKeyProblems(env: EnvBag): string[] {
 
       if (samePair) continue;
 
-      const shares = keyMaterialOf(env, other).some((material) =>
+      const shares = foreignKeyMaterialOf(env, other).some((material) =>
         ring.keys.some((key) => key.equals(material))
       );
 
