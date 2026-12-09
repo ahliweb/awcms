@@ -103,3 +103,49 @@ export function withDirection(
     ? `${BEFORE_PREFIX}${encodedCursor}`
     : encodedCursor;
 }
+
+/**
+ * Sequence cursors — for lists ordered by a monotonic `bigint` identity column
+ * (the domain-event outbox's `event_sequence`) instead of `(created_at, id)`.
+ *
+ * The position is the sequence number itself, compared as a NUMBER in SQL
+ * (`event_sequence < ${n}::bigint`), never a timestamp: a timestamp is the
+ * commit-time-ambiguous value the outbox ordering exists to avoid. The wire
+ * form carries the same `b.` direction prefix as {@link withDirection} and a
+ * distinct `s` tag inside the base64url payload, so a `(created_at, id)`
+ * cursor handed to a sequence list (or the reverse) fails to decode instead of
+ * being misread.
+ */
+const SEQUENCE_TAG = "s:";
+/** `bigint` holds at most 19 digits; 18 keeps the value inside it with room. */
+const SEQUENCE_PATTERN = /^[1-9][0-9]{0,17}$/;
+
+export type SequenceCursor = { direction: PageDirection; sequence: string };
+
+/** The bare (undirected) cursor for one row's sequence number. */
+export function encodeSequenceCursor(sequence: number | string): string {
+  return Buffer.from(`${SEQUENCE_TAG}${String(sequence)}`, "utf-8").toString(
+    "base64url"
+  );
+}
+
+/** `null` for anything that is not a well-formed sequence cursor of ours. */
+export function decodeSequenceCursor(raw: string): SequenceCursor | null {
+  const before = raw.startsWith(BEFORE_PREFIX);
+  const body = before ? raw.slice(BEFORE_PREFIX.length) : raw;
+  const decoded = Buffer.from(body, "base64url").toString("utf-8");
+
+  if (!decoded.startsWith(SEQUENCE_TAG)) return null;
+
+  const sequence = decoded.slice(SEQUENCE_TAG.length);
+
+  // Re-encoding must reproduce the input: rejects base64url that merely
+  // decodes to something plausible (stray characters, non-canonical padding).
+  if (
+    !SEQUENCE_PATTERN.test(sequence) ||
+    encodeSequenceCursor(sequence) !== body
+  )
+    return null;
+
+  return { direction: before ? "before" : "after", sequence };
+}

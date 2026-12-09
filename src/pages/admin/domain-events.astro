@@ -29,6 +29,28 @@
  *   a key; sending one would imply a replay contract it does not have.
  * - **resume** requires none and takes no body at all.
  *
+ * ## Search and paging (Issue #1727, ADR-0149)
+ *
+ * The Events and Deliveries panels page by keyset IN SQL (`listDomainEventsPage`,
+ * `listDomainEventDeliveriesPage`), Next = older / Previous = newer, with no
+ * total (a `COUNT(*)` over an outbox that only grows is the cost this avoids).
+ * Events are ordered and paged by the monotonic `event_sequence` and compared
+ * as a number, never by timestamp; Deliveries by `(created_at, id)`.
+ *
+ * ONE search box narrows both panels. It matches METADATA only: event type,
+ * aggregate type/id and producer module (events); consumer, event type and
+ * status (deliveries). It never reads a payload or an error message (owner
+ * decision, 9 December 2026) — payloads are redacted only on the way out, so
+ * searching them would be an oracle over values the page itself masks.
+ *
+ * Events use `cursor=`, Deliveries `dcursor=` (the data-page helper carries one
+ * cursor). Paging one panel returns the other to its newest page. The
+ * consumer, event-type and aggregate-type exact filters are still honoured
+ * from the URL (bookmarks, links from other screens) and shown as removable
+ * chips; typing into the search box replaces the three inputs that used to
+ * duplicate it. Read-only, so no client script is added here: the only
+ * `<script>` is the existing reason-panel/resume one.
+ *
  * ## Gates
  *
  * UX-only; `authorizeInTransaction` in the routes is the authority. The trap
@@ -40,17 +62,36 @@
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import "../../styles/admin-screens.css";
 import ReasonPanel from "../../components/ReasonPanel.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import {
+  DATA_PAGE_SIZES,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  hasActiveFilters,
+  parseDataPageQuery,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import {
+  decodeDirectionalCursor,
+  decodeSequenceCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
 import {
   listConsumerStates,
   type DomainEventConsumerView
 } from "../../modules/domain-event-runtime/application/consumer-state-directory";
 import {
-  listDomainEventDeliveries,
-  listDomainEvents,
+  listDomainEventDeliveriesPage,
+  listDomainEventsPage,
+  type DomainEventDeliveriesPage,
   type DomainEventDeliveryView,
+  type DomainEventsPage,
   type DomainEventView
 } from "../../modules/domain-event-runtime/application/domain-event-directory";
 import {
@@ -61,9 +102,7 @@ import {
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
 
-function readParam(name: string): string {
-  return (Astro.url.searchParams.get(name) ?? "").trim();
-}
+const PATH = "/admin/domain-events";
 
 /** Mirrors the delivery statuses `awcms_domain_event_deliveries` can hold. */
 const DELIVERY_STATUS_OPTIONS = [
@@ -72,17 +111,34 @@ const DELIVERY_STATUS_OPTIONS = [
   "dead_letter"
 ] as const;
 
-const deliveryStatusRaw = readParam("deliveryStatus");
+const SPEC: DataPageSpec = {
+  filterKeys: ["deliveryStatus", "consumer", "eventType", "aggregateType"],
+  sortKeys: ["newest"],
+  defaultSort: "newest",
+  defaultDir: "desc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
 // An unknown status is dropped rather than forwarded — a hand-edited query
 // string must not turn this screen into the endpoint's 400.
-const deliveryStatusFilter = (
-  DELIVERY_STATUS_OPTIONS as readonly string[]
-).includes(deliveryStatusRaw)
-  ? deliveryStatusRaw
-  : "";
-const consumerFilter = readParam("consumer");
-const eventTypeFilter = readParam("eventType");
-const aggregateTypeFilter = readParam("aggregateType");
+const deliveryStatusFilter =
+  DELIVERY_STATUS_OPTIONS.find(
+    (value) => value === query.filters.deliveryStatus
+  ) ?? "";
+const consumerFilter = query.filters.consumer ?? "";
+const eventTypeFilter = query.filters.eventType ?? "";
+const aggregateTypeFilter = query.filters.aggregateType ?? "";
+const searchTerm = sanitizeSearchTerm(query.q);
+// Unreadable cursors = newest page, never an error (ADR-0149).
+const eventsCursor =
+  query.cursor === null ? null : decodeSequenceCursor(query.cursor);
+const deliveriesCursorRaw = (
+  Astro.url.searchParams.get("dcursor") ?? ""
+).trim();
+const deliveriesCursor =
+  deliveriesCursorRaw === ""
+    ? null
+    : decodeDirectionalCursor(deliveriesCursorRaw);
 
 // Issue #450 — the entry decision and the reads share ONE transaction, and the
 // decision is the chokepoint's.
@@ -90,6 +146,17 @@ const aggregateTypeFilter = readParam("aggregateType");
 // ANY-OF: three independently readable panels, refused only when all three are.
 // `entry` carries each panel's own answer back, so no panel is re-asked and no
 // second decision-log row is written for the identical decision.
+const EMPTY_EVENTS: DomainEventsPage = {
+  items: [],
+  nextCursor: null,
+  prevCursor: null
+};
+const EMPTY_DELIVERIES: DomainEventDeliveriesPage = {
+  items: [],
+  nextCursor: null,
+  prevCursor: null
+};
+
 const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
@@ -124,18 +191,24 @@ const screen = await loadAdminScreen({
         ? await listConsumerStates(tx, ssr.tenantId)
         : [],
       deliveries: readDeliveries
-        ? await listDomainEventDeliveries(tx, ssr.tenantId, {
+        ? await listDomainEventDeliveriesPage(tx, ssr.tenantId, {
             status: deliveryStatusFilter || undefined,
             consumerName: consumerFilter || undefined,
-            eventType: eventTypeFilter || undefined
-          })
-        : [],
-      events: readEvents
-        ? await listDomainEvents(tx, ssr.tenantId, {
             eventType: eventTypeFilter || undefined,
-            aggregateType: aggregateTypeFilter || undefined
+            q: searchTerm,
+            cursor: deliveriesCursor,
+            limit: query.limit
           })
-        : [],
+        : EMPTY_DELIVERIES,
+      events: readEvents
+        ? await listDomainEventsPage(tx, ssr.tenantId, {
+            eventType: eventTypeFilter || undefined,
+            aggregateType: aggregateTypeFilter || undefined,
+            q: searchTerm,
+            cursor: eventsCursor,
+            limit: query.limit
+          })
+        : EMPTY_EVENTS,
       canReplay: await can({
         moduleKey: "domain_event_runtime",
         activityCode: "deliveries",
@@ -170,10 +243,37 @@ const canReadConsumers =
   screen.state === "allowed" && screen.data.readConsumers;
 const consumers: DomainEventConsumerView[] =
   screen.state === "allowed" ? screen.data.consumers : [];
-const deliveries: DomainEventDeliveryView[] =
-  screen.state === "allowed" ? screen.data.deliveries : [];
-const events: DomainEventView[] =
-  screen.state === "allowed" ? screen.data.events : [];
+const deliveriesPage: DomainEventDeliveriesPage =
+  screen.state === "allowed" ? screen.data.deliveries : EMPTY_DELIVERIES;
+const eventsPage: DomainEventsPage =
+  screen.state === "allowed" ? screen.data.events : EMPTY_EVENTS;
+const deliveries: DomainEventDeliveryView[] = deliveriesPage.items;
+const events: DomainEventView[] = eventsPage.items;
+
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+/** Deliveries page link: the data-page cursor is the events one, so ours rides as `dcursor`. */
+function deliveriesHref(cursor: string | null): string {
+  const base = href({});
+  if (cursor === null) return base;
+  return `${base}${base.includes("?") ? "&" : "?"}dcursor=${encodeURIComponent(cursor)}`;
+}
+const chips = buildActiveFilterChips(PATH, SPEC, query, (key, value) =>
+  key === "q"
+    ? t("Search: {value}", { value })
+    : key === "deliveryStatus"
+      ? t("Delivery status: {value}", { value })
+      : key === "consumer"
+        ? t("Consumer: {value}", { value })
+        : key === "eventType"
+          ? t("Event type: {value}", { value })
+          : t("Aggregate type: {value}", { value })
+);
+const sizes = DATA_PAGE_SIZES.map((value) => ({
+  value,
+  href: href({ limit: value })
+}));
 const canReplay = screen.state === "allowed" && screen.data.canReplay;
 const canManageConsumers =
   screen.state === "allowed" && screen.data.canManageConsumers;
@@ -395,59 +495,44 @@ const deliveryColumns = canReplay ? 7 : 6;
   )}
 
   {(canReadDeliveries || canReadEvents) && !loadError && (
-    <form method="get" class="admin-toolbar fade-in-up" id="event-filter-form">
-      {canReadDeliveries && (
-        <>
-          <label for="filter-delivery-status">{t("Delivery status")}</label>
-          <select id="filter-delivery-status" name="deliveryStatus">
-            <option value="" selected={deliveryStatusFilter === ""}>
-              {t("Any status")}
-            </option>
-            {DELIVERY_STATUS_OPTIONS.map((value) => (
-              <option value={value} selected={deliveryStatusFilter === value}>
-                {value}
-              </option>
-            ))}
-          </select>
-
-          <label for="filter-consumer">{t("Consumer")}</label>
-          <input
-            id="filter-consumer"
-            name="consumer"
-            type="text"
-            value={consumerFilter}
-            autocomplete="off"
-          />
-        </>
-      )}
-
-      <label for="filter-event-type">{t("Event type")}</label>
-      <input
-        id="filter-event-type"
-        name="eventType"
-        type="text"
-        value={eventTypeFilter}
-        autocomplete="off"
-        placeholder="e.g. awcms.blog.post.published"
-      />
-
-      {canReadEvents && (
-        <>
-          <label for="filter-aggregate-type">{t("Aggregate type")}</label>
-          <input
-            id="filter-aggregate-type"
-            name="aggregateType"
-            type="text"
-            value={aggregateTypeFilter}
-            autocomplete="off"
-          />
-        </>
-      )}
-
-      <button class="btn-secondary" type="submit">
-        {t("Apply filters")}
-      </button>
-    </form>
+    <DataListToolbar
+      action={PATH}
+      idPrefix="domain-events"
+      landmarkLabel={t("Search domain events")}
+      searchLabel={t("Search")}
+      searchPlaceholder={t("Event type, aggregate, module or consumer")}
+      q={query.q}
+      filters={
+        canReadDeliveries
+          ? [
+              {
+                name: "deliveryStatus",
+                label: t("Delivery status"),
+                value: deliveryStatusFilter,
+                allLabel: t("Any status"),
+                options: DELIVERY_STATUS_OPTIONS.map((value) => ({
+                  value,
+                  label: deliveryStatusLabel(value)
+                }))
+              }
+            ]
+          : []
+      }
+      preserve={{
+        ...(query.limit === 25 ? {} : { limit: String(query.limit) }),
+        ...(consumerFilter === "" ? {} : { consumer: consumerFilter }),
+        ...(eventTypeFilter === "" ? {} : { eventType: eventTypeFilter }),
+        ...(aggregateTypeFilter === ""
+          ? {}
+          : { aggregateType: aggregateTypeFilter })
+      }}
+      chips={chips}
+      clearHref={clearHref}
+      submitLabel={t("Apply")}
+      clearLabel={t("Clear filters")}
+      chipsLabel={t("Active filters")}
+      removeLabel={(label) => t("Remove filter: {label}", { label })}
+    />
   )}
 
   {canReadDeliveries && !loadError && (
@@ -469,7 +554,7 @@ const deliveryColumns = canReplay ? 7 : 6;
       >
         <table class="data-table data-table--stack" id="deliveries-table">
           <caption class="sr-only" id="deliveries-table-caption">
-            {t("Delivery attempts, newest first, capped at 100 rows.")}
+            {t("Delivery attempts, newest first")}
           </caption>
           <thead>
             <tr>
@@ -484,23 +569,16 @@ const deliveryColumns = canReplay ? 7 : 6;
           </thead>
           <tbody>
             {deliveries.length === 0 ? (
-              <tr>
-                <td class="data-table-empty" colspan={deliveryColumns}>
-                  <div class="empty-state">
-                    <span class="empty-state-icon" aria-hidden="true">
-                      ✓
-                    </span>
-                    <span class="empty-state-title">
-                      {t("No deliveries match")}
-                    </span>
-                    <span class="empty-state-text">
-                      {t(
-                        "Widen the filters above, or nothing has been dispatched yet."
-                      )}
-                    </span>
-                  </div>
-                </td>
-              </tr>
+              <DataEmptyState
+                colspan={deliveryColumns}
+                filtered={filtered}
+                query={query.q}
+                clearHref={clearHref}
+                title={t("No deliveries match")}
+                text={t(
+                  "Widen the filters above, or nothing has been dispatched yet."
+                )}
+              />
             ) : (
               deliveries.map((delivery) => (
                 <tr data-delivery-row={delivery.id}>
@@ -581,6 +659,23 @@ const deliveryColumns = canReplay ? 7 : 6;
           </tbody>
         </table>
       </div>
+
+      <KeysetPager
+        label={t("Deliveries pagination")}
+        prevHref={
+          deliveriesPage.prevCursor === null
+            ? null
+            : deliveriesHref(deliveriesPage.prevCursor)
+        }
+        nextHref={
+          deliveriesPage.nextCursor === null
+            ? null
+            : deliveriesHref(deliveriesPage.nextCursor)
+        }
+        shown={deliveries.length}
+        limit={query.limit}
+        sizes={sizes}
+      />
     </section>
   )}
 
@@ -608,7 +703,7 @@ const deliveryColumns = canReplay ? 7 : 6;
       >
         <table class="data-table data-table--stack" id="events-table">
           <caption class="sr-only" id="events-table-caption">
-            {t("Recorded domain events, newest first, capped at 100 rows.")}
+            {t("Recorded domain events, newest first")}
           </caption>
           <thead>
             <tr>
@@ -622,23 +717,16 @@ const deliveryColumns = canReplay ? 7 : 6;
           </thead>
           <tbody>
             {events.length === 0 ? (
-              <tr>
-                <td class="data-table-empty" colspan={6}>
-                  <div class="empty-state">
-                    <span class="empty-state-icon" aria-hidden="true">
-                      ⌸
-                    </span>
-                    <span class="empty-state-title">
-                      {t("No events match")}
-                    </span>
-                    <span class="empty-state-text">
-                      {t(
-                        "Widen the filters above, or nothing has published an event yet."
-                      )}
-                    </span>
-                  </div>
-                </td>
-              </tr>
+              <DataEmptyState
+                colspan={6}
+                filtered={filtered}
+                query={query.q}
+                clearHref={clearHref}
+                title={t("No events match")}
+                text={t(
+                  "Widen the filters above, or nothing has published an event yet."
+                )}
+              />
             ) : (
               events.map((event) => (
                 <tr>
@@ -681,6 +769,23 @@ const deliveryColumns = canReplay ? 7 : 6;
           </tbody>
         </table>
       </div>
+
+      <KeysetPager
+        label={t("Events pagination")}
+        prevHref={
+          eventsPage.prevCursor === null
+            ? null
+            : href({ cursor: eventsPage.prevCursor })
+        }
+        nextHref={
+          eventsPage.nextCursor === null
+            ? null
+            : href({ cursor: eventsPage.nextCursor })
+        }
+        shown={events.length}
+        limit={query.limit}
+        sizes={sizes}
+      />
     </section>
   )}
 

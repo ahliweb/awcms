@@ -5341,11 +5341,14 @@ Transactional, versioned domain-event outbox and dispatcher admin API — read-o
 
 **Parameters**
 
-| Name           | In    | Required | Type                                                   | Description |
-| -------------- | ----- | -------- | ------------------------------------------------------ | ----------- |
-| `status`       | query | no       | enum(`pending`, `delivered`, `dead_letter`, `skipped`) |             |
-| `consumerName` | query | no       | string                                                 |             |
-| `eventType`    | query | no       | string                                                 |             |
+| Name           | In    | Required | Type                                                   | Description                                                                                                                                                                                                                                        |
+| -------------- | ----- | -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`       | query | no       | enum(`pending`, `delivered`, `dead_letter`, `skipped`) |                                                                                                                                                                                                                                                    |
+| `consumerName` | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
+| `eventType`    | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
+| `q`            | query | no       | string                                                 | Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `cursor`       | query | no       | string                                                 | An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                     |
+| `limit`        | query | no       | integer                                                |                                                                                                                                                                                                                                                    |
 
 **Responses**
 
@@ -5410,11 +5413,14 @@ Transactional, versioned domain-event outbox and dispatcher admin API — read-o
 
 **Parameters**
 
-| Name            | In    | Required | Type          | Description |
-| --------------- | ----- | -------- | ------------- | ----------- |
-| `eventType`     | query | no       | string        |             |
-| `aggregateType` | query | no       | string        |             |
-| `aggregateId`   | query | no       | string (uuid) |             |
+| Name            | In    | Required | Type          | Description                                                                                                                                                                                                                                                      |
+| --------------- | ----- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `eventType`     | query | no       | string        |                                                                                                                                                                                                                                                                  |
+| `aggregateType` | query | no       | string        |                                                                                                                                                                                                                                                                  |
+| `aggregateId`   | query | no       | string (uuid) |                                                                                                                                                                                                                                                                  |
+| `q`             | query | no       | string        | Case-insensitive substring search over `eventType`, `aggregateType`, `aggregateId` and `producerModule` (never the payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `cursor`        | query | no       | string        | An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                                   |
+| `limit`         | query | no       | integer       |                                                                                                                                                                                                                                                                  |
 
 **Responses**
 

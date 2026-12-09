@@ -445,6 +445,12 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       "/api/v1/invitations": "#1727 optional q and limit (additive)",
       "/api/v1/form-drafts":
         "#1727 optional q, limit and cursor; nextCursor in data (additive)",
+      // #1727 (domain events) adds OPTIONAL `q`/`cursor`/`limit` and the
+      // nextCursor/prevCursor page pointers to the outbox and delivery lists.
+      "/api/v1/domain-events/events":
+        "#1727 optional q, cursor and limit; nextCursor/prevCursor in data (additive)",
+      "/api/v1/domain-events/deliveries":
+        "#1727 optional q, cursor and limit; nextCursor/prevCursor in data (additive)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",
