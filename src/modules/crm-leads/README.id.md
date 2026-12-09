@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f2c113f7e4d3b4675ab7513274d5bd716d5f6857abec2fc1e6812bb38cc65408 -->
+<!-- i18n-source-hash: sha256:06e0f32de8fc2b8aea757412d6751261db5a43773d3408a3df53c9151ba7da6d -->
 
 # `crm_leads`
 
@@ -173,6 +173,8 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 - **A (disarankan).** Fungsi `SECURITY DEFINER` milik role NOLOGIN tanpa anggota khusus (pola `sql/981` `awcms_crm_lead_retainer`). Ia hanya menerima tenant, id sumber, id submission, jenis, atribusi dan waktu, MENURUNKAN pipeline dan dasar hukum dari baris aturan tenant itu sendiri, lalu menyisipkan lead, touch-nya dan transisi `created`; lantai RESTRICTIVE; EXECUTE hanya untuk worker; pin readiness dan probe perilaku yang di-rollback. Worker yang dibobol hanya dapat membuat lead lewat aturan yang aktif. Pekerjaan terbesar dan satu-satunya dengan sifat itu.
 - **B.** Tabel inbox yang diisi konsumen (worker hanya INSERT, id opak) dan job pemroses di bawah role aplikasi yang memanggil `createLead` yang ada. Job baru, entri crontab dan entri allow-list lingkungan; lead muncul setelah run berikutnya; `created_by` butuh aktor sistem.
 - **C.** Hak langsung per kolom untuk worker dengan lantai nilai RESTRICTIVE. Hak worker terluas: setiap job worker dalam konteks tenant dapat membuat lead dalam lantai itu.
+
+**Keputusan pemilik 9 Desember 2026: opsi A.** Penulis dan tabel aturan dibangun di PR lanjutan bertumpuk (Issue #1674); bagian ini ditulis ulang di sana. Perencana juga menolak `occurredAt` yang bukan instan ISO ketat dalam batas jalur HTTP, membuang bidang atribusi yang lebih panjang dari yang diizinkan jalur HTTP, dan melewati aturan tenant lain atau aturan tanpa dasar hukum.
 
 **Aturan (O8) juga belum dibangun, karena rumahnya bergantung pada A, B atau C** (A membacanya di dalam fungsi). Bentuk usulan: `awcms_crm_lead_intake_rules (tenant, jenis sumber, rujukan sumber, pipeline, kinds (lead, contact), dasar hukum, enabled DEFAULT false, version)` dengan CHECK bahwa aturan aktif menyatakan dasar hukum selain `not_stated`, ditulis pemegang `pipelines.configure` seluruh-tenant, diaudit pada tingkat warning, tidak pernah dihapus (dinonaktifkan). Sampai penulisnya ada, tidak ada yang boleh mengaktifkan aturan, jadi tidak ada tenant yang diberi tahu bahwa lead mengalir padahal tidak.
 

@@ -30,6 +30,8 @@ import {
   type WebsiteSubmissionEvent
 } from "../src/modules/crm-leads/domain/website-form-intake";
 
+const TENANT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const NOW = new Date("2026-12-01T03:10:00.000Z");
 const SOURCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SUBMISSION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const PIPELINE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -78,7 +80,14 @@ const event = (
   ...patch
 });
 
+const planFor = (
+  ev: WebsiteSubmissionEvent,
+  r: WebsiteFormRule | null,
+  context: { tenantId?: string; now?: Date } = {}
+) => planWebsiteFormLead(ev, r, { tenantId: TENANT, now: NOW, ...context });
+
 const rule = (patch: Partial<WebsiteFormRule> = {}): WebsiteFormRule => ({
+  tenantId: TENANT,
   sourceId: SOURCE,
   pipelineId: PIPELINE,
   kinds: ["lead"],
@@ -103,7 +112,7 @@ describe("the literals this module reads match the producer's contract", () => {
 
 describe("planWebsiteFormLead: a rule decides", () => {
   test("an enabled rule that names the kind creates the lead in the rule's pipeline", () => {
-    const plan = planWebsiteFormLead(event(), rule());
+    const plan = planFor(event(), rule());
 
     expect(plan.outcome).toBe("create");
 
@@ -125,16 +134,16 @@ describe("planWebsiteFormLead: a rule decides", () => {
   });
 
   test("no rule, a disabled rule and the rule of ANOTHER source create nothing", () => {
-    expect(planWebsiteFormLead(event(), null)).toEqual({
+    expect(planFor(event(), null)).toEqual({
       outcome: "skip",
       reason: "no_rule"
     });
-    expect(planWebsiteFormLead(event(), rule({ enabled: false }))).toEqual({
+    expect(planFor(event(), rule({ enabled: false }))).toEqual({
       outcome: "skip",
       reason: "rule_disabled"
     });
     expect(
-      planWebsiteFormLead(
+      planFor(
         event(),
         rule({ sourceId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" })
       )
@@ -147,10 +156,9 @@ describe("planWebsiteFormLead: a rule decides", () => {
       kind: "contact"
     });
 
-    expect(planWebsiteFormLead(event(contact), rule()).outcome).toBe("skip");
+    expect(planFor(event(contact), rule()).outcome).toBe("skip");
     expect(
-      planWebsiteFormLead(event(contact), rule({ kinds: ["lead", "contact"] }))
-        .outcome
+      planFor(event(contact), rule({ kinds: ["lead", "contact"] })).outcome
     ).toBe("create");
   });
 
@@ -163,7 +171,7 @@ describe("planWebsiteFormLead: a rule decides", () => {
     });
 
     expect(
-      planWebsiteFormLead(
+      planFor(
         event(interaction),
         rule({ kinds: ["lead", "contact", "interaction"] as never })
       )
@@ -173,8 +181,8 @@ describe("planWebsiteFormLead: a rule decides", () => {
 
 describe("planWebsiteFormLead: the key, the basis and what is never copied", () => {
   test("the key is (source, submission): the client's event id is not in it", () => {
-    const a = planWebsiteFormLead(event(), rule());
-    const b = planWebsiteFormLead(
+    const a = planFor(event(), rule());
+    const b = planFor(
       event(
         buildSubmissionReceivedPayload({
           ...facts,
@@ -194,7 +202,7 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
       submissionId: SUBMISSION.toUpperCase(),
       sourceId: SOURCE.toUpperCase()
     });
-    const plan = planWebsiteFormLead(event(upper), rule());
+    const plan = planFor(event(upper), rule());
 
     expect(plan.outcome).toBe("create");
 
@@ -209,7 +217,7 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
       ...facts,
       consent: { ...facts.consent, purposes: ["marketing_follow_up"] }
     });
-    const plan = planWebsiteFormLead(
+    const plan = planFor(
       event(marketing),
       rule({ legalBasis: "contract_steps" })
     );
@@ -227,7 +235,7 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
       phone: "+628123456789",
       message: "call me"
     };
-    const text = JSON.stringify(planWebsiteFormLead(event(polluted), rule()));
+    const text = JSON.stringify(planFor(event(polluted), rule()));
 
     for (const secret of ["Ada", "ada.private", "628123456789", "call me"]) {
       expect(text).not.toContain(secret);
@@ -244,7 +252,7 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
         utmSource: "<script>alert(1)</script>"
       }
     });
-    const plan = planWebsiteFormLead(event(hostile), rule());
+    const plan = planFor(event(hostile), rule());
 
     expect(plan.outcome).toBe("create");
 
@@ -260,35 +268,124 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
     const payload = buildSubmissionReceivedPayload(facts);
     delete payload.attribution;
 
-    const plan = planWebsiteFormLead(event(payload), rule());
+    const plan = planFor(event(payload), rule());
 
     expect(plan.outcome).toBe("create");
     expect(plan.outcome === "create" && plan.touch.landingPath).toBeNull();
   });
 });
 
+describe("planWebsiteFormLead: the rule's tenant, legal basis and the bounds of the event (audit LOWs of #1911)", () => {
+  test("a rule of another tenant, and an enabled rule with no stated legal basis, create nothing", () => {
+    expect(
+      planFor(
+        event(),
+        rule({ tenantId: "ffffffff-ffff-4fff-8fff-ffffffffffff" })
+      )
+    ).toEqual({ outcome: "skip", reason: "no_rule" });
+    expect(
+      planFor(event(), rule(), {
+        tenantId: "ffffffff-ffff-4fff-8fff-ffffffffffff"
+      })
+    ).toEqual({
+      outcome: "skip",
+      reason: "no_rule"
+    });
+    expect(
+      planFor(event(), rule({ legalBasis: "not_stated" as never }))
+    ).toEqual({
+      outcome: "skip",
+      reason: "rule_without_legal_basis"
+    });
+    expect(planFor(event(), rule({ legalBasis: "whatever" as never }))).toEqual(
+      {
+        outcome: "skip",
+        reason: "rule_without_legal_basis"
+      }
+    );
+  });
+
+  test("an attribution field longer than the HTTP path's ceiling is dropped", () => {
+    const long = buildSubmissionReceivedPayload({
+      ...facts,
+      attribution: {
+        ...facts.attribution,
+        landingPath: `/${"a".repeat(200)}`,
+        referrerHost: `${"a".repeat(250)}.test`,
+        utmCampaign: "c".repeat(101)
+      }
+    });
+    const result = planFor(event(long), rule());
+
+    expect(result.outcome === "create" && result.touch).toMatchObject({
+      landingPath: null,
+      referrerHost: null,
+      utmCampaign: null,
+      utmSource: "newsletter"
+    });
+
+    const edge = buildSubmissionReceivedPayload({
+      ...facts,
+      attribution: { ...facts.attribution, landingPath: `/${"a".repeat(199)}` }
+    });
+
+    expect(
+      planFor(event(edge), rule()).outcome === "create" &&
+        (planFor(event(edge), rule()) as any).touch.landingPath
+    ).toBe(`/${"a".repeat(199)}`);
+  });
+
+  test("occurredAt must be a strict ISO instant, not before 1900 and not beyond the skew ahead", () => {
+    const base = buildSubmissionReceivedPayload(facts);
+    const refused = [
+      "2026-12-01",
+      "2026-12-01 03:00:00",
+      "Dec 1 2026",
+      "2026-12-01T03:00:00+07:00",
+      "1899-12-31T23:59:59.000Z",
+      "2026-12-01T03:15:01.000Z"
+    ];
+
+    for (const occurredAt of refused) {
+      expect(
+        planFor(event({ ...base, occurredAt }), rule()),
+        occurredAt
+      ).toEqual({
+        outcome: "refuse",
+        reason: "malformed"
+      });
+    }
+
+    for (const occurredAt of [
+      "2026-12-01T03:15:00.000Z",
+      "1900-01-01T00:00:00.000Z",
+      "2026-12-01T03:00:00Z"
+    ]) {
+      expect(
+        planFor(event({ ...base, occurredAt }), rule()).outcome,
+        occurredAt
+      ).toBe("create");
+    }
+  });
+});
+
 describe("planWebsiteFormLead: refusals are total and fail closed", () => {
   test("another event type is ignored, another producer's event of this type is forged", () => {
     expect(
-      planWebsiteFormLead(
-        event(undefined, { eventType: "awcms.other.x" }),
-        rule()
-      )
+      planFor(event(undefined, { eventType: "awcms.other.x" }), rule())
     ).toEqual({ outcome: "refuse", reason: "ignored" });
     expect(
-      planWebsiteFormLead(
-        event(undefined, { producerModule: "omnichannel_inbox" }),
-        rule()
-      )
+      planFor(event(undefined, { producerModule: "omnichannel_inbox" }), rule())
     ).toEqual({ outcome: "refuse", reason: "forged" });
   });
 
   test("an unknown event version, contract version or null payload is malformed", () => {
+    expect(planFor(event(undefined, { eventVersion: "2.0" }), rule())).toEqual({
+      outcome: "refuse",
+      reason: "malformed"
+    });
     expect(
-      planWebsiteFormLead(event(undefined, { eventVersion: "2.0" }), rule())
-    ).toEqual({ outcome: "refuse", reason: "malformed" });
-    expect(
-      planWebsiteFormLead(
+      planFor(
         event({
           ...buildSubmissionReceivedPayload(facts),
           contractVersion: "2"
@@ -296,9 +393,10 @@ describe("planWebsiteFormLead: refusals are total and fail closed", () => {
         rule()
       )
     ).toEqual({ outcome: "refuse", reason: "malformed" });
-    expect(
-      planWebsiteFormLead(event(undefined, { payload: null }), rule())
-    ).toEqual({ outcome: "refuse", reason: "malformed" });
+    expect(planFor(event(undefined, { payload: null }), rule())).toEqual({
+      outcome: "refuse",
+      reason: "malformed"
+    });
   });
 
   test("a submission the website did not authenticate and verify is malformed", () => {
@@ -310,9 +408,10 @@ describe("planWebsiteFormLead: refusals are total and fail closed", () => {
       { ...(base.provenance as object), originVerified: "true" },
       null
     ]) {
-      expect(
-        planWebsiteFormLead(event({ ...base, provenance }), rule())
-      ).toEqual({ outcome: "refuse", reason: "malformed" });
+      expect(planFor(event({ ...base, provenance }), rule())).toEqual({
+        outcome: "refuse",
+        reason: "malformed"
+      });
     }
   });
 
@@ -326,10 +425,11 @@ describe("planWebsiteFormLead: refusals are total and fail closed", () => {
       { occurredAt: "yesterday" },
       { occurredAt: "2".repeat(100) }
     ]) {
-      expect(planWebsiteFormLead(event({ ...base, ...patch }), rule())).toEqual(
-        { outcome: "refuse", reason: "malformed" }
-      );
-      expect(planWebsiteFormLead(event({ ...base, ...patch }), null)).toEqual({
+      expect(planFor(event({ ...base, ...patch }), rule())).toEqual({
+        outcome: "refuse",
+        reason: "malformed"
+      });
+      expect(planFor(event({ ...base, ...patch }), null)).toEqual({
         outcome: "refuse",
         reason: "malformed"
       });
@@ -344,9 +444,7 @@ describe("planWebsiteFormLead: refusals are total and fail closed", () => {
       Object.create(null),
       [] as never
     ]) {
-      expect(() =>
-        planWebsiteFormLead(event(payload as never), rule())
-      ).not.toThrow();
+      expect(() => planFor(event(payload as never), rule())).not.toThrow();
     }
   });
 });

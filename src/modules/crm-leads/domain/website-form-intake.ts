@@ -39,16 +39,25 @@
  * `clientEventId` keeps a value the visitor's browser chose out of the key.
  */
 import {
+  EARLIEST_BUSINESS_DATE,
+  LEGAL_BASES,
   type LegalBasis,
   WEBSITE_ENGAGEMENT_PRODUCER_MODULE,
   WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE,
   WEBSITE_FORM_LEAD_KINDS,
   type WebsiteFormLeadKind
 } from "./crm-leads-constants";
-import { SOURCE_ATTRIBUTION_PATTERNS, isUuid } from "./crm-leads-validation";
+import {
+  MAX_FUTURE_SKEW_MS,
+  SOURCE_ATTRIBUTION_MAX_LENGTH,
+  SOURCE_ATTRIBUTION_PATTERNS,
+  isUuid
+} from "./crm-leads-validation";
 
 /** What the tenant states for one website source (O8: absent or disabled means no lead). */
 export type WebsiteFormRule = {
+  /** The tenant the rule belongs to: judged against the delivery's tenant. */
+  tenantId: string;
   sourceId: string;
   pipelineId: string;
   /** The submission kinds that create a lead; never `interaction`. */
@@ -90,31 +99,44 @@ export type WebsiteFormPlan =
   | { outcome: "skip"; reason: SkipReason }
   | { outcome: "refuse"; reason: RefuseReason };
 
-export type SkipReason = "no_rule" | "rule_disabled" | "kind_not_ruled";
+export type SkipReason =
+  "no_rule" | "rule_disabled" | "rule_without_legal_basis" | "kind_not_ruled";
 export type RefuseReason = "ignored" | "forged" | "malformed";
 
 const SUBMISSION_KINDS = ["contact", "lead", "interaction"] as const;
-const MAX_ISO_LENGTH = 40;
+/** Strict ISO-8601 UTC, as the producer writes it (`toISOString`); nothing `new Date` would merely tolerate. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const EARLIEST_INSTANT = new Date(`${EARLIEST_BUSINESS_DATE}T00:00:00Z`);
 
-function isoInstant(value: unknown): Date | null {
-  if (typeof value !== "string" || value.length > MAX_ISO_LENGTH) return null;
+/** An ISO instant inside the same bounds the HTTP intake enforces (not before 1900, not beyond the skew ahead of `now`). */
+function isoInstant(value: unknown, now: Date): Date | null {
+  if (typeof value !== "string" || !ISO_INSTANT.test(value)) return null;
 
   const parsed = new Date(value);
 
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+  return Number.isNaN(parsed.getTime()) ||
+    parsed < EARLIEST_INSTANT ||
+    parsed.getTime() > now.getTime() + MAX_FUTURE_SKEW_MS
+    ? null
+    : parsed;
 }
 
-/** A shape-checked attribution string, or `null` when it does not fit (dropped, never echoed, never refused). */
+/** A shape- and length-checked attribution string, or `null` when it does not fit (dropped, never echoed, never refused). */
 function attribution(
   raw: unknown,
   key: string,
-  pattern: RegExp
+  pattern: RegExp,
+  maxLength: number
 ): string | null {
   if (typeof raw !== "object" || raw === null) return null;
 
   const value = (raw as Record<string, unknown>)[key];
 
-  return typeof value === "string" && pattern.test(value) ? value : null;
+  return typeof value === "string" &&
+    value.length <= maxLength &&
+    pattern.test(value)
+    ? value
+    : null;
 }
 
 /**
@@ -123,8 +145,11 @@ function attribution(
  */
 export function planWebsiteFormLead(
   event: WebsiteSubmissionEvent,
-  rule: WebsiteFormRule | null
+  rule: WebsiteFormRule | null,
+  context: { tenantId: string; now?: Date }
 ): WebsiteFormPlan {
+  const now = context.now ?? new Date();
+
   if (event.eventType !== WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE) {
     return { outcome: "refuse", reason: "ignored" };
   }
@@ -144,7 +169,7 @@ export function planWebsiteFormLead(
   }
 
   const provenance = payload.provenance as Record<string, unknown> | undefined;
-  const occurredAt = isoInstant(payload.occurredAt);
+  const occurredAt = isoInstant(payload.occurredAt, now);
 
   if (
     payload.contractVersion !== "1" ||
@@ -166,11 +191,24 @@ export function planWebsiteFormLead(
 
   // The rule must be the rule OF THIS SOURCE: a caller that hands the planner
   // another source's rule gets no lead, not a lead in that rule's pipeline.
-  if (rule === null || rule.sourceId.toLowerCase() !== sourceId) {
+  if (
+    rule === null ||
+    rule.sourceId.toLowerCase() !== sourceId ||
+    rule.tenantId.toLowerCase() !== context.tenantId.toLowerCase()
+  ) {
     return { outcome: "skip", reason: "no_rule" };
   }
 
   if (!rule.enabled) return { outcome: "skip", reason: "rule_disabled" };
+
+  // Runtime guard behind the database CHECK: an enabled rule that states no
+  // legal basis creates nothing (the controller has not made its statement).
+  if (
+    (rule.legalBasis as string) === "not_stated" ||
+    !(LEGAL_BASES as readonly string[]).includes(rule.legalBasis)
+  ) {
+    return { outcome: "skip", reason: "rule_without_legal_basis" };
+  }
 
   if (
     !(WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(payload.kind) ||
@@ -191,27 +229,32 @@ export function planWebsiteFormLead(
       utmSource: attribution(
         reported,
         "utmSource",
-        SOURCE_ATTRIBUTION_PATTERNS.utm
+        SOURCE_ATTRIBUTION_PATTERNS.utm,
+        SOURCE_ATTRIBUTION_MAX_LENGTH.utm
       ),
       utmMedium: attribution(
         reported,
         "utmMedium",
-        SOURCE_ATTRIBUTION_PATTERNS.utm
+        SOURCE_ATTRIBUTION_PATTERNS.utm,
+        SOURCE_ATTRIBUTION_MAX_LENGTH.utm
       ),
       utmCampaign: attribution(
         reported,
         "utmCampaign",
-        SOURCE_ATTRIBUTION_PATTERNS.utm
+        SOURCE_ATTRIBUTION_PATTERNS.utm,
+        SOURCE_ATTRIBUTION_MAX_LENGTH.utm
       ),
       landingPath: attribution(
         reported,
         "landingPath",
-        SOURCE_ATTRIBUTION_PATTERNS.landingPath
+        SOURCE_ATTRIBUTION_PATTERNS.landingPath,
+        SOURCE_ATTRIBUTION_MAX_LENGTH.landingPath
       ),
       referrerHost: attribution(
         reported,
         "referrerHost",
-        SOURCE_ATTRIBUTION_PATTERNS.referrerHost
+        SOURCE_ATTRIBUTION_PATTERNS.referrerHost,
+        SOURCE_ATTRIBUTION_MAX_LENGTH.referrerHost
       ),
       legalBasis: rule.legalBasis,
       occurredAt
