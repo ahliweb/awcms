@@ -300,8 +300,10 @@ describe("the composition", () => {
     throw new Error("not called");
   }) as never;
 
-  test("no refresher is registered by this slice: the composition is empty", () => {
-    expect(TOKEN_REFRESHER_FACTORIES).toHaveLength(0);
+  test("the one registered factory (Instagram, Issue #1147) composes nothing while its switch is off", () => {
+    expect(TOKEN_REFRESHER_FACTORIES.map((f) => f.provider)).toEqual([
+      "instagram"
+    ]);
     expect(composeTokenRefreshers(() => http, {})).toEqual({
       refreshers: [],
       refused: []
