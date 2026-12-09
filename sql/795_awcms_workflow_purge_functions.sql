@@ -11,6 +11,9 @@
 -- legal hold) does not occupy the batch, and orders by the completion instant
 -- ascending, then id, so the oldest is always reached first and a batch limit can
 -- never starve a row. A candidate id is a HINT: the purge function never trusts it.
+-- An instance whose resource binding is too long for its tombstone (the columns
+-- of sql/757 are bounded, the instance's are not) is never proposed: purging it
+-- raises, and a batch that kept proposing it would be starved by it.
 --
 -- ## awcms_workflow_purge_instance(tenant, instance)
 --
@@ -24,8 +27,14 @@
 --     tells the caller which of those it was;
 --   * serialises concurrent purges of one instance with an advisory lock (a row
 --     lock `FOR UPDATE` needs an UPDATE privilege, which the role must not hold);
---   * re-checks the referencers right before the instance delete, so the
---     `ON DELETE SET NULL` of an OMES row can never fire silently;
+--   * looks at the referencers once more right before the instance delete. That
+--     narrows the window; it does NOT close it, and it is not what closes it. A
+--     referencing row committed by ANOTHER session after the look is caught by
+--     (1) the BEFORE DELETE guard of the instance (sql/793), which fires after
+--     the delete has waited for the row lock the referencing INSERT took and
+--     re-evaluates eligibility on a fresh snapshot, and (2) since sql/796 the OMES
+--     keys are NO ACTION like HR's, so the foreign key refuses the delete (23503)
+--     instead of nulling the column. Both abort the whole purge;
 --   * writes the tombstone with a SHA-256 digest over the canonical text of the
 --     decision rows it deleted (decision, deciding user id, on-behalf-of id,
 --     instant, in id order), taken from the DELETE's own RETURNING so it is the
@@ -47,7 +56,7 @@ RETURNS TABLE (instance_id uuid, completed_at timestamptz)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $function$
 DECLARE
   v_context text := nullif(current_setting('app.current_tenant_id', true), '');
@@ -70,6 +79,8 @@ BEGIN
     FROM awcms_workflow_instances i
     WHERE i.tenant_id = p_tenant_id
       AND i.status IN ('approved', 'rejected', 'cancelled')
+      AND char_length(i.resource_type) BETWEEN 1 AND 100
+      AND char_length(i.resource_id) BETWEEN 1 AND 200
       AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months'
       AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id)
     ORDER BY COALESCE(i.completed_at, i.updated_at), i.id
@@ -93,7 +104,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $function$
 DECLARE
   v_context text := nullif(current_setting('app.current_tenant_id', true), '');
@@ -181,9 +192,10 @@ BEGIN
   )
   SELECT count(*)::integer INTO v_tasks FROM gone;
 
-  -- The last look before the instance goes: something that began to point at it
-  -- since the eligibility test above would otherwise be left with a silent
-  -- SET NULL (OMES) or a refused delete (HR).
+  -- A last look before the instance goes: something that began to point at it
+  -- since the eligibility test above ends the purge with a clean error here
+  -- rather than later. A row committed by another session AFTER this look is
+  -- handled by the instance guard (sql/793) and the foreign keys (sql/796).
   IF awcms_workflow_instance_referenced(p_tenant_id, p_instance_id) THEN
     RAISE EXCEPTION 'a workflow instance began to be referenced while it was being purged'
       USING ERRCODE = '40001';

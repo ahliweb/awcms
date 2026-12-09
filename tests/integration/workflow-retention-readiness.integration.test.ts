@@ -454,6 +454,34 @@ suite("workflow retention readiness pins (Issue #1818, S1 and S2)", () => {
       expect(FINDING(body)).toContain("its body is no longer the reviewed one");
     });
 
+    test("an OMES (or any) key to an instance that is SET NULL or not validated is a finding", async () => {
+      const setNull = await findingsAfter(async (tx) => {
+        await tx.unsafe(`
+          ALTER TABLE awcms_omes_ai_egress_approvals DROP CONSTRAINT awcms_omes_egress_approvals_instance_tenant_fk;
+          ALTER TABLE awcms_omes_ai_egress_approvals ADD CONSTRAINT awcms_omes_egress_approvals_instance_tenant_fk
+            FOREIGN KEY (tenant_id, workflow_instance_id) REFERENCES awcms_workflow_instances (tenant_id, id)
+            ON DELETE SET NULL (workflow_instance_id)`);
+      });
+
+      expect(FINDING(setNull)).toContain("must be a validated NO ACTION key");
+
+      const notValid = await findingsAfter(async (tx) => {
+        await tx.unsafe(`
+          ALTER TABLE awcms_omes_operation_requests DROP CONSTRAINT awcms_omes_operation_requests_workflow_instance_id_fkey;
+          ALTER TABLE awcms_omes_operation_requests ADD CONSTRAINT awcms_omes_operation_requests_workflow_instance_id_fkey
+            FOREIGN KEY (workflow_instance_id) REFERENCES awcms_workflow_instances (id) NOT VALID`);
+      });
+
+      expect(FINDING(notValid)).toContain("NOT VALIDATED");
+
+      const newKey = await findingsAfter(async (tx) => {
+        await tx.unsafe(`
+          CREATE TABLE awcms_probe_ref (id uuid PRIMARY KEY, i uuid REFERENCES awcms_workflow_instances (id) ON DELETE CASCADE)`);
+      });
+
+      expect(FINDING(newKey)).toContain("awcms_probe_ref");
+    });
+
     test("a function added to the owner, or a relation it owns, is a finding", async () => {
       const findings = await findingsAfter(async (tx) => {
         await tx.unsafe(`

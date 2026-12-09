@@ -8651,6 +8651,12 @@ export type PinnedDefinerFunction = {
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
   returns?: "text" | "integer" | "boolean" | "set";
+  /**
+   * The one `SET search_path` the function carries (default `public, pg_temp`,
+   * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
+   * trigger functions (sql/296) and of the workflow purge (sql/795).
+   */
+  searchPath?: string;
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -9168,11 +9174,10 @@ export async function pinDefinerFunction(
         : `does not return one ${wantReturns}`
     );
   }
-  if (
-    row.config.length !== 1 ||
-    row.config[0] !== "search_path=public, pg_temp"
-  ) {
-    differences.push(`search_path is not exactly "public, pg_temp"`);
+  const wantPath = pin.searchPath ?? "public, pg_temp";
+
+  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
+    differences.push(`search_path is not exactly "${wantPath}"`);
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 

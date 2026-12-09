@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0185-workflow-instances-are-purged-whole-24-months-after-completion-by-one-definer-function-bound-to-a-purge-role-a-referencer-catalogue-and-a-clock-no-writer-can-set.md)
 
-<!-- i18n-source-hash: sha256:ee7ce9dc491d0a86b2d98e70d261fbe82b50dc80bb3e6312d6b5897a62d2d15d -->
+<!-- i18n-source-hash: sha256:420b01b180b6d8ca686038c6d97d0c857ad7723e2453856e2ad3f8d38414f077 -->
 
 # ADR-0185 — Instance workflow dipurge utuh, 24 bulan setelah selesai, oleh satu fungsi definer yang terikat ke role purge, katalog pereferensi, dan jam yang tidak dapat ditulis penulis mana pun
 
@@ -248,3 +248,14 @@ Pemilik menjawab ketujuh pertanyaan pada 2026-12-07 (sekitar 16.45 WIB, dialog p
 7. **Mengaktifkan job di produksi:** pemilik mengaktifkannya per lingkungan setelah membaca laporan dry-run; run commit pertama dibatasi pada satu tenant.
 
 Implementasi mengikuti irisan bagian 12, masing-masing PR sendiri; perubahan ADR ini sendiri tanpa kode dan tanpa migrasi.
+
+## Catatan implementasi (irisan S2, Issue #1818)
+
+Dicatat setelah audit independen S2; keputusan di atas tidak berubah.
+
+- **Instance tidak dikunci `FOR UPDATE`.** Bagian 2 menyebut fungsi purge mengunci instance `FOR UPDATE`; itu butuh hak UPDATE dan pemilik purge tidak boleh memilikinya. Fungsi mengambil advisory lock transaksi per instance (purger bersamaan berantre) dan tidak memegang kunci baris.
+- **Apa yang menutup balapan dengan perujuk terlambat.** "Pemeriksaan terakhir" sebelum DELETE instance hanya mempersempit jendela dan tidak menutup apa pun. Baris perujuk yang di-commit sesi lain setelah pemeriksaan itu dihentikan dua lapis, masing-masing dibuktikan sendiri oleh tes dua koneksi: (1) guard BEFORE DELETE instance (`sql/793`) menyala setelah DELETE menunggu kunci baris yang diambil pemeriksaan foreign key INSERT perujuk, lalu mengevaluasi ulang kelayakan dengan snapshot baru (READ COMMITTED), sehingga menolak (SQLSTATE 55000); (2) sejak `sql/796` dan `sql/797` keempat kunci OMES ke instance adalah NO ACTION tervalidasi seperti HR, sehingga foreign key menolak (23503) alih-alih meng-NULL-kan kolom. Sebelum `sql/796` hanya lapis 1 yang berdiri dan mutasinya membuat purge berhasil serta meng-NULL-kan kolom OMES diam-diam. `security:readiness` mem-pin setiap kunci ke instance sebagai NO ACTION tervalidasi. Konsekuensi bagian 5 tetap: baris OMES tak pernah kehilangan instance-nya diam-diam.
+- **Poison pill.** Kolom tombstone dibatasi (`resource_type` 1 sampai 100, `resource_id` 1 sampai 200 karakter) sedangkan kolom instance tidak. `awcms_workflow_purge_candidates` tak pernah mengusulkan instance yang tak dapat di-tombstone, sehingga tak dapat melaparkan antrean; purge langsung atasnya melempar dan tidak menghapus apa pun.
+- **`search_path` definer** adalah `pg_catalog, public, pg_temp`, konvensi fungsi trigger repo.
+- **Untuk job S3.** Satu transaksi per instance, READ COMMITTED (bawaan). Perlakukan SQLSTATE 55000 (guard menolak: instance tak lagi layak) dan 40001 (purge me-rollback dirinya) sebagai "lewati dan coba lagi pada run berikutnya", bukan kegagalan; 23503 juga. Satu instance gagal tak pernah menghentikan yang lain atau tenant lain.
+- **Prasyarat S5**, dibuat sebagai isu terpisah: legal hold tak boleh dapat dihapus atau ditulis ulang `awcms_app` (#1918), dan dokumen pengadaan draft tak boleh menancapkan instance workflow sembarang (#1919).

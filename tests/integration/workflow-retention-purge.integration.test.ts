@@ -133,6 +133,7 @@ type TreeSpec = {
   months: number;
   legacy?: boolean;
   resourceType?: string;
+  resourceId?: string;
   tasks?: number;
   decisionsPerTask?: number;
   onBehalf?: boolean;
@@ -179,7 +180,7 @@ async function seedTree(spec: TreeSpec): Promise<Tree> {
         (tenant_id, workflow_definition_id, resource_type, resource_id, status,
          requested_by_tenant_user_id, completed_at, updated_at, facts)
       VALUES (${tenant}, ${definitions[tenant]!}, ${spec.resourceType ?? "doc"},
-              ${crypto.randomUUID()}, ${status}, ${REQUESTER},
+              ${spec.resourceId ?? crypto.randomUUID()}, ${status}, ${REQUESTER},
               ${
                 status === "pending" || spec.legacy
                   ? null
@@ -1163,6 +1164,237 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
       expect((await rowCounts(tree.instanceId)).instances).toBe(1);
       expect((await rowCounts(tree.instanceId)).decisions).toBe(tree.decisions);
+    });
+
+    /**
+     * Two connections, the case the single-transaction test above cannot reach:
+     * session A (the runtime role) INSERTs an OMES row that points at a 30-month
+     * instance and does NOT commit; session B (the job role) purges that
+     * instance and blocks on the row lock A's foreign-key check took; A commits.
+     * B must end in an error with nothing deleted and the OMES column intact.
+     *
+     * Two layers close it, each proven ALONE: the BEFORE DELETE guard of the
+     * instance re-evaluates eligibility on a fresh snapshot after the lock wait
+     * (sql/793), and the OMES keys are NO ACTION so the foreign key refuses
+     * (sql/796). `mode` removes the other layer inside the test and restores it.
+     */
+    async function lateReferenceFromAnotherSession(
+      mode: "both" | "guard-only" | "key-only"
+    ): Promise<{
+      failed: boolean;
+      message: string;
+      tree: Tree;
+      omes: unknown[];
+    }> {
+      const admin = getAdminSql();
+      const keyNames = [
+        "awcms_omes_operation_requests_workflow_instance_id_fkey",
+        "awcms_omes_operation_requests_instance_tenant_fk"
+      ];
+      // The definitions AS THEY ARE, so the restore puts back exactly what the
+      // migrations made (a mutated migration included), not what this test expects.
+      const original = (await admin`
+        SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+        WHERE conname = ANY (${keyNames})
+          AND conrelid = 'awcms_omes_operation_requests'::regclass
+      `) as { conname: string; def: string }[];
+      const rebuild = (change: (def: string) => string) =>
+        original
+          .map(
+            (key) =>
+              `ALTER TABLE awcms_omes_operation_requests DROP CONSTRAINT ${key.conname}; ALTER TABLE awcms_omes_operation_requests ADD CONSTRAINT ${key.conname} ${change(key.def)};`
+          )
+          .join("\n");
+
+      expect(original).toHaveLength(2);
+
+      if (mode === "guard-only") {
+        await admin.unsafe(
+          rebuild(
+            (def) =>
+              `${def.replace(/ ON DELETE SET NULL( \([^)]*\))?/i, "")} ON DELETE SET NULL${def.includes("(tenant_id") ? " (workflow_instance_id)" : ""}`
+          )
+        );
+      }
+      if (mode === "key-only") {
+        await admin.unsafe(
+          "ALTER TABLE awcms_workflow_instances DISABLE TRIGGER awcms_workflow_instances_guard"
+        );
+      }
+
+      const tree = await seedTree({
+        months: 30,
+        resourceType: "unregistered_type"
+      });
+      let result = { failed: false, message: "" };
+
+      try {
+        let inserted!: () => void;
+        let release!: () => void;
+        const insertedP = new Promise<void>((resolve) => (inserted = resolve));
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const sessionA = getAppRoleSql().begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+          await tx`
+            INSERT INTO awcms_omes_operation_requests
+              (tenant_id, request_id, server_id, operation, workflow_instance_id)
+            VALUES (${T1}, 'late-session', 'srv', 'stop', ${tree.instanceId})
+          `;
+          inserted();
+          await gate;
+        });
+
+        await insertedP;
+
+        const sessionB = purge(T1, tree.instanceId).then(
+          () => ({ failed: false, message: "" }),
+          (error: unknown) => ({
+            failed: true,
+            message: error instanceof Error ? error.message : String(error)
+          })
+        );
+
+        // B must be WAITING on A's lock when A commits, or the test proves nothing.
+        let waiting = false;
+
+        for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+          const rows = (await admin`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND query LIKE '%awcms_workflow_purge_instance%'
+          `) as { n: number }[];
+
+          waiting = rows[0]!.n > 0;
+
+          if (!waiting)
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+
+        expect(waiting).toBe(true);
+        release();
+        await sessionA;
+        result = await sessionB;
+      } finally {
+        resetDatabaseCircuitBreakerForTests();
+
+        if (mode === "guard-only") await admin.unsafe(rebuild((def) => def));
+        if (mode === "key-only") {
+          await admin.unsafe(
+            "ALTER TABLE awcms_workflow_instances ENABLE TRIGGER awcms_workflow_instances_guard"
+          );
+        }
+      }
+
+      const omes = (await admin`
+        SELECT workflow_instance_id FROM awcms_omes_operation_requests
+        WHERE request_id = 'late-session'
+      `) as unknown[];
+
+      return { ...result, tree, omes };
+    }
+
+    for (const [mode, pattern] of [
+      ["both", /never deleted|violates foreign key/],
+      ["guard-only", /never deleted/],
+      ["key-only", /violates foreign key/]
+    ] as const) {
+      test(`a row another session commits while the purge waits for the instance lock aborts the purge: ${mode}`, async () => {
+        if (!appRoleActivated) return;
+
+        const out = await lateReferenceFromAnotherSession(mode);
+
+        expect(out.failed).toBe(true);
+        expect(out.message).toMatch(pattern);
+        // Nothing deleted, and the OMES row still points at its instance.
+        expect(out.omes).toEqual([
+          { workflow_instance_id: out.tree.instanceId }
+        ]);
+        expect(await rowCounts(out.tree.instanceId)).toEqual({
+          instances: 1,
+          tasks: out.tree.tasks,
+          assignments: out.tree.assignments,
+          decisions: out.tree.decisions,
+          joins: out.tree.joins
+        });
+
+        const tombstones = (await getAdminSql()`
+          SELECT count(*)::int AS n FROM awcms_workflow_purge_tombstones
+        `) as { n: number }[];
+
+        expect(tombstones[0]!.n).toBe(0);
+      }, 60000);
+    }
+
+    test("the four OMES keys to an instance are NO ACTION and validated (an instance delete is refused, never nulls a column)", async () => {
+      const rows = (await getAdminSql()`
+        SELECT c.conrelid::regclass::text AS tbl, c.conname, c.confdeltype::text AS action,
+               c.convalidated AS validated, pg_get_constraintdef(c.oid) AS def
+        FROM pg_constraint c
+        WHERE c.confrelid = 'awcms_workflow_instances'::regclass
+          AND c.conrelid::regclass::text LIKE 'awcms_omes%'
+        ORDER BY 1, 2
+      `) as {
+        tbl: string;
+        conname: string;
+        action: string;
+        validated: boolean;
+        def: string;
+      }[];
+
+      expect(rows).toHaveLength(4);
+
+      for (const row of rows) {
+        expect([row.conname, row.action, row.validated]).toEqual([
+          row.conname,
+          "a",
+          true
+        ]);
+        expect(row.def).not.toMatch(/SET NULL/i);
+      }
+    });
+
+    test("an instance whose resource binding is too long for its tombstone is never proposed, and a direct purge of it raises and deletes nothing", async () => {
+      const poison = await seedTree({
+        months: 40,
+        resourceId: "x".repeat(201)
+      });
+      const normal = await seedTree({ months: 30 });
+      const batch = (await inTenant(
+        jobSql!,
+        T1,
+        (tx) => tx`SELECT * FROM awcms_workflow_purge_candidates(${T1}, 1)`
+      )) as { instance_id: string }[];
+
+      // The poison one is the OLDEST: were it proposed it would be the whole batch of 1.
+      expect(batch.map((row) => row.instance_id)).toEqual([normal.instanceId]);
+
+      await assertRejected(
+        purge(T1, poison.instanceId),
+        /tombstones_resource_check/
+      );
+      expect(await rowCounts(poison.instanceId)).toEqual({
+        instances: 1,
+        tasks: poison.tasks,
+        assignments: poison.assignments,
+        decisions: poison.decisions,
+        joins: poison.joins
+      });
+
+      expect((await purge(T1, normal.instanceId)).purged).toBe(true);
+    });
+
+    test("the definer functions carry the repo's search path, pg_catalog first and pg_temp last", async () => {
+      const rows = (await getAdminSql()`
+        SELECT p.proname, COALESCE(p.proconfig, ARRAY[]::text[]) AS config
+        FROM pg_proc p
+        WHERE p.proname IN ('awcms_workflow_purge_candidates', 'awcms_workflow_purge_instance')
+        ORDER BY 1
+      `) as { proname: string; config: string[] }[];
+
+      expect(rows.map((row) => row.config)).toEqual([
+        ["search_path=pg_catalog, public, pg_temp"],
+        ["search_path=pg_catalog, public, pg_temp"]
+      ]);
     });
 
     test("the floor of a registered type and a legal hold keep a 30-month tree; releasing the hold frees it", async () => {

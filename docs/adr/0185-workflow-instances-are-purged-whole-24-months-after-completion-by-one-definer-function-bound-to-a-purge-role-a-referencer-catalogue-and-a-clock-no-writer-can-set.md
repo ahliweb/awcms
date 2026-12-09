@@ -246,3 +246,14 @@ The owner answered the seven questions on 2026-12-07 (about 16:45 WIB, choice di
 7. **Enabling the job in production:** the owner enables it per environment after reading the dry-run report; the first commit run is limited to one tenant.
 
 Implementation follows in the slices of section 12, each its own PR; this ADR change itself has no code and no migration.
+
+## Implementation notes (slice S2, Issue #1818)
+
+Recorded after the independent audit of S2; the decisions above are unchanged.
+
+- **The instance is not locked `FOR UPDATE`.** Section 2 says the purge function locks the instance `FOR UPDATE`; that needs an UPDATE privilege and the purge owner must hold none. It takes an advisory transaction lock per instance (concurrent purgers serialise) and holds no row lock.
+- **What closes the race with a late referencer.** The "last look" the function takes right before the instance DELETE narrows the window and closes nothing. A referencing row committed by another session after that look is stopped by two layers, each proven alone by a two-connection test: (1) the BEFORE DELETE guard of the instance (`sql/793`) fires after the DELETE has waited for the row lock the referencing INSERT's foreign-key check took, and re-evaluates eligibility on a fresh snapshot (READ COMMITTED), so it refuses (SQLSTATE 55000); (2) since `sql/796` and `sql/797` the four OMES keys to an instance are validated NO ACTION like HR's, so the foreign key refuses (23503) instead of nulling the column. Before `sql/796` only layer 1 stood and a mutation of it let the purge succeed and null the OMES column silently. `security:readiness` pins every key to an instance as validated NO ACTION. The consequence for section 5 stands: an OMES row never loses its instance silently.
+- **Poison pill.** The tombstone columns are bounded (`resource_type` 1 to 100, `resource_id` 1 to 200 characters) and the instance's are not. `awcms_workflow_purge_candidates` never proposes an instance that cannot be tombstoned, so it cannot starve the queue; a direct purge of one raises and deletes nothing.
+- **Definer `search_path`** is `pg_catalog, public, pg_temp`, the convention of the repo's trigger functions.
+- **For the S3 job.** One transaction per instance, READ COMMITTED (the default). Treat SQLSTATE 55000 (the guard refused: the instance stopped being eligible) and 40001 (the purge rolled itself back) as "skip and try again on the next run", not as failures; 23503 likewise. One failing instance never stops the others or another tenant.
+- **Prerequisites of S5**, filed separately: legal holds must not be deletable or rewritable by `awcms_app` (#1918), and a draft procurement document must not pin an arbitrary workflow instance (#1919).
