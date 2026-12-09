@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+security(readiness): a behavioural probe of `security:readiness` that cannot run is no longer a quiet pass (Issue #1837, follow-up to the #1835 audit). Every probe that returned "did not run" on a connection that is not a superuser (or a member of the role it probes), 27 skip sites across `scripts/security-readiness.ts` and `scripts/lib/`, now goes through `skipProbe`, which records it by name. A new check, "No behavioural probe was skipped", reads that register after every probing check: `critical` (it blocks go-live) when `APP_ENV=production`, `warning` elsewhere; the aggregate check "Behavioural probes of the dedicated DB roles ran" escalates the same way, and the report prints `Behavioural probes skipped: none.` (or the names) on every run. `tests/security-readiness-probe-skips.test.ts` fails on a bare skip. Operators: run the production readiness from a superuser or migrator connection. The F4 tooling-exception item moved to #1902 and the `retentionMaxDays: 30` of the four session descriptors already stands.

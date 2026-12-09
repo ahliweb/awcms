@@ -12,7 +12,8 @@
  *    every adopter, and an import-free one would be inlined and blocked by the
  *    `default-src 'self'` CSP with nothing to warn the author;
  *  - no inline `style=` attribute (also dropped by the CSP);
- *  - `/admin/users` uses the primitives and did NOT reach for a new API.
+ *  - `/admin/users` uses the primitives (its data now comes from the SQL-backed
+ *    `listTenantUsersPage`, Issue #1727).
  */
 import { readFile } from "node:fs/promises";
 
@@ -151,17 +152,36 @@ describe("/admin/users adopts the pattern without touching the API", () => {
     expect(page).toContain("parseDataPageQuery(Astro.url.searchParams");
   });
 
-  test("still reads through the same loader, with no query arguments added", async () => {
+  test("pages in SQL through listTenantUsersPage (Issue #1727); the old loader is untouched", async () => {
     const page = await read("src/pages/admin/users.astro");
-    // The loader call is byte-for-byte what it was: (tx, tenantId) only.
-    expect(page).toContain("listTenantUsers(tx, ssr.tenantId)");
-    expect(page).not.toMatch(/listTenantUsers\([^)]*(query|cursor|limit)/);
+    // Search, filters, sort and paging are arguments of the SQL-backed page
+    // read; nothing is sliced in memory over a loaded `LIMIT 100`.
+    expect(page).toContain("listTenantUsersPage(tx, ssr.tenantId");
+    expect(page).not.toContain("sliceKeyset");
+    expect(page).not.toMatch(/\blistTenantUsers\(/);
+    // No total: the pager states the rows on this page.
+    expect(page).not.toMatch(/\btotal=\{/);
     const loader = await read(
       "src/modules/identity-access/application/access-directory.ts"
     );
+    // The original loader keeps its signature for its other callers.
     expect(loader).toMatch(
       /export async function listTenantUsers\(\s*tx: Bun\.SQL,\s*tenantId: string\s*\)/
     );
+  });
+
+  test("names are gated by profile read: column, name search and name sort (Issue #1727)", async () => {
+    const page = await read("src/pages/admin/users.astro");
+    expect(page).toContain('moduleKey: "profile_identity"');
+    expect(page).toContain('activityCode: "profile_management"');
+    expect(page).toContain("includeNames: canReadNames");
+    expect(page).toContain("canReadNames && (");
+    expect(page).toContain("...(canReadNames ?");
+    const api = await read("src/pages/api/v1/users/index.ts");
+    expect(api).toContain('moduleKey: "profile_identity"');
+    expect(api).toContain("includeNames: names.allowed");
+    // The documented item shape never carries the name.
+    expect(api).toContain("displayName: _displayName");
   });
 
   test("the page's mutation script and its controls survive the move", async () => {

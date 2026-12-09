@@ -75,6 +75,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -471,27 +472,51 @@ const editingBodyText = editingPage
                   </td>
                   {showsRowActions && (
                     <td data-label={t("Actions")}>
-                      <div class="row-actions">
-                        {canUpdate && !showsBin && (
-                          <a
-                            class="quick-link"
-                            href={linkWith({ edit: entry.id })}
-                          >
-                            {t("Edit")}
-                            <span class="quick-link-arrow" aria-hidden="true">
-                              →
-                            </span>
-                          </a>
-                        )}
+                      <RowActions
+                        menuId={`page-menu-${entry.id}`}
+                        label={t("More actions for {name}", {
+                          name: entry.title
+                        })}
+                        menu={
+                          (!showsBin &&
+                            ((canPublish && entry.status !== "published") ||
+                              (canArchive && entry.status === "published") ||
+                              canDelete)) ||
+                          (canPurge &&
+                            (showsBin || entry.status === "archived"))
+                        }
+                      >
+                        <Fragment slot="primary">
+                          {canUpdate && !showsBin && (
+                            <a
+                              class="btn btn-secondary admin-row-primary"
+                              href={linkWith({ edit: entry.id })}
+                            >
+                              {t("Edit")}
+                            </a>
+                          )}
+                          {/* Restore undoes the BIN, not `status === "archived"`
+                              (the defect #351 fixed on the post console). */}
+                          {canRestore && showsBin && (
+                            <button
+                              type="button"
+                              class="btn-secondary admin-row-primary page-restore-btn"
+                              data-page-id={entry.id}
+                            >
+                              {t("Restore")}
+                            </button>
+                          )}
+                        </Fragment>
                         {/* `transitionBlogPageStatus` matches
-                              `deleted_at IS NULL`, so a binned page has no
-                              transition to offer. */}
+                            `deleted_at IS NULL`, so a binned page has no
+                            transition to offer. */}
                         {canPublish &&
                           !showsBin &&
                           entry.status !== "published" && (
                             <button
                               type="button"
-                              class="btn-inline page-publish-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item page-publish-btn"
                               data-page-id={entry.id}
                             >
                               {t("Publish")}
@@ -502,29 +527,18 @@ const editingBodyText = editingPage
                           entry.status === "published" && (
                             <button
                               type="button"
-                              class="btn-inline page-archive-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item page-archive-btn"
                               data-page-id={entry.id}
                             >
                               {t("Archive")}
                             </button>
                           )}
-                        {/* Restore undoes the BIN. Hanging it off
-                              `status === "archived"` is the defect #351 fixed
-                              on the post console: archived is a different axis
-                              and the endpoint answers 404. */}
-                        {canRestore && showsBin && (
-                          <button
-                            type="button"
-                            class="btn-inline page-restore-btn"
-                            data-page-id={entry.id}
-                          >
-                            {t("Restore")}
-                          </button>
-                        )}
                         {canDelete && !showsBin && (
                           <button
                             type="button"
-                            class="btn-inline btn-inline--danger page-delete-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item admin-row-menu-item--danger page-delete-btn"
                             data-page-id={entry.id}
                             data-page-title={entry.title}
                           >
@@ -532,19 +546,20 @@ const editingBodyText = editingPage
                           </button>
                         )}
                         {/* `canPurgePage` accepts archived OR soft-deleted,
-                              so both views can offer it. */}
+                            so both views can offer it. */}
                         {canPurge &&
                           (showsBin || entry.status === "archived") && (
                             <button
                               type="button"
-                              class="btn-inline btn-inline--danger page-purge-btn"
+                              role="menuitem"
+                              class="admin-row-menu-item admin-row-menu-item--danger page-purge-btn"
                               data-page-id={entry.id}
                               data-page-title={entry.title}
                             >
                               {t("Purge")}
                             </button>
                           )}
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -808,6 +823,7 @@ const editingBodyText = editingPage
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     field,
     messageBox,
@@ -1045,4 +1061,6 @@ const editingBodyText = editingPage
       }
     );
   });
+
+  initRowActions();
 </script>

@@ -40,13 +40,32 @@
  *   awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
  * - Phase 2 (sql/780-782, 15 keys): every single-column key of the comments
  *   module (6) and of the blog_content module (9).
+ * - Phase 3 (sql/700-702, 10 keys): sync_storage (4, every `node_id` ->
+ *   awcms_sync_nodes), reporting (1, awcms_reporting_export_runs.
+ *   scheduled_export_id), theming (2, awcms_theming_tenant_state.
+ *   active_version_id and awcms_theming_preview_sessions.version_id) and
+ *   profile_identity (3, awcms_profiles.merged_into_profile_id,
+ *   awcms_profile_identifiers.profile_id, awcms_profile_entity_links.profile_id).
+ * - Phase 4 (sql/703-705, 3 keys): identity_access (1,
+ *   awcms_role_permissions.role_id), email (1,
+ *   awcms_email_delivery_attempts.message_id) and omes (1,
+ *   awcms_omes_jobs.operation_request_id, `SET NULL (col)`). The two keys of the
+ *   retired legacy table `awcms_access_assignments` were left OUT on purpose
+ *   and keep their entries below: that table is read-only history (ADR-0079,
+ *   sql/103) and may hold rows naming another tenant's role or subject, which
+ *   the backfill leaves behind (ADR-0078), so a composite key's VALIDATE would
+ *   fail on a populated database until a reviewed cleanup is decided.
  * - Already twinned before #1640 (1 key, an older entry the ledger never
  *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
  *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
  *
- * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts` and
- * `...-phase2.integration.test.ts` pin the twins; what remains below (38) is
- * the identity phase and the rest of the schema.
+ * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`,
+ * `...-phase2.integration.test.ts`, `...-phase3.integration.test.ts` and
+ * `...-phase4.integration.test.ts` pin the twins; what remains below (25) is the
+ * identity phase (identities, sessions, mfa_*, oidc_*, password reset,
+ * registration requests, tenant_users, passkey challenges, external identities,
+ * `awcms_identities.profile_id`), the workflow group, the domain-events group
+ * and the two retired `awcms_access_assignments` keys.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -63,11 +82,13 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
   [
     {
       key: "awcms_access_assignments.role_id -> awcms_roles(id)",
-      classification: "app-lookup"
+      classification: "app-lookup",
+      note: "legacy rows left behind by the ADR-0078 backfill (sql/103) may name another tenant's role or subject; the table is retired read-only history and needs a reviewed cleanup of those rows before a composite key can be validated."
     },
     {
       key: "awcms_access_assignments.tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
+      classification: "app-lookup",
+      note: "legacy rows left behind by the ADR-0078 backfill (sql/103) may name another tenant's role or subject; the table is retired read-only history and needs a reviewed cleanup of those rows before a composite key can be validated."
     },
     {
       key: "awcms_delegated_access_grants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
@@ -88,10 +109,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_domain_event_replays.replay_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_email_delivery_attempts.message_id -> awcms_email_messages(id)",
       classification: "app-lookup"
     },
     {
@@ -119,15 +136,7 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_object_sync_queue.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_oidc_auth_requests.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_omes_jobs.operation_request_id -> awcms_omes_operation_requests(id)",
       classification: "app-lookup"
     },
     {
@@ -148,18 +157,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_profile_entity_links.profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_profile_identifiers.profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_profiles.merged_into_profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_registration_requests.created_identity_id -> awcms_identities(id)",
       classification: "app-lookup"
     },
@@ -168,39 +165,11 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_reporting_export_runs.scheduled_export_id -> awcms_reporting_scheduled_exports(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_role_permissions.role_id -> awcms_roles(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_sessions.identity_id -> awcms_identities(id)",
       classification: "app-lookup"
     },
     {
-      key: "awcms_sync_conflicts.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_sync_inbox.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_sync_push_batches.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_tenant_users.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_theming_preview_sessions.version_id -> awcms_theming_config_versions(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_theming_tenant_state.active_version_id -> awcms_theming_config_versions(id)",
       classification: "app-lookup"
     },
     {

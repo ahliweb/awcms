@@ -97,11 +97,20 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
   the idempotency store; the endpoint takes no `Idempotency-Key`.
 - Private media needs its OWN bucket and key pair (`NEWS_MEDIA_R2_PRIVATE_*`),
   distinct from the public and `sync-storage` ones, and fails CLOSED (503) without
-  them. The key pair is read only in `resolveNewsMediaR2PrivateConfig` and is
-  web-only in the job env allow-list; do not import `private-media-readiness.ts`
-  from anything a job reaches.
-- Not built: upload sessions with `visibility`, two-bucket reconcile/purge (S3);
-  `/admin/media` badge/download (S4). No code path creates a private row yet.
+  them. The key pair is read in `resolveNewsMediaR2PrivateConfig` (web) and in
+  `private-media-job-storage.ts` (the ONE job, `news-media:reconcile`, granted it
+  in `JOB_SCOPED`); do not import `private-media-readiness.ts` from anything a job
+  reaches (it names sync-storage's secrets), and import the job-storage file only
+  from that script.
+- S3 (built): an upload session takes `visibility` (absent = public; anything but
+  the two exact strings is a 400). Private = private bucket name + no `public_url`
+  - PUT signed with the private pair; no ready private bucket = 503, held until
+    after authorization, never a fall back to the public bucket. Finalize verifies a
+    private row through the private client only. `news-media:reconcile` runs one pass
+    per bucket with its own client; with no private storage it SKIPS private rows and
+    counts them (`privateRowsSkipped`); a key another bucket's row names is never an
+    orphan. The purge tombstone is bucket-agnostic and protects private bytes 30 days.
+- Not built: `/admin/media` badge/download (S4).
 
 ## Rules when changing things
 

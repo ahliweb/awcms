@@ -69,6 +69,16 @@ through here (a reasoned exception in the gate: a one-shot wizard that creates
 tenant → office → profile → identity → role in ONE transaction, before any
 module can be called through its normal surface).
 
+`neutraliseLoginIdentifierDisplayNames` (same file, Issue #1901) is the write
+half of the SSO JIT backfill (`identity_access`,
+`bun run identity-access:sso-jit-display-name:backfill`): JIT used to store the
+login email as `display_name`. The caller picks the profiles; the `UPDATE`
+itself re-asserts that the name still equals the login identifier (case-folded,
+trimmed) and that the profile is live (`deleted_at IS NULL`) and was never edited (`updated_at = created_at`), so a
+rename between the caller's SELECT and the write is never overwritten. It writes
+only `display_name` and `updated_at`, with the caller's placeholder, and returns
+the ids it rewrote so the caller audits exactly those.
+
 ## Retention (Issue #1688, epic #1397)
 
 Owner decision of 6 December 2026 (comment on #1397), class "Identitas & akun": the three profile tables are kept while the account is active and anonymised 90 days after a soft delete (ADR-0094). None is purged by age. `awcms_profiles` and `awcms_profile_identifiers` carry a reasoned refusal in `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` has none there because no code writes it, so its answer is in the central list of `scripts/data-lifecycle-table-coverage-check.ts`. All three left the legacy retention ledger.

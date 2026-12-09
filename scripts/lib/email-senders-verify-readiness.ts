@@ -13,6 +13,7 @@
  * `security-readiness.ts` to wrap them in one check.
  */
 import { createHash } from "node:crypto";
+import { skipProbe } from "./readiness-probe-skips";
 
 export const EMAIL_SENDERS_VERIFY_ROLE = "awcms_email_senders_verify";
 export const EMAIL_SENDERS_VERIFY_GUARD_TRIGGER =
@@ -434,7 +435,7 @@ export async function probeEmailSendersVerifyRole(
            OR pg_has_role(current_user, ${role}, 'MEMBER') AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) return skipProbe("probeEmailSendersVerifyRole", null);
 
   const findings: string[] = [];
 

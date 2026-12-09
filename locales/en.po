@@ -1478,7 +1478,7 @@ msgstr ""
 msgid "Deliveries"
 msgstr ""
 
-msgid "Delivery attempts, newest first, capped at 100 rows."
+msgid "Delivery attempts, newest first"
 msgstr ""
 
 msgid "Delivery status"
@@ -2849,7 +2849,7 @@ msgstr ""
 msgid "Reconciliation ·"
 msgstr ""
 
-msgid "Recorded domain events, newest first, capped at 100 rows."
+msgid "Recorded domain events, newest first"
 msgstr ""
 
 msgid "Recorded runs"
@@ -9078,8 +9078,8 @@ msgstr ""
 msgid "Remove filter: {label}"
 msgstr ""
 
-msgid "{count} user matches your search and filters"
-msgid_plural "{count} users match your search and filters"
+msgid "{count} user on this page matches your search and filters"
+msgid_plural "{count} users on this page match your search and filters"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -13464,4 +13464,51 @@ msgid "No form drafts"
 msgstr ""
 
 msgid "Drafts appear here as soon as a module's wizard saves one."
+msgstr ""
+
+msgid "Delivery status: {value}"
+msgstr ""
+
+msgid "Consumer: {value}"
+msgstr ""
+
+msgid "Event type: {value}"
+msgstr ""
+
+msgid "Aggregate type: {value}"
+msgstr ""
+
+msgid "Search domain events"
+msgstr ""
+
+msgid "Event type, aggregate, module or consumer"
+msgstr ""
+
+msgid "Deliveries pagination"
+msgstr ""
+
+msgid "Events pagination"
+msgstr ""
+
+msgid "Create the first role using the form above."
+msgstr ""
+
+msgid "Roles defined for this tenant will appear here."
+msgstr ""
+
+msgid "Search roles"
+msgstr ""
+
+msgid "Role code or name"
+msgstr ""
+
+msgid "{count} role on this page matches your search"
+msgid_plural "{count} roles on this page match your search"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Name, or the full login identifier"
+msgstr ""
+
+msgid "The full login identifier"
 msgstr ""

@@ -15,6 +15,8 @@
  * a member), the probe is not run; the exact pins still apply.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 class ProbeRollback extends Error {}
 
 const ROLE = "awcms_telegram_engagement_dispatch";
@@ -28,7 +30,9 @@ export async function probeTelegramEngagementDispatchRole(
            OR pg_has_role(current_user, ${ROLE}, 'MEMBER') AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) {
+    return skipProbe("probeTelegramEngagementDispatchRole", null);
+  }
 
   const findings: string[] = [];
 

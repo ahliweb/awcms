@@ -12,6 +12,8 @@
  * says they DO what the review assumed, whatever the text says.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 /** Whitespace- and case-insensitive; local so this file does not import the readiness script back. */
 function normalise(text: string): string {
   return text.replace(/\s+/g, "").toLowerCase();
@@ -244,7 +246,7 @@ export async function probeMediaVisibilityGuards(
            ) AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return null;
+  if (!can[0]?.can) return skipProbe("probeMediaVisibilityGuards", null);
 
   const findings: string[] = [];
 

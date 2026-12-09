@@ -157,6 +157,15 @@ export function validateDomainEventConsumerDeclarations(
       report("maxAttempts must be a positive integer.");
     }
 
+    if (
+      declaration.requiresEmailRing !== undefined &&
+      typeof declaration.requiresEmailRing !== "boolean"
+    ) {
+      report(
+        "requiresEmailRing must be a boolean when present (true: the handler can enqueue e-mail and the consumer runs in domain-events:dispatch-email)."
+      );
+    }
+
     if (typeof declaration.handle !== "function") {
       report("handle must be a function.");
     }

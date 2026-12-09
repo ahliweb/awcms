@@ -341,6 +341,79 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
     }
   });
 
+  test("JIT provisioning names the profile from the verified token's name claims, never the email (Issue #1901)", async () => {
+    resetGenericOidcCachesForTests();
+    const tenantId = await createTenant();
+    const { tenantUserId } = await createIdentity(
+      tenantId,
+      "admin@corp.example"
+    );
+    const providerId = await createProvider(tenantId, tenantUserId, "okta");
+    await sql`
+      UPDATE awcms_auth_providers
+      SET allowed_email_domains = '["corp.example"]'::jsonb
+      WHERE id = ${providerId}
+    `;
+    await sql`
+      INSERT INTO awcms_tenant_auth_policies
+        (tenant_id, sso_enabled, jit_provisioning_enabled)
+      VALUES (${tenantId}, true, true)
+      ON CONFLICT (tenant_id) DO UPDATE SET jit_provisioning_enabled = true
+    `;
+
+    async function jitLogin(
+      email: string,
+      over: Record<string, unknown>
+    ): Promise<string> {
+      const subject = "sub-" + randomBytes(6).toString("hex");
+      const req = await startRequest(tenantId, providerId, "login", null);
+      currentIdToken = await signer1.sign(
+        idTokenClaims(subject, req.nonce, email, over)
+      );
+      const result = await completeTenantSsoCallback(
+        sql,
+        "okta",
+        req.stateParam,
+        "auth-code",
+        env(),
+        new Date()
+      );
+      expect(result.outcome).toBe("session_ready");
+      if (result.outcome !== "session_ready") {
+        throw new Error("JIT login did not provision");
+      }
+      expect(result.provisioned).toBe(true);
+      const rows = (await sql`
+        SELECT p.display_name FROM awcms_profiles p
+        JOIN awcms_identities i ON i.profile_id = p.id
+        WHERE i.id = ${result.identityId}
+      `) as { display_name: string }[];
+      return rows[0]!.display_name;
+    }
+
+    expect(await jitLogin("ada@corp.example", { name: "Ada Lovelace" })).toBe(
+      "Ada Lovelace"
+    );
+    expect(
+      await jitLogin("grace@corp.example", {
+        given_name: "Grace",
+        family_name: "Hopper"
+      })
+    ).toBe("Grace Hopper");
+    // No name claim, and a name claim that is the address: neither is stored.
+    expect(await jitLogin("alan@corp.example", {})).toBe("SSO user");
+    expect(
+      await jitLogin("linus@corp.example", { name: "linus@corp.example" })
+    ).toBe("SSO user");
+
+    const leaked = (await sql`
+      SELECT count(*)::int AS n FROM awcms_profiles
+      WHERE tenant_id = ${tenantId} AND display_name ILIKE '%@corp.example%'
+        AND display_name <> 'admin@corp.example'
+    `) as { n: number }[];
+    expect(leaked[0]!.n).toBe(0);
+  });
+
   test("two concurrent provider creates with the same key yield exactly one created + one duplicate (never 500)", async () => {
     const tenantId = await createTenant();
     const { tenantUserId } = await createIdentity(

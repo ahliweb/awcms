@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:40c19d38563d57963ec9600291df973068e971303ca0725a2c3e1f89d7a3a9c1 -->
+<!-- i18n-source-hash: sha256:8f25af5e21bd3aa515ff155ec7dfd9ad25c6239c7f715ba7a23ca5a8680a546f -->
 
 # `crm_follow_up`
 
@@ -67,7 +67,7 @@ Tugas atau stop signal milik **pipeline lead-nya**, dan aturan milik **filter pi
 
 ## Berhenti otomatis saat kontak yang tertaut membalas (Issue #1485 O2, ADR-0187, irisan S1)
 
-Sinyal berhenti `reply_received` tidak lagi membutuhkan orang. `crm_follow_up` **menyediakan** port `CrmFollowUpStopPort` (capability `crm_follow_up_stop`, tipe netral di `_shared/ports/crm-follow-up-stop-port.ts`) dan **mengonsumsi** satu event turunan inbox omnichannel tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied`, lewat consumer deklaratif-descriptor `crm_follow_up.contact_signals`. Inbox adalah modul System dan tidak mengenal lead (ADR-0013): ia memancarkan, modul ini mengonsumsi. **Irisan S1 (ini) mengirim consumer, port, skema, dan pembacaan; inbox memancarkan event di irisan S2, sehingga sampai saat itu consumer tidak pernah terpicu.** Event sudah didaftarkan dan kanal AsyncAPI-nya ada agar langganan lolos validasi.
+Sinyal berhenti `reply_received` tidak lagi membutuhkan orang. `crm_follow_up` **menyediakan** port `CrmFollowUpStopPort` (capability `crm_follow_up_stop`, tipe netral di `_shared/ports/crm-follow-up-stop-port.ts`) dan **mengonsumsi** satu event turunan inbox omnichannel tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied`, lewat consumer deklaratif-descriptor `crm_follow_up.contact_signals`. Inbox adalah modul System dan tidak mengenal lead (ADR-0013): ia memancarkan, modul ini mengonsumsi. **Irisan S1 mengirim consumer, port, skema, dan pembacaan; irisan S2 membuat consumer proyektor inbox memancarkan event itu (hanya inbound Telegram: submission website tidak menyebut akun kanal), sehingga rantainya hidup dari ujung ke ujung.** Event sudah didaftarkan dan kanal AsyncAPI-nya ada agar langganan lolos validasi.
 
 - **Kontak ke lead hanya lewat bukti tautan yang aktif.** Consumer meminta `crm_leads` (capability port `crm_lead` 1.1.0, metode baca-saja baru `listLeadIdsLinkedToContact`) lead yang `contact_link_evidence`-nya untuk pasangan persis `(akun kanal, kontak opak)` ini belum dicabut dan belum dihapus, dan lead-nya terbuka (tidak digabung, dianonimkan, atau soft-delete). Kontak tanpa tautan tidak menghentikan apa pun dan bukan error; tidak ada yang ditebak (invarian I7 ADR-0148). Hanya inbound pada akun kanal yang disebut tautan yang dihitung (keputusan pemilik 3).
 - **Satu jalur tulis.** Penghentian lewat `recordStopSignal` seperti setiap penghentian: advisory lock per-(tenant, lead), baris append-only (`source = inbound_event`), tugas open/escalated dan notifikasi pending dibatalkan dengan `stop_reply_received`. Satu event inbound yang menyebut beberapa lead menulis satu baris per lead (`(tenant, source event, kind, lead)` unik); replay adalah no-op dan tidak menulis baris audit kedua. Penghentian bersifat permanen: pesan berikutnya atau opt-in ulang tidak pernah memulai ulang cadence.
@@ -97,4 +97,4 @@ Sinyal berhenti `reply_received` tidak lagi membutuhkan orang. `crm_follow_up` *
 ## Tindak lanjut tercatat
 
 - Baris yang sudah tertutup atau selesai saat `sql/466` berjalan dicap `terminal_at = now()` oleh backfill konservatifnya (FORCE RLS dilepas untuk satu pernyataan itu, dua guard update sql/369 dimatikan lalu langsung dinyalakan): baris itu baru dapat dihapus satu jendela penuh SETELAH migrasi, berapa pun usia aslinya, dan tidak pernah sebelumnya. Tanpa backfill, notifikasi selesai yang sudah ada akan tetap ber-cap NULL dan memblokir tugas induknya selamanya.
-- Sinyal berhenti karena penarikan consent dan pemblokiran pengirim dari modul consent kanal (ADR-0187 irisan S3, keputusan pemilik 2: `opt_out` untuk purpose apa pun menghentikan cadence staf); saat ini staf mencatatnya lewat API. Sinyal berhenti karena balasan ada di bawah, dan aktif ketika inbox memancarkan event-nya (irisan S2).
+- Sinyal berhenti karena penarikan consent dan pemblokiran pengirim dari modul consent kanal (ADR-0187 irisan S3, keputusan pemilik 2: `opt_out` untuk purpose apa pun menghentikan cadence staf); saat ini staf mencatatnya lewat API. Sinyal berhenti karena balasan ada di bawah dan aktif sejak irisan S2.

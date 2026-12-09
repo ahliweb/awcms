@@ -142,7 +142,8 @@ export const omnichannelInboxModule = defineModule({
   },
   type: "system",
   // ADR-0187 (Issue #1485 O2). Declared in slice S1 so that the follow-up
-  // consumer's subscription validates; the projector EMITS it from slice S2.
+  // consumer's subscription validates; the projector consumer EMITS it since
+  // slice S2 (`application/contact-replied-emitter.ts`).
   events: {
     asyncApiPath: "asyncapi/awcms-domain-events.asyncapi.yaml",
     publishes: [CONTACT_REPLIED_EVENT_TYPE]
@@ -183,6 +184,17 @@ export const omnichannelInboxModule = defineModule({
           id: event.id,
           eventType: event.eventType,
           payload: event.payload
+        });
+
+        // ADR-0187 S2: the ONE place the derived event is emitted. A rebuild
+        // and the SLA sweep call `projectEvent` directly, so they emit nothing.
+        const { emitContactReplied } =
+          await import("./application/contact-replied-emitter");
+        await emitContactReplied(tx, ctx.tenantId, {
+          id: event.id,
+          eventType: event.eventType,
+          payload: event.payload,
+          correlationId: event.correlationId
         });
       }
     }

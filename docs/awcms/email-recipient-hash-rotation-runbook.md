@@ -8,12 +8,12 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` and `awcms_email_provider_events.recipient_hash` hold `keyId:hex` under the ring. The dispatcher (`email:dispatch`) holds **no** ring and decides "may this queued message go out" by **equality** between the hash the message carries and the hash a suppression carries. Equality proves "same address" only while an address has one form. Two things keep that true during a rotation:
 
-- every process that **writes** (the web app and the three jobs that enqueue mail: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch`) must **read** every key of the ring, so its lookups, its cancel-on-suppress guard and its enqueue checks see every form;
+- every process that **writes** (the web app and the three jobs that enqueue mail: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`) must **read** every key of the ring, so its lookups, its cancel-on-suppress guard and its enqueue checks see every form;
 - a process must never be the **only** one holding a key that others write under.
 
 A key that some process does not yet hold makes that process blind to rows written under it. The cancel guard of the process that adds a suppression then misses queued mail under the unknown form, and the dispatcher's equality would send it.
 
-Not part of the ring, and unaffected: `email:dispatch` (never given it), the `idempotency` request hash (an HMAC under `IDEMPOTENCY_HMAC_SECRET`).
+Not part of the ring, and unaffected: `email:dispatch` (never given it), `domain-events:dispatch` (the dispatcher for every consumer that does not enqueue mail; since Issue #1869 the consumers that do run in `domain-events:dispatch-email`, which is the only dispatcher holding the ring), the `idempotency` request hash (an HMAC under `IDEMPOTENCY_HMAC_SECRET`).
 
 ## 2. Rotating to a new key (`k1` active, add `k2`)
 
@@ -46,3 +46,17 @@ A release **before** ADR-0179 slice 2b writes suppressions with the unkeyed `sha
 ## 5. Accepted residual
 
 The idempotency request hash of `POST /email/test-recipients` and the test send carries the **normalised address** inside an HMAC under `IDEMPOTENCY_HMAC_SECRET`. That secret is held by every job (`ops/awcms-jobs.env-global`), so whoever holds a database copy **and** the job environment can test an address dictionary against `request_hash` for the retention of the idempotency row (binary membership only, no recovery without a candidate). The alternative, binding the request to a ring-derived hash, changes with every rotation and turns a replay of an old key into a 409 (audit F-4 of #1775). Recorded as an open decision of #1829; no code change.
+
+## 6. The deploy that splits the domain-event dispatcher (once, Issue #1869)
+
+`domain-events:dispatch` no longer holds the ring; the consumers that enqueue mail (today `hr_workforce.attendance_correction_settler`) run in `domain-events:dispatch-email`. Deploy it in this order and do not skip the checks, because a job that is never scheduled gives no error of its own:
+
+1. Deploy the release.
+2. Schedule `domain-events:dispatch-email` at the same cadence as `domain-events:dispatch` (`ops/awcms-jobs.crontab`, or `deploy/cron/awcms.crontab` with `AWCMS_RUN_EMAIL_RING` and `/etc/awcms/email-ring.env`). Replace the host copies of `ops/awcms-jobs.env-scoped` and `ops/run-job.sh` (the image-drift check compares them).
+3. Take the ring out of the environment of `domain-events:dispatch` (a shared `worker.env` is the usual place). If it is left there the job still runs and logs `domain_events.dispatch.ring_in_environment` once per run, never the value; the job cannot use it either way (it installs a source that throws).
+4. **Verify** all of these, not just the first:
+   - `domain-events:dispatch --dry-run` and `domain-events:dispatch-email --dry-run` both exit 0;
+   - the new job appears in the scheduler's log with a recent `domain-events:dispatch-email complete` line (a missing line is the failure: nothing else reports it);
+   - the gauge `domain_event_delivery_oldest_pending_seconds{consumerName="hr_workforce.attendance_correction_settler"}` is published and falls to `0` after a run; it is published by `domain-events:dispatch` as well, so a stuck value means the e-mail job is not running, not that the gauge is missing;
+   - no `domain_events.dispatch.ring_in_environment` line in the log of `domain-events:dispatch`.
+5. Until step 2 is done the marked consumer's deliveries stay pending (attendance-correction settlement waits); none is lost. A consumer that reaches the ring without being declared `requiresEmailRing` fails with `RingForbiddenInRingFreeJob`, is retried and ends in `dead_letter` where the console shows it: fix the descriptor, then replay.
