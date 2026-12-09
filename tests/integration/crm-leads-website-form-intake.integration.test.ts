@@ -160,10 +160,12 @@ async function submission(
       INSERT INTO awcms_engagement_submissions
         (id, tenant_id, source_id, event_id, kind, privacy_class, occurred_at,
          origin_host, origin_via, challenge_outcome, contact_encrypted, email_hash,
-         consent_purposes, consent_copy_version, consent_at)
+         consent_purposes, consent_copy_version, consent_at,
+         utm_source, utm_medium, utm_campaign, landing_path, referrer_host)
       VALUES (${id}, ${TENANT}, ${source}, ${event}, ${kind}, 'personal', now(),
               'example.test', 'origin', 'not_required', 'enc',
-              ${`h1:${"a".repeat(64)}`}, ARRAY['respond_to_inquiry'], 'v1', now())
+              ${`h1:${"a".repeat(64)}`}, ARRAY['respond_to_inquiry'], 'v1', now(),
+              'newsletter', 'email', 'spring', '/promo', 'search.example.test')
     `;
   }
 
@@ -453,6 +455,107 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     expect(await leads()).toHaveLength(0);
   });
 
+  test("a submission received BEFORE the rule was enabled never becomes a lead; one received after does (no backfill)", async () => {
+    const old = await submission("lead");
+
+    await setRule({ enabled: true });
+
+    const fresh = await submission("lead");
+
+    expect((await emit(old, "lead")).status).toBe("delivered");
+    expect(await leads()).toHaveLength(0);
+    expect((await emit(fresh, "lead")).status).toBe("delivered");
+    expect(await leads()).toHaveLength(1);
+
+    // Switching the rule off and on again moves the line: what arrived while it
+    // was off is not admitted either.
+    await admin()`UPDATE awcms_crm_lead_intake_rules SET enabled = false WHERE tenant_id = ${TENANT}`;
+
+    const meanwhile = await submission("lead");
+
+    await admin()`UPDATE awcms_crm_lead_intake_rules SET enabled = true WHERE tenant_id = ${TENANT}`;
+
+    expect((await emit(meanwhile, "lead")).status).toBe("delivered");
+    expect(await leads()).toHaveLength(1);
+  });
+
+  test("enabled_at is the database's stamp: a client cannot set or move it", async () => {
+    await setRule({ enabled: true });
+
+    const before = (await admin()`
+      SELECT enabled_at FROM awcms_crm_lead_intake_rules WHERE tenant_id = ${TENANT}
+    `) as { enabled_at: Date }[];
+
+    await withTenantOrThrow(
+      getRuntimeSql(),
+      TENANT,
+      (tx) =>
+        tx`UPDATE awcms_crm_lead_intake_rules SET enabled_at = '2000-01-01T00:00:00Z', version = version + 1
+         WHERE tenant_id = ${TENANT}`
+    );
+
+    const after = (await admin()`
+      SELECT enabled_at FROM awcms_crm_lead_intake_rules WHERE tenant_id = ${TENANT}
+    `) as { enabled_at: Date }[];
+
+    expect(new Date(after[0]!.enabled_at).getTime()).toBe(
+      new Date(before[0]!.enabled_at).getTime()
+    );
+    await expect(
+      admin()`UPDATE awcms_crm_lead_intake_rules SET enabled = false, enabled_at = now() WHERE tenant_id = ${TENANT}`
+    ).resolves.toBeDefined();
+
+    const off = (await admin()`
+      SELECT enabled_at FROM awcms_crm_lead_intake_rules WHERE tenant_id = ${TENANT}
+    `) as { enabled_at: Date | null }[];
+
+    expect(off[0]!.enabled_at).toBeNull();
+  });
+
+  test("what the event or a caller says about the submission is not stored: the touch is filed from the submission row", async () => {
+    await setRule({ enabled: true });
+
+    const id = await submission("lead");
+
+    await emit(id, "lead", {
+      extra: {
+        occurredAt: new Date(Date.now() - 3_600_000).toISOString(),
+        attribution: {
+          utmSource: "forged",
+          landingPath: "/forged",
+          referrerHost: "forged.example"
+        }
+      }
+    });
+
+    const touches = (await admin()`
+      SELECT utm_source, landing_path, referrer_host, occurred_at,
+             (SELECT s.occurred_at FROM awcms_engagement_submissions s WHERE s.id = ${id}) AS submitted_at
+      FROM awcms_crm_lead_source_touches WHERE external_event_id = ${id}
+    `) as Record<string, any>[];
+
+    expect(touches).toHaveLength(1);
+    expect(touches[0]).toMatchObject({
+      utm_source: "newsletter",
+      landing_path: "/promo",
+      referrer_host: "search.example.test"
+    });
+    expect(new Date(touches[0]!.occurred_at).getTime()).toBe(
+      new Date(touches[0]!.submitted_at).getTime()
+    );
+
+    // The old ten-argument shape does not exist: a caller cannot hand attribution in.
+    await expect(
+      withTenantOrThrow(
+        worker(),
+        TENANT,
+        (tx) =>
+          tx`SELECT * FROM awcms_crm_lead_website_intake(${TENANT}::uuid, ${SOURCE}::uuid, ${id}::uuid,
+             'lead', 'forged', NULL, NULL, '/forged', 'forged.example', now())`
+      )
+    ).rejects.toThrow();
+  });
+
   test("the module switched off for the tenant in Module Management creates nothing, and back on it does", async () => {
     await setRule({ enabled: true });
     await admin()`
@@ -571,20 +674,28 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     const revision = (await admin()`
       SELECT revision_id FROM awcms_crm_leads WHERE id = ${made!.id}
     `) as { revision_id: string }[];
-    const other = (await admin()`
-      INSERT INTO awcms_crm_leads (tenant_id, pipeline_id, revision_id, stage_key, stage_category, created_by)
-      VALUES (${TENANT}, ${pipelineId}, ${revision[0]!.revision_id}, 'new_lead', 'new', ${userId})
-      RETURNING id
-    `) as { id: string }[];
+    // The deferred consistency guard runs as its own role under RLS (sql/721), so
+    // a writer outside the application sets the tenant like the application does.
+    const other = await admin().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
 
-    await admin()`
-      INSERT INTO awcms_crm_lead_source_touches (tenant_id, lead_id, touch_number, source_kind, legal_basis, occurred_at)
-      VALUES (${TENANT}, ${other[0]!.id}, 1, 'manual', 'not_stated', now())
-    `;
-    await admin()`
-      INSERT INTO awcms_crm_lead_transitions (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id, to_stage_key, to_category, occurred_at)
-      VALUES (${TENANT}, ${other[0]!.id}, 1, 'created', ${pipelineId}, ${revision[0]!.revision_id}, 'new_lead', 'new', now())
-    `;
+      const rows = (await tx`
+        INSERT INTO awcms_crm_leads (tenant_id, pipeline_id, revision_id, stage_key, stage_category, created_by)
+        VALUES (${TENANT}, ${pipelineId}, ${revision[0]!.revision_id}, 'new_lead', 'new', ${userId})
+        RETURNING id
+      `) as { id: string }[];
+
+      await tx`
+        INSERT INTO awcms_crm_lead_source_touches (tenant_id, lead_id, touch_number, source_kind, legal_basis, occurred_at)
+        VALUES (${TENANT}, ${rows[0]!.id}, 1, 'manual', 'not_stated', now())
+      `;
+      await tx`
+        INSERT INTO awcms_crm_lead_transitions (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id, to_stage_key, to_category, occurred_at)
+        VALUES (${TENANT}, ${rows[0]!.id}, 1, 'created', ${pipelineId}, ${revision[0]!.revision_id}, 'new_lead', 'new', now())
+      `;
+
+      return rows;
+    });
 
     expect(await shape(made!.id)).toEqual(await shape(other[0]!.id));
 
@@ -629,8 +740,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
         worker(),
         TENANT,
         (tx) =>
-          tx`SELECT * FROM awcms_crm_lead_website_intake(${OTHER}::uuid, ${SOURCE}::uuid, ${id}::uuid,
-             'lead', NULL, NULL, NULL, NULL, NULL, now())`
+          tx`SELECT * FROM awcms_crm_lead_website_intake(${OTHER}::uuid, ${SOURCE}::uuid, ${id}::uuid, 'lead')`
       )
     ).rejects.toThrow();
     expect(await leads()).toHaveLength(0);
@@ -740,6 +850,36 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
                   AND r.pipeline_id = awcms_crm_leads.pipeline_id
                   AND r.source_kind = 'website_form' AND r.enabled
                   AND r.legal_basis <> 'not_stated'))`.simple()
+      );
+    });
+
+    test("the consistency guard made SECURITY INVOKER again (the worker commits it) fails", async () => {
+      await expectFail(
+        "guard invoker",
+        () =>
+          sql()`ALTER FUNCTION awcms_crm_leads_conversion_consistency_guard() SECURITY INVOKER`,
+        () =>
+          sql()`ALTER FUNCTION awcms_crm_leads_conversion_consistency_guard() SECURITY DEFINER`
+      );
+    });
+
+    test("widening the consistency role fails", async () => {
+      await expectFail(
+        "consistency role reads display_name",
+        () =>
+          sql()`GRANT SELECT (display_name) ON awcms_crm_leads TO awcms_crm_lead_consistency`,
+        () =>
+          sql()`REVOKE SELECT (display_name) ON awcms_crm_leads FROM awcms_crm_lead_consistency`
+      );
+    });
+
+    test("disabling the enabled_at stamp trigger fails", async () => {
+      await expectFail(
+        "stamp trigger off",
+        () =>
+          sql()`ALTER TABLE awcms_crm_lead_intake_rules DISABLE TRIGGER awcms_crm_lead_intake_rules_enabled_at`,
+        () =>
+          sql()`ALTER TABLE awcms_crm_lead_intake_rules ENABLE TRIGGER awcms_crm_lead_intake_rules_enabled_at`
       );
     });
 

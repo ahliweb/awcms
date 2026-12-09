@@ -1450,7 +1450,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
-    CRM_LEAD_INTAKER_COLUMN_GRANTS
+    CRM_LEAD_INTAKER_COLUMN_GRANTS,
+    CRM_LEAD_CONSISTENCY_COLUMN_GRANTS
   ];
 }
 
@@ -2403,10 +2404,14 @@ import {
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { LEAD_REFERRERS } from "../src/modules/crm-leads/domain/lead-retention-referrers";
 import {
+  CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
+  CRM_LEAD_CONSISTENCY_FUNCTION,
+  CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER,
   CRM_LEAD_INTAKER_COLUMN_GRANTS,
   CRM_LEAD_INTAKER_FLOOR_POLICIES,
   CRM_LEAD_INTAKER_ROLE,
   CRM_LEAD_INTAKE_FUNCTION,
+  checkCrmLeadConsistencyRole,
   checkCrmLeadIntakerPrivileges,
   probeCrmLeadWebsiteIntake
 } from "./lib/crm-lead-intake-readiness";
@@ -8606,7 +8611,7 @@ export type PinnedDefinerFunction = {
    * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
-  returns?: "text" | "integer" | "boolean" | "set";
+  returns?: "text" | "integer" | "boolean" | "set" | "trigger";
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -11220,6 +11225,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // column INSERT of the lead, its first touch and its `created` transition,
   // bounded by six RESTRICTIVE floors, nothing else.
   "awcms_crm_lead_intaker",
+  // sql/721 (Issue #1674 audit): owns the deferred "converted iff a live
+  // conversion" guard of a lead so it runs the same check whoever commits;
+  // column SELECT of four lead columns and three conversion columns, nothing else.
+  "awcms_crm_lead_consistency",
   // sql/982 (Issue #1682, pattern of sql/303): the count-only owner for the
   // lead lifecycle descriptor's dry-run snapshot; column SELECT on
   // (tenant_id, stage_entered_at) only.
@@ -14551,6 +14560,22 @@ export async function checkCrmLeadWebsiteIntake(
     });
 
     if (finding) findings.push(finding);
+
+    const guard = await pinDefinerFunction(sql, {
+      ...CRM_LEAD_CONSISTENCY_FUNCTION,
+      executors: []
+    });
+
+    if (guard) findings.push(guard);
+
+    const stamp = await pinTriggerFunction(
+      sql,
+      CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER
+    );
+
+    if (stamp) findings.push(stamp);
+
+    findings.push(...(await checkCrmLeadConsistencyRole(sql)));
 
     for (const pin of CRM_LEAD_INTAKER_FLOOR_POLICIES) {
       const policy = await pinPolicyExpression(sql, pin);

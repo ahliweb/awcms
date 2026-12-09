@@ -22,6 +22,14 @@
 --   * the RULE: an ENABLED rule for the source that names the kind and states a
 --     legal basis other than `not_stated` (no rule, no lead); the pipeline and
 --     the legal basis come from the RULE row, never from an argument;
+--   * the submission was RECEIVED AFTER the rule was enabled (`enabled_at`,
+--     stamped by the database, never by a client): enabling a rule does not turn
+--     an old backlog into leads, and a compromised worker cannot flood leads
+--     from submissions that predate the controller's decision. No backfill: a
+--     controller who wants one asks for it as a decision of its own;
+--   * the attribution (utm, landing path, referrer host) and the instant are
+--     READ from the submission row, never taken from an argument, so a caller
+--     cannot file a forged source under a real submission id;
 --   * the tenant switch of the module is on, the pipeline is active;
 --   * idempotency: the intake key (website_form, source, submission) under the
 --     same advisory lock the application uses, so a replay answers `duplicate`.
@@ -43,6 +51,10 @@ CREATE TABLE IF NOT EXISTS awcms_crm_lead_intake_rules (
   -- The controller's statement for this source (ADR-0153 section 5).
   legal_basis text NOT NULL DEFAULT 'not_stated',
   enabled boolean NOT NULL DEFAULT false,
+  -- Stamped by the trigger below when the rule goes disabled -> enabled (NULL
+  -- while it is off); the intake function admits only submissions received at or
+  -- after it.
+  enabled_at timestamptz,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid,
@@ -68,8 +80,38 @@ CREATE TABLE IF NOT EXISTS awcms_crm_lead_intake_rules (
     CHECK (legal_basis IN ('consent', 'contract_steps', 'legitimate_interest', 'not_stated')),
   CONSTRAINT awcms_crm_lead_intake_rules_enabled_basis_check
     CHECK (NOT enabled OR legal_basis <> 'not_stated'),
+  CONSTRAINT awcms_crm_lead_intake_rules_enabled_at_check
+    CHECK (enabled = (enabled_at IS NOT NULL)),
   CONSTRAINT awcms_crm_lead_intake_rules_version_check CHECK (version >= 1)
 );
+
+-- `enabled_at` is the database's own stamp: whatever a client sends is
+-- overwritten, and it moves only on a disabled -> enabled transition.
+CREATE OR REPLACE FUNCTION awcms_crm_lead_intake_rules_enabled_at_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  IF NEW.enabled THEN
+    IF TG_OP = 'INSERT' OR NOT OLD.enabled THEN
+      NEW.enabled_at := now();
+    ELSE
+      NEW.enabled_at := OLD.enabled_at;
+    END IF;
+  ELSE
+    NEW.enabled_at := NULL;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS awcms_crm_lead_intake_rules_enabled_at
+  ON awcms_crm_lead_intake_rules;
+CREATE TRIGGER awcms_crm_lead_intake_rules_enabled_at
+  BEFORE INSERT OR UPDATE ON awcms_crm_lead_intake_rules
+  FOR EACH ROW EXECUTE FUNCTION awcms_crm_lead_intake_rules_enabled_at_guard();
 
 CREATE INDEX IF NOT EXISTS awcms_crm_lead_intake_rules_pipeline_idx
   ON awcms_crm_lead_intake_rules (tenant_id, pipeline_id);
@@ -109,7 +151,7 @@ GRANT USAGE ON SCHEMA public TO awcms_crm_lead_intaker;
 
 -- READ: what the function and the floors look at.
 GRANT SELECT (tenant_id, source_kind, source_ref, pipeline_id, kinds,
-              legal_basis, enabled)
+              legal_basis, enabled, enabled_at)
   ON awcms_crm_lead_intake_rules TO awcms_crm_lead_intaker;
 GRANT SELECT (tenant_id, id, status, current_revision_number)
   ON awcms_crm_pipelines TO awcms_crm_lead_intaker;
@@ -119,14 +161,16 @@ GRANT SELECT (tenant_id, revision_id, stage_key, category)
   ON awcms_crm_pipeline_stages TO awcms_crm_lead_intaker;
 GRANT SELECT (tenant_id, enabled)
   ON awcms_crm_leads_settings TO awcms_crm_lead_intaker;
-GRANT SELECT (tenant_id, id, source_id, kind, status)
+GRANT SELECT (tenant_id, id, source_id, kind, status, received_at,
+              occurred_at, utm_source, utm_medium, utm_campaign, landing_path,
+              referrer_host)
   ON awcms_engagement_submissions TO awcms_crm_lead_intaker;
 GRANT SELECT (tenant_id, lead_id, source_kind, channel_account_id,
               external_event_id)
   ON awcms_crm_lead_source_touches TO awcms_crm_lead_intaker;
 -- The columns the INSERT floor of a lead looks at (the floor on SELECT below
 -- makes every lead row invisible to this role).
-GRANT SELECT (tenant_id, id, pipeline_id, stage_category, display_name,
+GRANT SELECT (tenant_id, id, pipeline_id, display_name,
               owner_tenant_user_id, status, merged_into_lead_id,
               external_customer_ref, created_by, updated_by)
   ON awcms_crm_leads TO awcms_crm_lead_intaker;
@@ -240,13 +284,7 @@ CREATE OR REPLACE FUNCTION awcms_crm_lead_website_intake(
   p_tenant_id uuid,
   p_source_id uuid,
   p_submission_id uuid,
-  p_kind text,
-  p_utm_source text,
-  p_utm_medium text,
-  p_utm_campaign text,
-  p_landing_path text,
-  p_referrer_host text,
-  p_occurred_at timestamptz
+  p_kind text
 )
 RETURNS TABLE (
   o_outcome text,
@@ -256,7 +294,8 @@ RETURNS TABLE (
   o_revision_id uuid,
   o_stage_key text,
   o_stage_category text,
-  o_legal_basis text
+  o_legal_basis text,
+  o_occurred_at timestamptz
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -271,42 +310,58 @@ DECLARE
   v_stage_category text;
   v_lead_id uuid;
   v_touch_id uuid;
+  v_received_at timestamptz;
+  v_occurred_at timestamptz;
+  v_enabled_at timestamptz;
+  v_utm_source text;
+  v_utm_medium text;
+  v_utm_campaign text;
+  v_landing_path text;
+  v_referrer_host text;
 BEGIN
   IF p_tenant_id IS NULL OR p_source_id IS NULL OR p_submission_id IS NULL
-     OR p_occurred_at IS NULL
      OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN
     RAISE EXCEPTION 'awcms_crm_lead_website_intake: the tenant is not the transaction tenant'
       USING ERRCODE = '42501';
   END IF;
 
   IF p_kind IS NULL OR p_kind NOT IN ('lead', 'contact') THEN
-    RETURN QUERY SELECT 'kind_not_ruled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'kind_not_ruled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM awcms_engagement_submissions s
-    WHERE s.tenant_id = p_tenant_id AND s.id = p_submission_id
-      AND s.source_id = p_source_id AND s.kind = p_kind
-      AND s.status = 'received'
-  ) THEN
-    RETURN QUERY SELECT 'submission_not_found'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+  SELECT s.received_at, s.occurred_at, s.utm_source, s.utm_medium,
+         s.utm_campaign, s.landing_path, s.referrer_host
+    INTO v_received_at, v_occurred_at, v_utm_source, v_utm_medium,
+         v_utm_campaign, v_landing_path, v_referrer_host
+  FROM awcms_engagement_submissions s
+  WHERE s.tenant_id = p_tenant_id AND s.id = p_submission_id
+    AND s.source_id = p_source_id AND s.kind = p_kind
+    AND s.status = 'received';
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 'submission_not_found'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
   IF NOT COALESCE((SELECT st.enabled FROM awcms_crm_leads_settings st WHERE st.tenant_id = p_tenant_id), false) THEN
-    RETURN QUERY SELECT 'tenant_disabled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'tenant_disabled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
-  SELECT r.pipeline_id, r.legal_basis INTO v_pipeline_id, v_basis
+  SELECT r.pipeline_id, r.legal_basis, r.enabled_at INTO v_pipeline_id, v_basis, v_enabled_at
   FROM awcms_crm_lead_intake_rules r
   WHERE r.tenant_id = p_tenant_id AND r.source_kind = 'website_form'
     AND r.source_ref = p_source_id AND r.enabled
     AND r.legal_basis <> 'not_stated' AND p_kind = ANY (r.kinds);
 
   IF NOT FOUND THEN
-    RETURN QUERY SELECT 'no_rule'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'no_rule'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+
+  IF v_enabled_at IS NULL OR v_received_at < v_enabled_at THEN
+    RETURN QUERY SELECT 'before_activation'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
@@ -320,7 +375,7 @@ BEGIN
     AND t.external_event_id = p_submission_id::text;
 
   IF FOUND THEN
-    RETURN QUERY SELECT 'duplicate'::text, v_lead_id, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'duplicate'::text, v_lead_id, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
@@ -329,7 +384,7 @@ BEGIN
   WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id;
 
   IF v_status IS DISTINCT FROM 'active' THEN
-    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
@@ -345,25 +400,18 @@ BEGIN
   WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id;
 
   IF v_revision_id IS NULL THEN
-    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
   -- A lead may not be born in a converted stage (a converted lead has a live
   -- conversion, which this path never writes).
   IF v_stage_category = 'converted' THEN
-    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text;
+    RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
   v_lead_id := gen_random_uuid();
-
-  -- The deferred consistency trigger of a lead (sql/344) would otherwise fire at
-  -- COMMIT, in the CALLER's role (awcms_worker, which may read none of it). Fire
-  -- it here, in this function's role, and put the mode back; the lead it checks
-  -- is invisible to this role (the SELECT floor), so it is a no-op that the
-  -- values above (no customer reference, a non-converted stage) already satisfy.
-  SET CONSTRAINTS awcms_crm_leads_conversion_consistency IMMEDIATE;
 
   INSERT INTO awcms_crm_leads
     (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category)
@@ -376,31 +424,34 @@ BEGIN
      referrer_host, legal_basis, occurred_at)
   VALUES
     (p_tenant_id, v_lead_id, 1, 'website_form', p_source_id,
-     p_submission_id::text, p_utm_source, p_utm_medium, p_utm_campaign,
-     p_landing_path, p_referrer_host, v_basis, p_occurred_at);
+     p_submission_id::text,
+     CASE WHEN v_utm_source ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_source END,
+     CASE WHEN v_utm_medium ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_medium END,
+     CASE WHEN v_utm_campaign ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_campaign END,
+     CASE WHEN v_landing_path ~ '^/[^?#%@[:space:]]*$' AND char_length(v_landing_path) <= 200 THEN v_landing_path END,
+     CASE WHEN v_referrer_host ~ '^[a-z0-9.-]{1,253}$' THEN v_referrer_host END,
+     v_basis, v_occurred_at);
 
   INSERT INTO awcms_crm_lead_transitions
     (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id,
      to_stage_key, to_category, occurred_at)
   VALUES
     (p_tenant_id, v_lead_id, 1, 'created', v_pipeline_id, v_revision_id,
-     v_stage_key, v_stage_category, p_occurred_at);
-
-  SET CONSTRAINTS awcms_crm_leads_conversion_consistency DEFERRED;
+     v_stage_key, v_stage_category, v_occurred_at);
 
   SELECT t.id INTO v_touch_id
   FROM awcms_crm_lead_source_touches t
   WHERE t.tenant_id = p_tenant_id AND t.lead_id = v_lead_id AND t.touch_number = 1;
 
   RETURN QUERY SELECT 'created'::text, v_lead_id, v_touch_id, v_pipeline_id,
-    v_revision_id, v_stage_key, v_stage_category, v_basis;
+    v_revision_id, v_stage_key, v_stage_category, v_basis, v_occurred_at;
 END;
 $function$;
 
 REVOKE ALL ON FUNCTION awcms_crm_lead_website_intake(
-  uuid, uuid, uuid, text, text, text, text, text, text, timestamptz) FROM PUBLIC;
+  uuid, uuid, uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_crm_lead_website_intake(
-  uuid, uuid, uuid, text, text, text, text, text, text, timestamptz) TO awcms_worker;
+  uuid, uuid, uuid, text) TO awcms_worker;
 
 -- The touch id is read back, so the role needs `id`.
 GRANT SELECT (id) ON awcms_crm_lead_source_touches TO awcms_crm_lead_intaker;
@@ -408,9 +459,9 @@ GRANT SELECT (id) ON awcms_crm_lead_source_touches TO awcms_crm_lead_intaker;
 -- Reassign so SECURITY DEFINER really runs as that role (a superuser at
 -- migration time would otherwise own it).
 ALTER FUNCTION awcms_crm_lead_website_intake(
-  uuid, uuid, uuid, text, text, text, text, text, text, timestamptz)
+  uuid, uuid, uuid, text)
   OWNER TO awcms_crm_lead_intaker;
 
 COMMENT ON FUNCTION awcms_crm_lead_website_intake(
-  uuid, uuid, uuid, text, text, text, text, text, text, timestamptz) IS
+  uuid, uuid, uuid, text) IS
   'Issue #1674 / ADR-0153 section 4. The ONLY way the event dispatcher creates a lead: for the transaction tenant, from a submission that exists for that source and kind and is not withdrawn, under an ENABLED rule that names the kind and states a legal basis; pipeline and legal basis come from the rule. Idempotent on (website_form, source, submission). SECURITY DEFINER owned by awcms_crm_lead_intaker; EXECUTE for awcms_worker only.';

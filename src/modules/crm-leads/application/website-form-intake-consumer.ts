@@ -50,6 +50,7 @@ export type WebsiteIntakeResult =
         | "duplicate"
         | "kind_not_ruled"
         | "submission_not_found"
+        | "before_activation"
         | "tenant_disabled"
         | "no_rule"
         | "pipeline_unavailable";
@@ -65,6 +66,7 @@ type FunctionRow = {
   o_stage_key: string | null;
   o_stage_category: StageCategory | null;
   o_legal_basis: string | null;
+  o_occurred_at: Date | null;
 };
 
 export async function handleWebsiteSubmissionReceived(
@@ -105,12 +107,13 @@ export async function handleWebsiteSubmissionReceived(
   }
 
   const s = parsed.submission;
+  // Only the ids go to the function: it reads the attribution and the instant
+  // from the submission row itself (sql/720), so nothing the caller says about the
+  // submission is stored.
   const rows = (await tx`
     SELECT * FROM awcms_crm_lead_website_intake(
       ${tenantId}::uuid, ${s.sourceId}::uuid, ${s.submissionId}::uuid,
-      ${s.kind}::text, ${s.utmSource}::text, ${s.utmMedium}::text,
-      ${s.utmCampaign}::text, ${s.landingPath}::text, ${s.referrerHost}::text,
-      ${s.occurredAt}::timestamptz
+      ${s.kind}::text
     )
   `) as FunctionRow[];
   const row = rows[0]!;
@@ -151,7 +154,7 @@ export async function handleWebsiteSubmissionReceived(
         campaignRef: null,
         contactPointKinds: [],
         ownerTenantUserId: null,
-        occurredAt: s.occurredAt,
+        occurredAt: new Date(row.o_occurred_at!),
         recordedAt: now
       })
     }
