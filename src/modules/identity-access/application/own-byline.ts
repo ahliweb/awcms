@@ -33,6 +33,11 @@
  */
 export const MAX_PUBLIC_BYLINE_LENGTH = 120;
 
+import {
+  INVISIBLE_CHARACTERS,
+  looksLikeEmailAddress
+} from "../../_shared/display-name-normalizer";
+
 export type PublicBylineValidation =
   { valid: true; value: string | null } | { valid: false; message: string };
 
@@ -69,15 +74,10 @@ export function validatePublicBylineName(raw: unknown): PublicBylineValidation {
     return { valid: true, value: null };
   }
 
-  if (trimmed.length > MAX_PUBLIC_BYLINE_LENGTH) {
-    return {
-      valid: false,
-      message: `publicBylineName must be at most ${MAX_PUBLIC_BYLINE_LENGTH} characters.`
-    };
-  }
-
   // Written as escapes, never as literal characters: a literal control
-  // character in source is invisible in a diff and in a review.
+  // character in source is invisible in a diff and in a review. Checked on the
+  // RAW value, before the invisible-character removal below, so a control
+  // character is still refused rather than silently dropped.
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
     return {
@@ -86,7 +86,45 @@ export function validatePublicBylineName(raw: unknown): PublicBylineValidation {
     };
   }
 
-  return { valid: true, value: trimmed };
+  // Issue #1922. The byline is PUBLIC, so what is stored is what every reader
+  // sees: bidirectional overrides and other invisible characters are dropped
+  // (they reorder or hide what follows), the same rule the internal display
+  // name uses. Dropping, not refusing: unlike a control character they are
+  // normally pasted in by accident (a copied name carries a stray mark).
+  const cleaned = trimmed
+    .normalize("NFC")
+    .replace(INVISIBLE_CHARACTERS, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+  if (cleaned.length === 0) {
+    // Only invisible characters were submitted: that is not "no byline" (the
+    // caller did not clear the field), it is a value that shows as blank.
+    return {
+      valid: false,
+      message: "publicBylineName must contain visible characters."
+    };
+  }
+
+  if (cleaned.length > MAX_PUBLIC_BYLINE_LENGTH) {
+    return {
+      valid: false,
+      message: `publicBylineName must be at most ${MAX_PUBLIC_BYLINE_LENGTH} characters.`
+    };
+  }
+
+  // Owner decision on #1922: a byline may carry a handle (`@budi`), but not
+  // something shaped like an address, including the fullwidth and small
+  // commercial-at lookalikes that fold to `@` under NFKC. One fixed message;
+  // the value is never echoed.
+  if (looksLikeEmailAddress(cleaned)) {
+    return {
+      valid: false,
+      message: "publicBylineName must not be an email address."
+    };
+  }
+
+  return { valid: true, value: cleaned };
 }
 
 /**
