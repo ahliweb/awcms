@@ -46,17 +46,26 @@
  *   active_version_id and awcms_theming_preview_sessions.version_id) and
  *   profile_identity (3, awcms_profiles.merged_into_profile_id,
  *   awcms_profile_identifiers.profile_id, awcms_profile_entity_links.profile_id).
+ * - Phase 4 (sql/703-705, 3 keys): identity_access (1,
+ *   awcms_role_permissions.role_id), email (1,
+ *   awcms_email_delivery_attempts.message_id) and omes (1,
+ *   awcms_omes_jobs.operation_request_id, `SET NULL (col)`). The two keys of the
+ *   retired legacy table `awcms_access_assignments` were left OUT on purpose
+ *   and keep their entries below: that table is read-only history (ADR-0079,
+ *   sql/103) and may hold rows naming another tenant's role or subject, which
+ *   the backfill leaves behind (ADR-0078), so a composite key's VALIDATE would
+ *   fail on a populated database until a reviewed cleanup is decided.
  * - Already twinned before #1640 (1 key, an older entry the ledger never
  *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
  *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
  *
  * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`,
- * `...-phase2.integration.test.ts` and `...-phase3.integration.test.ts` pin the
- * twins; what remains below (28) is the identity phase (identities, sessions,
- * mfa_*, oidc_*, password reset, registration requests, tenant_users,
- * passkey challenges, external identities, `awcms_identities.profile_id`), the
- * workflow group, the domain-events group, roles/access, and email delivery
- * attempts.
+ * `...-phase2.integration.test.ts`, `...-phase3.integration.test.ts` and
+ * `...-phase4.integration.test.ts` pin the twins; what remains below (25) is the
+ * identity phase (identities, sessions, mfa_*, oidc_*, password reset,
+ * registration requests, tenant_users, passkey challenges, external identities,
+ * `awcms_identities.profile_id`), the workflow group, the domain-events group
+ * and the two retired `awcms_access_assignments` keys.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -73,11 +82,13 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
   [
     {
       key: "awcms_access_assignments.role_id -> awcms_roles(id)",
-      classification: "app-lookup"
+      classification: "app-lookup",
+      note: "legacy rows left behind by the ADR-0078 backfill (sql/103) may name another tenant's role or subject; the table is retired read-only history and needs a reviewed cleanup of those rows before a composite key can be validated."
     },
     {
       key: "awcms_access_assignments.tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
+      classification: "app-lookup",
+      note: "legacy rows left behind by the ADR-0078 backfill (sql/103) may name another tenant's role or subject; the table is retired read-only history and needs a reviewed cleanup of those rows before a composite key can be validated."
     },
     {
       key: "awcms_delegated_access_grants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
@@ -98,10 +109,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_domain_event_replays.replay_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_email_delivery_attempts.message_id -> awcms_email_messages(id)",
       classification: "app-lookup"
     },
     {
@@ -133,10 +140,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_omes_jobs.operation_request_id -> awcms_omes_operation_requests(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_partner_managed_tenants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
       classification: "cross-tenant-by-design",
       note: "The partner tenant is a different tenant than the row owner by definition of the delegation; the reference is the point of the table."
@@ -159,10 +162,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
     },
     {
       key: "awcms_registration_requests.reviewed_by_tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_role_permissions.role_id -> awcms_roles(id)",
       classification: "app-lookup"
     },
     {
