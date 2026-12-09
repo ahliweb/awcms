@@ -928,7 +928,7 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
   });
 
   describe("who may call the functions", () => {
-    test("neither the runtime role nor the worker (nor PUBLIC) holds EXECUTE: S1 grants no one", async () => {
+    test("neither the runtime role nor the worker (nor PUBLIC) holds EXECUTE", async () => {
       for (const fn of [
         "awcms_workflow_instance_referenced(uuid,uuid)",
         "awcms_workflow_instance_purge_eligible(uuid,uuid)"

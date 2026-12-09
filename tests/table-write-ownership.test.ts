@@ -201,7 +201,13 @@ describe("findSharedTableWrites", () => {
       "awcms_crm_pipelines",
       // Issue #1818: the rolled-back workflow retention probe.
       "awcms_workflow_definitions",
-      "awcms_workflow_instances"
+      "awcms_workflow_instances",
+      "awcms_workflow_tasks",
+      "awcms_workflow_task_assignments",
+      "awcms_workflow_decisions",
+      "awcms_workflow_join_arrivals",
+      "awcms_workflow_purge_tombstones",
+      "awcms_omes_operation_requests"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
