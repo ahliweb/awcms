@@ -1834,6 +1834,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // provider-reported events, under a RESTRICTIVE delete floor on
   // `received_at` (a column only the table's trigger writes).
   awcms_email_provider_events: ["SELECT", "DELETE"],
+  // `sql/735` (Issue #1829) for the same job: the test-send recipient allowlist,
+  // under a RESTRICTIVE delete floor on `created_at` (the worker holds no INSERT
+  // or UPDATE, so it cannot move the column the floor rests on).
+  awcms_email_test_recipients: ["SELECT", "DELETE"],
   awcms_workflow_tasks: ["SELECT", "UPDATE"],
   awcms_workflow_instances: ["SELECT"],
   awcms_workflow_definitions: ["SELECT"],
@@ -2399,7 +2403,10 @@ import {
   SESSION_CONTAINMENT_FUNCTION,
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";
-import { probeEmailTestRecipientsGrants } from "./lib/email-test-recipients-readiness";
+import {
+  probeEmailTestRecipientsGrants,
+  probeEmailTestRecipientsRetentionFloor
+} from "./lib/email-test-recipients-readiness";
 import {
   countEmailRecipientHashesByKeyId,
   evaluateEmailRecipientHashReadiness,
@@ -3301,6 +3308,20 @@ export const EMAIL_PROVIDER_EVENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
     "((received_at < (now() - '30 days'::interval)) AND ((review_status <> 'pending'::text) OR (received_at < (now() - '365 days'::interval))))"
 };
 
+/**
+ * sql/735 (Issue #1829): the worker's retention DELETE on the test-send
+ * recipient allowlist, pinned to its exact canonical expression. The floor is
+ * 30 days (the descriptor's `retentionMinDays`); the 180-day window is the
+ * job's own cut-off.
+ */
+export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_email_test_recipients",
+  policy: "awcms_email_test_recipients_worker_retention_floor",
+  role: WORKER_ROLE,
+  command: "d",
+  expression: "(created_at < (now() - '30 days'::interval))"
+};
+
 /** A trigger whose function body is pinned exactly (whitespace-normalised `prosrc`). */
 export type PinnedTrigger = {
   table: string;
@@ -3353,6 +3374,31 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_email_provider_events_delete_floor",
     events: "delete",
     body: "BEGIN IF OLD.received_at >= now() - interval '30 days' OR (OLD.review_status = 'pending' AND OLD.received_at >= now() - interval '365 days') THEN RAISE EXCEPTION 'a provider event is deleted only by retention, past its window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
+/**
+ * sql/735 (Issue #1829): the clamp that keeps `created_at` (the stamp the
+ * retention floor rests on) from being in the future, and the worker-keyed
+ * DELETE floor that holds where the restrictive policy does not bind. The
+ * request role may still delete a row of any age (the management route), so the
+ * floor is keyed on the worker role and its members (`pg_has_role(...,
+ * 'USAGE')`, the test a `TO awcms_worker` policy applies), superusers aside.
+ */
+export const EMAIL_TEST_RECIPIENT_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_email_test_recipients",
+    trigger: "awcms_email_test_recipients_stamp",
+    fn: "awcms_email_test_recipients_stamp",
+    events: "insert",
+    body: "BEGIN IF NEW.created_at > now() THEN NEW.created_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_email_test_recipients",
+    trigger: "awcms_email_test_recipients_delete_floor",
+    fn: "awcms_email_test_recipients_delete_floor",
+    events: "delete",
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND OLD.created_at >= now() - interval '30 days' THEN RAISE EXCEPTION 'a test recipient is purged only past its retention window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
   }
 ];
 
@@ -4124,6 +4170,13 @@ export type PinnedTriggerSet = {
 };
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
+  {
+    table: "awcms_email_test_recipients",
+    triggers: [
+      "awcms_email_test_recipients_delete_floor",
+      "awcms_email_test_recipients_stamp"
+    ]
+  },
   {
     table: "awcms_email_provider_events",
     triggers: [
@@ -9676,13 +9729,22 @@ export async function checkWorkerSetupRoleGrants(
           has_table_privilege(${role}, c.oid, 'SELECT') AS sel,
           has_table_privilege(${role}, c.oid, 'INSERT') AS ins,
           has_table_privilege(${role}, c.oid, 'UPDATE') AS upd,
-          has_table_privilege(${role}, c.oid, 'DELETE') AS del
+          has_table_privilege(${role}, c.oid, 'DELETE') AS del,
+          has_table_privilege(${role}, c.oid, 'TRUNCATE') AS trunc,
+          has_table_privilege(${role}, c.oid, 'TRIGGER') AS trig,
+          has_table_privilege(${role}, c.oid, 'REFERENCES') AS refs,
+          has_any_column_privilege(${role}, c.oid, 'REFERENCES') AS col_refs
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname LIKE 'awcms\\_%' AND c.relkind IN ('r', 'p')
           AND n.nspname = current_schema()
         ORDER BY c.relname
-      `) as NamedGrantRow[];
+      `) as (NamedGrantRow & {
+        trunc: boolean;
+        trig: boolean;
+        refs: boolean;
+        col_refs: boolean;
+      })[];
 
       for (const row of rows) {
         const held = new Set(
@@ -9702,6 +9764,27 @@ export async function checkWorkerSetupRoleGrants(
         const extra = ALL_FOUR_PRIVILEGES.filter(
           (p) => held.has(p) && !expected.has(p)
         );
+
+        // Beyond the four verbs (audit M-1 of #1909): no matrix entry of any
+        // role here ever grants TRUNCATE, TRIGGER or REFERENCES, so holding one
+        // is always excess. TRUNCATE is the one that matters most: it is not
+        // subject to row-level security or to a row trigger, so a role holding it
+        // empties every tenant's rows and every retention floor with one
+        // statement (the audit proved `awcms_worker` doing it to two tenants'
+        // 0-day rows while this check stayed green).
+        const beyondFour: string[] = [];
+
+        if (row.trunc) beyondFour.push("TRUNCATE");
+        if (row.trig) beyondFour.push("TRIGGER");
+        if (row.refs) beyondFour.push("REFERENCES");
+        if (row.col_refs && !row.refs) {
+          beyondFour.push("column-level REFERENCES");
+        }
+        if (beyondFour.length > 0) {
+          findings.push(
+            `${role} over-granted on ${row.relname} (holds ${beyondFour.join(", ")}: TRUNCATE ignores RLS and every row trigger, so it empties every tenant's rows and defeats each retention floor; no matrix grants TRUNCATE, TRIGGER or REFERENCES)`
+          );
+        }
 
         if (missing.length > 0) {
           findings.push(
@@ -10061,6 +10144,23 @@ export async function checkWorkerSetupRoleGrants(
       if (floorFinding) findings.push(floorFinding);
 
       for (const pin of EMAIL_PROVIDER_EVENT_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/735 (Issue #1829): the same two layers on the test-send recipient
+      // allowlist, pinned exactly. Its behavioural probe is its own check
+      // (`checkEmailTestRecipientsRetention`), so this one stays inside the
+      // time a worker-setup test allows.
+      const testRecipientFloor = await pinPolicyExpression(
+        sql,
+        EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY
+      );
+
+      if (testRecipientFloor) findings.push(testRecipientFloor);
+
+      for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);
@@ -14679,6 +14779,70 @@ export async function checkEmailSendersVerifyRole(options?: {
 }
 
 /**
+ * `awcms_email_test_recipients` retention (Issue #1829, `sql/735`): the worker
+ * may delete only rows past the 30-day DATABASE floor and nothing else. The
+ * exact policy and trigger pins live in `checkWorkerSetupRoleGrants`; this is
+ * their behavioural half, as the real worker role in a rolled-back transaction.
+ * A floor policy widened or dropped AND its trigger neutralised, a worker grant
+ * widened to INSERT/UPDATE, or a clock that accepts a future `created_at`, all
+ * fail here.
+ */
+export async function checkEmailTestRecipientsRetention(): Promise<SecurityCheckResult> {
+  const name =
+    "Email test-recipient allowlist retention: the worker deletes only rows past the database floor";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const pins: string[] = [];
+    const floor = await pinPolicyExpression(
+      sql,
+      EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY
+    );
+
+    if (floor) pins.push(floor);
+
+    for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) pins.push(finding);
+    }
+
+    const probe = await probeEmailTestRecipientsRetentionFloor(sql);
+    const findings = [...pins, ...probe.findings];
+
+    if (findings.length > 0) {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `The retention floor of awcms_email_test_recipients is not what sql/735 installs: ${findings.join("; ")}.`
+      };
+    }
+
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: probe.ran
+        ? "The floor policy and both triggers match their reviewed definitions, and a rolled-back probe as awcms_worker deleted only the rows past 30 days (never a 10-day or 29-day row, nor another tenant's), was refused an INSERT, an UPDATE and a TRUNCATE, saw a member of the worker role held to the same floor, and saw a future created_at clamped."
+        : "The policy and trigger pins match, but the behavioural probe did NOT run (the connection is not a superuser, or awcms_worker is not provisioned); the 'Behavioural probes of the dedicated DB roles ran' check names it."
+    };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the test-recipient allowlist retention: ${errorMessage(error)}.`
+    };
+  }
+}
+
+/**
  * `awcms_email_test_recipients` (Issue #1627, `sql/490`): the request role holds
  * exactly SELECT, INSERT and DELETE (the exact set is pinned by
  * `checkRuntimeRoleGrants`), and the rolled-back probe as `awcms_app` shows what
@@ -14931,6 +15095,9 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
       );
       skipped.push(
         `the test-recipient grant probe (${LEAST_PRIVILEGE_APP_ROLE} on awcms_email_test_recipients)`
+      );
+      skipped.push(
+        `the test-recipient retention probe (${WORKER_ROLE} on awcms_email_test_recipients)`
       );
     }
 
@@ -15484,6 +15651,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
     await checkEmailTestRecipientsGrants(),
+    await checkEmailTestRecipientsRetention(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),
