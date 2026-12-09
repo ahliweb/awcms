@@ -285,6 +285,28 @@ export const DOCUMENTED_EXCEPTIONS: readonly {
       "behavioural probe, not a second writer of these tables."
   })),
   ...[
+    "awcms_crm_lead_intake_rules",
+    "awcms_crm_lead_source_touches",
+    "awcms_crm_leads_settings",
+    "awcms_engagement_sources",
+    "awcms_engagement_submissions"
+  ].map((table) => ({
+    table,
+    excusedOwner: TOOLING,
+    excusedFile: "scripts/lib/crm-lead-intake-readiness.ts",
+    reason:
+      "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
+      "(Issue #1674, sql/720) seeds a throwaway tenant, a website source, " +
+      "submissions in every state that matters, the module switch and one intake " +
+      "rule (the rule table included) inside ONE transaction that it ALWAYS rolls back (it throws a " +
+      "sentinel), with the foreign keys and triggers suspended only while " +
+      "seeding (`session_replication_role`, superuser-only and restored before " +
+      "any role is assumed), and proves as `awcms_worker` and as the owner role " +
+      "that the intake function and its floors behave. Nothing it writes is " +
+      "ever committed, so it is a behavioural probe, not a second writer of " +
+      "these tables."
+  })),
+  ...[
     "awcms_tenants",
     "awcms_channel_accounts",
     "awcms_channel_webhook_subscriptions",

@@ -139,17 +139,31 @@ function attribution(
     : null;
 }
 
-/**
- * The plan for one event under the tenant's rule for its source (`null` when the
- * tenant has no rule for it). Total: never throws on any payload.
- */
-export function planWebsiteFormLead(
-  event: WebsiteSubmissionEvent,
-  rule: WebsiteFormRule | null,
-  context: { tenantId: string; now?: Date }
-): WebsiteFormPlan {
-  const now = context.now ?? new Date();
+/** What an accepted event states about the submission (rule-independent). */
+export type ParsedWebsiteSubmission = {
+  kind: "contact" | "lead" | "interaction";
+  sourceId: string;
+  submissionId: string;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  landingPath: string | null;
+  referrerHost: string | null;
+  occurredAt: Date;
+};
 
+/**
+ * The event half of the decision, with no rule: the registered type, version
+ * and producer, the contract's shape, the website's own authentication and the
+ * bounds of the facts. The consumer runs THIS before it asks the database, whose
+ * function then decides the rule (the worker cannot read the rule table).
+ */
+export function parseWebsiteSubmission(
+  event: WebsiteSubmissionEvent,
+  now: Date = new Date()
+):
+  | { outcome: "parsed"; submission: ParsedWebsiteSubmission }
+  | { outcome: "refuse"; reason: RefuseReason } {
   if (event.eventType !== WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE) {
     return { outcome: "refuse", reason: "ignored" };
   }
@@ -186,46 +200,14 @@ export function planWebsiteFormLead(
     return { outcome: "refuse", reason: "malformed" };
   }
 
-  const sourceId = payload.sourceId.toLowerCase();
-  const submissionId = payload.submissionId.toLowerCase();
-
-  // The rule must be the rule OF THIS SOURCE: a caller that hands the planner
-  // another source's rule gets no lead, not a lead in that rule's pipeline.
-  if (
-    rule === null ||
-    rule.sourceId.toLowerCase() !== sourceId ||
-    rule.tenantId.toLowerCase() !== context.tenantId.toLowerCase()
-  ) {
-    return { outcome: "skip", reason: "no_rule" };
-  }
-
-  if (!rule.enabled) return { outcome: "skip", reason: "rule_disabled" };
-
-  // Runtime guard behind the database CHECK: an enabled rule that states no
-  // legal basis creates nothing (the controller has not made its statement).
-  if (
-    (rule.legalBasis as string) === "not_stated" ||
-    !(LEGAL_BASES as readonly string[]).includes(rule.legalBasis)
-  ) {
-    return { outcome: "skip", reason: "rule_without_legal_basis" };
-  }
-
-  if (
-    !(WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(payload.kind) ||
-    !rule.kinds.includes(payload.kind as WebsiteFormLeadKind)
-  ) {
-    return { outcome: "skip", reason: "kind_not_ruled" };
-  }
-
   const reported = payload.attribution;
 
   return {
-    outcome: "create",
-    pipelineId: rule.pipelineId,
-    touch: {
-      kind: "website_form",
-      channelAccountId: sourceId,
-      externalEventId: submissionId,
+    outcome: "parsed",
+    submission: {
+      kind: payload.kind as ParsedWebsiteSubmission["kind"],
+      sourceId: payload.sourceId.toLowerCase(),
+      submissionId: payload.submissionId.toLowerCase(),
       utmSource: attribution(
         reported,
         "utmSource",
@@ -256,6 +238,69 @@ export function planWebsiteFormLead(
         SOURCE_ATTRIBUTION_PATTERNS.referrerHost,
         SOURCE_ATTRIBUTION_MAX_LENGTH.referrerHost
       ),
+      occurredAt: occurredAt as Date
+    }
+  };
+}
+
+/**
+ * The reference rule semantics (the plan for one event under the tenant's rule
+ * for its source; `null` when the tenant has none). The DATABASE function
+ * `awcms_crm_lead_website_intake` (sql/720) is the authority at runtime; this is
+ * its pure twin, and `crm-leads-website-form-intake.integration.test.ts` pins that
+ * the two agree on every rule state. Total: never throws on any payload.
+ */
+export function planWebsiteFormLead(
+  event: WebsiteSubmissionEvent,
+  rule: WebsiteFormRule | null,
+  context: { tenantId: string; now?: Date }
+): WebsiteFormPlan {
+  const parsed = parseWebsiteSubmission(event, context.now ?? new Date());
+
+  if (parsed.outcome === "refuse") return parsed;
+
+  const { kind, sourceId, submissionId, occurredAt } = parsed.submission;
+  const payload = { kind };
+  // The rule must be the rule OF THIS SOURCE: a caller that hands the planner
+  // another source's rule gets no lead, not a lead in that rule's pipeline.
+  if (
+    rule === null ||
+    rule.sourceId.toLowerCase() !== sourceId ||
+    rule.tenantId.toLowerCase() !== context.tenantId.toLowerCase()
+  ) {
+    return { outcome: "skip", reason: "no_rule" };
+  }
+
+  if (!rule.enabled) return { outcome: "skip", reason: "rule_disabled" };
+
+  // Runtime guard behind the database CHECK: an enabled rule that states no
+  // legal basis creates nothing (the controller has not made its statement).
+  if (
+    (rule.legalBasis as string) === "not_stated" ||
+    !(LEGAL_BASES as readonly string[]).includes(rule.legalBasis)
+  ) {
+    return { outcome: "skip", reason: "rule_without_legal_basis" };
+  }
+
+  if (
+    !(WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(payload.kind) ||
+    !rule.kinds.includes(payload.kind as WebsiteFormLeadKind)
+  ) {
+    return { outcome: "skip", reason: "kind_not_ruled" };
+  }
+
+  return {
+    outcome: "create",
+    pipelineId: rule.pipelineId,
+    touch: {
+      kind: "website_form",
+      channelAccountId: sourceId,
+      externalEventId: submissionId,
+      utmSource: parsed.submission.utmSource,
+      utmMedium: parsed.submission.utmMedium,
+      utmCampaign: parsed.submission.utmCampaign,
+      landingPath: parsed.submission.landingPath,
+      referrerHost: parsed.submission.referrerHost,
       legalBasis: rule.legalBasis,
       occurredAt
     }

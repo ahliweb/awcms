@@ -1449,7 +1449,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     PROFILE_ANONYMIZER_COLUMN_GRANTS,
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
-    CRM_LEAD_RETAINER_COLUMN_GRANTS
+    CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_INTAKER_COLUMN_GRANTS
   ];
 }
 
@@ -2401,6 +2402,14 @@ import {
 } from "./lib/email-recipient-hash-readiness";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { LEAD_REFERRERS } from "../src/modules/crm-leads/domain/lead-retention-referrers";
+import {
+  CRM_LEAD_INTAKER_COLUMN_GRANTS,
+  CRM_LEAD_INTAKER_FLOOR_POLICIES,
+  CRM_LEAD_INTAKER_ROLE,
+  CRM_LEAD_INTAKE_FUNCTION,
+  checkCrmLeadIntakerPrivileges,
+  probeCrmLeadWebsiteIntake
+} from "./lib/crm-lead-intake-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -11206,6 +11215,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/720 (Issue #1674, option A): owns the website-form intake function, the
+  // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
+  // column INSERT of the lead, its first touch and its `created` transition,
+  // bounded by six RESTRICTIVE floors, nothing else.
+  "awcms_crm_lead_intaker",
   // sql/982 (Issue #1682, pattern of sql/303): the count-only owner for the
   // lead lifecycle descriptor's dry-run snapshot; column SELECT on
   // (tenant_id, stage_entered_at) only.
@@ -14510,6 +14524,66 @@ export async function checkRetainedProfileAnonymization(): Promise<SecurityCheck
  * policies, and the whole behaviour is PROBED in a rolled-back transaction with
  * a positive control.
  */
+/**
+ * sql/720 (Issue #1674): the website-form intake writer as a check of its OWN
+ * (its rolled-back probe seeds a tenant and calls the function). The function is
+ * pinned exactly, the six RESTRICTIVE floors to their canonical expressions, the
+ * owner role to its reviewed column privileges, and the whole behaviour is
+ * PROBED with positive controls.
+ */
+export async function checkCrmLeadWebsiteIntake(
+  database?: Bun.SQL
+): Promise<SecurityCheckResult> {
+  const name =
+    "Website-form lead intake: pinned function, floors and owner-role privileges, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!database && !process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = database ?? getDatabaseClient();
+    const findings: string[] = [];
+    const finding = await pinDefinerFunction(sql, {
+      ...CRM_LEAD_INTAKE_FUNCTION,
+      executors: [WORKER_ROLE]
+    });
+
+    if (finding) findings.push(finding);
+
+    for (const pin of CRM_LEAD_INTAKER_FLOOR_POLICIES) {
+      const policy = await pinPolicyExpression(sql, pin);
+
+      if (policy) findings.push(policy);
+    }
+
+    findings.push(
+      ...(await checkCrmLeadIntakerPrivileges(sql, normalizePolicyExpression))
+    );
+
+    const probe = await probeCrmLeadWebsiteIntake(sql);
+
+    if (probe.finding) findings.push(probe.finding);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_crm_lead_website_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} holds exactly its reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran ? ", and the behaviour probe passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probe was skipped (the connection is not a superuser)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the website intake writer: ${errorMessage(error)}.`
+    };
+  }
+}
+
 export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult> {
   const name =
     "Lead retention sweep: pinned functions, floors and owner-role privileges, behaviour probed";
@@ -15407,6 +15481,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadWebsiteIntake(),
     await checkEmailTestRecipientsGrants(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
