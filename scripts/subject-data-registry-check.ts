@@ -50,6 +50,8 @@ const SEVERANCE_ANCHOR_TABLE = "awcms_identities";
  * an erasure, after the request had already been claimed.
  */
 const STATUS_TRANSITION_COLUMN = "revoked_at";
+/** Written WITH `revoked_at` (Issue #1845): a revoked row names its revoker. */
+const STATUS_TRANSITION_REVOKER_COLUMN = "revoked_by_tenant_user_id";
 
 /**
  * What an `actorRowColumns` entry may be named (Issue #1845). An actor-only row
@@ -65,6 +67,30 @@ export const ACTOR_ROW_COLUMN_ALLOWED =
   /(?:^|_)(?:type|status|version|kind|category|module)$|^aggregate_id$/;
 export const ACTOR_ROW_COLUMN_PERSONAL =
   /name|email|login|identifier|phone|address|note|reason|comment|body|title|message|token|hash|secret|password|text|description|label/;
+
+/**
+ * The columns an `actorRowColumns` entry may name although the name rule above
+ * would refuse them, each with its reason. EXACT `<descriptor key>.<column>`
+ * keys, never a pattern, so an exception cannot be inherited by the next table
+ * that also has a `name` column. Adding one is a decision with its own record.
+ *
+ * `identity_access.machine_credentials.name` (Issue #1845, F-4, owner decision
+ * of 2026-12-09): the credentials a person CREATED for another service account
+ * are not revoked by the erasure, so the owner asked that they appear in the
+ * subject-access export as metadata, by NAME. The name is the label an
+ * administrator typed for a MACHINE credential ("ci-deploy-key"), an asset of
+ * the tenant, not a person's name and not a field of the person who owns the
+ * service account. The secret, the permission keys, the IP ranges and the
+ * service account's id never ride along (not on the allow-list).
+ */
+export const ACTOR_ROW_COLUMN_EXCEPTIONS: ReadonlyMap<string, string> = new Map(
+  [
+    [
+      "identity_access.machine_credentials.name",
+      "Issue #1845 F-4, owner decision of 2026-12-09: the label an administrator typed for a machine credential (a tenant asset), shown so the credential can be revoked by hand."
+    ]
+  ]
+);
 
 export type TableColumns = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -700,8 +726,9 @@ export function findSubjectRegistryProblems(
       }
 
       if (
-        !ACTOR_ROW_COLUMN_ALLOWED.test(extra) ||
-        ACTOR_ROW_COLUMN_PERSONAL.test(extra)
+        (!ACTOR_ROW_COLUMN_ALLOWED.test(extra) ||
+          ACTOR_ROW_COLUMN_PERSONAL.test(extra)) &&
+        !ACTOR_ROW_COLUMN_EXCEPTIONS.has(`${key}.${extra}`)
       ) {
         report(
           `\`${key}\` menamai \`actorRowColumns\` \`${extra}\` yang bukan kolom jenis/kategori ` +
@@ -769,6 +796,18 @@ export function findSubjectRegistryProblems(
     // the next descriptor to pick this mode on a table without `revoked_at`
     // would fail at runtime, mid-erasure, with the request already claimed.
     // Checked here so that becomes a CI failure instead.
+    if (
+      descriptor.erasure === "status_transition_then_purge" &&
+      !columns.has(STATUS_TRANSITION_REVOKER_COLUMN)
+    ) {
+      report(
+        `\`${key}\` menjawab \`status_transition_then_purge\` tetapi ` +
+          `\`${descriptor.tableName}\` tidak punya kolom \`${STATUS_TRANSITION_REVOKER_COLUMN}\`. ` +
+          "Eksekutor penghapusan menulisnya BERSAMA `revoked_at` (baris yang dicabut menyebut pencabutnya), " +
+          "jadi deskriptor ini akan gagal saat runtime di tengah penghapusan."
+      );
+    }
+
     if (
       descriptor.erasure === "status_transition_then_purge" &&
       !columns.has(STATUS_TRANSITION_COLUMN)

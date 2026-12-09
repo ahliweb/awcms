@@ -193,9 +193,9 @@ const DISPATCHER_CODES = [
 
 /**
  * The error codes of every ADMITTED adapter (`SocialPublishAdapter.errorCodes`):
- * Facebook Pages (#1146) and Telegram channels (#1157); a test holds this list
- * equal to the adapters' own. A further connector (#1147) adds its codes here
- * and in a migration.
+ * Facebook Pages (#1146), Instagram Professional (#1147, `sql/775`) and Telegram
+ * channels (#1157); a test holds this list equal to the adapters' own. A
+ * further connector adds its codes here and in a migration.
  */
 export const ADMITTED_ADAPTER_ERROR_CODES: readonly string[] = [
   "FB_TOKEN_INVALID",
@@ -214,6 +214,24 @@ export const ADMITTED_ADAPTER_ERROR_CODES: readonly string[] = [
   "FB_PAGE_ID_INVALID",
   "FB_MEDIA_INVALID",
   "FB_VARIANT_UNSUPPORTED",
+  "IG_TOKEN_INVALID",
+  "IG_PERMISSION_DENIED",
+  "IG_RATE_LIMITED",
+  "IG_TEMPORARY_OUTAGE",
+  "IG_POLICY_BLOCK",
+  "IG_INVALID_PARAMETER",
+  "IG_MEDIA_REJECTED",
+  "IG_REQUEST_REJECTED",
+  "IG_UPSTREAM_UNKNOWN",
+  "IG_RESPONSE_UNREADABLE",
+  "IG_NETWORK_NOT_SENT",
+  "IG_ANSWER_LOST",
+  "IG_ACCOUNT_ID_INVALID",
+  "IG_MEDIA_INVALID",
+  "IG_VARIANT_UNSUPPORTED",
+  "IG_ACCOUNT_MISMATCH",
+  "IG_ACCOUNT_NOT_PROFESSIONAL",
+  "IG_CONTAINER_NOT_READY",
   "TG_TOKEN_INVALID",
   "TG_ADMIN_RIGHTS_MISSING",
   "TG_RATE_LIMITED",
@@ -275,3 +293,10 @@ export const ADMITTED_TELEGRAM_POST_ID_PATTERN = "^[1-9][0-9]{0,15}$";
  */
 export const ADMITTED_TELEGRAM_POST_URL_PATTERN =
   "^https://t\\.me/[A-Za-z][A-Za-z0-9_]{4,31}/[1-9][0-9]{0,15}$";
+
+/**
+ * The post id shape of the Instagram adapter: the media id `media_publish`
+ * answers with (Issue #1147, `sql/775`). The adapter stores no post URL (it
+ * lists no host), so the URL policy is unchanged and admits only NULL for it.
+ */
+export const ADMITTED_INSTAGRAM_POST_ID_PATTERN = "^[1-9][0-9]{0,31}$";

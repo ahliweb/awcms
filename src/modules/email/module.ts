@@ -12,6 +12,8 @@ export const EMAIL_MESSAGES_LIFECYCLE_KEY = "email.messages";
 export const EMAIL_ATTEMPTS_LIFECYCLE_KEY = "email.delivery_attempts";
 /** Issue #1161: the quarantine of provider-reported Mailketing events (`sql/379`). */
 export const EMAIL_PROVIDER_EVENTS_LIFECYCLE_KEY = "email.provider_events";
+/** Issue #1829: the test-send recipient allowlist (`sql/468`, `sql/490`, `sql/735`). */
+export const EMAIL_TEST_RECIPIENTS_LIFECYCLE_KEY = "email.test_recipients";
 
 export const emailModule = defineModule({
   key: "email",
@@ -542,7 +544,7 @@ export const emailModule = defineModule({
       exportable: false,
       erasure: "severed_with_subject_row",
       rationale:
-        "Addresses a test email may be sent to, per tenant, and who entered each. The row is a HASH and a masked display form of an address, never the address; the only person reached by account is the operator who entered it. The request role holds SELECT, INSERT and DELETE and no UPDATE (sql/468, sql/490): the management routes add and hard-delete a row, each audited with the masked address only; a row is never edited."
+        "Addresses a test email may be sent to, per tenant, and who entered each. The row is a HASH and a masked display form of an address, never the address; the only person reached by account is the operator who entered it. The request role holds SELECT, INSERT and DELETE and no UPDATE (sql/468, sql/490): the management routes add and hard-delete a row, each audited with the masked address only; a row is never edited. Retention (sql/735, Issue #1829): the purge job removes a row 180 days after it was created, and never one younger than 30 days."
     },
     {
       // Issue #1161 (`sql/379`). Keyed by a recipient HASH bound to our own
@@ -748,6 +750,57 @@ export const emailModule = defineModule({
           "src/modules/email/application/email-queue-purge.ts#purgeEmailQueue",
         description:
           "Deletes reviewed and informational provider events older than 90 days, and pending ones older than 365, in bounded batches. Skips the step when a legal hold covers email.provider_events."
+      }
+    },
+    {
+      key: EMAIL_TEST_RECIPIENTS_LIFECYCLE_KEY,
+      tableName: "awcms_email_test_recipients",
+      ownerModuleKey: "email",
+      scope: "tenant",
+      // `created_at` is stamped by the database and clamped to its clock on
+      // insert (`sql/735`); the worker that purges holds no INSERT or UPDATE,
+      // so it cannot move the column its own floor rests on.
+      cursorColumn: "created_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 30,
+      retentionMaxDays: 365,
+      defaultRetentionDays: 180,
+      partition: {
+        eligible: false,
+        rationale:
+          "Authored by an administrator, never accumulated by traffic: the management route refuses a 26th row per tenant, so the ceiling is 25 rows times the number of tenants, and the 180-day window bounds it further. There is no history to range-scan."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A keyed hash and a masked display form of an address an administrator allowed to receive a test email. Nothing here is worth a second, longer-lived copy: the entry is re-added by hand if still wanted."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "The row is a hash and a masked form, not a record anyone must keep, and removing it only withdraws a test-send permission (the administrator re-adds the address). A RESTRICTIVE policy and a trigger (sql/735) refuse the worker any row younger than 30 days; the request role may still remove a row of any age through the management route."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose:
+            "awcms_email_test_recipients_retention_idx (sql/735) — the purge's own oldest-first scan."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists. A restore can bring back rows past the window: the next purge removes them. The table holds no address, only a keyed hash and a masked form.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run email:queue:purge",
+        purgeFunctionRef:
+          "src/modules/email/application/email-queue-purge.ts#purgeEmailQueue",
+        description:
+          "Deletes test-recipient allowlist rows older than 180 days in bounded batches. Skips the step when a legal hold covers email.test_recipients."
       }
     }
   ]

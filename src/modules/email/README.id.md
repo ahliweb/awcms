@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6d7e8edf7432faeae0e6111b3af26e1743ecab2fe1fbe6c439619010bdc709e4 -->
+<!-- i18n-source-hash: sha256:c545d4a587131dfa869c0cd606779746be3b3c474723e241659c0b3d693bde2e -->
 
 # Email
 
@@ -975,11 +975,22 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   `config:validate` memperingatkan di luar produksi, gagal di produksi. Biayanya,
   reset sandi atau undangan tidak diantrekan pada deployment yang cincinnya hilang,
   diterima.
-- **Batas waktu bertanggal untuk tabel sementara** (ADR-0179 keputusan 3) bukan bagian
-  irisan ini: provider events sudah hilang lewat retensi modul, dan daftar izin
-  penerima uji belum punya. Ia butuh descriptor `dataLifecycle`, grant worker dengan
-  lantai retensi yang tak dapat dilebarkan worker, pin readiness, dan sebuah durasi;
-  ditahan untuk pemilik (Issue #1829).
+- **Batas waktu bertanggal untuk tabel sementara: SELESAI (pemilik, 2026-12-09, Issue
+  #1829, `sql/735`).** Provider events sudah hilang lewat retensi modul; daftar izin
+  penerima uji kini hilang 180 hari setelah `created_at` lewat `email:queue:purge`
+  (`awcms_worker`, hanya SELECT dan DELETE; juga dalam `--dry-run`-nya), dengan lantai
+  DATABASE 30 hari: policy RESTRICTIVE `FOR DELETE TO awcms_worker` dan trigger BEFORE
+  DELETE berkunci worker (`pg_has_role(current_user, 'awcms_worker', 'USAGE')`, jadi anggota role itu ikut terikat, superuser dikecualikan) menolak baris yang lebih muda, dan trigger BEFORE INSERT
+  menjepit `created_at` di masa depan ke jam database, sehingga tak satu pun role dapat
+  menggeser jam yang menjadi landasan lantai (worker tak punya INSERT maupun UPDATE;
+  role request tak punya UPDATE). Role request tetap menghapus baris dengan usia berapa
+  pun lewat `DELETE /email/test-recipients/{id}`. Administrator menambahkan kembali
+  alamat yang masih dibutuhkan setelah 180 hari. Policy dan kedua badan trigger di-pin
+  persis oleh `security:readiness`, yang cek tersendirinya ("Email test-recipient
+  allowlist retention") juga memprobe role worker sungguhan dalam transaksi yang
+  di-rollback (INSERT, UPDATE dan TRUNCATE ditolak, anggota role itu terikat pada lantai). Matriks grant worker/setup-nya juga menolak TRUNCATE, TRIGGER dan REFERENCES sebagai kelebihan, dan `email:queue:purge` mencatat `email.queue_purge.not_worker_role` bila berjalan sebagai role lain. `awcms_email_test_recipients` karenanya bukan lagi pengecualian
+  bounded-by-design dari gerbang cakupan lifecycle: ia punya descriptor `dataLifecycle`
+  (`email.test_recipients`, legal hold berlaku).
 - **Dedupe provider event lintas rotasi (audit L-2 #1828, diperbaiki di #1829).** KUNCI
   dedupe event click atau unsubscribe memuat hash aktif, sehingga rotasi dalam satu
   hari UTC dulu membiarkan satu duplikat masuk. Intake kini mencari (akun, tipe, hari)
@@ -1002,9 +1013,16 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
 - **Daftar rahasia asing cincin lain (F-3, #1829).** Cincin `crm_leads`,
   `website_engagement`, dan identifier-protection kini menurunkan "tidak boleh berbagi
   material kunci dengan" dari setiap aturan `secret: true`, seperti cincin surel.
-- **Residu yang diterima (L-1).** Hash request idempotency memuat alamat ternormalisasi
-  di bawah `IDEMPOTENCY_HMAC_SECRET` yang dibawa setiap job; lihat runbook bagian 5.
-  Terbuka untuk pemilik.
+- **Residu yang diterima (L-1): DITERIMA pemilik (2026-12-09, Issue #1829).** Hash
+  request idempotency memuat alamat ternormalisasi di bawah `IDEMPOTENCY_HMAC_SECRET`
+  yang dibawa setiap job; ia hanya memberi keanggotaan biner, dan hanya selama retensi
+  baris idempotency. Dicatat di ADR-0179 dan di runbook bagian 5. Tanpa perubahan kode.
+- **Rahasia yang tak terlihat daftar rahasia-asing (#1829).** `PUSH_VAPID_PRIVATE_KEY`,
+  `PUSH_FCM_CREDENTIALS_BASE64`, `WHATSAPP_FONNTE_TOKEN` dan `WHATSAPP_META_ACCESS_TOKEN`
+  kini `secret: true`, sehingga setiap cincin diperiksa terhadapnya. Perbandingan juga
+  membaca rahasia asing sebagai HEX dan sebagai byte UTF-8 mentah
+  (`foreignKeyMaterialOf`), bukan hanya base64: rahasia hex yang memuat byte sebuah
+  cincin, atau token yang dipakai ulang sebagai kunci cincin, kini ditolak.
 
 ## Perilaku saat nonaktif / offline-LAN
 

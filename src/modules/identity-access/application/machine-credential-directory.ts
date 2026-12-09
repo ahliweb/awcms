@@ -114,6 +114,72 @@ export async function listMachineCredentials(
   return rows.map((row) => toSummary(row, now));
 }
 
+/**
+ * What the offboarding report says about ONE machine credential the erased
+ * person CREATED for somebody else's service account (Issue #1845, F-4, owner
+ * decision of 2026-12-09). Metadata only: no `token_hash`, no permission keys,
+ * no IP ranges, no secret of any kind.
+ */
+export type CreatedCredentialDigest = {
+  id: string;
+  name: string;
+  /** Always `active`: only a credential that can still authenticate is actionable. */
+  status: "active";
+  createdAt: Date;
+  expiresAt: Date;
+};
+
+export type CreatedCredentialsReport = {
+  credentials: CreatedCredentialDigest[];
+  /** More than {@link CREATED_CREDENTIALS_REPORT_LIMIT} exist: the list is a prefix, said so rather than cut silently. */
+  truncated: boolean;
+};
+
+export const CREATED_CREDENTIALS_REPORT_LIMIT = 100;
+
+/**
+ * The credentials a person created that are STILL LIVE (not revoked, not
+ * expired), oldest first.
+ *
+ * Erasing a person revokes the credentials issued TO them (their own service
+ * accounts, ADR-0092), but deliberately NOT the ones they issued to somebody
+ * else's account: those belong to that account and may keep a production job
+ * running, so revoking them on an erasure would stop work nobody asked to stop.
+ * The owner chose to leave them and to SHOW them (Issue #1845): this is the list
+ * the offboarding report carries, so an administrator revokes them by hand
+ * (`POST /api/v1/access/machine-credentials/{id}/revoke`) or consciously keeps
+ * them. The clock is the database's, the same one the authentication path
+ * compares `expires_at` with.
+ */
+export async function listLiveCredentialsCreatedBy(
+  tx: Bun.SQL,
+  tenantId: string,
+  creatorTenantUserId: string,
+  limit: number = CREATED_CREDENTIALS_REPORT_LIMIT
+): Promise<CreatedCredentialsReport> {
+  const rows = (await tx`
+    SELECT id, name, created_at, expires_at
+    FROM awcms_machine_credentials
+    WHERE tenant_id = ${tenantId}
+      AND created_by_tenant_user_id = ${creatorTenantUserId}
+      AND revoked_at IS NULL
+      AND expires_at > now()
+    ORDER BY created_at ASC, id ASC
+    LIMIT ${limit + 1}
+  `) as { id: string; name: string; created_at: Date; expires_at: Date }[];
+
+  return {
+    credentials: rows.slice(0, limit).map((row) => ({
+      id: row.id,
+      name: row.name,
+      status: "active" as const,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at
+    })),
+    truncated: rows.length > limit
+  };
+}
+
 export type IssueMachineCredentialResult =
   | { outcome: "issued"; credential: MachineCredentialSummary; token: string }
   | { outcome: "tenant_user_not_found" };
