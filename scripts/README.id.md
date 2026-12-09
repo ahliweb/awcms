@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2af7cc508417c6dbfa89633162aedceb56ec727cf0550e984750c73b3c24ccc2 -->
+<!-- i18n-source-hash: sha256:5b1ab275032bbf99a637289f6e3b7ab093ebc9ddffb05165c0c08adb84e2477e -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-188 target menjalankan berkas di `scripts/`; 78 di antaranya
+189 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -123,6 +123,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `domain-events:consumers:check`                     | `domain-event-consumers-check.ts`                   | ✅   |
 | `domain-events:deliveries:purge`                    | `domain-event-deliveries-purge.ts`                  | —    |
 | `domain-events:dispatch`                            | `domain-events-dispatch.ts`                         | —    |
+| `domain-events:dispatch-email`                      | `domain-events-dispatch-email.ts`                   | —    |
 | `edge-cache:purge`                                  | `edge-cache-purge.ts`                               | —    |
 | `edge-cache:surfaces:check`                         | `edge-cache-surfaces-check.ts`                      | ✅   |
 | `email:dispatch`                                    | `email-dispatch.ts`                                 | —    |

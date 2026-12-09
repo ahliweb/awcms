@@ -96,6 +96,22 @@ export type ModuleDomainEventConsumer = {
   /** Required when `idempotency` is `"self_managed"`: WHY a redelivery cannot duplicate the effect. */
   idempotencyRationale?: string;
   /**
+   * `true` when `handle` can ENQUEUE e-mail, that is, when it reaches the keyed
+   * recipient hash (`EMAIL_RECIPIENT_HASH_KEYS`, ADR-0179): the workflow or auth
+   * notification adapter, `enqueueDirectAddressEmail`, the announcement enqueue.
+   * Absent means `false`. The marker decides WHICH JOB runs the consumer
+   * (Issue #1869): a marked consumer is drained by `domain-events:dispatch-email`,
+   * the only dispatcher whose environment holds the ring; every other consumer
+   * runs in `domain-events:dispatch`, which holds no ring. A consumer that
+   * enqueues mail in a process without the ring queues nothing and its caller
+   * reads that as "handled", so a wrong marker is never a matter of taste.
+   *
+   * It is held to the code in both directions by `domain-events:consumers:check`:
+   * a consumer whose handler statically reaches the keyed hash must be marked, and
+   * a marked consumer whose handler cannot reach it is refused as a stale claim.
+   */
+  requiresEmailRing?: boolean;
+  /**
    * Under `"runtime_effect_once"` this is the SIDE EFFECT (it runs at most once
    * per (tenant, consumer, event) unless it throws, in which case the whole
    * delivery transaction rolls back — marker included — and is retried). Under

@@ -25,6 +25,8 @@ export type DomainEventConsumerDefinition = {
   eventVersions: readonly string[];
   /** Defaults to 8 (`DEFAULT_CONSUMER_MAX_ATTEMPTS`) if omitted. */
   maxAttempts?: number;
+  /** Resolved from the declaration (Issue #1869): `true` only when declared `true`. Picks the dispatcher job that runs this consumer (`domain/consumer-partition.ts`); optional here so a test fixture need not spell it. */
+  requiresEmailRing?: boolean;
   /** Already wrapped in `applyConsumerEffectOnce` for `runtime_effect_once` consumers (`infrastructure/consumer-registry.ts`). */
   handler: DomainEventConsumerHandler;
 };

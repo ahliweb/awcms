@@ -198,8 +198,10 @@ superseded".
   finished instance, on every path: a decision, a force-decision, an
   administrator's cancel, an escalation timeout), so nobody has to remember and no
   one needs `corrections.approve` for it to happen. It runs in the dispatcher
-  (`bun run domain-events:dispatch`) as `awcms_worker` with the narrow grants of
-  `sql/280`, so **a tenant must run the dispatcher** for settlement to follow the
+  (`bun run domain-events:dispatch-email`: the consumer is declared
+  `requiresEmailRing` because its handler enqueues the outcome e-mail, Issue #1869)
+  as `awcms_worker` with the narrow grants of
+  `sql/280`, so **a deployment must schedule `domain-events:dispatch-email`** for settlement to follow the
   decision (without it the correction waits, exactly as before). The consumer has
   **no acting user**: the audit row has no actor and carries `trigger =
 workflow_event`; `decided_by` is the human who approved or rejected (NULL for a rejection or cancellation nobody decided: it names who decided, never who settled, `sql/281`; the settler is on the audit row); the
