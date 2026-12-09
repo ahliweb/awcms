@@ -1043,8 +1043,16 @@ export const identityAccessModule = defineModule({
       // already modelled (`revoked_at`), so the status transition is the
       // existing mechanism rather than a new one.
       erasure: "status_transition_then_purge",
+      // Issue #1845 (F-4, owner decision of 2026-12-09): the credentials this
+      // person CREATED for another service account are not revoked by the
+      // erasure (they belong to that account), so they appear in the export as
+      // actor-stamped metadata: the id, the credential's NAME and its
+      // timestamps (created, expires, revoked, last used), never the hash, the
+      // permission keys or any IP range. The same list, restricted to the ones
+      // still live, is in the erasure report (`credentialsCreatedBySubject`).
+      actorRowColumns: ["name"],
       rationale:
-        "Non-interactive credentials issued to this person, which act with their authority. They export because knowing which keys exist in their name is exactly what a subject needs to check; the secret itself never leaves.",
+        "Non-interactive credentials issued to this person, which act with their authority. They export because knowing which keys exist in their name is exactly what a subject needs to check; the secret itself never leaves. A credential this person only CREATED for another account is returned as metadata (id, name, timestamps) and is not revoked by the erasure: it is shown in the erasure report and revoked by hand.",
       redactedColumns: ["token_hash"]
     },
     {
