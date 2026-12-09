@@ -8,8 +8,11 @@ import { describe, expect, test } from "bun:test";
 import {
   containsPattern,
   decodeDirectionalCursor,
+  decodeNameCursor,
   decodeSequenceCursor,
+  encodeNameCursor,
   encodeSequenceCursor,
+  MAX_NAME_CURSOR_KEY_LENGTH,
   escapeLikePattern,
   MAX_SEARCH_LENGTH,
   parseSearchTerm,
@@ -147,5 +150,63 @@ describe("sequence cursors (domain-event outbox, Issue #1727)", () => {
     }
     // Raw base64url that decodes to a valid value but is not canonical.
     expect(decodeSequenceCursor(`${encodeSequenceCursor(5)}=`)).toBeNull();
+  });
+});
+
+describe("name cursors (roles, users; Issue #1727)", () => {
+  test("round-trip in both directions, including keys with separators and non-ASCII", () => {
+    for (const key of [
+      "owner",
+      "a|b",
+      "a.b",
+      "b.c.d",
+      'q"uote',
+      "é–ü",
+      " lead "
+    ]) {
+      const bare = encodeNameCursor(key, ID);
+      expect(decodeNameCursor(bare)).toEqual({
+        direction: "after",
+        key,
+        id: ID
+      });
+      expect(decodeNameCursor(withDirection("before", bare))).toEqual({
+        direction: "before",
+        key,
+        id: ID
+      });
+    }
+  });
+
+  test("other cursor kinds do not decode as name cursors, and the reverse", () => {
+    expect(decodeNameCursor(encodeKeysetCursor(AT, ID))).toBeNull();
+    expect(decodeNameCursor(encodeSequenceCursor(5))).toBeNull();
+    expect(decodeDirectionalCursor(encodeNameCursor("owner", ID))).toBeNull();
+    expect(decodeSequenceCursor(encodeNameCursor("owner", ID))).toBeNull();
+  });
+
+  test("malformed, oversized, NUL-carrying, wrongly-tagged and non-canonical cursors are refused", () => {
+    const enc = (value: unknown) =>
+      Buffer.from(JSON.stringify(value)).toString("base64url");
+
+    expect(decodeNameCursor("")).toBeNull();
+    expect(decodeNameCursor("!!!")).toBeNull();
+    expect(decodeNameCursor(enc(["n", "owner"]))).toBeNull();
+    expect(decodeNameCursor(enc(["x", "owner", ID]))).toBeNull();
+    expect(decodeNameCursor(enc(["n", 5, ID]))).toBeNull();
+    expect(decodeNameCursor(enc(["n", "owner", "not-a-uuid"]))).toBeNull();
+    expect(decodeNameCursor(enc(["n", "a\u0000b", ID]))).toBeNull();
+    expect(
+      decodeNameCursor(
+        enc(["n", "x".repeat(MAX_NAME_CURSOR_KEY_LENGTH + 1), ID])
+      )
+    ).toBeNull();
+    expect(
+      decodeNameCursor(enc(["n", "x".repeat(MAX_NAME_CURSOR_KEY_LENGTH), ID]))
+    ).not.toBeNull();
+    // Valid payload, extra element or non-canonical spelling.
+    expect(decodeNameCursor(enc(["n", "owner", ID, "extra"]))).toBeNull();
+    expect(decodeNameCursor(`${encodeNameCursor("owner", ID)}=`)).toBeNull();
+    expect(decodeNameCursor(enc({ 0: "n", 1: "owner", 2: ID }))).toBeNull();
   });
 });

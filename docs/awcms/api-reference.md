@@ -2550,6 +2550,14 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 - **operationId**: `listRoles`
 - **Security**: bearerAuth + tenantHeader
 
+**Parameters**
+
+| Name     | In    | Required | Type    | Description                                                                                                                                                                                           |
+| -------- | ----- | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`      | query | no       | string  | Case-insensitive substring search over `roleCode` and `roleName`. At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `cursor` | query | no       | string  | An opaque cursor from a previous response's `nextCursor` (later codes) or `prevCursor` (earlier codes). A cursor that does not decode is a 400, never a silent restart from the first page.           |
+| `limit`  | query | no       | integer |                                                                                                                                                                                                       |
+
 **Responses**
 
 | Status | Description                                                   | Schema                                 |

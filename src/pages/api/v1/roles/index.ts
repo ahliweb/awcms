@@ -12,7 +12,11 @@ import {
   authorizeInTransaction,
   resolveAuthInputs
 } from "../../../../modules/identity-access/application/access-guard";
-import { listRoles } from "../../../../modules/identity-access/application/access-directory";
+import {
+  decodeNameCursor,
+  parseSearchTerm
+} from "../../../../modules/_shared/keyset-search";
+import { listRolesPage } from "../../../../modules/identity-access/application/access-directory";
 import {
   createRole,
   DuplicateRoleCodeError
@@ -37,8 +41,11 @@ const CONFIGURE_GUARD = {
 /**
  * `GET /api/v1/roles` — the tenant's (non-deleted) roles with a permission
  * count (Issue #166). Read-only. Gated on `identity_access.access_control.read`.
+ * Keyset page ordered by `roleCode` (Issue #1727): `q` (substring of code or
+ * name), `cursor`, `limit` (1 to 100); the response carries `nextCursor` and
+ * `prevCursor`.
  */
-export const GET: APIRoute = async ({ request, cookies }) => {
+export const GET: APIRoute = async ({ request, cookies, url }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
 
   if (!tenantId)
@@ -59,8 +66,50 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     );
     if (!auth.allowed) return auth.denied;
 
-    const items = await listRoles(tx, tenantId);
-    return ok({ items });
+    // Issue #1727 — `q`, `cursor` and `limit` are validated AFTER the
+    // authorization decision, so a caller who may not read roles learns nothing
+    // about this endpoint's query shape. A malformed cursor is a 400, never
+    // "page 1".
+    const search = parseSearchTerm(url.searchParams.get("q"));
+    if (!search.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        search.reason === "too_long"
+          ? "q must be at most 100 characters."
+          : "q contains characters that are not allowed."
+      );
+    }
+
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam === null ? undefined : Number(limitParam);
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "limit must be an integer from 1 to 100."
+      );
+    }
+
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor = cursorParam === null ? null : decodeNameCursor(cursorParam);
+    if (cursorParam !== null && cursor === null) {
+      return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
+    }
+
+    const page = await listRolesPage(tx, tenantId, {
+      q: search.term,
+      cursor,
+      limit
+    });
+    return ok({
+      items: page.items,
+      nextCursor: page.nextCursor,
+      prevCursor: page.prevCursor
+    });
   });
 };
 

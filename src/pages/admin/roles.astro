@@ -16,15 +16,42 @@
  *
  * The permission-management data (catalog + per-role grants + deleted roles) is
  * only loaded when `canConfigure`, so a read-only viewer pays no extra reads.
+ *
+ * ## Search and paging (Issue #1727, ADR-0149)
+ *
+ * The role list pages by keyset IN SQL (`listRolesPage`, ordered by role code),
+ * with a search box over role code and name, instead of the fixed 100-row cap
+ * that hid every role past the hundredth. No total (the caption states the
+ * rows on this page). Per-role grants are loaded for THIS page's roles only, so
+ * a tenant with hundreds of roles still costs one grants query for at most one
+ * page. Read-only GET controls: no client script is added. The deleted-roles
+ * panel is a separate small list and is not paged.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import DataListToolbar from "../../components/admin/DataListToolbar.astro";
+import KeysetPager from "../../components/admin/KeysetPager.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import {
-  listRoles,
+  listRolesPage,
+  type RolesPage,
   type RoleView
 } from "../../modules/identity-access/application/access-directory";
+import {
+  DATA_PAGE_SIZES,
+  buildActiveFilterChips,
+  buildClearFiltersHref,
+  buildDataPageHref,
+  hasActiveFilters,
+  parseDataPageQuery,
+  type DataPageSpec
+} from "../../lib/ui/admin-data-page";
+import {
+  decodeNameCursor,
+  sanitizeSearchTerm
+} from "../../modules/_shared/keyset-search";
 import { resolvePlatformTenant } from "../../lib/tenant/platform-tenant";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
@@ -37,6 +64,20 @@ import {
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn } = getTranslatorFor(Astro.locals.locale);
+
+const PATH = "/admin/roles";
+const SPEC: DataPageSpec = {
+  filterKeys: [],
+  sortKeys: ["code"],
+  defaultSort: "code",
+  defaultDir: "asc"
+};
+const query = parseDataPageQuery(Astro.url.searchParams, SPEC);
+const filtered = hasActiveFilters(query);
+const searchTerm = sanitizeSearchTerm(query.q);
+// An unreadable cursor shows the first page, never an error (ADR-0149).
+const pageCursor =
+  query.cursor === null ? null : decodeNameCursor(query.cursor);
 
 /**
  * `availableCount` rather than the available ENTRIES: the catalogue is ~230
@@ -71,7 +112,12 @@ const screen = await loadAdminScreen({
   load: async ({ tx, can }) => {
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
-    const liveRoles = await listRoles(tx, ssr.tenantId);
+    const rolesPage = await listRolesPage(tx, ssr.tenantId, {
+      q: searchTerm,
+      cursor: pageCursor,
+      limit: query.limit
+    });
+    const liveRoles = rolesPage.items;
     const canConfigure = await can({
       moduleKey: "identity_access",
       activityCode: "access_control",
@@ -80,6 +126,7 @@ const screen = await loadAdminScreen({
 
     if (!canConfigure) {
       return {
+        rolesPage,
         liveRoles,
         catalog: [] as PermissionCatalogEntry[],
         rolePerms: [] as RolePermRow[],
@@ -118,6 +165,7 @@ const screen = await loadAdminScreen({
     });
 
     return {
+      rolesPage,
       liveRoles,
       catalog,
       rolePerms: perms,
@@ -138,6 +186,17 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const roles: RoleView[] =
   screen.state === "allowed" ? screen.data.liveRoles : [];
+const rolesPage: RolesPage =
+  screen.state === "allowed"
+    ? screen.data.rolesPage
+    : { items: [], nextCursor: null, prevCursor: null };
+
+const href = (change: Parameters<typeof buildDataPageHref>[3]) =>
+  buildDataPageHref(PATH, SPEC, query, change);
+const clearHref = buildClearFiltersHref(PATH, SPEC, query);
+const chips = buildActiveFilterChips(PATH, SPEC, query, (_key, value) =>
+  t("Search: {value}", { value })
+);
 const rolePerms: RolePermRow[] =
   screen.state === "allowed" ? screen.data.rolePerms : [];
 const catalog: PermissionCatalogEntry[] =
@@ -213,6 +272,34 @@ const colCount = canConfigure ? 5 : 4;
   )}
 
   {canRead && !loadError && (
+    <DataListToolbar
+      action={PATH}
+      idPrefix="roles"
+      landmarkLabel={t("Search roles")}
+      searchLabel={t("Search")}
+      searchPlaceholder={t("Role code or name")}
+      q={query.q}
+      preserve={query.limit === 25 ? {} : { limit: String(query.limit) }}
+      chips={chips}
+      clearHref={clearHref}
+      summary={
+        filtered
+          ? tn(
+              "{count} role on this page matches your search",
+              "{count} roles on this page match your search",
+              roles.length,
+              { count: roles.length }
+            )
+          : undefined
+      }
+      submitLabel={t("Apply")}
+      clearLabel={t("Clear filters")}
+      chipsLabel={t("Active filters")}
+      removeLabel={(label) => t("Remove filter: {label}", { label })}
+    />
+  )}
+
+  {canRead && !loadError && (
     <div
       class="data-table-scroll fade-in-up"
       role="region"
@@ -236,21 +323,18 @@ const colCount = canConfigure ? 5 : 4;
         </thead>
         <tbody>
           {rows.length === 0 ? (
-            <tr>
-              <td class="data-table-empty" colspan={colCount}>
-                <div class="empty-state">
-                  <span class="empty-state-icon" aria-hidden="true">
-                    ◆
-                  </span>
-                  <span class="empty-state-title">{t("No roles yet")}</span>
-                  <span class="empty-state-text">
-                    {canConfigure
-                      ? "Create the first role using the form above."
-                      : "Roles defined for this tenant will appear here."}
-                  </span>
-                </div>
-              </td>
-            </tr>
+            <DataEmptyState
+              colspan={colCount}
+              filtered={filtered}
+              query={query.q}
+              clearHref={clearHref}
+              title={t("No roles yet")}
+              text={
+                canConfigure
+                  ? t("Create the first role using the form above.")
+                  : t("Roles defined for this tenant will appear here.")
+              }
+            />
           ) : (
             rows.map(({ role, granted, availableCount }) => (
               <tr>
@@ -351,6 +435,27 @@ const colCount = canConfigure ? 5 : 4;
         </tbody>
       </table>
     </div>
+  )}
+
+  {canRead && !loadError && (
+    <KeysetPager
+      prevHref={
+        rolesPage.prevCursor === null
+          ? null
+          : href({ cursor: rolesPage.prevCursor })
+      }
+      nextHref={
+        rolesPage.nextCursor === null
+          ? null
+          : href({ cursor: rolesPage.nextCursor })
+      }
+      shown={roles.length}
+      limit={query.limit}
+      sizes={DATA_PAGE_SIZES.map((value) => ({
+        value,
+        href: href({ limit: value })
+      }))}
+    />
   )}
 
   {

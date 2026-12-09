@@ -13419,3 +13419,19 @@ msgstr "Pemaginasian pengiriman"
 
 msgid "Events pagination"
 msgstr "Pemaginasian event"
+
+msgid "Create the first role using the form above."
+msgstr "Buat peran pertama dengan formulir di atas."
+
+msgid "Roles defined for this tenant will appear here."
+msgstr "Peran yang didefinisikan untuk tenant ini akan tampil di sini."
+
+msgid "Search roles"
+msgstr "Cari peran"
+
+msgid "Role code or name"
+msgstr "Kode atau nama peran"
+
+msgid "{count} role on this page matches your search"
+msgid_plural "{count} roles on this page match your search"
+msgstr[0] "{count} peran di halaman ini cocok dengan pencarian Anda"
