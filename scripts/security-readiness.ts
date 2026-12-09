@@ -822,8 +822,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // and anonymisation path consults. The application INSERTs a hold and releases
   // it (an UPDATE) and does nothing else, so DELETE is removed: a hold is
   // released, never erased, and a role that could erase one could make the data
-  // it freezes purgeable. The trigger of `LEGAL_HOLD_GUARD_TRIGGERS` is the
-  // second layer (it binds every role) and keeps UPDATE to the release.
+  // it freezes purgeable. The triggers of `LEGAL_HOLD_GUARD_TRIGGERS` are the
+  // second layer (they bind every role): no DELETE, born active, UPDATE only
+  // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
@@ -3529,12 +3530,16 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
- * sql/710 (Issue #1918): the state machine of a legal hold. A hold is released
- * (and then final), never edited, so `descriptor_key`, `starts_at`, `ends_at`
- * and the rest of the scope cannot be moved to make the data it freezes
- * purgeable. A BEFORE UPDATE trigger binds every role, the owner included; the
- * DELETE half is the `awcms_app` privilege matrix. Pinned exactly (BEFORE UPDATE
- * only, enabled, SECURITY INVOKER, search_path `pg_catalog, pg_temp`, this body).
+ * sql/710 (Issue #1918): the legal-hold register is a state machine. A hold is
+ * born `active` with the release columns empty and the clock stamped by the
+ * database (INSERT guard), is released (and then final) and never edited, so
+ * `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be
+ * moved to make the data it freezes purgeable, and `released_at` is the
+ * database clock whatever the writer sent (UPDATE guard), and is never deleted
+ * (DELETE guard). All three bind every role, the owner and a superuser included;
+ * the `awcms_app` DELETE privilege is the matrix. Each is pinned exactly (the
+ * one event, enabled, SECURITY INVOKER, search_path `pg_catalog, pg_temp`, this
+ * body).
  */
 export const LEGAL_HOLD_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
   {
@@ -3543,7 +3548,23 @@ export const LEGAL_HOLD_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_data_lifecycle_legal_hold_guard",
     events: "update",
     searchPath: "pg_catalog, pg_temp",
-    body: "DECLARE release_stamp text[] := ARRAY[ 'status', 'released_by', 'released_at', 'release_reason', 'updated_at']; BEGIN IF OLD.status = 'released' THEN RAISE EXCEPTION 'awcms_data_lifecycle: a released legal hold is final and cannot be changed (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF NEW.status = 'released' THEN IF NEW.released_by IS NULL OR NEW.release_reason IS NULL OR NEW.released_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold needs released_by, release_reason and released_at = now() (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF (to_jsonb(NEW) - release_stamp) IS DISTINCT FROM (to_jsonb(OLD) - release_stamp) THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold may change only its release stamp (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END IF; IF NEW.status <> 'active' OR (to_jsonb(NEW) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at'::text) THEN RAISE EXCEPTION 'awcms_data_lifecycle: an active legal hold keeps its scope and clock; it can only be released (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+    body: "DECLARE release_stamp text[] := ARRAY[ 'status', 'released_by', 'released_at', 'release_reason', 'updated_at']; BEGIN IF OLD.status = 'released' THEN RAISE EXCEPTION 'awcms_data_lifecycle: a released legal hold is final and cannot be changed (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF NEW.status = 'released' THEN IF NEW.released_by IS NULL OR NEW.release_reason IS NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold needs released_by and release_reason (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF (to_jsonb(NEW) - release_stamp) IS DISTINCT FROM (to_jsonb(OLD) - release_stamp) THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold may change only its release stamp (hold %)', OLD.id USING ERRCODE = '55000'; END IF; NEW.released_at := clock_timestamp(); RETURN NEW; END IF; IF NEW.status <> 'active' OR (to_jsonb(NEW) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at'::text) THEN RAISE EXCEPTION 'awcms_data_lifecycle: an active legal hold keeps its scope and clock; it can only be released (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_insert_guard",
+    fn: "awcms_data_lifecycle_legal_hold_insert_guard",
+    events: "insert",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN IF NEW.status <> 'active' OR NEW.released_by IS NOT NULL OR NEW.released_at IS NOT NULL OR NEW.release_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is created active with no release stamp' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); NEW.updated_at := NEW.created_at; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_no_delete",
+    fn: "awcms_data_lifecycle_legal_hold_no_delete",
+    events: "delete",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is released, never deleted (hold %)', OLD.id USING ERRCODE = '55000'; END;"
   }
 ];
 
@@ -4153,7 +4174,11 @@ export type PinnedTriggerSet = {
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_data_lifecycle_legal_holds",
-    triggers: ["awcms_data_lifecycle_legal_hold_guard"]
+    triggers: [
+      "awcms_data_lifecycle_legal_hold_guard",
+      "awcms_data_lifecycle_legal_hold_insert_guard",
+      "awcms_data_lifecycle_legal_hold_no_delete"
+    ]
   },
   {
     table: "awcms_email_provider_events",
@@ -7187,7 +7212,13 @@ export async function probeRetainedProfileAnonymization(
       }
 
       await tx.unsafe("RESET ROLE");
-      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      // A hold is released, never deleted (sql/710 refuses a DELETE for every role).
+      await tx`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_by = ${staff[0]!.id},
+            released_at = now(), release_reason = 'probe hold released', updated_at = now()
+        WHERE tenant_id = ${tenant} AND status = 'active'
+      `;
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
       // 4. The positive control, then idempotence.
@@ -14921,9 +14952,9 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
 /**
  * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
  * trigger equals its reviewed definition and is the table's only trigger, and a
- * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, moving the
- * scope or the clock of an active hold, a forged release time, reviving or
- * rewriting a released hold) and what it allows (the release, the one thing the
+ * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
+ * born released, moving the scope or the clock of an active hold, reviving or
+ * rewriting a released hold) and stamps (the release and creation times) and what it allows (the release, the one thing the
  * application does). The `awcms_app` privilege matrix is `checkRuntimeRoleGrants`
  * over `RETIRED_TENANT_TABLE_PRIVILEGES`.
  */
@@ -14962,7 +14993,7 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
           name,
           severity,
           status: "pass",
-          evidence: `The legal-hold state-machine trigger (BEFORE UPDATE, SECURITY INVOKER, search_path pg_catalog, pg_temp) equals its reviewed body and is the table's only trigger${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot assume awcms_app), so only the exact pins stood" : ", and a rolled-back probe as awcms_app confirmed it refuses DELETE, moving the scope or clock of an active hold, a forged release time, and reviving or rewriting a released hold, and allows the release"}.`
+          evidence: `The three legal-hold triggers (BEFORE INSERT, UPDATE and DELETE; SECURITY INVOKER, search_path pg_catalog, pg_temp) equal their reviewed bodies and are the table's only triggers${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot assume awcms_app), so only the exact pins stood" : ", and a rolled-back probe as awcms_app confirmed they refuse DELETE (for every role), a hold born released, moving the scope or clock of an active hold, and reviving or rewriting a released hold, stamp the release and creation times from the database clock, and allow the release"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

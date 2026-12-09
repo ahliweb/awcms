@@ -12,11 +12,18 @@
  *   - a legitimate hold, an `updated_at` touch and a proper release (must be
  *     ALLOWED: a guard that refuses everything is no guard, and the release is
  *     the one thing the application really does);
- *   - to DELETE a hold (must be refused with 42501: the privilege is revoked);
+ *   - to DELETE a hold, as `awcms_app` (must be refused with 42501: the
+ *     privilege is revoked) and as the connection role itself (must be refused
+ *     with 55000: the BEFORE DELETE trigger binds every role);
+ *   - to INSERT a hold born `released`, or carrying a release stamp (must be
+ *     refused with 55000);
  *   - to move `descriptor_key`, `starts_at`, `ends_at`, `scope_description`,
  *     `authority_reference` or `tenant_id` of an ACTIVE hold, and to release it
  *     while ALSO moving any of them (must be refused with 55000);
- *   - to release with a forged `released_at` (must be refused);
+ *   - to release with a `released_at` the writer chose, past or future, and to
+ *     INSERT with a back-dated `created_at` (must be ALLOWED but the value must
+ *     be IGNORED: the database clock, strictly later than the transaction's
+ *     `now()`, is stamped instead);
  *   - to revive a released hold, and to rewrite any column of one (must be
  *     refused).
  *
@@ -126,6 +133,8 @@ export async function probeLegalHoldIntegrity(
       const active = await hold();
       const toRelease = await hold();
       const released = await hold();
+      const forgedPast = await hold();
+      const forgedFuture = await hold();
       const release = (db: Bun.SQL, id: string, releasedAt = "now()") =>
         db.unsafe(
           `UPDATE ${TABLE} SET status = 'released', released_by = $2,
@@ -184,10 +193,11 @@ export async function probeLegalHoldIntegrity(
             [toRelease, actor]
           )
       );
-      await refuses(
-        "releasing a hold with a released_at the writer chose",
-        "55000",
-        (db) => release(db, toRelease, "now() - interval '40 days'")
+      await allows("releasing a hold with a past released_at", (db) =>
+        release(db, forgedPast, "now() - interval '40 days'")
+      );
+      await allows("releasing a hold with a future released_at", (db) =>
+        release(db, forgedFuture, "now() + interval '40 days'")
       );
       await refuses("releasing a hold with no release_by", "55000", (db) =>
         db.unsafe(
@@ -227,6 +237,89 @@ export async function probeLegalHoldIntegrity(
           db`UPDATE awcms_data_lifecycle_legal_holds
              SET updated_at = now() WHERE id = ${released}`
       );
+
+      const insertHold = (stamp: string, values: string) =>
+        `INSERT INTO ${TABLE}
+           (tenant_id, descriptor_key, scope_description, reason,
+            authority_reference, requested_by${stamp})
+         VALUES ($1, 'identity_access.sessions', 'probe scope',
+                 'probe hold for the readiness check', 'probe-1', $2${values})
+         RETURNING id`;
+
+      await refuses("a hold born released", "55000", (db) =>
+        db.unsafe(
+          insertHold(
+            ", status, released_by, released_at, release_reason",
+            ", 'released', gen_random_uuid(), now(), 'x'"
+          ),
+          [tenant, actor]
+        )
+      );
+      await refuses("a hold born with a release reason", "55000", (db) =>
+        db.unsafe(insertHold(", release_reason", ", 'x'"), [tenant, actor])
+      );
+      await refuses("a hold born with a releaser", "55000", (db) =>
+        db.unsafe(insertHold(", released_by", ", gen_random_uuid()"), [
+          tenant,
+          actor
+        ])
+      );
+
+      let backdated = "";
+
+      await allows(
+        "a hold inserted with a back-dated created_at",
+        async (db) => {
+          const rows = (await db.unsafe(
+            insertHold(
+              ", created_at, updated_at",
+              ", now() - interval '400 days', now() - interval '400 days'"
+            ),
+            [tenant, actor]
+          )) as { id: string }[];
+
+          backdated = rows[0]!.id;
+        }
+      );
+
+      // The release and creation times are the database clock, whatever the
+      // writer sent: strictly later than this transaction's own `now()`.
+      const stamps = (await tx`
+        SELECT id, released_at > now() AS released_on_clock,
+               created_at > now() AS created_on_clock
+        FROM awcms_data_lifecycle_legal_holds
+        WHERE id IN (${forgedPast}, ${forgedFuture}, ${released}, ${backdated})
+      `) as {
+        id: string;
+        released_on_clock: boolean | null;
+        created_on_clock: boolean;
+      }[];
+
+      if (stamps.length !== 4) {
+        findings.push("the stamped holds could not be read back");
+      }
+      for (const row of stamps) {
+        if (row.id !== backdated && row.released_on_clock !== true) {
+          findings.push(
+            "a release was not stamped with the database clock (the writer's released_at was kept)"
+          );
+        }
+        if (row.created_on_clock !== true) {
+          findings.push(
+            "created_at was not stamped with the database clock (the writer's value was kept)"
+          );
+        }
+      }
+
+      // The connection role itself (owner or superuser) cannot delete either.
+      await tx.unsafe("RESET ROLE");
+      await refuses(
+        "deleting a hold as the connection role",
+        "55000",
+        (db) => db`DELETE FROM awcms_data_lifecycle_legal_holds
+                   WHERE id = ${active}`
+      );
+      await tx.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
 
       // After every refusal the three holds are still there, unchanged in
       // scope, and the one the control released is released.

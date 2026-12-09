@@ -277,7 +277,7 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
     ]);
   });
 
-  test("as awcms_app: a release must be complete and stamped by the database clock, and may carry no other change", async () => {
+  test("as awcms_app: a release must be complete and may carry no other change", async () => {
     if (!appRoleActivated) return;
 
     const id = await appCreatesHold();
@@ -291,22 +291,6 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
         )
       );
 
-    expect(
-      sqlstate(
-        await assertRejected(
-          release("", "now() - interval '90 days'"),
-          "a forged released_at"
-        )
-      )
-    ).toBe("55000");
-    expect(
-      sqlstate(
-        await assertRejected(
-          release("", "now() + interval '90 days'"),
-          "a future released_at"
-        )
-      )
-    ).toBe("55000");
     expect(
       sqlstate(
         await assertRejected(
@@ -397,6 +381,124 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
     expect(stillReleased).toEqual([{ status: "released" }]);
   });
 
+  test("the release time is the database clock: a writer's value (past or future) is ignored, and a transaction held for seconds is stamped with the real time", async () => {
+    if (!appRoleActivated) return;
+
+    for (const forged of [
+      new Date("2001-01-01T00:00:00Z"),
+      new Date("2999-01-01T00:00:00Z")
+    ]) {
+      const id = await appCreatesHold();
+      const stamped = (await asApp(async (tx) => {
+        await tx`SELECT pg_sleep(2.2)`;
+
+        return tx`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_by = ${ACTOR},
+              released_at = ${forged}, release_reason = 'closed'
+          WHERE id = ${id}
+          RETURNING released_at,
+                    extract(epoch FROM (released_at - now())) AS after_txn_start`;
+      })) as { released_at: Date; after_txn_start: string }[];
+
+      // The transaction's own `now()` is 2+ seconds old: the stamp is the clock
+      // at the write (clock_timestamp), not the transaction start, and not the
+      // value the writer sent.
+      expect(Number(stamped[0]!.after_txn_start)).toBeGreaterThanOrEqual(2);
+      expect(
+        Math.abs(stamped[0]!.released_at.getTime() - Date.now())
+      ).toBeLessThan(30_000);
+    }
+  });
+
+  test("INSERT: a hold is born active with no release stamp, and created_at/updated_at are the database clock", async () => {
+    if (!appRoleActivated) return;
+
+    const insert = (extra: string, values: string) =>
+      asApp((tx) =>
+        tx.unsafe(
+          `INSERT INTO ${TABLE}
+             (tenant_id, descriptor_key, scope_description, reason,
+              authority_reference, requested_by${extra})
+           VALUES ($1, 'identity_access.sessions', 'scope', 'a reason long enough',
+                   'ref-1', $2${values})
+           RETURNING id, created_at, updated_at`,
+          [TENANT_A, ACTOR]
+        )
+      );
+
+    for (const [label, extra, values] of [
+      [
+        "a hold born released",
+        ", status, released_by, released_at, release_reason",
+        ", 'released', gen_random_uuid(), now(), 'x'"
+      ],
+      ["a hold born with a release reason", ", release_reason", ", 'x'"],
+      ["a hold born with a releaser", ", released_by", ", gen_random_uuid()"],
+      ["a hold born with a release time", ", released_at", ", now()"]
+    ] as const) {
+      expect(
+        sqlstate(await assertRejected(insert(extra, values), label)),
+        label
+      ).toBe("55000");
+    }
+
+    const rows = (await insert(
+      ", created_at, updated_at",
+      ", '2001-01-01', '2001-01-01'"
+    )) as { created_at: Date; updated_at: Date }[];
+
+    expect(Math.abs(rows[0]!.created_at.getTime() - Date.now())).toBeLessThan(
+      30_000
+    );
+    expect(rows[0]!.updated_at.getTime()).toBe(rows[0]!.created_at.getTime());
+
+    // The application's own INSERT (the service) is unchanged.
+    await appCreatesHold(null);
+  });
+
+  test("DELETE is refused for EVERY role: the table owner and the superuser too (55000), and the row survives", async () => {
+    if (!appRoleActivated) return;
+
+    const id = await appCreatesHold();
+
+    for (const [who, db] of [
+      ["superuser", getAdminSql()],
+      ["table owner", getOwnerSql()]
+    ] as const) {
+      const error = await assertRejected(
+        db.begin(async (tx) => {
+          await tx`SELECT set_config('app.current_tenant_id', ${TENANT_A}, true)`;
+          await tx.unsafe(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
+        }),
+        `${who} deleting a hold`
+      );
+
+      expect(sqlstate(error), who).toBe("55000");
+    }
+
+    // A released hold is not deletable either.
+    await asApp((tx) =>
+      releaseLegalHold(tx, TENANT_A, ACTOR, id, {
+        releaseReason: "The matter is closed."
+      })
+    );
+    expect(
+      sqlstate(
+        await assertRejected(
+          getAdminSql().unsafe(`DELETE FROM ${TABLE} WHERE id = $1`, [id]),
+          "superuser deleting a released hold"
+        )
+      )
+    ).toBe("55000");
+
+    const survivors = (await getAdminSql()`
+      SELECT status FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}
+    `) as { status: string }[];
+
+    expect(survivors).toEqual([{ status: "released" }]);
+  });
+
   test("the trigger binds the superuser and the table owner too, not only awcms_app", async () => {
     if (!appRoleActivated) return;
 
@@ -444,25 +546,52 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
     try {
       const probe = await probeLegalHoldIntegrity(admin);
 
+      // The privilege is the first layer; the BEFORE DELETE trigger is the
+      // second, so the grant alone still cannot erase a hold (55000) -- and the
+      // probe reports the lost first layer (not the 42501 it expects).
       expect(probe?.join("; ")).toContain(
-        "deleting an active hold: was allowed"
-      );
-      expect(probe?.join("; ")).toContain(
-        "deleting a released hold: was allowed"
+        "deleting an active hold: refused with 55000, not 42501"
       );
 
       const id = await appCreatesHold();
 
-      await asApp(
-        (tx) =>
-          tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}`
+      expect(
+        sqlstate(
+          await assertRejected(
+            asApp(
+              (tx) =>
+                tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}`
+            ),
+            "awcms_app DELETE with the privilege granted back"
+          )
+        )
+      ).toBe("55000");
+
+      // Both layers broken: a real awcms_app login erases the hold, and the
+      // probe reports it as allowed.
+      await admin.unsafe(
+        `ALTER TABLE ${TABLE} DISABLE TRIGGER awcms_data_lifecycle_legal_hold_no_delete`
       );
+      try {
+        expect((await probeLegalHoldIntegrity(admin))?.join("; ")).toContain(
+          "deleting an active hold: was allowed"
+        );
 
-      const gone = (await admin`
-        SELECT count(*)::int AS n FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}
-      `) as { n: number }[];
+        await asApp(
+          (tx) =>
+            tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}`
+        );
 
-      expect(gone[0]!.n).toBe(0);
+        const gone = (await admin`
+          SELECT count(*)::int AS n FROM awcms_data_lifecycle_legal_holds WHERE id = ${id}
+        `) as { n: number }[];
+
+        expect(gone[0]!.n).toBe(0);
+      } finally {
+        await admin.unsafe(
+          `ALTER TABLE ${TABLE} ENABLE TRIGGER awcms_data_lifecycle_legal_hold_no_delete`
+        );
+      }
     } finally {
       await admin.unsafe(`REVOKE DELETE ON ${TABLE} FROM awcms_app`);
     }
@@ -470,23 +599,62 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
     expect(await probeLegalHoldIntegrity(admin)).toEqual([]);
   });
 
-  test("MUTATION: with the trigger disabled, dropped or hollowed out, an awcms_app rewrite succeeds and BOTH the pin and the probe turn red", async () => {
+  test("MUTATION: with ANY of the three triggers disabled, replica-only, dropped or hollowed out, its attack succeeds and BOTH the pin and the probe turn red", async () => {
     if (!appRoleActivated) return;
 
     const admin = getAdminSql();
-    const pin = LEGAL_HOLD_GUARD_TRIGGERS[0]!;
 
-    expect(await pinTriggerFunction(admin, pin)).toBeNull();
+    const guards = [
+      {
+        trigger: "awcms_data_lifecycle_legal_hold_guard",
+        event: "UPDATE",
+        hollow: "RETURN NEW;",
+        // the attack: an awcms_app rewrite of an active hold's scope
+        attack: async (): Promise<void> => {
+          const id = await appCreatesHold();
 
-    const rewriteSucceeds = async (): Promise<boolean> => {
-      const id = await appCreatesHold();
+          await asApp(
+            (tx) =>
+              tx`UPDATE awcms_data_lifecycle_legal_holds
+                 SET descriptor_key = 'identity_access.users' WHERE id = ${id}`
+          );
+        }
+      },
+      {
+        trigger: "awcms_data_lifecycle_legal_hold_insert_guard",
+        event: "INSERT",
+        hollow: "RETURN NEW;",
+        // the attack: an awcms_app INSERT of a hold born released
+        attack: async (): Promise<void> => {
+          await asApp((tx) =>
+            tx.unsafe(
+              `INSERT INTO ${TABLE}
+                 (tenant_id, descriptor_key, scope_description, reason,
+                  authority_reference, requested_by, status, released_by,
+                  released_at, release_reason)
+               VALUES ($1, 'identity_access.sessions', 's', 'a reason long enough',
+                       'r', $2, 'released', $2, now(), 'x')`,
+              [TENANT_A, ACTOR]
+            )
+          );
+        }
+      },
+      {
+        trigger: "awcms_data_lifecycle_legal_hold_no_delete",
+        event: "DELETE",
+        hollow: "RETURN OLD;",
+        // the attack: the table owner / superuser deletes a hold
+        attack: async (): Promise<void> => {
+          const id = await appCreatesHold();
 
+          await admin.unsafe(`DELETE FROM ${TABLE} WHERE id = $1`, [id]);
+        }
+      }
+    ] as const;
+
+    const succeeds = async (attack: () => Promise<void>): Promise<boolean> => {
       try {
-        await asApp(
-          (tx) =>
-            tx`UPDATE awcms_data_lifecycle_legal_holds
-               SET descriptor_key = 'identity_access.users' WHERE id = ${id}`
-        );
+        await attack();
 
         return true;
       } catch {
@@ -494,75 +662,67 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
       }
     };
 
-    expect(await rewriteSucceeds()).toBe(false);
-
-    const mutations: [string, string[], string[]][] = [
-      [
-        "DISABLE TRIGGER",
-        [`ALTER TABLE ${TABLE} DISABLE TRIGGER ${TRIGGER}`],
-        [`ALTER TABLE ${TABLE} ENABLE TRIGGER ${TRIGGER}`]
-      ],
-      [
-        "ENABLE REPLICA TRIGGER",
-        [`ALTER TABLE ${TABLE} ENABLE REPLICA TRIGGER ${TRIGGER}`],
-        [`ALTER TABLE ${TABLE} ENABLE TRIGGER ${TRIGGER}`]
-      ],
-      [
-        "hollow function body",
+    for (const guard of guards) {
+      const pin = LEGAL_HOLD_GUARD_TRIGGERS.find(
+        (candidate) => candidate.trigger === guard.trigger
+      )!;
+      const original = (await admin`
+        SELECT pg_get_functiondef(p.oid) AS def FROM pg_proc p
+        WHERE p.proname = ${guard.trigger}
+      `) as { def: string }[];
+      const recreate = `CREATE TRIGGER ${guard.trigger} BEFORE ${guard.event} ON ${TABLE} FOR EACH ROW EXECUTE FUNCTION ${guard.trigger}()`;
+      const mutations: [string, string, string][] = [
         [
-          `CREATE OR REPLACE FUNCTION ${TRIGGER}() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN NEW; END; $$`
+          "DISABLE TRIGGER",
+          `ALTER TABLE ${TABLE} DISABLE TRIGGER ${guard.trigger}`,
+          `ALTER TABLE ${TABLE} ENABLE TRIGGER ${guard.trigger}`
         ],
-        []
-      ]
-    ];
+        [
+          "ENABLE REPLICA TRIGGER",
+          `ALTER TABLE ${TABLE} ENABLE REPLICA TRIGGER ${guard.trigger}`,
+          `ALTER TABLE ${TABLE} ENABLE TRIGGER ${guard.trigger}`
+        ],
+        [
+          "hollow function body",
+          `CREATE OR REPLACE FUNCTION ${guard.trigger}() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN ${guard.hollow} END; $$`,
+          original[0]!.def
+        ],
+        ["DROP TRIGGER", `DROP TRIGGER ${guard.trigger} ON ${TABLE}`, recreate]
+      ];
 
-    // The reviewed function body, to restore after the hollow mutation.
-    const original = (await admin`
-      SELECT pg_get_functiondef(p.oid) AS def FROM pg_proc p WHERE p.proname = ${TRIGGER}
-    `) as { def: string }[];
+      expect(await pinTriggerFunction(admin, pin), guard.trigger).toBeNull();
+      expect(
+        await succeeds(guard.attack),
+        `${guard.trigger}: the attack must be refused as migrated`
+      ).toBe(false);
 
-    for (const [label, apply, restore] of mutations) {
-      for (const statement of apply) await admin.unsafe(statement);
-      try {
-        expect(
-          await rewriteSucceeds(),
-          `${label}: the rewrite must now succeed`
-        ).toBe(true);
-        expect(await pinTriggerFunction(admin, pin), label).not.toBeNull();
-        expect(
-          (await probeLegalHoldIntegrity(admin))?.length ?? 0,
-          `${label}: the probe must report`
-        ).toBeGreaterThan(0);
-      } finally {
-        for (const statement of restore) await admin.unsafe(statement);
-        if (label === "hollow function body") {
-          await admin.unsafe(original[0]!.def);
+      for (const [label, apply, restore] of mutations) {
+        const name = `${guard.trigger} / ${label}`;
+
+        await admin.unsafe(apply);
+        try {
+          expect(await succeeds(guard.attack), `${name}: attack`).toBe(true);
+          expect(
+            await pinTriggerFunction(admin, pin),
+            `${name}: pin`
+          ).not.toBeNull();
+          expect(
+            (await probeLegalHoldIntegrity(admin))?.length ?? 0,
+            `${name}: probe`
+          ).toBeGreaterThan(0);
+        } finally {
+          await admin.unsafe(restore);
         }
+        expect(
+          await pinTriggerFunction(admin, pin),
+          `${name} restored`
+        ).toBeNull();
+        expect(
+          await probeLegalHoldIntegrity(admin),
+          `${name} restored`
+        ).toEqual([]);
       }
-      expect(
-        await pinTriggerFunction(admin, pin),
-        `${label} restored`
-      ).toBeNull();
-      expect(await probeLegalHoldIntegrity(admin), `${label} restored`).toEqual(
-        []
-      );
     }
-
-    // DROP TRIGGER, then re-create it from the migration's own statement.
-    await admin.unsafe(`DROP TRIGGER ${TRIGGER} ON ${TABLE}`);
-    try {
-      expect(await rewriteSucceeds()).toBe(true);
-      expect(await pinTriggerFunction(admin, pin)).toContain("missing");
-      expect(
-        (await probeLegalHoldIntegrity(admin))?.length ?? 0
-      ).toBeGreaterThan(0);
-    } finally {
-      await admin.unsafe(
-        `CREATE TRIGGER ${TRIGGER} BEFORE UPDATE ON ${TABLE} FOR EACH ROW EXECUTE FUNCTION ${TRIGGER}()`
-      );
-    }
-    expect(await pinTriggerFunction(admin, pin)).toBeNull();
-    expect(await probeLegalHoldIntegrity(admin)).toEqual([]);
   });
 
   test("MUTATION: a guard that loosens one rule is caught by the probe (forged release time, revival)", async () => {
@@ -576,8 +736,13 @@ suite("legal-hold integrity (#1918, sql/710)", () => {
 
     const loosened: [string, string, string][] = [
       [
-        "released_at no longer pinned to now()",
-        "OR NEW.released_at IS DISTINCT FROM now()",
+        "released_at stamped with the transaction start instead of the clock",
+        "NEW.released_at := clock_timestamp();",
+        "NEW.released_at := now();"
+      ],
+      [
+        "released_at left to the writer",
+        "NEW.released_at := clock_timestamp();",
         ""
       ],
       [
