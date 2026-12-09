@@ -16,10 +16,14 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { existsSync } from "node:fs";
+
 import {
   DOCUMENTED_EXCEPTIONS,
+  type DocumentedException,
   collectTableWrites,
   findSharedTableWrites,
+  findToolingExceptionProblems,
   ownerOfFile,
   stripComments
 } from "../scripts/table-write-ownership-check";
@@ -206,6 +210,10 @@ describe("findSharedTableWrites", () => {
       if (entry.excusedOwner === "(scripts tooling)") {
         expect(PROBE_TABLES).toContain(entry.table);
         expect(entry.reason).toMatch(/always rolls/i);
+        // Issue #1902: forgiven per FILE, never per table.
+        expect(entry.excusedFile, `${entry.table} names its file`).toMatch(
+          /^scripts\/.+\.ts$/
+        );
         continue;
       }
 
@@ -273,9 +281,16 @@ describe("scripts/** is scanned (Issue #1268)", () => {
     // - `awcms_pgbouncer_verify` (#1286): a scratch table that
     //   `scripts/database-pgbouncer-verify.ts` creates, writes and drops
     //   itself; no migration defines it and no module can see it.
+    // - `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
+    //   `awcms_profile_entity_links` (#1902): only a rolled-back readiness
+    //   probe writes them literally; no module does, so tooling owns them and
+    //   an exception would forgive nothing (it is reported as `unneeded`).
     const TOOLING_OWNED = new Set([
       "awcms_schema_migrations",
-      "awcms_pgbouncer_verify"
+      "awcms_pgbouncer_verify",
+      "awcms_passkey_challenges",
+      "awcms_abac_policy_versions",
+      "awcms_profile_entity_links"
     ]);
 
     for (const table of TOOLING_OWNED) {
@@ -471,23 +486,22 @@ describe("the real repository", () => {
     }
   });
 
-  test("an exception without excusedFile keeps forgiving the whole owner (unchanged behaviour)", () => {
+  test("a MODULE-owner exception without excusedFile keeps forgiving the whole owner (unchanged behaviour)", () => {
     expect(
       findSharedTableWrites([
         {
-          table: "awcms_passkey_challenges",
+          table: "awcms_roles",
           owner: "identity_access",
           file: "src/modules/identity-access/application/x.ts"
         },
         {
-          table: "awcms_passkey_challenges",
-          owner: "(scripts tooling)",
-          file: "scripts/lib/anything.ts"
+          table: "awcms_roles",
+          owner: "tenant_admin",
+          file: "src/modules/tenant-admin/application/anything.ts"
         }
       ])
     ).toEqual([]);
   });
-
   test("#1837 F4: the tooling excused on the four temporary-credential tables is scripts/security-readiness.ts and no other", async () => {
     // Same reading as the identity-table pin above: the gate excuses by OWNER,
     // so a reason that says "confined to the readiness probe" is enforced only
@@ -519,4 +533,197 @@ describe("the real repository", () => {
     // A gate nobody runs is documentation with a shebang.
     expect(manifest.scripts.check).toContain("modules:table-writes:check");
   });
+});
+
+describe("tooling exceptions are per FILE (Issue #1902)", () => {
+  const TOOLING = "(scripts tooling)";
+  const MODULE_WRITE = {
+    table: "awcms_sessions",
+    owner: "identity_access",
+    file: "src/modules/identity-access/application/session.ts"
+  };
+
+  test("a synthetic tooling script writing awcms_sessions is a finding", () => {
+    // `awcms_sessions` has a reviewed tooling exception for ONE file. A brand
+    // new script writing it used to be forgiven by the table-wide exception.
+    const shared = findSharedTableWrites([
+      MODULE_WRITE,
+      {
+        table: "awcms_sessions",
+        owner: TOOLING,
+        file: "scripts/security-readiness.ts"
+      },
+      {
+        table: "awcms_sessions",
+        owner: TOOLING,
+        file: "scripts/planted-new-tool.ts"
+      }
+    ]);
+
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.table).toBe("awcms_sessions");
+    expect(shared[0]!.writers.map((writer) => writer.file)).toContain(
+      "scripts/planted-new-tool.ts"
+    );
+  });
+
+  test("the same holds for EVERY table that has a tooling exception", () => {
+    const tables = new Set(
+      DOCUMENTED_EXCEPTIONS.filter(
+        (entry) => entry.excusedOwner === TOOLING
+      ).map((entry) => entry.table)
+    );
+
+    expect(tables.size).toBeGreaterThan(40);
+
+    for (const table of tables) {
+      const reviewed = DOCUMENTED_EXCEPTIONS.filter(
+        (entry) => entry.excusedOwner === TOOLING && entry.table === table
+      ).map((entry) => ({
+        table,
+        owner: TOOLING,
+        file: entry.excusedFile!
+      }));
+      const base = [
+        { table, owner: "some_module", file: "src/modules/some-module/x.ts" },
+        ...reviewed
+      ];
+
+      expect(findSharedTableWrites(base), `${table} reviewed files`).toEqual(
+        []
+      );
+      expect(
+        findSharedTableWrites([
+          ...base,
+          { table, owner: TOOLING, file: "scripts/planted-new-tool.ts" }
+        ]),
+        `${table} planted script`
+      ).toHaveLength(1);
+    }
+  });
+
+  test("a tooling exception with no file forgives nothing", () => {
+    const entry: DocumentedException = {
+      table: "awcms_sessions",
+      excusedOwner: TOOLING,
+      reason: "x".repeat(100)
+    };
+
+    expect(
+      findToolingExceptionProblems([entry], [], () => true).map(
+        (problem) => problem.kind
+      )
+    ).toEqual(["no-file"]);
+  });
+
+  describe("findToolingExceptionProblems", () => {
+    const FILE = "scripts/lib/planted-probe.ts";
+    const entry = (excusedFile: string): DocumentedException => ({
+      table: "awcms_sessions",
+      excusedOwner: TOOLING,
+      excusedFile,
+      reason: "x".repeat(100)
+    });
+    const writes = [
+      MODULE_WRITE,
+      { table: "awcms_sessions", owner: TOOLING, file: FILE }
+    ];
+    const kinds = (
+      entries: DocumentedException[],
+      list = writes,
+      exists: (path: string) => boolean = () => true
+    ) =>
+      findToolingExceptionProblems(entries, list, exists).map(
+        (problem) => problem.kind
+      );
+
+    test("a correct entry is clean", () => {
+      expect(kinds([entry(FILE)])).toEqual([]);
+    });
+
+    test("an entry pointing at a file that does not exist is a finding", () => {
+      expect(kinds([entry(FILE)], writes, () => false)).toEqual([
+        "missing-file"
+      ]);
+    });
+
+    test("an entry whose file no longer writes the table is stale", () => {
+      expect(kinds([entry(FILE)], [MODULE_WRITE])).toEqual(["stale"]);
+      expect(
+        kinds(
+          [entry(FILE)],
+          [
+            MODULE_WRITE,
+            {
+              table: "awcms_sessions",
+              owner: TOOLING,
+              file: "scripts/other.ts"
+            }
+          ]
+        )
+      ).toEqual(["stale"]);
+    });
+
+    test("widening the entry to a glob or a directory is a finding", () => {
+      for (const widened of [
+        "scripts/lib/*.ts",
+        "scripts/**/*.ts",
+        "scripts/lib/",
+        "scripts/lib",
+        "scripts",
+        "scripts/lib/{a,b}.ts",
+        "scripts/../src/x.ts",
+        "src/lib/x.ts",
+        "scripts/lib/planted-probe.ts "
+      ]) {
+        expect(kinds([entry(widened)]), widened).toEqual(["not-an-exact-path"]);
+      }
+    });
+
+    test("a duplicate (table, file) pair is a finding", () => {
+      expect(kinds([entry(FILE), entry(FILE)])).toEqual(["duplicate"]);
+    });
+
+    test("an entry on a table no module writes is unneeded", () => {
+      expect(
+        kinds(
+          [entry(FILE)],
+          [{ table: "awcms_sessions", owner: TOOLING, file: FILE }]
+        )
+      ).toEqual(["unneeded"]);
+    });
+  });
+
+  test("the real repository's tooling exceptions are all exact, existing, used and needed", async () => {
+    const writes = await collectTableWrites();
+
+    expect(
+      findToolingExceptionProblems(DOCUMENTED_EXCEPTIONS, writes, (path) =>
+        existsSync(path)
+      ).map((problem) => problem.message)
+    ).toEqual([]);
+  }, 60000);
+
+  test("every real tooling write is covered by an entry naming exactly its file", async () => {
+    // The inventory, derived from the scanner itself: each (table, file) pair a
+    // script really writes on a module-owned table has one entry, and each
+    // entry has such a write. A mutation of either side reddens this.
+    const writes = await collectTableWrites();
+    const moduleTables = new Set(
+      writes.filter((w) => w.owner !== TOOLING).map((w) => w.table)
+    );
+    const actual = new Set(
+      writes
+        .filter((w) => w.owner === TOOLING && moduleTables.has(w.table))
+        .map((w) => `${w.table} <- ${w.file}`)
+    );
+    const listed = new Set(
+      DOCUMENTED_EXCEPTIONS.filter(
+        (entry) => entry.excusedOwner === TOOLING
+      ).map((entry) => `${entry.table} <- ${entry.excusedFile}`)
+    );
+
+    expect([...actual].filter((pair) => !listed.has(pair))).toEqual([]);
+    expect([...listed].filter((pair) => !actual.has(pair))).toEqual([]);
+  }, 60000);
 });

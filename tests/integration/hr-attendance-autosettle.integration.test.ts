@@ -259,7 +259,10 @@ async function finish(
 function dispatch() {
   return dispatchDomainEventsForTenant(
     workerRoleActivated ? getWorkerRoleSql() : getRuntimeSql(),
-    TENANT
+    TENANT,
+    // The settler enqueues the outcome e-mail, so it is declared
+    // requiresEmailRing and runs in domain-events:dispatch-email (Issue #1869).
+    { partition: "email_ring" }
   );
 }
 

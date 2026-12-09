@@ -89,3 +89,22 @@ describe("the grants are read in one round trip", () => {
     );
   });
 });
+
+describe("the role list pages in SQL (Issue #1727)", () => {
+  test("search and keyset paging come from listRolesPage, with the shared components and no total", async () => {
+    const page = stripComments(await readFile(PAGE, "utf8"));
+
+    expect(page).toContain("listRolesPage(");
+    expect(page).not.toMatch(/\blistRoles\(/);
+    expect(page).toContain("<DataListToolbar");
+    expect(page).toContain("<KeysetPager");
+    expect(page).toContain("<DataEmptyState");
+    expect(page).not.toMatch(/\btotal=\{/);
+  });
+
+  test("per-role grants are loaded for this page's roles only", async () => {
+    const page = stripComments(await readFile(PAGE, "utf8"));
+
+    expect(page).toContain("liveRoles.map((role) => role.id)");
+  });
+});

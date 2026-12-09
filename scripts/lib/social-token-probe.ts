@@ -44,6 +44,8 @@
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 class ProbeRollback extends Error {}
 
 export const PROBED_ROLE = "awcms_social_token";
@@ -61,7 +63,9 @@ export async function probeSocialTokenRole(
            OR pg_has_role(current_user, ${PROBED_ROLE}, 'MEMBER') AS can
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false, findings: [] };
+  if (!can[0]?.can) {
+    return skipProbe("probeSocialTokenRole", { ran: false, findings: [] });
+  }
 
   const findings: string[] = [];
 

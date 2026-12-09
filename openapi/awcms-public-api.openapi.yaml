@@ -16846,6 +16846,26 @@ paths:
           required: false
           schema:
             type: string
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          description: An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
       responses:
         "200":
           description: Delivery list.
@@ -16865,6 +16885,14 @@ paths:
                         type: array
                         items:
                           type: object
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (older) page, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous (newer) page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -16992,6 +17020,26 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over `eventType`, `aggregateType`, `aggregateId` and `producerModule` (never the payload). At most 100 characters; `%`, `_` and `\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          description: An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
       responses:
         "200":
           description: Domain event list.
@@ -17011,6 +17059,14 @@ paths:
                         type: array
                         items:
                           type: object
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (older) page, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous (newer) page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -24299,7 +24355,7 @@ paths:
       tags:
         - News Media
       summary: Create a direct-to-R2 presigned upload session for a news image
-      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
+      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
       operationId: newsMediaUploadSessionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -24331,6 +24387,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "502":
           description: News media R2 storage is not configured/enabled for this deployment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`visibility: private` was requested but this deployment has no private bucket, or it is half-configured, or it is not separate from the public bucket or key pair (`MEDIA_PRIVATE_UNAVAILABLE`). Nothing is written."
           content:
             application/json:
               schema:
@@ -24436,6 +24498,12 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "502":
           description: Unable to verify the uploaded object right now (R2 provider error/circuit breaker open) — retry shortly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: The session is `private` and this deployment's private bucket is not available (`MEDIA_PRIVATE_UNAVAILABLE`), or the row was recorded against a bucket other than the configured private one. The session stays `pending_upload`, so finalize can be retried once the operator has fixed it; a private object is never verified through the public bucket.
           content:
             application/json:
               schema:
@@ -31860,6 +31928,27 @@ paths:
       tags:
         - Identity & Access
       summary: List the current tenant's (non-deleted) roles with a permission count.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over `roleCode` and `roleName`. At most 100 characters; `%`, `_` and `\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          description: An opaque cursor from a previous response's `nextCursor` (later codes) or `prevCursor` (earlier codes). A cursor that does not decode is a 400, never a silent restart from the first page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         "200":
           description: The tenant's roles (limit 100), each with a permission count.
@@ -31879,6 +31968,14 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/Role"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (later codes) page, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous (earlier codes) page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -38267,6 +38364,61 @@ paths:
       tags:
         - Identity & Access
       summary: List the current tenant's users with their assigned role codes (login identifiers masked).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: "Matches in exactly two ways: a case-insensitive substring of the profile display name, or the WHOLE login identifier exactly (after trim and lower-casing). Never a substring or prefix of the login identifier. At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400."
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - active
+              - inactive
+        - name: role
+          in: query
+          required: false
+          description: Only users holding this active role code.
+          schema:
+            type: string
+            maxLength: 100
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - identifier
+              - status
+              - name
+            default: identifier
+        - name: dir
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: asc
+        - name: cursor
+          in: query
+          required: false
+          description: An opaque cursor from a previous response's `nextCursor` or `prevCursor`, valid for the same `sort`, `dir` and filters. It carries only an anchor user id. A cursor that does not decode is a 400, never a silent restart from the first page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         "200":
           description: The tenant's users (limit 100), with masked login identifiers and assigned role codes.
@@ -38286,6 +38438,14 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/TenantUserMasked"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next page in the chosen order, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -44959,6 +45119,13 @@ components:
           type: string
           description: "Must be one of the deployment's configured NEWS_MEDIA_R2_ALLOWED_MIME_TYPES (default: image/jpeg, image/png, image/webp, image/gif — image/svg+xml is never allowed by default)."
           example: image/jpeg
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          default: public
+          description: ADR-0186. The class the new object is created in, once; it cannot change afterwards (a trigger refuses it). Absent or null is `public`. `private` objects live in the separate private bucket, have no `public_url`, are never a public reference and are served only by a presigned GET minted under media_library.media.download. Any other value (including a differently-cased `Private`) is a 400, never coerced.
         byteSize:
           type: integer
           minimum: 1
@@ -50973,6 +51140,7 @@ components:
       required:
         - objectId
         - objectKey
+        - visibility
         - presignedUrl
         - expiresAt
       additionalProperties: false
@@ -50980,6 +51148,12 @@ components:
         objectId:
           type: string
           format: uuid
+        visibility:
+          type: string
+          enum:
+            - public
+            - private
+          description: The class the row was created in (ADR-0186). For `private` the presigned PUT is signed with the private key pair for the private bucket.
         objectKey:
           type: string
           description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input.

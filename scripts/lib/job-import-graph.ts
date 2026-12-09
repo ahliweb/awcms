@@ -113,7 +113,8 @@ function toRepoPath(root: string, absolute: string): string {
   return path.relative(root, absolute).split(path.sep).join("/");
 }
 
-function resolveRelative(
+/** The file a relative specifier loads, or null when it resolves to none. */
+export function resolveRelative(
   fromAbsolute: string,
   specifier: string
 ): string | null {
@@ -253,8 +254,28 @@ export function packageName(specifier: string): string {
     : (parts[0] ?? specifier);
 }
 
+export type TraceOptions = {
+  /**
+   * Repo-relative files the walk REACHES but does not expand: they appear in
+   * `files`, their own imports are not followed. For a question about what a
+   * piece of code can CALL rather than what a process can load (which consumer
+   * handler reaches the mail enqueue path): `src/modules/index.ts` imports every
+   * module descriptor, so every file that merely appends a domain event reaches
+   * every other consumer's handler through it, and the answer would always be
+   * "everything" (Issue #1869).
+   */
+  stopAt?: readonly string[];
+};
+
 /** Every file reachable from `entry` through static (and literal dynamic) imports. */
-export function traceImports(entry: string, root = process.cwd()): ImportTrace {
+export function traceImports(
+  entry: string,
+  root = process.cwd(),
+  options: TraceOptions = {}
+): ImportTrace {
+  const stopAt = new Set(
+    (options.stopAt ?? []).map((file) => path.resolve(root, file))
+  );
   const entryAbsolute = path.resolve(root, entry);
   const seen = new Set<string>();
   const dynamic: UntraceableImport[] = [];
@@ -279,6 +300,8 @@ export function traceImports(entry: string, root = process.cwd()): ImportTrace {
       }
       continue;
     }
+
+    if (stopAt.has(current) && current !== entryAbsolute) continue;
 
     const from = toRepoPath(root, current);
     const imports = readImports(readFileSync(current, "utf8"));

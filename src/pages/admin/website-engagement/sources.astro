@@ -31,6 +31,7 @@
  * working immediately (open decision, module README).
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -483,28 +484,36 @@ const modes = ["turnstile", "none"] as const;
                       {source.status === "revoked" ? (
                         <span class="cell-muted">{t("Revoked")}</span>
                       ) : (
-                        <>
+                        <RowActions
+                          menuId={`source-menu-${source.id}`}
+                          label={t("More actions for {name}", {
+                            name: source.code
+                          })}
+                        >
+                          <Fragment slot="primary">
+                            <button
+                              type="button"
+                              class="btn-secondary admin-row-primary source-edit-btn"
+                              data-source={JSON.stringify({
+                                id: source.id,
+                                code: source.code,
+                                name: source.name,
+                                status: source.status,
+                                consentCopyVersion: source.consentCopyVersion,
+                                challengeMode: source.challengeMode,
+                                acceptedKinds: source.acceptedKinds,
+                                domainIds: source.domains.map(
+                                  (domain) => domain.id
+                                )
+                              })}
+                            >
+                              {t("Edit")}
+                            </button>
+                          </Fragment>
                           <button
                             type="button"
-                            class="btn btn-secondary source-edit-btn"
-                            data-source={JSON.stringify({
-                              id: source.id,
-                              code: source.code,
-                              name: source.name,
-                              status: source.status,
-                              consentCopyVersion: source.consentCopyVersion,
-                              challengeMode: source.challengeMode,
-                              acceptedKinds: source.acceptedKinds,
-                              domainIds: source.domains.map(
-                                (domain) => domain.id
-                              )
-                            })}
-                          >
-                            {t("Edit")}
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn-secondary source-pause-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item source-pause-btn"
                             data-source-id={source.id}
                             data-next-status={
                               source.status === "active" ? "paused" : "active"
@@ -516,7 +525,8 @@ const modes = ["turnstile", "none"] as const;
                           </button>
                           <button
                             type="button"
-                            class="btn btn-secondary source-rotate-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item source-rotate-btn"
                             data-source-id={source.id}
                             data-source-name={source.code}
                           >
@@ -524,13 +534,14 @@ const modes = ["turnstile", "none"] as const;
                           </button>
                           <button
                             type="button"
-                            class="btn btn-danger source-revoke-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item admin-row-menu-item--danger source-revoke-btn"
                             data-source-id={source.id}
                             data-source-name={source.code}
                           >
                             {t("Revoke")}
                           </button>
-                        </>
+                        </RowActions>
                       )}
                     </td>
                   )}
@@ -549,6 +560,7 @@ const modes = ["turnstile", "none"] as const;
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it: an import-free script would inline and
   // be blocked.
+  import { initRowActions } from "../../../lib/ui/row-actions-client";
   import {
     holdForNavigation,
     messageBox,
@@ -917,4 +929,6 @@ const modes = ["turnstile", "none"] as const;
     holdForNavigation();
     location.reload();
   });
+
+  initRowActions();
 </script>

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md)
 
-<!-- i18n-source-hash: sha256:6d0c9ed60512a22808ba176c10d0de1c3b5ff124dd47cccfd518e4edd633f044 -->
+<!-- i18n-source-hash: sha256:f6aa2705e87dbdebbf6dd31edac56a5b4feca95a7e2074f5eeb19eb871b0beb1 -->
 
 # ADR-0186 — Objek media privat adalah kelas `visibility` dari registry, hanya dilayani oleh presigned GET berbatas di bawah permission download yang terpisah
 
@@ -64,7 +64,7 @@ Permission baru bercakupan tenant, action `download`, activity `media`, dideklar
 
 ### 8. Rekonsiliasi, purge, dan siklus hidup mengikuti bucket baris
 
-`news-media:reconcile`, sapuan orphan, dan purge registry memilih bucket dan klien dari `visibility` baris. Listing prefiks tenant untuk deteksi orphan-in-R2 berjalan terhadap **kedua** bucket. Deployment dengan bucket privat tak diset melewati baris privat dan melaporkannya, tidak pernah menghapus lewat bucket yang salah. Soft delete, restore, dan purge mempertahankan permission-nya; `media.download` tidak mengimplikasikan satu pun.
+`news-media:reconcile`, sapuan orphan, dan purge registry memilih bucket dan klien dari `visibility` baris. Listing prefiks tenant untuk deteksi orphan-in-R2 berjalan terhadap **kedua** bucket. Deployment dengan bucket privat tak diset melewati baris privat dan melaporkannya, tidak pernah menghapus lewat bucket yang salah. Soft delete, restore, dan purge mempertahankan permission-nya; `media.download` tidak mengimplikasikan satu pun. **Catatan implementasi (S3):** job memegang pasangan kunci privat (dipindah dari `WEB_ONLY` ke `JOB_SCOPED` hanya untuk `news-media:reconcile`) dan membacanya di `private-media-job-storage.ts`, yang memuat pemeriksaan yang bisa dilakukan job dengan apa yang dipegangnya (blok aktif, empat pengaturan, bucket dan pasangan kunci privat masing-masing berbeda dari yang publik) dan sengaja tidak membandingkan dengan pasangan `sync-storage`, yang akan menyerahkan dua secret lagi ke job; perbandingan itu tetap milik proses web dan `security:readiness`. Baris privat hanya direkonsiliasi terhadap bucket tempat ia dicatat; sisanya dilewati dan dihitung (`privateRowsSkipped`). Purge registri tidak perlu diubah: tombstone-nya berkunci kunci objek (uuid), sehingga ia melindungi byte privat 30 hari juga. Tidak perlu migrasi. Pembuatan sesi unggah belum punya `Idempotency-Key`, sehingga "`visibility` ikut sidik jari permintaan" di bagian 6 tidak punya sidik jari untuk diikuti.
 
 ### 9. Migrasi, dalam rentang `890`-`899`
 

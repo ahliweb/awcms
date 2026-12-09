@@ -1,0 +1,7 @@
+---
+"awcms": minor
+---
+
+feat(admin-ui): `/admin/users` searches and pages in SQL (Issue #1727, ADR-0149). The screen used to search, sort and page in memory over a `LIMIT 100` slice, so user 101 was unreachable. `listTenantUsersPage` now runs the search, the status and role filters, three sort keys (identifier, name, status) and keyset paging in both directions in the database. The cursor carries only an anchor user id, never a name or an address, and there is no invented total. What the search matches is a deliberate privacy decision: a case-insensitive substring of the profile display name, plus an EXACT match of the whole login identifier after trim and lower-casing, and never a substring or prefix of an identifier, so the box cannot be used to enumerate addresses; the login identifier stays masked in every response and the list gains a Name column. `GET /api/v1/users` gains `q`, `status`, `role`, `sort`, `dir`, `cursor` and `limit` (1 to 100) and returns `nextCursor` and `prevCursor`; a malformed value is a 400, checked after the authorization decision, and the documented item shape is unchanged. `_shared/keyset-search.ts` gains id cursors.
+
+Audit fixes (same change): the Name column, the name branch of the search and the Name sort now also require `profile_identity.profile_management.read` (the screen and `GET /api/v1/users` decide it in the same transaction; without it only the exact-identifier match applies), and an SSO just-in-time profile whose display name is the address itself is neither searchable by substring nor shown unmasked.

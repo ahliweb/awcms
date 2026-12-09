@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(admin-ui): `/admin/domain-events` gains search and keyset paging for its Events and Deliveries panels (Issue #1727). Both were fixed caps with no way further back. They now page in SQL (`listDomainEventsPage`, `listDomainEventDeliveriesPage`): Next shows older rows, Previous newer ones, with no invented total. Events are ordered and paged by the monotonic `event_sequence`, compared as a number, never by timestamp; Deliveries by `(created_at, id)`. One search box narrows both panels and matches metadata only (event type, aggregate type and id, producer module; consumer, event type and status), never a payload or an error message. `GET /api/v1/domain-events/events` and `/deliveries` gain `q` (at most 100 characters, `%`, `_` and `\` match themselves), `cursor` and `limit` (1 to 200) and return `nextCursor` and `prevCursor`; a malformed value is a 400, checked after the authorization decision. Existing callers are unchanged. `_shared/keyset-search.ts` gains sequence cursors, which do not decode as `(created_at, id)` cursors and the reverse.

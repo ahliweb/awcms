@@ -224,10 +224,30 @@ const AUDIT_RESOURCE_TYPE = "news_media_object";
 
 export type CreatePendingNewsMediaObjectInput = {
   mimeType: string;
+  /**
+   * ADR-0186: the class the object is created in, once. Absent is `public`.
+   * `private` writes the PRIVATE bucket's name and NO `public_url`.
+   */
+  visibility?: NewsMediaVisibility;
   originalFilename?: string;
   altText?: string;
   caption?: string;
 };
+
+/**
+ * A `private` object was asked for on a deployment with no private bucket. The
+ * caller (the upload route) checks readiness first and answers 503 before it gets
+ * here; this is the second line, so that a code path that forgot the check cannot
+ * write a private row against the PUBLIC bucket or against an empty bucket name.
+ */
+export class PrivateNewsMediaBucketUnavailableError extends Error {
+  constructor() {
+    super(
+      "A private media object was requested but no private bucket is configured."
+    );
+    this.name = "PrivateNewsMediaBucketUnavailableError";
+  }
+}
 
 export class UnsupportedNewsMediaMimeTypeInputError extends Error {
   constructor(mimeType: string, allowedMimeTypes: string[]) {
@@ -263,16 +283,31 @@ export async function createPendingNewsMediaObject(
     );
   }
 
+  const visibility: NewsMediaVisibility = input.visibility ?? "public";
+  const isPrivate = visibility === "private";
+
+  // ADR-0186 sections 2 and 3: a private object is written against the PRIVATE
+  // bucket and has NO URL. The public base URL is never applied to its key, and
+  // the public bucket name is never recorded for it: both would be the one
+  // mistake that turns a private object into a public one. `sql/890`'s CHECK
+  // refuses a ('private', non-null url) row as well; this is the first line.
+  if (isPrivate && config.privateBucket.trim().length === 0) {
+    throw new PrivateNewsMediaBucketUnavailableError();
+  }
+
+  const bucketName = isPrivate ? config.privateBucket : config.bucket;
   const objectKey = buildNewsMediaObjectKey({ tenantId, mimeType });
-  const publicUrl = buildNewsMediaPublicUrl(config.publicBaseUrl, objectKey);
+  const publicUrl = isPrivate
+    ? null
+    : buildNewsMediaPublicUrl(config.publicBaseUrl, objectKey);
 
   const rows = (await tx`
     INSERT INTO awcms_news_media_objects
       (tenant_id, bucket_name, object_key, original_filename, public_url,
-       mime_type, alt_text, caption, created_by_tenant_user_id)
+       visibility, mime_type, alt_text, caption, created_by_tenant_user_id)
     VALUES (
-      ${tenantId}, ${config.bucket}, ${objectKey}, ${input.originalFilename ?? null},
-      ${publicUrl}, ${mimeType}, ${input.altText ?? null}, ${input.caption ?? null},
+      ${tenantId}, ${bucketName}, ${objectKey}, ${input.originalFilename ?? null},
+      ${publicUrl}, ${visibility}, ${mimeType}, ${input.altText ?? null}, ${input.caption ?? null},
       ${actorTenantUserId}
     )
     RETURNING id, tenant_id, module_key, owner_resource_type, owner_resource_id,
@@ -295,7 +330,7 @@ export async function createPendingNewsMediaObject(
     resourceId: created.id,
     severity: "info",
     message: `News media object created (pending upload): ${objectKey}.`,
-    attributes: { objectKey, mimeType },
+    attributes: { objectKey, mimeType, visibility },
     correlationId
   });
 
@@ -860,6 +895,10 @@ export async function fetchNewsMediaObjectByObjectKey(
 export type NewsMediaReconciliationSnapshotRow = {
   id: string;
   objectKey: string;
+  /** ADR-0186: which bucket class holds the bytes. The reconciliation picks its R2 client from this, never from the request. */
+  visibility: NewsMediaVisibility;
+  /** The bucket the row was recorded against; a private row is only acted on through the client of THAT bucket. */
+  bucketName: string;
   status: NewsMediaObjectStatus;
   createdAt: Date;
   orphanedAt: Date | null;
@@ -897,7 +936,8 @@ export async function fetchNewsMediaObjectsForReconciliation(
   limit: number = NEWS_MEDIA_RECONCILIATION_SNAPSHOT_LIMIT
 ): Promise<NewsMediaReconciliationSnapshotRow[]> {
   const rows = (await tx`
-    SELECT id, object_key, status, created_at, orphaned_at, deleted_at
+    SELECT id, object_key, visibility, bucket_name, status, created_at,
+           orphaned_at, deleted_at
     FROM awcms_news_media_objects
     WHERE tenant_id = ${tenantId}
     ORDER BY created_at ASC
@@ -905,6 +945,8 @@ export async function fetchNewsMediaObjectsForReconciliation(
   `) as {
     id: string;
     object_key: string;
+    visibility: NewsMediaVisibility;
+    bucket_name: string;
     status: NewsMediaObjectStatus;
     created_at: Date;
     orphaned_at: Date | null;
@@ -914,6 +956,8 @@ export async function fetchNewsMediaObjectsForReconciliation(
   return rows.map((row) => ({
     id: row.id,
     objectKey: row.object_key,
+    visibility: row.visibility,
+    bucketName: row.bucket_name,
     status: row.status,
     createdAt: row.created_at,
     orphanedAt: row.orphaned_at,

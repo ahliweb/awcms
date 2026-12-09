@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "ae070d94d9bbe95bfd9d246ba3ec550858429e0b69c7f1bd57a09dae8fba016a",
-  "contentSha256": "f3851947ee00dac6984cf498f2fd9b144d2feaaa7803f9a9cbfa985a92e58a66",
+  "contractSha256": "f6538b8d9d34b2b55db8f8273940e5500d26ef99348fc499f06e4e0938be6c9b",
+  "contentSha256": "b65e370eaa475165d1c47a4402739ff7e4a1c7d6ca73601e36cc71c6c3657b3b",
   "summary": {
     "operations": 781,
-    "fixtures": 1913,
+    "fixtures": 1915,
     "declared": 60,
-    "generated": 1853,
+    "generated": 1855,
     "skipped": 7
   },
   "sharedResponses": {
@@ -19647,7 +19647,9 @@
             "data": {
               "deliveries": [
                 {}
-              ]
+              ],
+              "nextCursor": "example",
+              "prevCursor": "example"
             }
           }
         },
@@ -19752,7 +19754,9 @@
             "data": {
               "events": [
                 {}
-              ]
+              ],
+              "nextCursor": "example",
+              "prevCursor": "example"
             }
           }
         },
@@ -27941,6 +27945,7 @@
             "success": true,
             "data": {
               "objectId": "00000000-0000-4000-8000-000000000000",
+              "visibility": "public",
               "objectKey": "news-media/3fa85f64-5717-4562-b3fc-2c963f66afa6/2026/07/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.jpg",
               "presignedUrl": "https://example.test/resource",
               "expiresAt": "2026-01-01T00:00:00Z"
@@ -27970,6 +27975,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "newsMediaUploadSessionsCreate",
@@ -27978,6 +27998,7 @@
         "source": "generated",
         "value": {
           "mimeType": "image/jpeg",
+          "visibility": "public",
           "byteSize": 1,
           "originalFilename": "example",
           "altText": "example",
@@ -28120,6 +28141,21 @@
           }
         },
         "502": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -35779,7 +35815,9 @@
                   "isSystem": true,
                   "permissionCount": 1
                 }
-              ]
+              ],
+              "nextCursor": "example",
+              "prevCursor": "example"
             }
           }
         },
@@ -43153,7 +43191,9 @@
                     "example"
                   ]
                 }
-              ]
+              ],
+              "nextCursor": "example",
+              "prevCursor": "example"
             }
           }
         },

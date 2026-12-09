@@ -21,9 +21,55 @@ describe("validateCreateNewsMediaUploadSessionInput (Issue #634)", () => {
       value: {
         mimeType: "image/jpeg",
         byteSize: 1024,
+        visibility: "public",
         originalFilename: null,
         altText: null,
         caption: null
+      }
+    });
+  });
+
+  describe("visibility (ADR-0186 section 4)", () => {
+    const base = { mimeType: "image/png", byteSize: 100 };
+    const visibilityOf = (body: Record<string, unknown>) => {
+      const result = validateCreateNewsMediaUploadSessionInput(
+        { ...base, ...body },
+        ALLOWED,
+        MAX_BYTES
+      );
+
+      return result.valid ? result.value.visibility : result;
+    };
+
+    test("absent or null is public: a client written before the ADR keeps its behaviour", () => {
+      expect(visibilityOf({})).toBe("public");
+      expect(visibilityOf({ visibility: null })).toBe("public");
+      expect(visibilityOf({ visibility: undefined })).toBe("public");
+    });
+
+    test("the two classes are accepted exactly as spelt", () => {
+      expect(visibilityOf({ visibility: "public" })).toBe("public");
+      expect(visibilityOf({ visibility: "private" })).toBe("private");
+    });
+
+    test("anything else is a 400, never coerced to public (a typo must not make a public object)", () => {
+      for (const bad of [
+        "Private",
+        " private",
+        "PRIVATE",
+        "internal",
+        "",
+        true,
+        1,
+        ["private"],
+        { v: "private" }
+      ]) {
+        const result = visibilityOf({ visibility: bad });
+
+        expect(result, JSON.stringify(bad)).toMatchObject({
+          valid: false,
+          errors: [{ field: "visibility" }]
+        });
       }
     });
   });

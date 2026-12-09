@@ -181,6 +181,11 @@ export const hrWorkforceModule = defineModule({
         "awcms.workflow.instance.cancelled"
       ],
       eventVersions: ["1.0"],
+      // The handler enqueues the requester's outcome e-mail through the workflow
+      // notification adapter, which hashes the recipient under the keyed ring
+      // (ADR-0179): this consumer runs in `domain-events:dispatch-email`, the one
+      // dispatcher that holds it (Issue #1869).
+      requiresEmailRing: true,
       handle: async (tx, event, ctx) => {
         // The aggregate id is only an instance id for a workflow-instance event;
         // anything else is skipped quietly.

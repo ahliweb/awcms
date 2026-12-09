@@ -155,6 +155,32 @@ paths:
           required: false
           schema:
             type: string
+        - name: q
+          in: query
+          required: false
+          description: >-
+            Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100
+            characters; `%`, `_` and `\` match themselves, not as wildcards.
+            Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          description: >-
+            An opaque cursor from a previous response's `nextCursor` (older)
+            or `prevCursor` (newer). A cursor that does not decode is a 400,
+            never a silent restart from the newest page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
       responses:
         "200":
           description: Delivery list.
@@ -174,6 +200,14 @@ paths:
                         type: array
                         items:
                           type: object
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (older) page, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous (newer) page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -301,6 +335,32 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: q
+          in: query
+          required: false
+          description: >-
+            Case-insensitive substring search over `eventType`, `aggregateType`, `aggregateId` and `producerModule` (never the payload). At most 100
+            characters; `%`, `_` and `\` match themselves, not as wildcards.
+            Longer text, or text containing a NUL byte, is a 400.
+          schema:
+            type: string
+            maxLength: 100
+        - name: cursor
+          in: query
+          required: false
+          description: >-
+            An opaque cursor from a previous response's `nextCursor` (older)
+            or `prevCursor` (newer). A cursor that does not decode is a 400,
+            never a silent restart from the newest page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
       responses:
         "200":
           description: Domain event list.
@@ -320,6 +380,14 @@ paths:
                         type: array
                         items:
                           type: object
+                      nextCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the next (older) page, or null when this is the last.
+                      prevCursor:
+                        type: string
+                        nullable: true
+                        description: Cursor for the previous (newer) page, or null on the first page.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

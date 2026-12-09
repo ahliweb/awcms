@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:637b4269dc22d7e676727de6367a16cd3e7610ebe014f21d7d8337b621695878 -->
+<!-- i18n-source-hash: sha256:5864b7c1c7f41a5d060f2c49154c607a9655cac4162063f880c2998b36b058ba -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -389,7 +389,9 @@ kuncinya dari kedua pasangan itu. Tanpanya endpoint menjawab 503
 publik). `bun run security:readiness` melaporkan blok yang setengah terkonfigurasi
 atau tidak terpisah sebagai kritis; cakupan token Cloudflare dan ketiadaan domain
 publik pada bucket adalah langkah operator yang tidak terlihat olehnya. Pasangan
-kunci itu **khusus web**: tidak ada container job yang menerimanya.
+kunci itu dipegang proses web dan satu job saja, `news-media:reconcile` (irisan S3
+ADR-0186: ia mendaftar dan menghapus di bucket itu); tidak ada container job lain yang
+menerimanya.
 
 | Var                                                | Wajib        | Default | Sensitif | Fungsi                                                                                                                                                                |
 | -------------------------------------------------- | ------------ | ------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:246fbc78ec0e50741c63968cd589a7bccf4257b3bb2173e742358a843f4fad3b -->
+<!-- i18n-source-hash: sha256:6d7e8edf7432faeae0e6111b3af26e1743ecab2fe1fbe6c439619010bdc709e4 -->
 
 # Email
 
@@ -250,8 +250,10 @@ apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
 atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
 diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
 dan ketiga job yang mengantrekan surel (`crm-follow-up:dispatch`,
-`omnichannel-inbox:sla`, `domain-events:dispatch`), tidak pernah oleh
-`email:dispatch` (`jobScoped` pada descriptor modul ini, `jobs:env-allowlist`).
+`omnichannel-inbox:sla`, `domain-events:dispatch-email`), tidak pernah oleh
+`email:dispatch` maupun `domain-events:dispatch` (konsumer yang mengantrekan
+surel dideklarasikan `requiresEmailRing` dan berjalan di job `-email`, Issue
+#1869) (`jobScoped` pada descriptor modul ini, `jobs:env-allowlist`).
 Cadangkan bersama cincin lain: kunci yang hilang membuat baris hanya-hash,
 terutama suppression, tak dapat dicocokkan. Rincian di bagian "Hash penerima
 berkunci" di bawah.

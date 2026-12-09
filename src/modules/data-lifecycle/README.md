@@ -150,6 +150,12 @@ enforces this as a genuine maker/checker conflict. Both are reason-required,
 permission-gated, `Idempotency-Key`-required, and audited `critical`. `release`
 is a high-risk `AccessAction` (`identity-access/domain/access-control.ts`).
 
+## Retention of the legal-hold register (Issue #1696, epic #1397)
+
+Owner decision of 6 December 2026, class "Bukti tata kelola" (governance evidence): `awcms_data_lifecycle_legal_holds` is retained as audit evidence with **no age-based purge**. It carries a reasoned refusal in `module.ts` (`exemptions.boundedByDesign`) and has left the legacy retention ledger (83 to 82). A row is one human-authored hold (`createLegalHold`, permission `legal_hold.create`), ended only by `releaseLegalHold`, which flips the status and stamps the release while the row stays; no code deletes one. Growth follows administrator actions and has no time ceiling, by decision. A hold is the record that a retention rule was suspended and on whose authority, so deleting it by age could erase that evidence, and a generic age descriptor would also delete a still-active hold. The three actor stamps stay under the obligation the hold represents (`subjectData`, ADR-0037).
+
+**Open, recorded and not decided here:** `scope_description` and `reason` are free text and may name the data subject; their PII status is `unknown` and is held until sampling (the owner's decision for every unknown column). `tests/legal-holds-retention.test.ts` fails when a `DELETE` of the table appears in `src/`. No schema, API, event or runtime change; nothing is purged.
+
 ## Dry-run lifecycle planning
 
 `application/dry-run-planner.ts`'s `planLifecycleDryRun` — generic across any

@@ -8,7 +8,11 @@ import {
   resolveAuthInputs
 } from "../../../../../modules/identity-access/application/access-guard";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import { listDomainEvents } from "../../../../../modules/domain-event-runtime/application/domain-event-directory";
+import {
+  decodeSequenceCursor,
+  parseSearchTerm
+} from "../../../../../modules/_shared/keyset-search";
+import { listDomainEventsPage } from "../../../../../modules/domain-event-runtime/application/domain-event-directory";
 
 const READ_GUARD = {
   moduleKey: "domain_event_runtime",
@@ -16,7 +20,7 @@ const READ_GUARD = {
   action: "read" as const
 };
 
-/** `GET /api/v1/domain-events/events?eventType=&aggregateType=&aggregateId=` — bounded list (max 200), redacted payload projections only. */
+/** `GET /api/v1/domain-events/events?eventType=&aggregateType=&aggregateId=&q=&cursor=&limit=` — keyset page by `event_sequence` (max 200), redacted payload projections only. `q` never searches the payload. */
 export const GET: APIRoute = async ({ request, cookies, url }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
 
@@ -45,12 +49,54 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       return auth.denied;
     }
 
-    const events = await listDomainEvents(tx, tenantId, {
+    // Issue #1727 — `q`, `cursor` and `limit` are validated AFTER the
+    // authorization decision, so a caller who may not read events learns
+    // nothing about this endpoint's query shape. A malformed cursor is a 400,
+    // never "page 1".
+    const search = parseSearchTerm(url.searchParams.get("q"));
+    if (!search.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        search.reason === "too_long"
+          ? "q must be at most 100 characters."
+          : "q contains characters that are not allowed."
+      );
+    }
+
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam === null ? undefined : Number(limitParam);
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || limit < 1 || limit > 200)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "limit must be an integer from 1 to 200."
+      );
+    }
+
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor =
+      cursorParam === null ? null : decodeSequenceCursor(cursorParam);
+    if (cursorParam !== null && cursor === null) {
+      return fail(400, "VALIDATION_ERROR", "cursor is not a valid cursor.");
+    }
+
+    const page = await listDomainEventsPage(tx, tenantId, {
       eventType: url.searchParams.get("eventType") ?? undefined,
       aggregateType: url.searchParams.get("aggregateType") ?? undefined,
-      aggregateId: url.searchParams.get("aggregateId") ?? undefined
+      aggregateId: url.searchParams.get("aggregateId") ?? undefined,
+      q: search.term,
+      cursor,
+      limit
     });
 
-    return ok({ events });
+    return ok({
+      events: page.items,
+      nextCursor: page.nextCursor,
+      prevCursor: page.prevCursor
+    });
   });
 };

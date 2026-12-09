@@ -389,6 +389,12 @@
   .data-table td .admin-row-primary {
     width: auto;
   }
+
+  /* The primary may be a link (`<a class="btn ...">`), which the button rule
+     above does not reach. */
+  .data-table td .admin-row-primary {
+    min-height: 44px;
+  }
 }
 
 /* ==================================================================== */
