@@ -8654,7 +8654,8 @@ export type PinnedDefinerFunction = {
   /**
    * The one `SET search_path` the function carries (default `public, pg_temp`,
    * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
-   * trigger functions (sql/296) and of the workflow purge (sql/795).
+   * trigger functions (sql/296); a SECURITY DEFINER function must keep the
+   * default, which is what the X3 check of the schema-create readiness demands.
    */
   searchPath?: string;
 };

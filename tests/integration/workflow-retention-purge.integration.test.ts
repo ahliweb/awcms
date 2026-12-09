@@ -1383,7 +1383,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       expect((await purge(T1, normal.instanceId)).purged).toBe(true);
     });
 
-    test("the definer functions carry the repo's search path, pg_catalog first and pg_temp last", async () => {
+    test("the definer functions carry the exact pin X3 demands of every SECURITY DEFINER function, pg_temp last", async () => {
       const rows = (await getAdminSql()`
         SELECT p.proname, COALESCE(p.proconfig, ARRAY[]::text[]) AS config
         FROM pg_proc p
@@ -1392,8 +1392,8 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       `) as { proname: string; config: string[] }[];
 
       expect(rows.map((row) => row.config)).toEqual([
-        ["search_path=pg_catalog, public, pg_temp"],
-        ["search_path=pg_catalog, public, pg_temp"]
+        ["search_path=public, pg_temp"],
+        ["search_path=public, pg_temp"]
       ]);
     });
 

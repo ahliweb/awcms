@@ -38,6 +38,9 @@
  *   awcms_omes_ai_egress_approvals.requested_by_tenant_user_id and
  *   .workflow_instance_id, awcms_omes_operation_requests.workflow_instance_id,
  *   awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
+ *   The two OMES `workflow_instance_id` keys left `ON DELETE SET NULL (col)` for
+ *   NO ACTION in sql/796 (Issue #1818, ADR-0185): the workflow purge deletes
+ *   instances, and a key that silently nulled the reference would hide it.
  * - Phase 2 (sql/780-782, 15 keys): every single-column key of the comments
  *   module (6) and of the blog_content module (9).
  * - Phase 3 (sql/700-702, 10 keys): sync_storage (4, every `node_id` ->
