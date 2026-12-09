@@ -250,6 +250,70 @@ suite("subject export — actor-stamped rows are metadata only (#1845)", () => {
     expect(Object.keys(supplier!)).not.toContain("legal_name");
   });
 
+  test("a machine credential the staff member CREATED for another account is metadata: id, name, instants; no secret, no scope (F-4)", async () => {
+    const admin = getAdminSql();
+    const created = (await admin`
+      INSERT INTO awcms_machine_credentials
+        (tenant_id, tenant_user_id, name, token_hash, allowed_permission_keys,
+         expires_at, created_by_tenant_user_id)
+      VALUES (${TENANT_A}, ${OTHER}, 'ci-deploy-key',
+              ${`mc-sha256:${"a".repeat(64)}`},
+              ARRAY['identity_access.users.read'], now() + interval '30 days', ${STAFF})
+      RETURNING id
+    `) as { id: string }[];
+    const issuedToStaff = (await admin`
+      INSERT INTO awcms_machine_credentials
+        (tenant_id, tenant_user_id, name, token_hash, allowed_permission_keys,
+         expires_at, created_by_tenant_user_id)
+      VALUES (${TENANT_A}, ${STAFF}, 'staff-own-key',
+              ${`mc-sha256:${"b".repeat(64)}`},
+              ARRAY['identity_access.users.read'], now() + interval '30 days', ${OTHER})
+      RETURNING id
+    `) as { id: string }[];
+
+    const credentials = table(
+      await exportFor(STAFF),
+      "awcms_machine_credentials"
+    );
+    const stamped = credentials.actorStampedRows.find(
+      (row) => row.id === created[0]!.id
+    );
+
+    expect(stamped).toBeDefined();
+    expect(stamped!.name).toBe("ci-deploy-key");
+    expect(stamped!.created_at).toBeDefined();
+    expect(stamped!.expires_at).toBeDefined();
+    expect(stamped!.created_by_tenant_user_id).toBe(STAFF);
+    for (const forbidden of [
+      "token_hash",
+      "allowed_permission_keys",
+      "allowed_write_actions",
+      "allowed_ip_cidrs",
+      "tenant_user_id"
+    ]) {
+      expect(Object.keys(stamped!), forbidden).not.toContain(forbidden);
+    }
+    // Not in `rows`: it is the other account's credential, only stamped by staff.
+    expect(credentials.rows.some((row) => row.id === created[0]!.id)).toBe(
+      false
+    );
+    // The credential issued TO the staff member is theirs: whole, minus the hash.
+    const own = credentials.rows.find((row) => row.id === issuedToStaff[0]!.id);
+
+    expect(own?.name).toBe("staff-own-key");
+    expect(own).not.toHaveProperty("token_hash");
+    // No secret in what the subject sees of the credentials they only CREATED
+    // (the credential issued to them is theirs, minus the hash, and may name its
+    // own scope).
+    expect(JSON.stringify(credentials.actorStampedRows)).not.toContain(
+      "mc-sha256"
+    );
+    expect(JSON.stringify(credentials.actorStampedRows)).not.toContain(
+      "identity_access.users"
+    );
+    expect(JSON.stringify(credentials)).not.toContain("mc-sha256");
+  });
+
   test("a row naming the person as BOTH subject and actor appears once, whole", async () => {
     const admin = getAdminSql();
     // The staff member accepted an invitation they sent themselves.

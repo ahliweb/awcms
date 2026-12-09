@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  ACTOR_ROW_COLUMN_EXCEPTIONS,
   findSubjectRegistryProblems,
   parseAppRolePrivileges,
   parseForeignKeyTargets,
@@ -321,11 +322,42 @@ describe("`status_transition_then_purge` names a column the executor writes", ()
     expect(problems.join(" ")).toContain("revoked_at");
   });
 
-  test("accepted when it does", () => {
+  test("refused when the table has `revoked_at` but no `revoked_by_tenant_user_id` (the executor writes both, Issue #1845)", () => {
     const columns = new Map(COLUMNS);
     columns.set(
       "awcms_things",
       new Set([...COLUMNS.get("awcms_things")!, "revoked_at"])
+    );
+
+    const problems = findSubjectRegistryProblems({
+      modules: [
+        {
+          key: "m",
+          subjectData: [
+            SEVERANCE_ANCHOR,
+            { ...VALID, erasure: "status_transition_then_purge" }
+          ]
+        }
+      ],
+      columns,
+      foreignKeys: FOREIGN_KEYS,
+      appRolePrivileges: PRIVILEGES
+    });
+
+    expect(problems.map((problem) => problem.message).join(" ")).toContain(
+      "revoked_by_tenant_user_id"
+    );
+  });
+
+  test("accepted when it does", () => {
+    const columns = new Map(COLUMNS);
+    columns.set(
+      "awcms_things",
+      new Set([
+        ...COLUMNS.get("awcms_things")!,
+        "revoked_at",
+        "revoked_by_tenant_user_id"
+      ])
     );
 
     const problems = findSubjectRegistryProblems({
@@ -813,6 +845,53 @@ describe("an EXPORTABLE descriptor must classify its columns too (Issue #1845, c
     ]) {
       expect(withColumn(column).join(" ")).toContain("bukan kolom jenis");
     }
+  });
+
+  test("the only free-text actor-row column allowed is the machine credential's label, by EXACT key (Issue #1845)", () => {
+    // Pinned as a list: a new exception is a decision with its own record, and
+    // the next table with a `name` column must not inherit this one.
+    expect([...ACTOR_ROW_COLUMN_EXCEPTIONS.keys()]).toEqual([
+      "identity_access.machine_credentials.name"
+    ]);
+
+    const columns = new Map(COLUMNS);
+    columns.set(
+      "awcms_things",
+      new Set([...COLUMNS.get("awcms_things")!, "name", "display_name"])
+    );
+    const problemsFor = (key: string, column: string): string =>
+      findSubjectRegistryProblems({
+        modules: [
+          {
+            key: key.split(".")[0]!,
+            subjectData: [
+              SEVERANCE_ANCHOR,
+              {
+                ...VALID,
+                key,
+                ownerModuleKey: key.split(".")[0]!,
+                actorRowColumns: [column]
+              }
+            ]
+          }
+        ],
+        columns,
+        foreignKeys: FOREIGN_KEYS,
+        appRolePrivileges: PRIVILEGES
+      })
+        .map((problem) => problem.message)
+        // The anchor descriptor of this fixture belongs to another module; only
+        // what is said about `actorRowColumns` is under test here.
+        .filter((message) => message.includes("actorRowColumns"))
+        .join(" ");
+
+    // The exception names ONE descriptor and ONE column ...
+    expect(problemsFor("identity_access.machine_credentials", "name")).toBe("");
+    expect(
+      problemsFor("identity_access.machine_credentials", "display_name")
+    ).toContain("bukan kolom jenis");
+    // ... and is not inherited by another descriptor with the same column.
+    expect(problemsFor("m.things", "name")).toContain("bukan kolom jenis");
   });
 
   test("kind/category columns pass", () => {
