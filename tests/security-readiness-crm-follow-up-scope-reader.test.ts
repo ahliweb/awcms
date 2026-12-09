@@ -37,7 +37,7 @@ const FUNCTION_SQL = (() => {
     "utf8"
   );
   const start = text.indexOf(
-    "CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_covers_pipeline("
+    "CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_coverage("
   );
   const end = text.indexOf("$function$;", text.indexOf("AS $function$", start));
 
@@ -45,10 +45,23 @@ const FUNCTION_SQL = (() => {
 })();
 
 /** The function with ONE statement of its body loosened, and the original to restore. */
-function loosened(from: string, to: string): [string[], string[]] {
-  if (!FUNCTION_SQL.includes(from)) throw new Error(`not in sql/768: ${from}`);
+function loosened(from: string, to: string, nth = 1): [string[], string[]] {
+  let index = -1;
 
-  return [[FUNCTION_SQL.replace(from, to)], [FUNCTION_SQL]];
+  for (let seen = 0; seen < nth; seen += 1) {
+    index = FUNCTION_SQL.indexOf(from, index + 1);
+
+    if (index < 0) throw new Error(`occurrence ${nth} not in sql/768: ${from}`);
+  }
+
+  return [
+    [
+      FUNCTION_SQL.slice(0, index) +
+        to +
+        FUNCTION_SQL.slice(index + from.length)
+    ],
+    [FUNCTION_SQL]
+  ];
 }
 
 describeOrSkip("security:readiness — follow-up scope reader", () => {
@@ -171,8 +184,8 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
     [
       "a body that stops requiring the key of a person with no confining assignment",
       ...loosened(
-        "  IF NOT v_confined THEN\n    RETURN v_holds_wide;",
-        "  IF NOT v_confined THEN\n    RETURN true;"
+        "  IF NOT v_confined THEN\n    RETURN CASE WHEN v_holds_wide THEN 'covered' ELSE 'permission_missing' END;",
+        "  IF NOT v_confined THEN\n    RETURN 'covered';"
       ),
       /SCOPED grant|NO key|DELETED role/
     ],
@@ -203,8 +216,8 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
     [
       "a body that covers a tenant-wide pipeline for a confined person",
       ...loosened(
-        "     OR v_scope_id IS NULL THEN\n    RETURN false;",
-        "     OR v_scope_id IS NULL THEN\n    RETURN true;"
+        "     OR v_scope_id IS NULL THEN\n    RETURN 'scope_lost';",
+        "     OR v_scope_id IS NULL THEN\n    RETURN 'covered';"
       ),
       /TENANT-WIDE pipeline/
     ],
@@ -223,6 +236,68 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
         "     OR false THEN"
       ),
       /SQLSTATE/
+    ],
+    [
+      "a body that drops the status filter of a DIRECT grant",
+      ...loosened("AND ap.status = 'active'", "", 1),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the effective_from filter of a DIRECT grant",
+      ...loosened("AND ap.effective_from <= now()", "", 1),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the effective_to filter of a DIRECT grant",
+      ...loosened(
+        "AND (ap.effective_to IS NULL OR ap.effective_to > now())",
+        "",
+        1
+      ),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the status filter of a GROUP grant",
+      ...loosened("AND ap.status = 'active'", "", 2),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the effective_from filter of a GROUP grant",
+      ...loosened("AND ap.effective_from <= now()", "", 2),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the effective_to filter of a GROUP grant",
+      ...loosened(
+        "AND (ap.effective_to IS NULL OR ap.effective_to > now())",
+        "",
+        2
+      ),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the deleted-group filter",
+      ...loosened("AND gr.deleted_at IS NULL", "", 1),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the deleted-role filter",
+      ...loosened("AND r.deleted_at IS NULL", "", 1),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the action of the key (read)",
+      ...loosened(
+        "AND p.action = 'read'",
+        "AND p.action IN ('read', 'update')",
+        1
+      ),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
+    ],
+    [
+      "a body that drops the activity of the key (tasks)",
+      ...loosened("AND p.activity_code = 'tasks'", "", 1),
+      /grant|group|DELETED|tasks\.update|rules\.read|key/i
     ],
     [
       "the role can log in",

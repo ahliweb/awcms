@@ -14917,7 +14917,7 @@ export async function checkCrmFollowUpScopeReader(): Promise<SecurityCheckResult
           severity,
           status: "pass",
           evidence:
-            "awcms_crm_follow_up_recipient_covers_pipeline() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+            "awcms_crm_follow_up_recipient_coverage() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

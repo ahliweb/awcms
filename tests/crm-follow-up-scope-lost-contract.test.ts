@@ -51,9 +51,9 @@ describe("the re-check among the dispatcher's re-checks", () => {
   );
   const body = text.slice(text.indexOf("async function dispatchDueNotices"));
 
-  test("it comes after the recipient re-checks and before working hours and the hourly cap, and settles suppressed / scope_lost", () => {
+  test("it comes after the recipient re-checks and before working hours and the hourly cap, and settles suppressed with the reason the function names", () => {
     const inactive = body.indexOf('"recipient_inactive"');
-    const scope = body.indexOf('"scope_lost"');
+    const scope = body.indexOf("recipientCoverage(");
     const definition = body.indexOf("fetchDefinition(");
     const cap = body.indexOf("recentlyEnqueuedFor(");
 
@@ -61,17 +61,18 @@ describe("the re-check among the dispatcher's re-checks", () => {
     expect(scope).toBeGreaterThan(inactive);
     expect(scope).toBeLessThan(definition);
     expect(scope).toBeLessThan(cap);
-    expect(body).toMatch(/"suppressed",\s*"scope_lost"/);
+    expect(body).toMatch(/"suppressed",\s*coverage/);
+    expect(body).toContain('coverage !== "covered"');
     expect(body).toContain("isCrmFollowUpScopeRecheckEnabled()");
   });
 
   test("it asks the one definer function and names no lead, pipeline or office table", () => {
     const helper = text.slice(
-      text.indexOf("export async function recipientCoversTaskScope"),
+      text.indexOf("export async function recipientCoverage"),
       text.indexOf("async function dispatchDueNotices")
     );
 
-    expect(helper).toContain("awcms_crm_follow_up_recipient_covers_pipeline(");
+    expect(helper).toContain("awcms_crm_follow_up_recipient_coverage(");
     expect(text).not.toMatch(
       /awcms_crm_(?:leads|pipelines)|awcms_offices|awcms_business_scope_assignments/
     );
@@ -168,13 +169,17 @@ describe("sql/768 pins", () => {
     expect(code).toContain("bool_or(g.scope_type = 'tenant')");
     expect(code).toContain("gr.deleted_at IS NULL");
     expect(code).toContain("r.deleted_at IS NULL");
-    expect(code).toMatch(/IF NOT v_confined THEN\s+RETURN v_holds_wide;/);
-    expect(code).toMatch(/IF NOT v_holds_any THEN\s+RETURN false;/);
+    expect(code).toMatch(
+      /IF NOT v_confined THEN\s+RETURN CASE WHEN v_holds_wide THEN 'covered' ELSE 'permission_missing' END;/
+    );
+    expect(code).toMatch(
+      /IF NOT v_holds_any THEN\s+RETURN 'permission_missing';/
+    );
   });
 
   test("SECURITY DEFINER, STABLE, pinned search path, tenant-context guard, EXECUTE for the worker alone", () => {
     expect(code).toMatch(
-      /RETURNS boolean\s+LANGUAGE plpgsql\s+STABLE\s+SECURITY DEFINER\s+SET search_path = public, pg_temp/
+      /RETURNS text\s+LANGUAGE plpgsql\s+STABLE\s+SECURITY DEFINER\s+SET search_path = public, pg_temp/
     );
     expect(code).toContain("p_tenant_id IS DISTINCT FROM v_context::uuid THEN");
     expect(code).toContain("USING ERRCODE = '42501'");
@@ -190,10 +195,39 @@ describe("sql/768 pins", () => {
     expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/);
   });
 
-  test("it widens no CHECK (sql/750 already allows scope_lost)", () => {
+  test("it widens no CHECK; sql/750 allows scope_lost and sql/769 adds exactly permission_missing, keeping every other reason", () => {
     expect(code).not.toMatch(/ADD CONSTRAINT|DROP CONSTRAINT/);
     expect(read("sql/750_awcms_crm_follow_up_pipeline_scope.sql")).toContain(
       "'scope_lost'"
+    );
+
+    const widened = read(
+      "sql/769_awcms_crm_follow_up_notice_permission_missing.sql"
+    );
+
+    for (const reason of [
+      "task_closed",
+      "lead_stopped",
+      "recipient_inactive",
+      "recipient_changed",
+      "calendar_unschedulable",
+      "not_queued",
+      "scope_lost",
+      "permission_missing"
+    ]) {
+      expect(widened).toContain(`'${reason}'`);
+    }
+  });
+
+  test("the function answers one of three closed words, each a settle reason or 'covered'", () => {
+    expect(code).toMatch(/RETURNS text\s+LANGUAGE plpgsql/);
+
+    const answers = [
+      ...code.matchAll(/'(covered|permission_missing|scope_lost)'/g)
+    ].map((match) => match[1]);
+
+    expect(new Set(answers)).toEqual(
+      new Set(["covered", "permission_missing", "scope_lost"])
     );
   });
 });

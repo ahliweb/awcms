@@ -14,6 +14,8 @@
  *        lead has a stop signal           -> cancelled  lead_stopped
  *        recipient no longer the assignee -> cancelled  recipient_changed
  *        recipient not an ACTIVE user     -> suppressed recipient_inactive
+ *        recipient lost the scope         -> suppressed scope_lost
+ *        recipient lacks the task key     -> suppressed permission_missing
  *        outside the rule's working hours -> deferred to the next working instant
  *        recipient over the hourly cap    -> deferred
  *
@@ -228,30 +230,37 @@ async function recentlyEnqueuedFor(
   return Number(rows[0]?.n ?? 0);
 }
 
+export type RecipientCoverage = "covered" | "permission_missing" | "scope_lost";
+
 /**
- * Does the recipient still cover the business scope of the task's pipeline?
- * ONE boolean from a narrow definer function (`sql/768`): the dispatcher is a
- * system actor with no session, holds nothing on the pipeline catalogue or the
- * office tree, and so cannot ask the chokepoint. A person with no confining
- * assignment is tenant-wide (covered); a confined person covers only a pipeline
- * whose office they hold or an ancestor of. ABAC denies and scoped grants are
- * not evaluated (they need a session); the chokepoint applies them on every
- * request the person makes.
+ * Can the recipient still open the task, and does the recipient still cover the
+ * business scope of the task's pipeline? ONE answer from a narrow definer
+ * function (`sql/768`): `covered`, `permission_missing` (the key that opens a
+ * task is not held tenant-wide by an unconfined person, or not held at all by a
+ * confined one) or `scope_lost`. The dispatcher is a system actor with no
+ * session and holds nothing on the pipeline catalogue, the office tree or the
+ * grants, so it cannot ask the chokepoint. ABAC denies and the coverage a
+ * scoped grant confers are not evaluated (they need a session; the chokepoint
+ * still applies them on every request the person makes).
  */
-export async function recipientCoversTaskScope(
+export async function recipientCoverage(
   tx: Sql,
   tenantId: string,
   pipelineId: string | null,
   recipient: string,
   now: Date
-): Promise<boolean> {
+): Promise<RecipientCoverage> {
   const rows = (await tx`
-    SELECT awcms_crm_follow_up_recipient_covers_pipeline(
+    SELECT awcms_crm_follow_up_recipient_coverage(
       ${tenantId}::uuid, ${pipelineId}::uuid, ${recipient}::uuid,
-      ${now}::timestamptz) AS covered
-  `) as { covered: boolean }[];
+      ${now}::timestamptz) AS coverage
+  `) as { coverage: string }[];
+  const coverage = rows[0]?.coverage;
 
-  return rows[0]?.covered === true;
+  // Fail closed: anything but the three known answers suppresses.
+  return coverage === "covered" || coverage === "permission_missing"
+    ? coverage
+    : "scope_lost";
 }
 
 async function dispatchDueNotices(
@@ -327,20 +336,23 @@ async function dispatchDueNotices(
 
     // ADR-0183 section 2 (Issue #1877): a person is not mailed about a task they
     // can no longer open. The task itself stays open and visible to tenant-wide
-    // staff; only the notice is settled, with the closed reason `scope_lost`.
-    if (
-      isCrmFollowUpScopeRecheckEnabled() &&
-      !(await recipientCoversTaskScope(
+    // staff; only the notice is settled, with a closed reason: `scope_lost` (the
+    // recipient no longer covers the scope) or `permission_missing` (the
+    // recipient does not hold the key that opens a task).
+    if (isCrmFollowUpScopeRecheckEnabled()) {
+      const coverage = await recipientCoverage(
         tx,
         tenantId,
         task.pipeline_id,
         recipient,
         now
-      ))
-    ) {
-      await settle(tx, tenantId, notice.id, "suppressed", "scope_lost");
-      pass.suppressed += 1;
-      continue;
+      );
+
+      if (coverage !== "covered") {
+        await settle(tx, tenantId, notice.id, "suppressed", coverage);
+        pass.suppressed += 1;
+        continue;
+      }
     }
 
     const definition = await fetchDefinition(

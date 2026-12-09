@@ -7,7 +7,7 @@
  *
  * Everything runs as the real `awcms_worker` role (never a superuser), through
  * `runFollowUpDispatchPass`, against the narrow definer function of `sql/768`
- * (`awcms_crm_follow_up_recipient_covers_pipeline`), the only way the worker can
+ * (`awcms_crm_follow_up_recipient_coverage`), the only way the worker can
  * read the pipeline catalogue, the office tree and the assignments together.
  *
  *   * covered: the holder of the office, the holder of an ancestor, a person
@@ -68,7 +68,7 @@ setDefaultTimeout(120_000);
 
 const TENANT = "a1877000-0000-4000-8000-00000000000a";
 const OTHER_TENANT = "a1877000-0000-4000-8000-00000000000b";
-const FN = "awcms_crm_follow_up_recipient_covers_pipeline";
+const FN = "awcms_crm_follow_up_recipient_coverage";
 const port = createEmailWorkflowNotificationAdapter();
 
 let counter = 0;
@@ -180,6 +180,8 @@ async function assign(
 const KEY = "crm_follow_up.tasks.read";
 let keyRole = "";
 let deletedKeyRole = "";
+let updateOnlyRole = "";
+let rulesReadOnlyRole = "";
 
 /** A role carrying `crm_follow_up.tasks.read` (the key that opens a task), live and soft-deleted. */
 async function seedKeyRoles(): Promise<void> {
@@ -203,10 +205,44 @@ async function seedKeyRoles(): Promise<void> {
     if (deleted) deletedKeyRole = role[0]!.id;
     else keyRole = role[0]!.id;
   }
+
+  const update = (await sql`
+    INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+    VALUES (${TENANT}, 'update-only', 'Update only') RETURNING id
+  `) as { id: string }[];
+
+  await sql`
+    INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+    SELECT ${TENANT}, ${update[0]!.id}, id FROM awcms_permissions
+    WHERE module_key = 'crm_follow_up' AND activity_code = 'tasks'
+      AND action = 'update'
+  `;
+  updateOnlyRole = update[0]!.id;
+
+  const rules = (await sql`
+    INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+    VALUES (${TENANT}, 'rules-read-only', 'Rules read only') RETURNING id
+  `) as { id: string }[];
+
+  await sql`
+    INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+    SELECT ${TENANT}, ${rules[0]!.id}, id FROM awcms_permissions
+    WHERE module_key = 'crm_follow_up' AND activity_code = 'rules'
+      AND action = 'read'
+  `;
+  rulesReadOnlyRole = rules[0]!.id;
 }
 
 type KeyGrant =
   | { kind: "tenant" }
+  | {
+      kind: "defective";
+      branch: "direct" | "group";
+      variant: "revoked" | "expired" | "future";
+    }
+  | { kind: "deleted_group" }
+  | { kind: "update_only" }
+  | { kind: "rules_read_only" }
   | { kind: "office"; id: string }
   | { kind: "group" }
   | { kind: "deleted_role" }
@@ -216,6 +252,63 @@ async function grantKey(user: string, grant: KeyGrant): Promise<void> {
   const sql = getAdminSql();
 
   if (grant.kind === "none") return;
+
+  if (grant.kind === "update_only" || grant.kind === "rules_read_only") {
+    await sql`
+      INSERT INTO awcms_access_policies
+        (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id,
+         granted_by_tenant_user_id, effective_from)
+      VALUES (${TENANT}, 'tenant_user', ${user},
+              ${grant.kind === "update_only" ? updateOnlyRole : rulesReadOnlyRole}, 'tenant',
+              ${TENANT}, ${user}, now() - interval '2 hours')
+    `;
+
+    return;
+  }
+
+  if (grant.kind === "defective" || grant.kind === "deleted_group") {
+    const variant = grant.kind === "defective" ? grant.variant : "live";
+    const status = variant === "revoked" ? "revoked" : "active";
+    const from =
+      variant === "future"
+        ? "now() + interval '3 hours'"
+        : "now() - interval '2 hours'";
+    const to = variant === "expired" ? "now() - interval '1 hour'" : "NULL";
+    const viaGroup = grant.kind === "deleted_group" || grant.branch === "group";
+    let group: string | null = null;
+
+    if (viaGroup) {
+      const created = (await sql`
+        INSERT INTO awcms_user_groups (tenant_id, group_code, group_name, deleted_at)
+        VALUES (${TENANT}, ${`g-${(counter += 1)}`}, 'Group',
+                ${grant.kind === "deleted_group" ? new Date() : null}) RETURNING id
+      `) as { id: string }[];
+
+      group = created[0]!.id;
+      await sql`
+        INSERT INTO awcms_user_group_members
+          (tenant_id, user_group_id, tenant_user_id, added_by_tenant_user_id)
+        VALUES (${TENANT}, ${group}, ${user}, ${user})
+      `;
+    }
+
+    await sql.unsafe(
+      `INSERT INTO awcms_access_policies
+         (tenant_id, subject_type, tenant_user_id, user_group_id, role_id,
+          scope_type, scope_id, granted_by_tenant_user_id, status,
+          effective_from, effective_to, revoked_at, revoked_by_tenant_user_id,
+          revoke_reason)
+       VALUES ('${TENANT}', '${viaGroup ? "user_group" : "tenant_user"}',
+               ${viaGroup ? "NULL" : `'${user}'`}, ${group ? `'${group}'` : "NULL"},
+               '${keyRole}', 'tenant', '${TENANT}', '${user}', '${status}',
+               ${from}, ${to},
+               ${status === "revoked" ? "now()" : "NULL"},
+               ${status === "revoked" ? `'${user}'` : "NULL"},
+               ${status === "revoked" ? "'test'" : "NULL"})`
+    );
+
+    return;
+  }
 
   if (grant.kind === "group") {
     const group = (await sql`
@@ -488,14 +581,17 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
   });
 
   describe("a recipient who does not cover it gets scope_lost, and the task stays open", () => {
-    async function expectLost(lead: string): Promise<void> {
+    async function expectLost(
+      lead: string,
+      reason: "scope_lost" | "permission_missing" = "scope_lost"
+    ): Promise<void> {
       const done = await pass();
 
       expect(done.suppressed).toBe(1);
       expect(done.enqueued).toBe(0);
       expect(await noticeOf(lead)).toEqual({
         status: "suppressed",
-        settle_reason: "scope_lost",
+        settle_reason: reason,
         task_status: "open"
       });
       expect(await mails()).toHaveLength(0);
@@ -611,7 +707,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       for (const lead of lost) {
         expect(await noticeOf(lead)).toMatchObject({
           status: "suppressed",
-          settle_reason: "scope_lost",
+          settle_reason: "permission_missing",
           task_status: "open"
         });
       }
@@ -619,12 +715,15 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       expect((await noticeOf(kept)).status).toBe("enqueued");
     });
 
-    test("a CONFINED person whose assignment covers the office but who holds NO key at all cannot open the task: scope_lost", async () => {
+    test("a CONFINED person whose assignment covers the office but who holds NO key at all cannot open the task: permission_missing", async () => {
       const hq = await office(null);
       const person = await seedRecipient("confined-no-key", { kind: "none" });
 
       await assign(person, hq, grantor);
-      await expectLost(await task(person, { type: "office", id: hq }));
+      await expectLost(
+        await task(person, { type: "office", id: hq }),
+        "permission_missing"
+      );
     });
 
     test("(audit of #1912, MEDIUM-2) a REVOKED assignment (status, no end date) covers nothing: the person, confined elsewhere, gets scope_lost", async () => {
@@ -875,6 +974,30 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
         people.push(
           await seedRecipient("deleted-role", { kind: "deleted_role" })
         );
+        // The key through a grant that is not in force, in BOTH branches of the
+        // grants-in-force join, through a deleted group and through a role that
+        // carries only tasks.update (audit of #1912, MEDIUM-A).
+        for (const branch of ["direct", "group"] as const) {
+          for (const variant of ["revoked", "expired", "future"] as const) {
+            people.push(
+              await seedRecipient(`${variant}-${branch}`, {
+                kind: "defective",
+                branch,
+                variant
+              })
+            );
+          }
+        }
+
+        people.push(
+          await seedRecipient("deleted-group", { kind: "deleted_group" })
+        );
+        people.push(
+          await seedRecipient("update-only", { kind: "update_only" })
+        );
+        people.push(
+          await seedRecipient("rules-read-only", { kind: "rules_read_only" })
+        );
 
         const confinedNoKey = await seedRecipient("confined-no-key", {
           kind: "none"
@@ -915,13 +1038,13 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
               worker(),
               TENANT,
               (tx) =>
-                tx`SELECT awcms_crm_follow_up_recipient_covers_pipeline(
+                tx`SELECT awcms_crm_follow_up_recipient_coverage(
                      ${TENANT}::uuid, ${pipe.pipelineId}::uuid, ${person}::uuid,
-                     ${now}::timestamptz) AS covered`
+                     ${now}::timestamptz) AS coverage`
             );
 
             expect(
-              (actual as { covered: boolean }[])[0]!.covered,
+              (actual as { coverage: string }[])[0]!.coverage === "covered",
               `person ${person} on ${scope ? `${scope.type}:${scope.id}` : "a tenant-wide pipeline"}`
             ).toBe(expected);
             compared += 1;
@@ -982,9 +1105,9 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
           worker(),
           TENANT,
           (tx) =>
-            tx`SELECT awcms_crm_follow_up_recipient_covers_pipeline(
+            tx`SELECT awcms_crm_follow_up_recipient_coverage(
                  ${OTHER_TENANT}::uuid, ${pipe.pipelineId}::uuid, ${person}::uuid,
-                 now()) AS covered` as Promise<unknown>
+                 now()) AS coverage` as Promise<unknown>
         ),
         "a tenant argument that differs from the session context"
       );
@@ -1015,11 +1138,13 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
         worker(),
         TENANT,
         (tx) =>
-          tx`SELECT awcms_crm_follow_up_recipient_covers_pipeline(
-               ${TENANT}::uuid, ${foreign}::uuid, ${person}::uuid, now()) AS covered`
+          tx`SELECT awcms_crm_follow_up_recipient_coverage(
+               ${TENANT}::uuid, ${foreign}::uuid, ${person}::uuid, now()) AS coverage`
       );
 
-      expect((answer as { covered: boolean }[])[0]!.covered).toBe(false);
+      expect((answer as { coverage: string }[])[0]!.coverage).toBe(
+        "scope_lost"
+      );
     });
   });
 });

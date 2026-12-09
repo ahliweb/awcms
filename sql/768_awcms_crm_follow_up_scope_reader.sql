@@ -31,6 +31,11 @@
 --
 -- ## What the function answers
 --
+-- ONE text, so the dispatcher can name the reason (`sql/769`): `covered`,
+-- `permission_missing` (the person does not hold the key that opens a task, or,
+-- being unconfined, holds it only through a scoped grant) or `scope_lost` (the
+-- person holds the key but does not cover the pipeline's scope). The rules:
+--
 -- It mirrors, in SQL, the reading the omnichannel inbox makes of its assignees
 -- (`assigneeEligibility`, ADR-0160 section 3) and ADR-0181's definitions, because
 -- a dispatcher has no session and so cannot call the chokepoint:
@@ -117,13 +122,13 @@ GRANT SELECT (tenant_id, role_id, permission_id)
 GRANT SELECT (id, module_key, activity_code, action)
   ON awcms_permissions TO awcms_crm_follow_up_scope_reader;
 
-CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(
+CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_coverage(
   p_tenant_id uuid,
   p_pipeline_id uuid,
   p_tenant_user_id uuid,
   p_now timestamptz
 )
-RETURNS boolean
+RETURNS text
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -148,7 +153,7 @@ BEGIN
      OR v_context IS NULL
      OR p_tenant_id IS DISTINCT FROM v_context::uuid THEN
     RAISE EXCEPTION
-      'awcms_crm_follow_up_recipient_covers_pipeline: the tenant argument must match the session tenant context'
+      'awcms_crm_follow_up_recipient_coverage: the tenant argument must match the session tenant context'
       USING ERRCODE = '42501';
   END IF;
 
@@ -205,17 +210,17 @@ BEGIN
 
   -- Not confined: tenant-wide only through a tenant-scope grant of the key.
   IF NOT v_confined THEN
-    RETURN v_holds_wide;
+    RETURN CASE WHEN v_holds_wide THEN 'covered' ELSE 'permission_missing' END;
   END IF;
 
   -- Confined: the key through SOME grant (a scoped grant counts), else the task
   -- cannot be opened at all.
   IF NOT v_holds_any THEN
-    RETURN false;
+    RETURN 'permission_missing';
   END IF;
 
   IF p_pipeline_id IS NULL THEN
-    RETURN false;
+    RETURN 'scope_lost';
   END IF;
 
   SELECT p.scope_type, p.scope_id
@@ -228,7 +233,7 @@ BEGIN
   IF NOT FOUND
      OR v_scope_type IS DISTINCT FROM 'office'
      OR v_scope_id IS NULL THEN
-    RETURN false;
+    RETURN 'scope_lost';
   END IF;
 
   -- The chain: the office itself (it must be live) and its LIVE ancestors, each
@@ -272,7 +277,7 @@ BEGIN
     FROM chain;
 
   IF v_refused OR NOT v_covered THEN
-    RETURN false;
+    RETURN 'scope_lost';
   END IF;
 
   -- The adapter resolves a scope only when its SUBTREE is as well-formed as its
@@ -303,21 +308,22 @@ BEGIN
     INTO v_down_refused, v_descendants
     FROM (SELECT s.cycle, s.depth FROM subtree s WHERE s.depth > 0 LIMIT 5001) d;
 
-  RETURN NOT v_down_refused AND (v_ancestors + v_descendants) <= 5000;
+  RETURN CASE WHEN NOT v_down_refused AND (v_ancestors + v_descendants) <= 5000
+              THEN 'covered' ELSE 'scope_lost' END;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz)
+REVOKE ALL ON FUNCTION awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz)
   FROM PUBLIC;
 
 -- Reassign so SECURITY DEFINER really runs as that role (needs SUPERUSER at
 -- migration time, an invariant this repository already demands).
-ALTER FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz)
+ALTER FUNCTION awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz)
   OWNER TO awcms_crm_follow_up_scope_reader;
 
 GRANT EXECUTE
-  ON FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz)
+  ON FUNCTION awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz)
   TO awcms_worker;
 
-COMMENT ON FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz) IS
+COMMENT ON FUNCTION awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz) IS
   'Issue #1877 / ADR-0183 section 2 -- does this recipient still cover the business scope of the task''s pipeline? A person with no confining assignment is covered only if they hold crm_follow_up.tasks.read through a TENANT-scope grant; a confined person must hold the key through some grant and covers only a pipeline whose office scope is live and which they hold, or an ancestor of, through an active STARTED assignment; a tenant-wide pipeline, an unknown pipeline and any other scope type answer false. Reads one boolean out of the pipeline catalogue, the office tree and the assignments; writes nothing. Narrow SECURITY DEFINER, owner awcms_crm_follow_up_scope_reader; tenant argument must equal the session context; EXECUTE restricted to awcms_worker. Does not evaluate ABAC deny or scoped grants (needs a session).';

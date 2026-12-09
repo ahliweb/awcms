@@ -35,7 +35,7 @@
  */
 export const SCOPE_READER_ROLE = "awcms_crm_follow_up_scope_reader";
 export const SCOPE_READER_FUNCTION =
-  "awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz)";
+  "awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz)";
 
 /** The exact column set the owner may read, per table (sorted). */
 export const SCOPE_READER_COLUMNS: Readonly<Record<string, string>> = {
@@ -215,9 +215,19 @@ export async function probeScopeReaderBehaviour(
         WHERE module_key = 'crm_follow_up' AND activity_code = 'tasks' AND action = 'read'
       `) as { id: string }[];
 
-      if (!permission[0]) {
+      const updatePermission = (await tx`
+        SELECT id FROM awcms_permissions
+        WHERE module_key = 'crm_follow_up' AND activity_code = 'tasks' AND action = 'update'
+      `) as { id: string }[];
+
+      const rulesRead = (await tx`
+        SELECT id FROM awcms_permissions
+        WHERE module_key = 'crm_follow_up' AND activity_code = 'rules' AND action = 'read'
+      `) as { id: string }[];
+
+      if (!permission[0] || !updatePermission[0] || !rulesRead[0]) {
         throw new Error(
-          "the permission crm_follow_up.tasks.read is not seeded"
+          "the permissions crm_follow_up.tasks.read and .update are not seeded"
         );
       }
 
@@ -259,22 +269,48 @@ export async function probeScopeReaderBehaviour(
         `;
       }
 
+      // A live role that carries ONLY crm_follow_up.tasks.update, not the key.
+      const updateRole = id();
+
+      await tx`
+        INSERT INTO awcms_roles (id, tenant_id, role_code, role_name)
+        VALUES (${updateRole}, ${tenant}, ${`r-${updateRole.slice(0, 8)}`}, 'probe')
+      `;
+      await tx`
+        INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+        VALUES (${tenant}, ${updateRole}, ${updatePermission[0]!.id})
+      `;
+
+      // And one that carries ONLY crm_follow_up.rules.read (the same module and
+      // action as the key, another activity).
+      const rulesRole = id();
+
+      await tx`
+        INSERT INTO awcms_roles (id, tenant_id, role_code, role_name)
+        VALUES (${rulesRole}, ${tenant}, ${`r-${rulesRole.slice(0, 8)}`}, 'probe')
+      `;
+      await tx`
+        INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+        VALUES (${tenant}, ${rulesRole}, ${rulesRead[0]!.id})
+      `;
+
       const policy = async (
         user: string | null,
         role: string,
         scopeType: string,
         scope: string,
         group: string | null = null,
-        status = "active"
+        status = "active",
+        window: { from?: Date; to?: Date | null } = {}
       ) => {
         await tx`
           INSERT INTO awcms_access_policies
             (tenant_id, subject_type, tenant_user_id, user_group_id, role_id,
              scope_type, scope_id, granted_by_tenant_user_id, status, effective_from,
-             revoked_at, revoked_by_tenant_user_id, revoke_reason)
+             effective_to, revoked_at, revoked_by_tenant_user_id, revoke_reason)
           VALUES (${tenant}, ${group ? "user_group" : "tenant_user"}, ${user}, ${group}, ${role},
-                  ${scopeType}, ${scope}, ${grantor}, ${status}, ${past},
-                  ${status === "revoked" ? now : null}, ${status === "revoked" ? grantor : null},
+                  ${scopeType}, ${scope}, ${grantor}, ${status}, ${window.from ?? past},
+                  ${window.to ?? null}, ${status === "revoked" ? now : null}, ${status === "revoked" ? grantor : null},
                   ${status === "revoked" ? "probe" : null})
         `;
       };
@@ -396,6 +432,73 @@ export async function probeScopeReaderBehaviour(
       await policy(null, liveRole, "tenant", tenant, group);
       await policy(viaDeletedRole, deletedRole, "tenant", tenant);
 
+      // The key through a grant that is NOT in force, for every branch of the
+      // grants-in-force join, and through roles that do not carry it.
+      const defective: [string, string][] = [];
+      const hourAgo = new Date(now.getTime() - 3_600_000);
+      const twoHoursAgo = new Date(now.getTime() - 7_200_000);
+
+      for (const branchKind of ["direct", "group"] as const) {
+        for (const variant of [
+          "revoked",
+          "expired",
+          "not yet started"
+        ] as const) {
+          const user = person();
+          const window =
+            variant === "expired"
+              ? { from: twoHoursAgo, to: hourAgo }
+              : variant === "not yet started"
+                ? { from: later }
+                : {};
+          const status = variant === "revoked" ? "revoked" : "active";
+
+          if (branchKind === "direct") {
+            await policy(
+              user,
+              liveRole,
+              "tenant",
+              tenant,
+              null,
+              status,
+              window
+            );
+          } else {
+            const g = id();
+
+            await tx`INSERT INTO awcms_user_groups (id, tenant_id, group_code, group_name) VALUES (${g}, ${tenant}, ${`g-${g.slice(0, 8)}`}, 'probe')`;
+            await tx`INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id, added_by_tenant_user_id) VALUES (${tenant}, ${g}, ${user}, ${grantor})`;
+            await policy(null, liveRole, "tenant", tenant, g, status, window);
+          }
+
+          defective.push([`a ${variant} ${branchKind} grant of the key`, user]);
+        }
+      }
+
+      const inDeletedGroup = person();
+      const deletedGroup = id();
+
+      await tx`INSERT INTO awcms_user_groups (id, tenant_id, group_code, group_name, deleted_at) VALUES (${deletedGroup}, ${tenant}, ${`g-${deletedGroup.slice(0, 8)}`}, 'probe', ${now})`;
+      await tx`INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id, added_by_tenant_user_id) VALUES (${tenant}, ${deletedGroup}, ${inDeletedGroup}, ${grantor})`;
+      await policy(null, liveRole, "tenant", tenant, deletedGroup);
+      defective.push(["a grant through a DELETED group", inDeletedGroup]);
+
+      const rulesOnly = person();
+
+      await policy(rulesOnly, rulesRole, "tenant", tenant);
+      defective.push([
+        "a tenant-wide role that carries only rules.read",
+        rulesOnly
+      ]);
+
+      const updateOnly = person();
+
+      await policy(updateOnly, updateRole, "tenant", tenant);
+      defective.push([
+        "a tenant-wide role that carries only tasks.update",
+        updateOnly
+      ]);
+
       const pipeline = async (
         scopeType: string | null,
         scope: string | null
@@ -421,16 +524,20 @@ export async function probeScopeReaderBehaviour(
 
       await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
 
+      const answer = async (
+        pipelineId: string | null,
+        user: string
+      ): Promise<string> =>
+        (
+          (await tx`
+          SELECT awcms_crm_follow_up_recipient_coverage(
+            ${tenant}::uuid, ${pipelineId}::uuid, ${user}::uuid, ${now}::timestamptz) AS coverage
+        `) as { coverage: string }[]
+        )[0]!.coverage;
       const covers = async (
         pipelineId: string | null,
         user: string
-      ): Promise<boolean> =>
-        (
-          (await tx`
-          SELECT awcms_crm_follow_up_recipient_covers_pipeline(
-            ${tenant}::uuid, ${pipelineId}::uuid, ${user}::uuid, ${now}::timestamptz) AS covered
-        `) as { covered: boolean }[]
-        )[0]!.covered;
+      ): Promise<boolean> => (await answer(pipelineId, user)) === "covered";
 
       expect(
         "a person with no assignment and NO key",
@@ -544,12 +651,31 @@ export async function probeScopeReaderBehaviour(
         false
       );
 
+      for (const [label, user] of defective) {
+        expect(
+          `${label} (no confining assignment)`,
+          await answer(pBranch, user),
+          "permission_missing"
+        );
+      }
+
+      expect(
+        "the reason for a person who holds no key",
+        await answer(pBranch, noKey),
+        "permission_missing"
+      );
+      expect(
+        "the reason for a person who holds the key but not the scope",
+        await answer(pBranch, siblingHolder),
+        "scope_lost"
+      );
+
       let refused = "";
 
       try {
         await tx.savepoint(async (sp) => {
           await sp`
-            SELECT awcms_crm_follow_up_recipient_covers_pipeline(
+            SELECT awcms_crm_follow_up_recipient_coverage(
               ${id()}::uuid, ${pBranch}::uuid, ${holder}::uuid, ${now}::timestamptz)
           `;
         });
