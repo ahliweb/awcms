@@ -1217,7 +1217,19 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
               }
             ]
     }))
-  )
+  ),
+  ...["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((suffix) => ({
+    name: `NEWS_MEDIA_R2_PRIVATE_${suffix}`,
+    reason:
+      "a secret: the key pair of the PRIVATE media bucket (ADR-0186 section 3, Issue #1745), scoped to that bucket and nothing else. It signs the presigned GET that serves private bytes (the web process) and, in slice S3, lets the reconciliation job list that bucket and delete a private row's expired pending upload or an orphan",
+    jobs: [
+      {
+        target: "news-media:reconcile",
+        reason:
+          "reconciles the PRIVATE bucket against the registry (ADR-0186 section 8): listing and deleting there needs the private pair, and the public pair must never be used for it. Read only in private-media-job-storage.ts, which only application/private-reconcile-storage.ts imports (and only the job script imports that). It holds neither sync-storage's R2 pair nor the signing path of the download route"
+      }
+    ]
+  }))
 ];
 
 /**
@@ -1414,7 +1426,7 @@ export const READER_FILE_EXCUSES: readonly {
     file: "src/modules/media-library/domain/media-r2-config.ts",
     readerCalls: ["resolveNewsMediaR2PrivateConfig"],
     reason:
-      "media-r2-config.ts is imported by news-media:reconcile and blog:publish:scheduled for the PUBLIC block; only the download-url route (through private-media-readiness.ts, which no job imports) resolves the private key pair (ADR-0186 section 3)"
+      "media-r2-config.ts is imported by news-media:reconcile and blog:publish:scheduled for the PUBLIC block; only the web routes (the download-url and upload-session routes, through private-media-readiness.ts, which no job imports) and security:readiness resolve the private key pair here. The one job that holds the pair reads it in private-media-job-storage.ts (ADR-0186 section 3 and 8)"
   })),
   ...["SETUP_DATABASE_URL", "DATABASE_POOL_MAX_SETUP"].map((name) => ({
     name,
@@ -1555,11 +1567,6 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
  * typed `NodeJS.ProcessEnv` with no default), so nothing flagged the stale entry.
  */
 export const WEB_ONLY: readonly { name: string; reason: string }[] = [
-  ...["ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((suffix) => ({
-    name: `NEWS_MEDIA_R2_PRIVATE_${suffix}`,
-    reason:
-      "a secret: the key pair of the PRIVATE media bucket (ADR-0186 section 3, Issue #1745), scoped to that bucket and nothing else; it signs the presigned GET that serves private bytes. Read only by the download-url route and security:readiness through resolveNewsMediaR2PrivateConfig. No job reads it in slice S2; the S3 reconcile and purge steps will, and will move it to JOB_SCOPED for exactly those jobs in that PR"
-  })),
   {
     name: "REALTIME_LISTEN_DATABASE_URL",
     reason:

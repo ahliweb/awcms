@@ -86,7 +86,8 @@ import {
   markNewsMediaObjectFailed,
   NEWS_MEDIA_RECONCILIATION_SNAPSHOT_LIMIT,
   objectKeyExistsForTenant,
-  purgeExpiredPendingNewsMediaObject
+  purgeExpiredPendingNewsMediaObject,
+  type NewsMediaReconciliationSnapshotRow
 } from "./media-object-directory";
 import { isObjectKeyPurgedWithinGrace } from "./media-registry-tombstones";
 
@@ -99,6 +100,12 @@ export type NewsMediaReconciliationOptions = {
   now?: Date;
   dryRun?: boolean;
   signal?: AbortSignal;
+  /**
+   * ADR-0186: the PRIVATE bucket's client and the name of that bucket. Absent
+   * (or `null`) means private media is not reachable from this job: private rows
+   * are skipped and counted, never reconciled through the public client.
+   */
+  privateStorage?: { client: NewsMediaR2Client; bucket: string } | null;
   /** Test-only override for `R2_LIST_PAGE_MAX_KEYS` (defaults to the real R2 page size, 1000) — lets integration tests exercise multi-page pagination deterministically with a handful of fake objects instead of needing thousands. Not a new CLI flag; production always uses the real default. */
   pageSize?: number;
 };
@@ -113,6 +120,12 @@ export type NewsMediaTenantReconciliationResult = {
   /** `true` if `listObjects` returned a provider error at any page — no categorization/cleanup was attempted for this tenant this run. */
   r2ListFailed: boolean;
   r2ListError?: string;
+  /**
+   * Private rows that were NOT reconciled this run: no private storage was handed
+   * to the job, or the row was recorded against another bucket (ADR-0186 section
+   * 8). Reported so the absence of a private pass is visible, never silent.
+   */
+  privateRowsSkipped: number;
   healthyCount: number;
   orphanInDb: NewsMediaOrphanInDbEntry[];
   expiredPending: {
@@ -344,33 +357,53 @@ async function cleanupOrphanInR2(
 
 const REPORTED_ORPHAN_IN_R2_LIMIT = 100;
 
+/** One bucket class's share of a tenant's reconciliation. */
+type PlanResult = Omit<
+  NewsMediaTenantReconciliationResult,
+  "tenantId" | "dryRun" | "dbSnapshotTruncated" | "privateRowsSkipped"
+>;
+
+function emptyPlanResult(): PlanResult {
+  return {
+    r2ListTruncated: false,
+    r2ListFailed: false,
+    healthyCount: 0,
+    orphanInDb: [],
+    expiredPending: { total: 0, deleted: 0, racedSkipped: 0, deferred: 0 },
+    orphanInR2: {
+      total: 0,
+      eligible: 0,
+      deleted: 0,
+      raceAverted: 0,
+      heldByPurgeGrace: 0,
+      deferred: 0,
+      reported: []
+    }
+  };
+}
+
 /**
- * Reconciles ONE tenant's news media DB metadata against its R2 bucket
- * contents. Read-only (categorization + reporting) when `options.dryRun` is
- * `true`; otherwise performs the bounded cleanup described in this file's
- * header. Never throws for a provider-side failure (see header) — a
- * database-side failure (a real bug, connection loss mid-transaction, etc.)
- * DOES propagate, same as every other `withTenant`-based job in this repo.
+ * Reconciles ONE bucket's rows against that bucket's listing, with THAT bucket's
+ * client (ADR-0186 section 8). The public and the private bucket each get one
+ * pass, with their own rows and their own client; nothing here knows which is
+ * which, so a pass cannot reach into the other bucket by accident.
+ *
+ * `trackedElsewhere` are the keys of the OTHER bucket's rows: not categorised
+ * here, but never deletable as an orphan either (see
+ * `NewsMediaReconciliationInput.alsoTrackedObjectKeys`).
  */
-export async function reconcileNewsMediaForTenant(
+async function reconcileBucket(
   sql: Bun.SQL,
   tenantId: string,
   config: NewsMediaR2Config,
+  bucketRows: NewsMediaReconciliationSnapshotRow[],
+  trackedElsewhere: string[],
   r2Client: NewsMediaR2Client,
-  options: NewsMediaReconciliationOptions = {}
-): Promise<NewsMediaTenantReconciliationResult> {
-  const now = options.now ?? new Date();
-  const dryRun = options.dryRun ?? false;
+  now: Date,
+  dryRun: boolean,
+  options: NewsMediaReconciliationOptions
+): Promise<PlanResult> {
   const signal = options.signal;
-
-  const snapshotRows = await withTenantOrThrow(
-    sql,
-    tenantId,
-    (tx) => fetchNewsMediaObjectsForReconciliation(tx, tenantId),
-    { workClass: "maintenance" }
-  );
-  const dbSnapshotTruncated =
-    snapshotRows.length >= NEWS_MEDIA_RECONCILIATION_SNAPSHOT_LIMIT;
 
   const listResult = await listAllNewsMediaObjectsForTenant(
     r2Client,
@@ -381,24 +414,9 @@ export async function reconcileNewsMediaForTenant(
 
   if (!listResult.ok) {
     return {
-      tenantId,
-      dryRun,
-      dbSnapshotTruncated,
-      r2ListTruncated: false,
+      ...emptyPlanResult(),
       r2ListFailed: true,
-      r2ListError: listResult.error,
-      healthyCount: 0,
-      orphanInDb: [],
-      expiredPending: { total: 0, deleted: 0, racedSkipped: 0, deferred: 0 },
-      orphanInR2: {
-        total: 0,
-        eligible: 0,
-        deleted: 0,
-        raceAverted: 0,
-        heldByPurgeGrace: 0,
-        deferred: 0,
-        reported: []
-      }
+      r2ListError: listResult.error
     };
   }
 
@@ -408,20 +426,22 @@ export async function reconcileNewsMediaForTenant(
   );
 
   const categorized = categorizeNewsMediaReconciliation({
-    dbRows: snapshotRows.map(toReconciliationDbRow),
+    dbRows: bucketRows.map(toReconciliationDbRow),
     r2Objects: listResult.objects,
+    alsoTrackedObjectKeys: trackedElsewhere,
     now,
     pendingTtlMinutes,
     orphanGraceDays: config.orphanGraceDays
   });
 
   const pendingCutoff = new Date(now.getTime() - pendingTtlMinutes * 60_000);
+  const eligibleCount = categorized.orphanInR2.filter((entry) =>
+    isOrphanInR2EligibleForDeletion(entry, config.orphanGraceDays)
+  ).length;
+  const reported = categorized.orphanInR2.slice(0, REPORTED_ORPHAN_IN_R2_LIMIT);
 
   if (dryRun) {
     return {
-      tenantId,
-      dryRun,
-      dbSnapshotTruncated,
       r2ListTruncated: listResult.truncated,
       r2ListFailed: false,
       healthyCount: categorized.healthy.length,
@@ -434,14 +454,12 @@ export async function reconcileNewsMediaForTenant(
       },
       orphanInR2: {
         total: categorized.orphanInR2.length,
-        eligible: categorized.orphanInR2.filter((entry) =>
-          isOrphanInR2EligibleForDeletion(entry, config.orphanGraceDays)
-        ).length,
+        eligible: eligibleCount,
         deleted: 0,
         raceAverted: 0,
         heldByPurgeGrace: 0,
         deferred: 0,
-        reported: categorized.orphanInR2.slice(0, REPORTED_ORPHAN_IN_R2_LIMIT)
+        reported
       }
     };
   }
@@ -465,9 +483,6 @@ export async function reconcileNewsMediaForTenant(
   );
 
   return {
-    tenantId,
-    dryRun,
-    dbSnapshotTruncated,
     r2ListTruncated: listResult.truncated,
     r2ListFailed: false,
     healthyCount: categorized.healthy.length,
@@ -478,12 +493,144 @@ export async function reconcileNewsMediaForTenant(
     },
     orphanInR2: {
       total: categorized.orphanInR2.length,
-      eligible: categorized.orphanInR2.filter((entry) =>
-        isOrphanInR2EligibleForDeletion(entry, config.orphanGraceDays)
-      ).length,
+      eligible: eligibleCount,
       ...orphanInR2Result,
-      reported: categorized.orphanInR2.slice(0, REPORTED_ORPHAN_IN_R2_LIMIT)
+      reported
     }
+  };
+}
+
+function mergePlanResults(
+  first: PlanResult,
+  second: PlanResult | null
+): PlanResult {
+  if (!second) return first;
+
+  return {
+    r2ListTruncated: first.r2ListTruncated || second.r2ListTruncated,
+    r2ListFailed: first.r2ListFailed || second.r2ListFailed,
+    r2ListError:
+      first.r2ListError ??
+      (second.r2ListError
+        ? `private bucket: ${second.r2ListError}`
+        : undefined),
+    healthyCount: first.healthyCount + second.healthyCount,
+    orphanInDb: [...first.orphanInDb, ...second.orphanInDb],
+    expiredPending: {
+      total: first.expiredPending.total + second.expiredPending.total,
+      deleted: first.expiredPending.deleted + second.expiredPending.deleted,
+      racedSkipped:
+        first.expiredPending.racedSkipped + second.expiredPending.racedSkipped,
+      deferred: first.expiredPending.deferred + second.expiredPending.deferred
+    },
+    orphanInR2: {
+      total: first.orphanInR2.total + second.orphanInR2.total,
+      eligible: first.orphanInR2.eligible + second.orphanInR2.eligible,
+      deleted: first.orphanInR2.deleted + second.orphanInR2.deleted,
+      raceAverted: first.orphanInR2.raceAverted + second.orphanInR2.raceAverted,
+      heldByPurgeGrace:
+        first.orphanInR2.heldByPurgeGrace + second.orphanInR2.heldByPurgeGrace,
+      deferred: first.orphanInR2.deferred + second.orphanInR2.deferred,
+      reported: [
+        ...first.orphanInR2.reported,
+        ...second.orphanInR2.reported
+      ].slice(0, REPORTED_ORPHAN_IN_R2_LIMIT)
+    }
+  };
+}
+
+/**
+ * Reconciles ONE tenant's news media DB metadata against its R2 buckets.
+ * Read-only (categorization + reporting) when `options.dryRun` is `true`;
+ * otherwise performs the bounded cleanup described in this file's header. Never
+ * throws for a provider-side failure (see header) — a database-side failure (a
+ * real bug, connection loss mid-transaction, etc.) DOES propagate, same as every
+ * other `withTenant`-based job in this repo.
+ *
+ * ## Two buckets (ADR-0186 section 8, slice S3)
+ *
+ * PUBLIC rows are reconciled against the public bucket with `r2Client`. PRIVATE
+ * rows are reconciled against the private bucket with
+ * `options.privateStorage.client` — and ONLY when that is given AND the row was
+ * recorded against that very bucket. Otherwise a private row is SKIPPED and
+ * counted (`privateRowsSkipped`): it is never reconciled, never expired, never
+ * deleted through the public client, and no object is listed in a bucket the job
+ * was not handed. The listing for each bucket is its own, so one bucket's outage
+ * (`r2ListFailed`) does not stop the other's pass.
+ */
+export async function reconcileNewsMediaForTenant(
+  sql: Bun.SQL,
+  tenantId: string,
+  config: NewsMediaR2Config,
+  r2Client: NewsMediaR2Client,
+  options: NewsMediaReconciliationOptions = {}
+): Promise<NewsMediaTenantReconciliationResult> {
+  const now = options.now ?? new Date();
+  const dryRun = options.dryRun ?? false;
+  const privateStorage = options.privateStorage ?? null;
+
+  const snapshotRows = await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => fetchNewsMediaObjectsForReconciliation(tx, tenantId),
+    { workClass: "maintenance" }
+  );
+  const dbSnapshotTruncated =
+    snapshotRows.length >= NEWS_MEDIA_RECONCILIATION_SNAPSHOT_LIMIT;
+
+  const publicRows = snapshotRows.filter((row) => row.visibility === "public");
+  const privateRows = snapshotRows.filter(
+    (row) => row.visibility === "private"
+  );
+  // Only the rows of the bucket we were handed. A private row recorded against
+  // any other bucket is not this client's to touch (it would list, expire or
+  // delete in the wrong bucket).
+  const privateRowsInScope = privateStorage
+    ? privateRows.filter((row) => row.bucketName === privateStorage.bucket)
+    : [];
+  const privateRowsSkipped = privateRows.length - privateRowsInScope.length;
+  // A Set: the skipped keys are computed below with one membership test per row.
+  const inScope = new Set(privateRowsInScope);
+
+  const publicResult = await reconcileBucket(
+    sql,
+    tenantId,
+    config,
+    publicRows,
+    privateRows.map((row) => row.objectKey),
+    r2Client,
+    now,
+    dryRun,
+    options
+  );
+
+  const privateResult = privateStorage
+    ? await reconcileBucket(
+        sql,
+        tenantId,
+        config,
+        privateRowsInScope,
+        // Every key the private pass must not treat as an orphan: the public
+        // rows, and the private rows it skips for a bucket mismatch.
+        [
+          ...publicRows.map((row) => row.objectKey),
+          ...privateRows
+            .filter((row) => !inScope.has(row))
+            .map((row) => row.objectKey)
+        ],
+        privateStorage.client,
+        now,
+        dryRun,
+        options
+      )
+    : null;
+
+  return {
+    tenantId,
+    dryRun,
+    dbSnapshotTruncated,
+    privateRowsSkipped,
+    ...mergePlanResults(publicResult, privateResult)
   };
 }
 
@@ -491,6 +638,8 @@ export type NewsMediaReconciliationTotals = {
   tenantsChecked: number;
   tenantsWithR2ListFailure: number;
   tenantsWithTruncatedSnapshot: number;
+  /** ADR-0186: private rows left out of this run's reconciliation (see `privateRowsSkipped`). */
+  privateRowsSkipped: number;
   healthy: number;
   orphanInDb: number;
   expiredPendingTotal: number;
@@ -517,6 +666,7 @@ function emptyTotals(): NewsMediaReconciliationTotals {
     tenantsChecked: 0,
     tenantsWithR2ListFailure: 0,
     tenantsWithTruncatedSnapshot: 0,
+    privateRowsSkipped: 0,
     healthy: 0,
     orphanInDb: 0,
     expiredPendingTotal: 0,
@@ -570,6 +720,7 @@ export async function reconcileNewsMediaForAllTenants(
     totals.tenantsChecked += 1;
     if (result.r2ListFailed) totals.tenantsWithR2ListFailure += 1;
     if (result.dbSnapshotTruncated) totals.tenantsWithTruncatedSnapshot += 1;
+    totals.privateRowsSkipped += result.privateRowsSkipped;
     totals.healthy += result.healthyCount;
     totals.orphanInDb += result.orphanInDb.length;
     totals.expiredPendingTotal += result.expiredPending.total;

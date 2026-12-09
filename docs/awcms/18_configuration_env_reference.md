@@ -394,8 +394,9 @@ that bucket; the bucket must differ from `NEWS_MEDIA_R2_BUCKET` and from
 the endpoint answers 503 `MEDIA_PRIVATE_UNAVAILABLE` for every id (it never falls
 back to the public bucket). `bun run security:readiness` reports a half-configured
 or non-separate block as critical; Cloudflare's token scope and the bucket's lack
-of a public domain are operator steps it cannot see. The key pair is **web-only**:
-no job container receives it.
+of a public domain are operator steps it cannot see. The key pair is held by the
+web process and by one job only, `news-media:reconcile` (ADR-0186 slice S3: it lists
+and deletes in that bucket); no other job container receives it.
 
 | Var                                                | Required | Default | Sensitive | Purpose                                                                                                                                                 |
 | -------------------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

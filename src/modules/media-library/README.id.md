@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4d2cad2eb7b4bd346579e852f51631a5d433b7efb4b4a80363be1adfac611561 -->
+<!-- i18n-source-hash: sha256:ab237eaf2c47cb34cae2dc9e5b66fc0db863c3833450805481160ee988350f51 -->
 
 # media_library
 
@@ -628,12 +628,12 @@ yang cuma membetulkan salah ketik pada kredit, akan ikut mensyaratkan
 di-disable untuk pemanggil yang tidak punya `adjudicate_rights`, jadi tidak
 ada yang diundang mengubah keputusan yang akan ditolak endpoint.
 
-## Objek privat ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md), Isu #1745) — irisan S1 dan S2
+## Objek privat ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md), Isu #1745) — irisan S1, S2 dan S3
 
 Registri punya dua kelas objek, dipilih saat baris dibuat dan **tidak pernah
 berubah** (trigger `sql/892` menolak setiap perubahan `visibility`, untuk semua
 role): `public` (dilayani di `publicUrl`) dan `private` (tanpa URL apa pun di
-baris; byte akan tinggal di bucket privat terpisah, irisan S3).
+baris; byte tinggal di bucket privat terpisah).
 
 Yang dikirim S1, dan yang tidak:
 
@@ -649,11 +649,8 @@ Yang dikirim S1, dan yang tidak:
   boleh null; kontrak resolver publik yang beku tidak berubah (objek privat
   tidak pernah sampai ke sana). `security:readiness` mem-pin kolom, tiga CHECK,
   dan trigger secara persis, dan memprobenya dalam transaksi yang di-rollback.
-- **Belum:** sesi unggah dengan `visibility`, reconcile dan purge lintas dua
-  bucket (S3), lencana dan aksi unduh `/admin/media` (S4). Belum ada jalur kode
-  yang membuat baris privat; `createPendingNewsMediaObject` masih menulis baris
-  publik, sehingga endpoint S2 belum punya apa pun untuk dicetak sampai S3 mendarat
-  (tesnya menyemai baris privat langsung).
+- **Berikutnya:** sesi unggah dengan `visibility`, reconcile dan purge lintas dua
+  bucket (S3, di bawah); lencana dan aksi unduh `/admin/media` (S4).
 
 ### Irisan S2 — tautan unduh
 
@@ -708,8 +705,9 @@ dapat membaca objek sampai tautannya habis, dan tidak dapat dicabut.
   privat sama dengan pasangan publik atau milik `sync-storage`. Kredensial hanya
   dibaca oleh `resolveNewsMediaR2PrivateConfig` (`media-r2-config.ts`) dan hanya
   dibandingkan oleh `private-media-readiness.ts`; tidak ada job yang mengimpor
-  keduanya, dan allow-list env job menahan pasangan kunci itu khusus-web
-  (`READER_FILE_EXCUSES`). NAMA bucket adalah pengaturan biasa
+  keduanya (job tunggal yang memegang pasangan itu sejak irisan S3 membacanya
+  di berkasnya sendiri, di bawah), dan allow-list memberikannya hanya kepada job
+  itu. NAMA bucket adalah pengaturan biasa
   (`media-r2-public-config.ts`), jadi perbandingan bucket dapat tinggal di
   `media-r2-separation.ts` tanpa menyerahkan rahasia ke job.
 - **Yang ditandatangani.** `method: GET` terhadap bucket privat, MIME tersimpan
@@ -738,8 +736,10 @@ di sini, tidak diubah, untuk audit keamanan S2.
 1. Buat bucket R2 terpisah **tanpa domain publik, tanpa alamat r2.dev, dan tanpa
    aturan cache Cloudflare** di depannya.
 2. Buat token API R2 yang dibatasi ke bucket itu saja (Object Read untuk irisan
-   ini; S3 akan butuh tulis dan hapus) dan taruh pasangan kuncinya di kedua
-   variabel `NEWS_MEDIA_R2_PRIVATE_*` pada proses web saja.
+   ini; S3 butuh Object Read, Write **dan Delete**, plus listing) dan taruh
+   pasangan kuncinya di kedua variabel `NEWS_MEDIA_R2_PRIVATE_*` pada proses web
+   **dan** pada `news-media:reconcile` (allow-list env job memberikannya hanya
+   kepada job itu; lihat irisan S3).
 3. Jalankan `bun run security:readiness` dan pastikan `private media (ADR-0186)
 configuration is coherent` lulus.
 
@@ -748,6 +748,92 @@ configuration is coherent` lulus.
 dua field; prosanya menyebut respons menyatakan TTL yang diberikan). Baris privat
 yang tercatat di bucket selain bucket privat terkonfigurasi ditolak dengan 404
 seragam, bukan ditandatangani.
+
+### Irisan S3 — sesi unggah dan siklus hidup dua bucket
+
+`POST /api/v1/media/news-images/upload-sessions` menerima `visibility: "public" |
+"private"` opsional (tidak ada atau `null` berarti `public`, sehingga setiap klien
+yang ditulis sebelum ADR-0186 berperilaku seperti semula; nilai lain, termasuk
+`Private`, adalah 400 dan tidak pernah dipaksa menjadi publik). Kelas dipilih di
+sini dan tidak pernah berubah (`sql/892`). Tidak ada migrasi baru: `sql/890`-`893`
+memuat semua yang dibutuhkan S3.
+
+- **Pembuatan privat.** Baris ditulis dengan **nama bucket privat** dan **tanpa
+  `public_url`**, dan PUT presigned ditandatangani dengan **pasangan kunci
+  privat** untuk bucket privat. URL basis publik tidak pernah dipakai pada kunci
+  privat dan pasangan publik tidak pernah menandatanganinya. Deployment tanpa
+  bucket privat yang siap (`evaluatePrivateMediaReadiness`: variabel hilang,
+  bucket sama dengan bucket publik atau `sync-storage`, pasangan kunci dipakai
+  bersama) menjawab **503 `MEDIA_PRIVATE_UNAVAILABLE`** dan tidak menulis apa
+  pun; ia tidak pernah kembali ke bucket publik. Penolakan itu DITAHAN sampai
+  otorisasi menjawab, sehingga pemanggil tanpa `media.create` mendapat 403 biasa
+  dan tidak tahu apa-apa tentang deployment. Respons dan baris audit pembuatan
+  membawa `visibility` (tidak pernah URL). Pembuatan belum punya
+  `Idempotency-Key` (percobaan ulang membuat baris `pending_upload` kedua yang
+  dikedaluwarsakan job rekonsiliasi); "visibility ikut sidik jari permintaan" di
+  ADR karena itu tidak punya sidik jari untuk diikuti.
+- **Finalize mengikuti kelas saat baris dibuat.** `finalizeNewsMediaUploadSession`
+  memverifikasi baris privat (HEAD, GET terbatas, sniff MIME, checksum) lewat
+  **klien privat** dan baris publik lewat klien publik. Baris privat ditolak 503
+  SEBELUM klaim bila bucket privat tidak tersedia atau baris tercatat di bucket
+  selain bucket privat terkonfigurasi, sehingga sesi tetap `pending_upload` dan
+  dapat dicoba ulang; bila konfigurasi privat hilang di antara klaim dan
+  pembacaan, klaim dikembalikan dan jawabannya 503 yang sama. Kunci privat tidak
+  pernah dibaca lewat klien publik.
+- **Tidak pernah rujukan publik.** Objek privat yang sudah difinalisasi berstatus
+  `verified`, tanpa URL, tidak dapat `attached` (`sql/892`), dan dilaporkan
+  `unresolved` oleh resolver (S1).
+- **Reconcile mengikuti bucket (`news-media:reconcile`).** Job kini menjalankan
+  satu putaran per bucket, masing-masing dengan klien sendiri: baris publik
+  terhadap bucket publik, baris privat terhadap bucket privat dengan klien privat
+  (`reconcileBucket` di `media-reconciliation.ts`). Unggahan pending kedaluwarsa
+  dan yatim dihapus lewat klien bucket tempat keduanya didaftar. Tiap bucket
+  dikategorikan terhadap daftarnya SENDIRI (baris privat yang objeknya hanya ada
+  di bucket publik adalah orphan-in-DB, bukan sehat). Objek yang tampil di bawah
+  kunci yang dinamai baris bucket lain tidak pernah yatim (arah konservatif).
+  Gangguan satu bucket (`r2ListFailed`) tidak menghentikan putaran bucket lain.
+  Bucket privat hanya dijangkau bila job memegangnya:
+  `resolvePrivateMediaJobStorage` (`private-media-job-storage.ts`) mensyaratkan
+  blok aktif, keempat pengaturan, bucket privat berbeda dari bucket publik dan
+  dari bucket `sync-storage` (hanya nama, nama bukan rahasia), dan pasangan kunci
+  berbeda dari pasangan publik. Bila tidak, baris privat
+  **dilewati dan dihitung** (`privateRowsSkipped`, dicetak, dan masuk
+  `itemCounts` job), tidak ada yang didaftar di bucket privat, dan klien publik
+  tidak pernah menghapus atas namanya. Baris privat yang tercatat di bucket
+  selain bucket privat terkonfigurasi dilewati dengan cara yang sama.
+- **Purge.** Purge registri (#1819) menghapus baris dan memberi tombstone pada
+  kunci objek (tak bergantung bucket, kunci uuid); ia tidak pernah memanggil R2.
+  Byte baris privat yang di-purge karena itu menjadi yatim di bucket PRIVAT,
+  ditahan 30 hari sejak purge oleh tombstone, lalu dihapus oleh klien privat.
+  Tanpa penyimpanan privat yang diberikan ke job, byte itu dibiarkan.
+- **Kredensial dan lingkungan job.** `news-media:reconcile` adalah SATU-SATUNYA job
+  yang diberi `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` / `..._SECRET_ACCESS_KEY`
+  (dipindah dari `WEB_ONLY` ke `JOB_SCOPED` pada irisan ini, seperti diumumkan
+  S2). Job membacanya di `private-media-job-storage.ts`, yang hanya diimpor oleh
+  `application/private-reconcile-storage.ts` (dan itu hanya oleh skrip job:
+  fungsi yang membangun klien privat dari pasangan dan bucket privat, sehingga
+  pertukaran dengan pasangan publik adalah tes yang gagal) dan yang tidak
+  menyebut variabel kredensial `sync-storage`: job karena itu tidak menerima
+  `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` dan tidak dapat mengulang
+  perbandingan PASANGAN kunci dengan `sync-storage`. Perbandingan itu tetap milik
+  proses web dan `security:readiness`; perbandingan NAMA bucket dilakukan di job. `blog:publish:scheduled` dan job lain
+  tetap tidak menerima kredensial privat (`tests/jobs-env-scoped-reach.test.ts`,
+  kedua arah; `tests/media-private-download-route.test.ts` mem-pin ketiga
+  pembaca dan satu-satunya pengimpor).
+- **Worker tidak dapat mengubah kelas.** `awcms_worker` hanya punya `UPDATE
+(status, updated_at)`, sehingga tidak dapat menulis `visibility`; suite
+  integrasi membuktikannya sebagai login sungguhan.
+
+**Keputusan terbuka (pilihan gagal-tertutup yang diambil, bukan ditanyakan).**
+(1) Cek milik job sendiri tidak membandingkan pasangan kunci dengan pasangan
+`sync-storage` (itu akan menuntut dua secret lagi diberikan ke job); nama bucket
+dibandingkan; dijelaskan di atas. (2)
+Baris privat yang tercatat di bucket lain dilewati, bukan direkonsiliasi, jadi
+bucket privat yang diganti nama membiarkan baris lama alih-alih mendaftar atau
+menghapus di tempat yang salah; operator yang mengganti nama bucket harus
+mengarahkan ulang atau membuat ulang baris itu. (3) Putaran publik tidak berubah
+untuk baris publik yang `bucket_name`-nya berbeda dari bucket publik terkonfigurasi
+(seperti sebelum S3).
 
 **Identik byte (terverifikasi).** `sql/890` dan `sql/891` adalah salinan
 byte-per-byte berkas hilir (hanya nama berkas yang berbeda): `cmp` bersih, sha256

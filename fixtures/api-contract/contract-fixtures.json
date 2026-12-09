@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "39f7e3ebde97af7d16fa9773fbc3aa94d06d3181814a8cb5f7867590d276bc25",
-  "contentSha256": "981b5d090717f750d8b525bf4cab8eb38115c05474a255839bb5bf454e23c994",
+  "contractSha256": "8f9af7c731a856929684a68c95a730e5370afa51f95a7e3e21e82f9dd534399d",
+  "contentSha256": "baa1f56cb17214eb8b463fe226cff0dad826625eee7632d9a59fb1807e9de7e0",
   "summary": {
     "operations": 780,
-    "fixtures": 1906,
+    "fixtures": 1908,
     "declared": 58,
-    "generated": 1848,
+    "generated": 1850,
     "skipped": 7
   },
   "sharedResponses": {
@@ -27822,6 +27822,7 @@
             "success": true,
             "data": {
               "objectId": "00000000-0000-4000-8000-000000000000",
+              "visibility": "public",
               "objectKey": "news-media/3fa85f64-5717-4562-b3fc-2c963f66afa6/2026/07/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.jpg",
               "presignedUrl": "https://example.test/resource",
               "expiresAt": "2026-01-01T00:00:00Z"
@@ -27851,6 +27852,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "newsMediaUploadSessionsCreate",
@@ -27859,6 +27875,7 @@
         "source": "generated",
         "value": {
           "mimeType": "image/jpeg",
+          "visibility": "public",
           "byteSize": 1,
           "originalFilename": "example",
           "altText": "example",
@@ -28001,6 +28018,21 @@
           }
         },
         "502": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
