@@ -10,6 +10,9 @@
  * Gated on `DATABASE_URL` (a database migrated through sql/768, connected as a
  * superuser: the behavioural probe needs it).
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -21,6 +24,32 @@ import {
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeOrSkip = DATABASE_URL ? describe : describe.skip;
 const FN = SCOPE_READER_FUNCTION;
+
+/** The CREATE OR REPLACE statement of the function, exactly as `sql/768` ships it. */
+const FUNCTION_SQL = (() => {
+  const text = readFileSync(
+    path.join(
+      import.meta.dir,
+      "..",
+      "sql",
+      "768_awcms_crm_follow_up_scope_reader.sql"
+    ),
+    "utf8"
+  );
+  const start = text.indexOf(
+    "CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_covers_pipeline("
+  );
+  const end = text.indexOf("$function$;", text.indexOf("AS $function$", start));
+
+  return text.slice(start, end + "$function$;".length);
+})();
+
+/** The function with ONE statement of its body loosened, and the original to restore. */
+function loosened(from: string, to: string): [string[], string[]] {
+  if (!FUNCTION_SQL.includes(from)) throw new Error(`not in sql/768: ${from}`);
+
+  return [[FUNCTION_SQL.replace(from, to)], [FUNCTION_SQL]];
+}
 
 describeOrSkip("security:readiness — follow-up scope reader", () => {
   async function withAdmin<T>(work: (sql: Bun.SQL) => Promise<T>): Promise<T> {
@@ -76,6 +105,22 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
       /awcms_business_scope_assignments, not exactly/
     ],
     [
+      "the owner can read a role's name (a seventh table's grant widens)",
+      [`GRANT SELECT (role_name) ON awcms_roles TO ${SCOPE_READER_ROLE}`],
+      [`REVOKE SELECT (role_name) ON awcms_roles FROM ${SCOPE_READER_ROLE}`],
+      /awcms_roles, not exactly/
+    ],
+    [
+      "the owner can read why a policy was granted",
+      [
+        `GRANT SELECT (reason) ON awcms_access_policies TO ${SCOPE_READER_ROLE}`
+      ],
+      [
+        `REVOKE SELECT (reason) ON awcms_access_policies FROM ${SCOPE_READER_ROLE}`
+      ],
+      /awcms_access_policies, not exactly/
+    ],
+    [
       "the office grant widens to the name",
       [`GRANT SELECT (office_name) ON awcms_offices TO ${SCOPE_READER_ROLE}`],
       [
@@ -87,7 +132,7 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
       "the role gets a table-level grant elsewhere",
       [`GRANT SELECT ON awcms_tenants TO ${SCOPE_READER_ROLE}`],
       [`REVOKE SELECT ON awcms_tenants FROM ${SCOPE_READER_ROLE}`],
-      /beyond the three column SELECTs/
+      /beyond the column SELECTs/
     ],
     [
       "the role can write a column of the assignments",
@@ -97,7 +142,7 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
       [
         `REVOKE UPDATE (status) ON awcms_business_scope_assignments FROM ${SCOPE_READER_ROLE}`
       ],
-      /beyond the three column SELECTs/
+      /beyond the column SELECTs/
     ],
     [
       "EXECUTE is granted to PUBLIC",
@@ -122,6 +167,62 @@ describeOrSkip("security:readiness — follow-up scope reader", () => {
       [`ALTER FUNCTION ${FN} VOLATILE`],
       [`ALTER FUNCTION ${FN} STABLE`],
       /not STABLE/
+    ],
+    [
+      "a body that stops requiring the key of a person with no confining assignment",
+      ...loosened(
+        "  IF NOT v_confined THEN\n    RETURN v_holds_wide;",
+        "  IF NOT v_confined THEN\n    RETURN true;"
+      ),
+      /SCOPED grant|NO key|DELETED role/
+    ],
+    [
+      "a body that counts a scoped grant as tenant-wide",
+      ...loosened(
+        "COALESCE(bool_or(g.scope_type = 'tenant'), false)",
+        "COALESCE(bool_or(true), false)"
+      ),
+      /SCOPED grant/
+    ],
+    [
+      "a body that counts a REVOKED assignment",
+      ...loosened(
+        "         AND a.status = 'active'\n         AND a.scope_type = 'office'",
+        "         AND a.scope_type = 'office'"
+      ),
+      /REVOKED/
+    ],
+    [
+      "a body that stops refusing a cycle in the ancestors",
+      ...loosened(
+        "COALESCE(bool_or(chain.cycle OR chain.depth > 64), false)",
+        "COALESCE(bool_or(chain.depth > 64), false)"
+      ),
+      /ANCESTORS are in a cycle|CYCLE/
+    ],
+    [
+      "a body that covers a tenant-wide pipeline for a confined person",
+      ...loosened(
+        "     OR v_scope_id IS NULL THEN\n    RETURN false;",
+        "     OR v_scope_id IS NULL THEN\n    RETURN true;"
+      ),
+      /TENANT-WIDE pipeline/
+    ],
+    [
+      "a body that lets a descendant holder cover the parent (the other direction)",
+      ...loosened(
+        "         AND a.scope_id = chain.id",
+        "         AND a.scope_id <> chain.id"
+      ),
+      /ANCESTOR|CHILD|own office/
+    ],
+    [
+      "a body that stops refusing a foreign tenant argument",
+      ...loosened(
+        "     OR p_tenant_id IS DISTINCT FROM v_context::uuid THEN",
+        "     OR false THEN"
+      ),
+      /SQLSTATE/
     ],
     [
       "the role can log in",

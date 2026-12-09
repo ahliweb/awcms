@@ -96,7 +96,7 @@ describe("sql/768 pins", () => {
     expect(DEFINER_OWNER_ROLES).toContain("awcms_crm_follow_up_scope_reader");
   });
 
-  test("column SELECTs of exactly the read columns of three tables, nothing else", () => {
+  test("column SELECTs of exactly the read columns of nine tables, nothing else", () => {
     const grants = [
       ...code.matchAll(
         /GRANT\s+([A-Z, ]+)\s*\(([^)]*)\)\s+ON\s+(\w+)\s+TO awcms_crm_follow_up_scope_reader/g
@@ -123,11 +123,53 @@ describe("sql/768 pins", () => {
         columns:
           "tenant_id, tenant_user_id, scope_type, scope_id, status, effective_from, effective_to",
         table: "awcms_business_scope_assignments"
+      },
+      {
+        privilege: "SELECT",
+        columns:
+          "tenant_id, subject_type, tenant_user_id, role_id, scope_type, effective_from, effective_to, status, user_group_id",
+        table: "awcms_access_policies"
+      },
+      {
+        privilege: "SELECT",
+        columns: "id, tenant_id, deleted_at",
+        table: "awcms_user_groups"
+      },
+      {
+        privilege: "SELECT",
+        columns: "tenant_id, user_group_id, tenant_user_id",
+        table: "awcms_user_group_members"
+      },
+      {
+        privilege: "SELECT",
+        columns: "id, tenant_id, deleted_at",
+        table: "awcms_roles"
+      },
+      {
+        privilege: "SELECT",
+        columns: "tenant_id, role_id, permission_id",
+        table: "awcms_role_permissions"
+      },
+      {
+        privilege: "SELECT",
+        columns: "id, module_key, activity_code, action",
+        table: "awcms_permissions"
       }
     ]);
     expect(code).not.toMatch(
       /GRANT\s+(INSERT|UPDATE|DELETE|ALL)[^;]*TO awcms_crm_follow_up_scope_reader/i
     );
+  });
+
+  test("the key and the shape of the grants in force are the ones the leads' guard reads (activeRoleGrants + holdsTenantWidePermissionKey)", () => {
+    expect(code).toContain("p.module_key = 'crm_follow_up'");
+    expect(code).toContain("p.activity_code = 'tasks'");
+    expect(code).toContain("p.action = 'read'");
+    expect(code).toContain("bool_or(g.scope_type = 'tenant')");
+    expect(code).toContain("gr.deleted_at IS NULL");
+    expect(code).toContain("r.deleted_at IS NULL");
+    expect(code).toMatch(/IF NOT v_confined THEN\s+RETURN v_holds_wide;/);
+    expect(code).toMatch(/IF NOT v_holds_any THEN\s+RETURN false;/);
   });
 
   test("SECURITY DEFINER, STABLE, pinned search path, tenant-context guard, EXECUTE for the worker alone", () => {

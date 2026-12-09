@@ -532,7 +532,17 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ),
   ...toolingProbe(
     "scripts/lib/crm-follow-up-scope-reader-guards.ts",
-    ["awcms_offices", "awcms_business_scope_assignments"],
+    [
+      "awcms_offices",
+      "awcms_business_scope_assignments",
+      "awcms_role_permissions",
+      "awcms_user_groups",
+      "awcms_user_group_members",
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_crm_pipelines",
+      "awcms_tenants"
+    ],
     "`scripts/lib/crm-follow-up-scope-reader-guards.ts` `probeScopeReaderBehaviour` " +
       "(used by `security:readiness`, Issue #1877, sql/768) seeds one throwaway " +
       "tenant, an office tree (with a deleted, an inactive and cyclic offices), " +

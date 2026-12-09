@@ -58,6 +58,10 @@ import { runFollowUpDispatchPass } from "../../src/modules/crm-follow-up/applica
 import { handleLeadSignal } from "../../src/modules/crm-follow-up/application/lead-event-consumer";
 import { createRule } from "../../src/modules/crm-follow-up/application/rule-directory";
 import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
+import {
+  fetchGrantedPermissionKeys,
+  holdsTenantWidePermissionKey
+} from "../../src/modules/identity-access/application/auth-context";
 import { officeScopeHierarchyPortAdapter } from "../../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 
 setDefaultTimeout(120_000);
@@ -155,17 +159,108 @@ async function assign(
   user: string,
   officeId: string,
   grantor: string,
-  window: { from?: Date; to?: Date | null } = {}
+  window: { from?: Date; to?: Date | null; revoked?: boolean } = {}
 ): Promise<void> {
   const from = window.from ?? new Date(Date.now() - 2 * 3_600_000);
 
   await getAdminSql()`
     INSERT INTO awcms_business_scope_assignments
       (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
-       effective_to, granted_by_tenant_user_id, status)
+       effective_to, granted_by_tenant_user_id, status, revoked_at,
+       revoked_by_tenant_user_id, revoke_reason)
     VALUES (${TENANT}, ${user}, 'office', ${officeId}, ${from},
-            ${window.to ?? null}, ${grantor}, 'active')
+            ${window.to ?? null}, ${grantor},
+            ${window.revoked ? "revoked" : "active"},
+            ${window.revoked ? new Date() : null},
+            ${window.revoked ? grantor : null},
+            ${window.revoked ? "test" : null})
   `;
+}
+
+const KEY = "crm_follow_up.tasks.read";
+let keyRole = "";
+let deletedKeyRole = "";
+
+/** A role carrying `crm_follow_up.tasks.read` (the key that opens a task), live and soft-deleted. */
+async function seedKeyRoles(): Promise<void> {
+  const sql = getAdminSql();
+  const [moduleKey, activityCode, action] = KEY.split(".");
+
+  for (const deleted of [false, true]) {
+    const role = (await sql`
+      INSERT INTO awcms_roles (tenant_id, role_code, role_name, deleted_at)
+      VALUES (${TENANT}, ${deleted ? "key-deleted" : "key-live"}, 'Key', ${deleted ? new Date() : null})
+      RETURNING id
+    `) as { id: string }[];
+
+    await sql`
+      INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+      SELECT ${TENANT}, ${role[0]!.id}, id FROM awcms_permissions
+      WHERE module_key = ${moduleKey!} AND activity_code = ${activityCode!}
+        AND action = ${action!}
+    `;
+
+    if (deleted) deletedKeyRole = role[0]!.id;
+    else keyRole = role[0]!.id;
+  }
+}
+
+type KeyGrant =
+  | { kind: "tenant" }
+  | { kind: "office"; id: string }
+  | { kind: "group" }
+  | { kind: "deleted_role" }
+  | { kind: "none" };
+
+async function grantKey(user: string, grant: KeyGrant): Promise<void> {
+  const sql = getAdminSql();
+
+  if (grant.kind === "none") return;
+
+  if (grant.kind === "group") {
+    const group = (await sql`
+      INSERT INTO awcms_user_groups (tenant_id, group_code, group_name)
+      VALUES (${TENANT}, ${`g-${(counter += 1)}`}, 'Group') RETURNING id
+    `) as { id: string }[];
+
+    await sql`
+      INSERT INTO awcms_user_group_members
+        (tenant_id, user_group_id, tenant_user_id, added_by_tenant_user_id)
+      VALUES (${TENANT}, ${group[0]!.id}, ${user}, ${user})
+    `;
+    await sql`
+      INSERT INTO awcms_access_policies
+        (tenant_id, subject_type, user_group_id, role_id, scope_type, scope_id,
+         granted_by_tenant_user_id, effective_from)
+      VALUES (${TENANT}, 'user_group', ${group[0]!.id}, ${keyRole}, 'tenant',
+              ${TENANT}, ${user}, now() - interval '2 hours')
+    `;
+
+    return;
+  }
+
+  await sql`
+    INSERT INTO awcms_access_policies
+      (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id,
+       granted_by_tenant_user_id, effective_from)
+    VALUES (${TENANT}, 'tenant_user', ${user},
+            ${grant.kind === "deleted_role" ? deletedKeyRole : keyRole},
+            ${grant.kind === "office" ? "office" : "tenant"},
+            ${grant.kind === "office" ? grant.id : TENANT}, ${user},
+            now() - interval '2 hours')
+  `;
+}
+
+/** A staff member who can open follow-up tasks: the key through a tenant-wide grant, unless said otherwise. */
+async function seedRecipient(
+  tag: string,
+  grant: KeyGrant = { kind: "tenant" }
+): Promise<string> {
+  const user = await seedUser(TENANT, tag);
+
+  await grantKey(user, grant);
+
+  return user;
 }
 
 type Pipeline = { pipelineId: string; revisionId: string };
@@ -322,6 +417,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
              (${OTHER_TENANT}, 'scope-lost-b', 'Scope lost B')
     `;
     grantor = await seedUser(TENANT, "grantor");
+    await seedKeyRoles();
     await getAdminSql()`
       INSERT INTO awcms_crm_follow_up_settings (tenant_id, enabled)
       VALUES (${TENANT}, true)
@@ -354,9 +450,9 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     test("the holder of the pipeline's own office, the holder of an ANCESTOR and a person with no confining assignment", async () => {
       const hq = await office(null);
       const branch = await office(hq);
-      const own = await seedUser(TENANT, "own");
-      const parent = await seedUser(TENANT, "parent");
-      const wide = await seedUser(TENANT, "wide");
+      const own = await seedRecipient("own");
+      const parent = await seedRecipient("parent");
+      const wide = await seedRecipient("wide");
 
       await assign(own, branch, grantor);
       await assign(parent, hq, grantor);
@@ -381,7 +477,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     });
 
     test("a person with no confining assignment is mailed for a tenant-wide pipeline too", async () => {
-      const wide = await seedUser(TENANT, "wide");
+      const wide = await seedRecipient("wide");
       const lead = await task(wide, null);
 
       await pass();
@@ -409,7 +505,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       const hq = await office(null);
       const a = await office(hq);
       const b = await office(hq);
-      const person = await seedUser(TENANT, "moved");
+      const person = await seedRecipient("moved");
 
       await assign(person, a, grantor);
 
@@ -431,7 +527,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       const hq = await office(null);
       const a = await office(hq);
       const b = await office(hq);
-      const person = await seedUser(TENANT, "sibling");
+      const person = await seedRecipient("sibling");
 
       await assign(person, b, grantor);
       await expectLost(await task(person, { type: "office", id: a }));
@@ -440,7 +536,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     test("a holder of a CHILD office does not cover the parent's pipeline (ancestor coverage never goes the other way)", async () => {
       const hq = await office(null);
       const child = await office(hq);
-      const person = await seedUser(TENANT, "child");
+      const person = await seedRecipient("child");
 
       await assign(person, child, grantor);
       await expectLost(await task(person, { type: "office", id: hq }));
@@ -448,7 +544,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
 
     test("a confined person on a TENANT-WIDE pipeline", async () => {
       const hq = await office(null);
-      const person = await seedUser(TENANT, "confined");
+      const person = await seedRecipient("confined");
 
       await assign(person, hq, grantor);
       await expectLost(await task(person, null));
@@ -456,7 +552,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
 
     test("a confined person on a task whose pipeline is UNKNOWN (the lead is gone)", async () => {
       const hq = await office(null);
-      const person = await seedUser(TENANT, "unknown");
+      const person = await seedRecipient("unknown");
 
       await assign(person, hq, grantor);
 
@@ -471,7 +567,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
 
     test("an assignment that has NOT STARTED yet", async () => {
       const hq = await office(null);
-      const person = await seedUser(TENANT, "future");
+      const person = await seedRecipient("future");
 
       await assign(person, hq, grantor, {
         from: new Date(Date.now() + 3 * 3_600_000)
@@ -483,7 +579,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       const hq = await office(null);
       const a = await office(hq);
       const b = await office(hq);
-      const person = await seedUser(TENANT, "ended");
+      const person = await seedRecipient("ended");
 
       await assign(person, a, grantor, {
         from: new Date(Date.now() - 4 * 3_600_000),
@@ -493,11 +589,60 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
       await expectLost(await task(person, { type: "office", id: a }));
     });
 
+    test("(audit of #1912, MEDIUM-1) a person with NO confining assignment is mailed only if they hold the key TENANT-WIDE: no key, a SCOPED grant only and a soft-deleted role are not covered; a group grant is", async () => {
+      const hq = await office(null);
+      const bare = await seedRecipient("bare", { kind: "none" });
+      const scoped = await seedRecipient("scoped", { kind: "office", id: hq });
+      const deletedRole = await seedRecipient("deleted-role", {
+        kind: "deleted_role"
+      });
+      const viaGroup = await seedRecipient("via-group", { kind: "group" });
+      const lost = [
+        await task(bare, { type: "office", id: hq }),
+        await task(scoped, { type: "office", id: hq }),
+        await task(deletedRole, null)
+      ];
+      const kept = await task(viaGroup, { type: "office", id: hq });
+      const done = await pass();
+
+      expect(done.suppressed).toBe(3);
+      expect(done.enqueued).toBe(1);
+
+      for (const lead of lost) {
+        expect(await noticeOf(lead)).toMatchObject({
+          status: "suppressed",
+          settle_reason: "scope_lost",
+          task_status: "open"
+        });
+      }
+
+      expect((await noticeOf(kept)).status).toBe("enqueued");
+    });
+
+    test("a CONFINED person whose assignment covers the office but who holds NO key at all cannot open the task: scope_lost", async () => {
+      const hq = await office(null);
+      const person = await seedRecipient("confined-no-key", { kind: "none" });
+
+      await assign(person, hq, grantor);
+      await expectLost(await task(person, { type: "office", id: hq }));
+    });
+
+    test("(audit of #1912, MEDIUM-2) a REVOKED assignment (status, no end date) covers nothing: the person, confined elsewhere, gets scope_lost", async () => {
+      const hq = await office(null);
+      const a = await office(hq);
+      const b = await office(hq);
+      const person = await seedRecipient("revoked");
+
+      await assign(person, a, grantor, { revoked: true });
+      await assign(person, b, grantor);
+      await expectLost(await task(person, { type: "office", id: a }));
+    });
+
     test("a deleted office, an inactive office, and a scope of another type", async () => {
       const hq = await office(null);
       const dead = await office(hq, { deleted: true });
       const inactive = await office(hq, { status: "inactive" });
-      const person = await seedUser(TENANT, "dead");
+      const person = await seedRecipient("dead");
 
       await assign(person, hq, grantor);
 
@@ -525,7 +670,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     const hq = await office(null);
     const a = await office(hq);
     const b = await office(hq);
-    const person = await seedUser(TENANT, "switch");
+    const person = await seedRecipient("switch");
 
     await assign(person, b, grantor);
 
@@ -550,8 +695,8 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     const hq = await office(null);
     const a = await office(hq);
     const b = await office(hq);
-    const lost = await seedUser(TENANT, "lost");
-    const kept = await seedUser(TENANT, "kept");
+    const lost = await seedRecipient("lost");
+    const kept = await seedRecipient("kept");
 
     await assign(lost, b, grantor);
     await assign(kept, a, grantor);
@@ -584,7 +729,15 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
         LIMIT 1
       `) as unknown[];
 
-      if (confining.length === 0) return true;
+      // The REAL readers of the key, as the leads' guard and the inbox use them.
+      if (confining.length === 0) {
+        return holdsTenantWidePermissionKey(tx, TENANT, user, KEY);
+      }
+
+      if (!(await fetchGrantedPermissionKeys(tx, TENANT, user)).has(KEY)) {
+        return false;
+      }
+
       if (!scope) return false;
 
       const resolution = await officeScopeHierarchyPortAdapter.resolveScope(
@@ -661,6 +814,21 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
         }
       },
       {
+        name: "a cycle only in the ANCESTORS of an office (X under A, A and B each other's parent)",
+        build: async () => {
+          const a = await office(null);
+          const b = await office(a);
+          const x = await office(a);
+
+          await getAdminSql().begin(async (tx) => {
+            await tx`SET LOCAL session_replication_role = replica`;
+            await tx`UPDATE awcms_offices SET parent_office_id = ${b} WHERE id = ${a}`;
+          });
+
+          return [a, b, x];
+        }
+      },
+      {
         name: "a chain deeper than the cap of 64",
         build: async () => {
           const chain: string[] = [await office(null)];
@@ -683,20 +851,46 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
         // One person holding each office, one holding two, one with no
         // assignment, one whose only assignment has not started.
         for (const held of offices) {
-          const person = await seedUser(TENANT, "holder");
+          const person = await seedRecipient("holder");
 
           await assign(person, held, grantor);
           people.push(person);
         }
 
-        const two = await seedUser(TENANT, "two");
+        const two = await seedRecipient("two");
 
         await assign(two, offices[0]!, grantor);
         await assign(two, offices[offices.length - 1]!, grantor);
         people.push(two);
-        people.push(await seedUser(TENANT, "none"));
+        people.push(await seedRecipient("none"));
+        // The key in every other shape, with and without a confining assignment.
+        people.push(await seedRecipient("no-key", { kind: "none" }));
+        people.push(
+          await seedRecipient("scoped-only", {
+            kind: "office",
+            id: offices[0]!
+          })
+        );
+        people.push(await seedRecipient("group", { kind: "group" }));
+        people.push(
+          await seedRecipient("deleted-role", { kind: "deleted_role" })
+        );
 
-        const future = await seedUser(TENANT, "future");
+        const confinedNoKey = await seedRecipient("confined-no-key", {
+          kind: "none"
+        });
+
+        await assign(confinedNoKey, offices[0]!, grantor);
+        people.push(confinedNoKey);
+
+        // REVOKED (status, no end date) on the first office, confined elsewhere.
+        const revoked = await seedRecipient("revoked");
+
+        await assign(revoked, offices[0]!, grantor, { revoked: true });
+        await assign(revoked, offices[offices.length - 1]!, grantor);
+        people.push(revoked);
+
+        const future = await seedRecipient("future");
 
         await assign(future, offices[0]!, grantor, {
           from: new Date(Date.now() + 3 * 3_600_000)
@@ -768,7 +962,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
     });
 
     test("the app role cannot execute it, and a tenant argument other than the session's is refused", async () => {
-      const person = await seedUser(TENANT, "probe");
+      const person = await seedRecipient("probe");
       const pipe = await seedPipeline(grantor, null);
 
       await assertRejected(
@@ -800,7 +994,7 @@ suite("crm_follow_up dispatcher scope_lost re-check (#1877)", () => {
 
     test("another tenant's pipeline answers 'not covered' for a confined person (no read across tenants)", async () => {
       const hq = await office(null);
-      const person = await seedUser(TENANT, "foreign");
+      const person = await seedRecipient("foreign");
 
       await assign(person, hq, grantor);
 

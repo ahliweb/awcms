@@ -7,12 +7,14 @@
 -- ## Why a definer function, and not table GRANTs to `awcms_worker`
 --
 -- `crm-follow-up:dispatch` runs as `awcms_worker`. The question "does this
--- person still cover this pipeline's scope" reads three things the worker holds
+-- person still cover this pipeline's scope" reads things the worker holds
 -- nothing on: the pipeline catalogue (`awcms_crm_pipelines`, where the scope
--- lives), the office tree (`awcms_offices`, for the ancestors of the scope) and
--- the person's business-scope assignments (the worker may SELECT the
--- assignments since sql/027 but must not be handed a wider reading). So the
--- worker reads exactly ONE boolean through one narrow function, the `sql/285`
+-- lives), the office tree (`awcms_offices`, for the ancestors of the scope), the
+-- person's business-scope assignments (the worker may SELECT the assignments
+-- since sql/027 but must not be handed a wider reading) and the grants that say
+-- whether the person holds the key that opens a task at all (the access
+-- policies, the groups, the roles). So the worker reads exactly ONE boolean
+-- through one narrow function, the `sql/285`
 -- pattern and its four safeguards (`sql/048` / `sql/119` / `sql/124`):
 --
 --   1. the function is owned by a dedicated NOLOGIN, memberless role
@@ -33,10 +35,16 @@
 -- (`assigneeEligibility`, ADR-0160 section 3) and ADR-0181's definitions, because
 -- a dispatcher has no session and so cannot call the chokepoint:
 --
---   * a person with NO active, non-tenant assignment that has not ENDED is
---     treated as tenant-wide: covered (nothing is suppressed for them);
---   * otherwise (CONFINED: any such assignment, including one that has not
---     STARTED yet, fail-closed) the person covers the pipeline only if the
+--   * a person with NO active, non-tenant assignment that has not ENDED is not
+--     confined, and is covered ONLY IF they hold `crm_follow_up.tasks.read`
+--     through a TENANT-scope grant (directly or through a group), the reading
+--     of `holdsTenantWidePermissionKey` that the leads' own guard and the
+--     inbox's assignee rule make: someone who holds the key only through a
+--     scoped grant is CONFINED in the live guard ("anyone else"), so a task
+--     they cannot open is not mailed to them (audit of #1912, MEDIUM-1);
+--   * a CONFINED person (any such assignment, including one that has not
+--     STARTED yet, fail-closed) must hold the key through some grant, and then
+--     covers the pipeline only if the
 --     pipeline has a scope of type `office`, that office is LIVE (not
 --     soft-deleted, active) whose chain of live ancestors and whose subtree
 --     have no cycle, are at most 64 deep and hold at most 5000 offices together
@@ -51,15 +59,27 @@
 --     task they could not open.
 --
 -- What it does NOT evaluate, and says so: the person's ABAC `deny` policies and
--- their scoped GRANTS (a scope held by a grant rather than an assignment); both
--- need their session. The chokepoint still applies them on every request the
--- person makes, so the worst case of this reading is a notice suppressed for a
--- person who can still open the task, never a task shown to the wrong person.
+-- the COVERAGE a scoped GRANT confers (a scope held by a grant rather than an
+-- assignment); both need their session. The chokepoint still applies them on
+-- every request the person makes. The direction of the error is the one chosen
+-- on purpose: a person who can open the task only through a scoped grant, and
+-- holds no confining assignment, is NOT covered here, so the worst case is a
+-- notice suppressed for a person who can still open the task, never a notice
+-- mailed to someone who cannot. Two divergences are KNOWN: (1) the chokepoint
+-- resolves coverage from the HELD scope's side, so a held scope whose subtree
+-- exceeds the 64-level or 5000-office caps is unresolvable there but covered
+-- here when the PIPELINE's own scope is well-formed (this function applies the
+-- caps to the pipeline scope's chain and subtree, as the inbox's assignee rule
+-- does); the error is a notice mailed to someone who cannot open the task,
+-- bounded by the caps and by an office tree nobody has; (2) the database clock
+-- `now()` decides grant lifecycle (as `activeRoleGrants` does) while
+-- `p_now` decides the assignments.
 -- `tests/integration/crm-follow-up-scope-lost.integration.test.ts` compares this
 -- function with the real hierarchy adapter on office trees, so the two cannot
 -- drift unseen.
 --
--- Applied migrations are immutable; this file is new. The role is created only
+-- `sql/768` has NOT been applied anywhere past this branch, so it is edited in
+-- place by the audit round of #1912; applied migrations are immutable. The role is created only
 -- if absent, the function is CREATE OR REPLACE, the GRANTs are repeatable.
 
 DO $$
@@ -81,6 +101,21 @@ GRANT SELECT (tenant_id, id, parent_office_id, status, deleted_at)
 GRANT SELECT (tenant_id, tenant_user_id, scope_type, scope_id, status,
               effective_from, effective_to)
   ON awcms_business_scope_assignments TO awcms_crm_follow_up_scope_reader;
+-- The grants that say whether the person holds `crm_follow_up.tasks.read`
+-- (the shape of `activeRoleGrants` + `holdsTenantWidePermissionKey`).
+GRANT SELECT (tenant_id, subject_type, tenant_user_id, role_id, scope_type,
+              effective_from, effective_to, status, user_group_id)
+  ON awcms_access_policies TO awcms_crm_follow_up_scope_reader;
+GRANT SELECT (id, tenant_id, deleted_at)
+  ON awcms_user_groups TO awcms_crm_follow_up_scope_reader;
+GRANT SELECT (tenant_id, user_group_id, tenant_user_id)
+  ON awcms_user_group_members TO awcms_crm_follow_up_scope_reader;
+GRANT SELECT (id, tenant_id, deleted_at)
+  ON awcms_roles TO awcms_crm_follow_up_scope_reader;
+GRANT SELECT (tenant_id, role_id, permission_id)
+  ON awcms_role_permissions TO awcms_crm_follow_up_scope_reader;
+GRANT SELECT (id, module_key, activity_code, action)
+  ON awcms_permissions TO awcms_crm_follow_up_scope_reader;
 
 CREATE OR REPLACE FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(
   p_tenant_id uuid,
@@ -99,6 +134,8 @@ DECLARE
   v_scope_type text;
   v_scope_id uuid;
   v_confined boolean;
+  v_holds_wide boolean;
+  v_holds_any boolean;
   v_refused boolean;
   v_covered boolean;
   v_ancestors integer;
@@ -127,8 +164,54 @@ BEGIN
        AND (a.effective_to IS NULL OR a.effective_to > p_now)
   ) INTO v_confined;
 
+  -- Does the person hold `crm_follow_up.tasks.read` (the key that opens a task,
+  -- ADR-0183 section 2), and through a TENANT-scope grant? The grants in force
+  -- are `activeRoleGrants` (direct, and through a non-deleted group), at the
+  -- database clock; a soft-deleted role confers nothing.
+  SELECT COALESCE(bool_or(g.scope_type = 'tenant'), false), count(*) > 0
+    INTO v_holds_wide, v_holds_any
+    FROM (
+      SELECT ap.tenant_user_id, ap.role_id, ap.scope_type
+        FROM awcms_access_policies ap
+       WHERE ap.tenant_id = p_tenant_id
+         AND ap.subject_type = 'tenant_user'
+         AND ap.tenant_user_id = p_tenant_user_id
+         AND ap.status = 'active'
+         AND ap.effective_from <= now()
+         AND (ap.effective_to IS NULL OR ap.effective_to > now())
+      UNION ALL
+      SELECT m.tenant_user_id, ap.role_id, ap.scope_type
+        FROM awcms_access_policies ap
+        JOIN awcms_user_groups gr
+          ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id
+         AND gr.deleted_at IS NULL
+        JOIN awcms_user_group_members m
+          ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id
+       WHERE ap.tenant_id = p_tenant_id
+         AND ap.subject_type = 'user_group'
+         AND m.tenant_user_id = p_tenant_user_id
+         AND ap.status = 'active'
+         AND ap.effective_from <= now()
+         AND (ap.effective_to IS NULL OR ap.effective_to > now())
+    ) g
+    JOIN awcms_roles r
+      ON r.id = g.role_id AND r.tenant_id = p_tenant_id AND r.deleted_at IS NULL
+    JOIN awcms_role_permissions rp
+      ON rp.role_id = g.role_id AND rp.tenant_id = p_tenant_id
+    JOIN awcms_permissions p ON p.id = rp.permission_id
+   WHERE p.module_key = 'crm_follow_up'
+     AND p.activity_code = 'tasks'
+     AND p.action = 'read';
+
+  -- Not confined: tenant-wide only through a tenant-scope grant of the key.
   IF NOT v_confined THEN
-    RETURN true;
+    RETURN v_holds_wide;
+  END IF;
+
+  -- Confined: the key through SOME grant (a scoped grant counts), else the task
+  -- cannot be opened at all.
+  IF NOT v_holds_any THEN
+    RETURN false;
   END IF;
 
   IF p_pipeline_id IS NULL THEN
@@ -237,4 +320,4 @@ GRANT EXECUTE
   TO awcms_worker;
 
 COMMENT ON FUNCTION awcms_crm_follow_up_recipient_covers_pipeline(uuid, uuid, uuid, timestamptz) IS
-  'Issue #1877 / ADR-0183 section 2 -- does this recipient still cover the business scope of the task''s pipeline? A person with no active non-tenant assignment is tenant-wide (covered); a confined person covers only a pipeline whose office scope is live and which they hold, or an ancestor of, through an active STARTED assignment; a tenant-wide pipeline, an unknown pipeline and any other scope type answer false. Reads one boolean out of the pipeline catalogue, the office tree and the assignments; writes nothing. Narrow SECURITY DEFINER, owner awcms_crm_follow_up_scope_reader; tenant argument must equal the session context; EXECUTE restricted to awcms_worker. Does not evaluate ABAC deny or scoped grants (needs a session).';
+  'Issue #1877 / ADR-0183 section 2 -- does this recipient still cover the business scope of the task''s pipeline? A person with no confining assignment is covered only if they hold crm_follow_up.tasks.read through a TENANT-scope grant; a confined person must hold the key through some grant and covers only a pipeline whose office scope is live and which they hold, or an ancestor of, through an active STARTED assignment; a tenant-wide pipeline, an unknown pipeline and any other scope type answer false. Reads one boolean out of the pipeline catalogue, the office tree and the assignments; writes nothing. Narrow SECURITY DEFINER, owner awcms_crm_follow_up_scope_reader; tenant argument must equal the session context; EXECUTE restricted to awcms_worker. Does not evaluate ABAC deny or scoped grants (needs a session).';

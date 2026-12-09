@@ -14,14 +14,22 @@
  *     and only that owner and `awcms_worker` hold EXECUTE (never PUBLIC);
  *   - the owner is NOLOGIN, memberless, not a superuser and does not bypass RLS;
  *   - the owner holds a column SELECT of exactly the columns the body reads on
- *     exactly three tables, and no other privilege on any relation;
- *   - behaviour (superuser connection only, otherwise skipped, like the other
- *     role probes): tenant-wide person covered; confined person covers a pipeline
- *     of the office they hold and of an office under it, not of a sibling, a
- *     parent, a tenant-wide pipeline, an unknown pipeline, a deleted or inactive
- *     office or an office in a cycle; an assignment that has not started or has
- *     ended covers nothing; a tenant argument that differs from the session's
- *     context is refused (42501).
+ *     exactly nine tables (the pipeline catalogue, the office tree, the
+ *     assignments and the six that say whether a person holds the key), and no
+ *     other privilege on any relation;
+ *   - behaviour (superuser connection only, otherwise SKIPPED and so absent from
+ *     a readiness run on the usual production `awcms_app` connection, like the
+ *     other role probes; the integration test and `tests/security-readiness-
+ *     crm-follow-up-scope-reader.test.ts` run it on a superuser): a person with
+ *     no confining assignment is covered only through a tenant-scope grant of
+ *     `crm_follow_up.tasks.read` (direct or through a group; not through a scoped
+ *     grant, not through a soft-deleted role); a confined person must hold the key
+ *     and covers a pipeline of the office they hold and of an office under it,
+ *     not of a sibling, a parent, a tenant-wide pipeline, an unknown pipeline, a
+ *     deleted or inactive office, an office in a cycle (including a cycle that
+ *     only the ANCESTORS of the office are in); an assignment that has not started,
+ *     has ended or was revoked covers nothing; a tenant argument that differs from
+ *     the session's context is refused (42501).
  *
  * Returns the findings (empty when clean).
  */
@@ -34,7 +42,14 @@ export const SCOPE_READER_COLUMNS: Readonly<Record<string, string>> = {
   awcms_business_scope_assignments:
     "effective_from,effective_to,scope_id,scope_type,status,tenant_id,tenant_user_id",
   awcms_crm_pipelines: "id,scope_id,scope_type,tenant_id",
-  awcms_offices: "deleted_at,id,parent_office_id,status,tenant_id"
+  awcms_offices: "deleted_at,id,parent_office_id,status,tenant_id",
+  awcms_access_policies:
+    "effective_from,effective_to,role_id,scope_type,status,subject_type,tenant_id,tenant_user_id,user_group_id",
+  awcms_user_groups: "deleted_at,id,tenant_id",
+  awcms_user_group_members: "tenant_id,tenant_user_id,user_group_id",
+  awcms_roles: "deleted_at,id,tenant_id",
+  awcms_role_permissions: "permission_id,role_id,tenant_id",
+  awcms_permissions: "action,activity_code,id,module_key"
 };
 
 class Rollback extends Error {}
@@ -107,7 +122,7 @@ export async function pinCrmFollowUpScopeReader(
 
     if (stray.length > 0) {
       findings.push(
-        `${SCOPE_READER_ROLE} holds a privilege on [${stray.join(", ")}] beyond the three column SELECTs`
+        `${SCOPE_READER_ROLE} holds a privilege on [${stray.join(", ")}] beyond the column SELECTs`
       );
     }
   }
@@ -195,6 +210,17 @@ export async function probeScopeReaderBehaviour(
     await sql.begin(async (tx) => {
       await tx`SET LOCAL session_replication_role = replica`;
 
+      const permission = (await tx`
+        SELECT id FROM awcms_permissions
+        WHERE module_key = 'crm_follow_up' AND activity_code = 'tasks' AND action = 'read'
+      `) as { id: string }[];
+
+      if (!permission[0]) {
+        throw new Error(
+          "the permission crm_follow_up.tasks.read is not seeded"
+        );
+      }
+
       const id = () => crypto.randomUUID();
       const tenant = id();
       const hq = id();
@@ -202,22 +228,58 @@ export async function probeScopeReaderBehaviour(
       const sibling = id();
       const cycleA = id();
       const cycleB = id();
+      const tailX = id();
+      const tailA = id();
+      const tailB = id();
       const dead = id();
       const inactive = id();
-      const person = (): string => id();
-      const holder = person();
-      const parentHolder = person();
-      const siblingHolder = person();
-      const wide = person();
-      const future = person();
-      const ended = person();
-      const cycleHolder = person();
-      const grantor = person();
+      const grantor = id();
       const now = new Date();
       const past = new Date(now.getTime() - 3_600_000);
       const later = new Date(now.getTime() + 3_600_000);
+      const person = (): string => id();
 
       await tx`INSERT INTO awcms_tenants (id, tenant_code, tenant_name) VALUES (${tenant}, ${`probe-${tenant.slice(0, 8)}`}, 'scope reader probe')`;
+
+      // The key: a live role and a deleted one, both carrying it.
+      const liveRole = id();
+      const deletedRole = id();
+
+      for (const [roleId, deleted] of [
+        [liveRole, false],
+        [deletedRole, true]
+      ] as const) {
+        await tx`
+          INSERT INTO awcms_roles (id, tenant_id, role_code, role_name, deleted_at)
+          VALUES (${roleId}, ${tenant}, ${`r-${roleId.slice(0, 8)}`}, 'probe', ${deleted ? now : null})
+        `;
+        await tx`
+          INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+          VALUES (${tenant}, ${roleId}, ${permission[0]!.id})
+        `;
+      }
+
+      const policy = async (
+        user: string | null,
+        role: string,
+        scopeType: string,
+        scope: string,
+        group: string | null = null,
+        status = "active"
+      ) => {
+        await tx`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, tenant_user_id, user_group_id, role_id,
+             scope_type, scope_id, granted_by_tenant_user_id, status, effective_from,
+             revoked_at, revoked_by_tenant_user_id, revoke_reason)
+          VALUES (${tenant}, ${group ? "user_group" : "tenant_user"}, ${user}, ${group}, ${role},
+                  ${scopeType}, ${scope}, ${grantor}, ${status}, ${past},
+                  ${status === "revoked" ? now : null}, ${status === "revoked" ? grantor : null},
+                  ${status === "revoked" ? "probe" : null})
+        `;
+      };
+      const wideKey = (user: string) =>
+        policy(user, liveRole, "tenant", tenant);
 
       const office = async (
         officeId: string,
@@ -239,51 +301,100 @@ export async function probeScopeReaderBehaviour(
       await office(cycleA, null);
       await office(cycleB, cycleA);
       await tx`UPDATE awcms_offices SET parent_office_id = ${cycleB} WHERE id = ${cycleA}`;
+      // A cycle ONLY in the ancestors of the office: X -> A, A <-> B, with X
+      // itself in no cycle, so its own subtree is well formed.
+      await office(tailA, null);
+      await office(tailB, tailA);
+      await tx`UPDATE awcms_offices SET parent_office_id = ${tailB} WHERE id = ${tailA}`;
+      await office(tailX, tailA);
 
       const assign = async (
         user: string,
-        scopeType: string,
         scope: string,
         from: Date,
-        to: Date | null
+        to: Date | null,
+        status = "active"
       ) => {
         await tx`
           INSERT INTO awcms_business_scope_assignments
             (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
-             effective_to, granted_by_tenant_user_id, status)
-          VALUES (${tenant}, ${user}, ${scopeType}, ${scope}, ${from}, ${to}, ${grantor}, 'active')
+             effective_to, granted_by_tenant_user_id, status, revoked_at,
+             revoked_by_tenant_user_id, revoke_reason)
+          VALUES (${tenant}, ${user}, 'office', ${scope}, ${from}, ${to}, ${grantor}, ${status},
+                  ${status === "revoked" ? now : null}, ${status === "revoked" ? grantor : null},
+                  ${status === "revoked" ? "probe" : null})
         `;
       };
 
-      await assign(holder, "office", branch, past, null);
-      await assign(parentHolder, "office", hq, past, null);
-      await assign(siblingHolder, "office", sibling, past, null);
-      await assign(wide, "tenant", tenant, past, null);
-      // Holds an office INSIDE the cycle: covered if the chain were trusted, so
-      // only the refusal of a cycle can make the answer false.
-      await assign(cycleHolder, "office", cycleA, past, null);
-      await assign(future, "office", branch, later, null);
-      await assign(
-        ended,
-        "office",
-        branch,
-        new Date(past.getTime() - 3_600_000),
-        past
-      );
-      // The same person is still confined by ANOTHER live assignment (a sibling
-      // office): the ended one must not cover the branch any more.
-      await assign(ended, "office", sibling, past, null);
-      // A person whose ONLY assignment ended is no longer confined (the
-      // confinement rule of ADR-0181): tenant-wide as far as this layer goes.
+      const holder = person();
+      const parentHolder = person();
+      const siblingHolder = person();
+      const future = person();
+      const ended = person();
       const endedOnly = person();
+      const revoked = person();
+      const cycleHolder = person();
+      const tailHolder = person();
+      const noKey = person();
+      const wide = person();
+      const scopedOnly = person();
+      const viaGroup = person();
+      const viaDeletedRole = person();
 
+      // Confined people all hold the key (tenant-wide), except `noKey`.
+      for (const user of [
+        holder,
+        parentHolder,
+        siblingHolder,
+        future,
+        ended,
+        endedOnly,
+        revoked,
+        cycleHolder,
+        tailHolder,
+        wide
+      ]) {
+        await wideKey(user);
+      }
+
+      await assign(holder, branch, past, null);
+      await assign(parentHolder, hq, past, null);
+      await assign(siblingHolder, sibling, past, null);
+      await assign(future, branch, later, null);
+      await assign(ended, branch, new Date(past.getTime() - 3_600_000), past);
+      // Still confined by ANOTHER live assignment: the ended one covers nothing.
+      await assign(ended, sibling, past, null);
+      // Only assignment ended: no longer confined (ADR-0181), key held wide.
       await assign(
         endedOnly,
-        "office",
         branch,
         new Date(past.getTime() - 3_600_000),
         past
       );
+      // REVOKED with no end date: `status` is what ends it. Still confined by a
+      // live assignment elsewhere.
+      await assign(revoked, branch, past, null, "revoked");
+      await assign(revoked, sibling, past, null);
+      await assign(cycleHolder, cycleA, past, null);
+      await assign(tailHolder, tailA, past, null);
+      // Assigned and covering, but holds no key at all.
+      await assign(noKey, branch, past, null);
+      // A tenant-scope assignment never confines.
+      await tx`
+        INSERT INTO awcms_business_scope_assignments
+          (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
+           granted_by_tenant_user_id, status)
+        VALUES (${tenant}, ${wide}, 'tenant', ${tenant}, ${past}, ${grantor}, 'active')
+      `;
+      // The key only through a SCOPED grant, no confining assignment.
+      await policy(scopedOnly, liveRole, "office", branch);
+      // The key tenant-wide through a GROUP, and through a deleted role.
+      const group = id();
+
+      await tx`INSERT INTO awcms_user_groups (id, tenant_id, group_code, group_name) VALUES (${group}, ${tenant}, ${`g-${group.slice(0, 8)}`}, 'probe')`;
+      await tx`INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id, added_by_tenant_user_id) VALUES (${tenant}, ${group}, ${viaGroup}, ${grantor})`;
+      await policy(null, liveRole, "tenant", tenant, group);
+      await policy(viaDeletedRole, deletedRole, "tenant", tenant);
 
       const pipeline = async (
         scopeType: string | null,
@@ -306,30 +417,55 @@ export async function probeScopeReaderBehaviour(
       const pDead = await pipeline("office", dead);
       const pInactive = await pipeline("office", inactive);
       const pCycle = await pipeline("office", cycleB);
+      const pTail = await pipeline("office", tailX);
 
       await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
 
       const covers = async (
         pipelineId: string | null,
-        user: string,
-        at: Date = now
+        user: string
       ): Promise<boolean> =>
         (
           (await tx`
           SELECT awcms_crm_follow_up_recipient_covers_pipeline(
-            ${tenant}::uuid, ${pipelineId}::uuid, ${user}::uuid, ${at}::timestamptz) AS covered
+            ${tenant}::uuid, ${pipelineId}::uuid, ${user}::uuid, ${now}::timestamptz) AS covered
         `) as { covered: boolean }[]
         )[0]!.covered;
 
       expect(
-        "a person with no assignment (tenant-wide)",
+        "a person with no assignment and NO key",
         await covers(pBranch, id()),
+        false
+      );
+      expect(
+        "a person with no confining assignment who holds the key tenant-wide",
+        await covers(pBranch, wide),
         true
       );
       expect(
-        "a tenant-wide assignment holder on a scoped pipeline",
-        await covers(pBranch, wide),
+        "the same person on a TENANT-WIDE pipeline",
+        await covers(pWide, wide),
         true
+      );
+      expect(
+        "a person with no confining assignment who holds the key only through a SCOPED grant",
+        await covers(pBranch, scopedOnly),
+        false
+      );
+      expect(
+        "a person who holds the key tenant-wide through a GROUP",
+        await covers(pBranch, viaGroup),
+        true
+      );
+      expect(
+        "a person whose only tenant-wide grant is through a DELETED role",
+        await covers(pBranch, viaDeletedRole),
+        false
+      );
+      expect(
+        "a confined holder of the office who holds NO key",
+        await covers(pBranch, noKey),
+        false
       );
       expect(
         "the holder of the pipeline's own office",
@@ -377,17 +513,22 @@ export async function probeScopeReaderBehaviour(
         false
       );
       expect(
-        "a person whose only assignment has ENDED (no longer confined)",
+        "a person whose only assignment has ENDED (no longer confined, key held wide)",
         await covers(pBranch, endedOnly),
         true
       );
       expect(
-        "an assignment of a person who holds the parent, on a DELETED office",
+        "an assignment that was REVOKED (no end date), the person still confined elsewhere",
+        await covers(pBranch, revoked),
+        false
+      );
+      expect(
+        "a holder of the parent on a DELETED office",
         await covers(pDead, parentHolder),
         false
       );
       expect(
-        "an assignment on an INACTIVE office",
+        "a holder of the parent on an INACTIVE office",
         await covers(pInactive, parentHolder),
         false
       );
@@ -395,6 +536,11 @@ export async function probeScopeReaderBehaviour(
       expect(
         "an office in a CYCLE whose holder holds a member of it",
         await covers(pCycle, cycleHolder),
+        false
+      );
+      expect(
+        "an office whose ANCESTORS are in a cycle, held by a member of that cycle",
+        await covers(pTail, tailHolder),
         false
       );
 
@@ -422,7 +568,7 @@ export async function probeScopeReaderBehaviour(
   } catch (error) {
     if (!(error instanceof Rollback)) {
       findings.push(
-        `${SCOPE_READER_FUNCTION}: the behavioural probe could not run (${error instanceof Error ? error.constructor.name : typeof error})`
+        `${SCOPE_READER_FUNCTION}: the behavioural probe could not run (${error instanceof Error ? error.message.slice(0, 120) : typeof error})`
       );
     }
   }
