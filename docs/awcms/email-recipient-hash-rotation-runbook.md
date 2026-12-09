@@ -45,7 +45,7 @@ A release **before** ADR-0179 slice 2b writes suppressions with the unkeyed `sha
 
 ## 5. Accepted residual
 
-The idempotency request hash of `POST /email/test-recipients` and the test send carries the **normalised address** inside an HMAC under `IDEMPOTENCY_HMAC_SECRET`. That secret is held by every job (`ops/awcms-jobs.env-global`), so whoever holds a database copy **and** the job environment can test an address dictionary against `request_hash` for the retention of the idempotency row (binary membership only, no recovery without a candidate). The alternative, binding the request to a ring-derived hash, changes with every rotation and turns a replay of an old key into a 409 (audit F-4 of #1775). Recorded as an open decision of #1829; no code change.
+The idempotency request hash of `POST /email/test-recipients` and the test send carries the **normalised address** inside an HMAC under `IDEMPOTENCY_HMAC_SECRET`. That secret is held by every job (`ops/awcms-jobs.env-global`), so whoever holds a database copy **and** the job environment can test an address dictionary against `request_hash` for the retention of the idempotency row (binary membership only, no recovery without a candidate). The alternative, binding the request to a ring-derived hash, changes with every rotation and turns a replay of an old key into a 409 (audit F-4 of #1775). **Accepted by the owner on 2026-12-09 (Issue #1829)** as a recorded risk: the exposure is binary membership only, and only while the idempotency row is retained; there is no code change. The test-recipient allow-list itself leaves after 180 days (`sql/735`), so its rows do not outlive that window either.
 
 ## 6. The deploy that splits the domain-event dispatcher (once, Issue #1869)
 
