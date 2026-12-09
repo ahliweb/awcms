@@ -123,6 +123,58 @@ events, decisions, read windows) classify their actor column `subject`, because
 the record of what one did is the person's to see; tables where they only
 administered somebody else's row classify it `actor`.
 
+## Amendment: what an erasure leaves behind is REPORTED, and two residuals are recorded (Issue #1845, owner decisions of 2026-12-09)
+
+**F-4: the machine credentials the person CREATED.** The erasure revokes the
+credentials issued TO the person (their own service accounts, ADR-0092,
+`status_transition_then_purge`), but not the ones they issued to somebody
+else's service account: those belong to that account and may keep a production
+job running, so revoking them on an erasure would stop work nobody asked to
+stop. The owner chose to leave them and to SHOW them, so an administrator
+revokes them by hand (`POST /api/v1/access/machine-credentials/{id}/revoke`) or
+keeps them consciously:
+
+- **In the subject-access export**, such a credential is actor-stamped
+  metadata (`actorStampedRows`): its id, its NAME and its instants (created,
+  expires, revoked, last used). Never the hash, the permission keys, the IP
+  ranges or the service account's id. The name is free text, which the
+  actor-row gate (`ACTOR_ROW_COLUMN_PERSONAL`) refuses by pattern; it is
+  admitted by ONE exact exception, `identity_access.machine_credentials.name`
+  (`ACTOR_ROW_COLUMN_EXCEPTIONS`, pinned as a list), because it is the label an
+  administrator typed for a machine credential, a tenant asset and not a
+  person's name.
+- **In the erasure report** (the approval response of `POST
+/subject-requests/{id}/decide`), `credentialsCreatedBySubject` lists the
+  credentials the person created that are still live (not revoked, not
+  expired), oldest first, capped at 100 with `credentialsCreatedBySubjectTruncated`
+  saying so. The audit row carries their ids (`stillLiveCreatedIds`), never a
+  name. Names and instants go only to a caller who ALSO holds
+  `identity_access.machine_credentials.read` (decided in the same transaction);
+  without it the items are `{id}` plus `credentialsCreatedBySubjectCount`. The
+  stored idempotency record never holds a name (a replay carries ids only). A
+  rejection reports an empty list.
+- Running this for the first time found that the erasure of a person holding a
+  LIVE machine credential aborted with SQLSTATE 23514: the
+  `status_transition_then_purge` UPDATE wrote `revoked_at` without
+  `revoked_by_tenant_user_id`, which the table's own CHECK refuses, so the whole
+  approval rolled back. The executor now writes the approver as the revoker
+  (REQUIRED, no fallback to the erased account), and the registry gate refuses
+  the mode on a table without that column.
+
+**F-5: mail.** Every message addressed to a person, the test email they queued
+to their OWN address included, is a row of `awcms_email_messages` (`to_address`
+is the address as written, which the provider needs). It leaves with the email
+queue's own retention (a terminal row, 90 days after it settles,
+`email:queue:purge`), and with nothing else. In particular it does NOT leave
+with the test-recipient allow-list of Issue #1829 (180 days, `sql/735`): that
+table holds the THIRD-PARTY addresses an administrator allowed a test to go to,
+as keyed hashes plus a masked form, and a person's own login address is never on
+it. **The mail a person sent to themselves or RECEIVED is a recorded
+residual:** the message is keyed by an address hash, not by the account, so the
+erasure does not reach it until the queue retention removes it, and the export
+does not return it. The erasure anonymises the account's own login address, not
+the queue.
+
 ## Rejected
 
 - **One endpoint that knows everything.** A hand-written table list that drifts
