@@ -12,7 +12,7 @@
  * `instagram_business_basic` and `instagram_business_content_publish`, an
  * Instagram User access token. It needs NO Facebook Page and handles
  * Professional (Business or Creator) accounts only. The Facebook-Login product
- * (host `graph.facebook.com`, a Page token, `instagram_basic`,
+ * (the Meta Graph host, a Page token, `instagram_basic`,
  * `instagram_content_publish`) and the Unified Login recommendation for new
  * integrations are NOT implemented; choosing between them is an open decision
  * recorded in the module README (the issue allows either, the matrix of
