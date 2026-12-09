@@ -330,12 +330,23 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     });
 
     test("M2, narrowed by MEDIUM-1 of the #1145 credential-path review: only a connected account, an active grant and a GRANTED publish capability are visible", async () => {
-      const visible = [await seedSocial(TENANT_A, { status: "connected" })];
+      // sql/775 (Issue #1147) admits Instagram exactly like Facebook: its token
+      // is visible under the SAME four conditions. YouTube (no connector yet)
+      // is still sealed below, so the provider test stays pinned by this test.
+      const visible = [
+        await seedSocial(TENANT_A, { status: "connected" }),
+        await seedSocial(TENANT_A, { provider: "instagram" })
+      ];
       const hidden = [
         // sql/427: the adapter never decrypts these, so the role cannot read them.
         await seedSocial(TENANT_A, { status: "degraded" }),
         await seedSocial(TENANT_A, { grantState: "expired" }),
-        await seedSocial(TENANT_A, { provider: "instagram" }),
+        await seedSocial(TENANT_A, { provider: "youtube" }),
+        // An Instagram account is held to the same conditions as Facebook.
+        await seedSocial(TENANT_A, {
+          provider: "instagram",
+          status: "degraded"
+        }),
         await seedSocial(TENANT_A, { status: "revoked" }),
         await seedSocial(TENANT_A, { status: "disabled" }),
         await seedSocial(TENANT_A, { status: "pending" }),
