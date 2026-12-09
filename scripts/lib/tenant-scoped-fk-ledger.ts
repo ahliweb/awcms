@@ -40,13 +40,23 @@
  *   awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
  * - Phase 2 (sql/780-782, 15 keys): every single-column key of the comments
  *   module (6) and of the blog_content module (9).
+ * - Phase 3 (sql/700-702, 10 keys): sync_storage (4, every `node_id` ->
+ *   awcms_sync_nodes), reporting (1, awcms_reporting_export_runs.
+ *   scheduled_export_id), theming (2, awcms_theming_tenant_state.
+ *   active_version_id and awcms_theming_preview_sessions.version_id) and
+ *   profile_identity (3, awcms_profiles.merged_into_profile_id,
+ *   awcms_profile_identifiers.profile_id, awcms_profile_entity_links.profile_id).
  * - Already twinned before #1640 (1 key, an older entry the ledger never
  *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
  *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
  *
- * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts` and
- * `...-phase2.integration.test.ts` pin the twins; what remains below (38) is
- * the identity phase and the rest of the schema.
+ * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`,
+ * `...-phase2.integration.test.ts` and `...-phase3.integration.test.ts` pin the
+ * twins; what remains below (28) is the identity phase (identities, sessions,
+ * mfa_*, oidc_*, password reset, registration requests, tenant_users,
+ * passkey challenges, external identities, `awcms_identities.profile_id`), the
+ * workflow group, the domain-events group, roles/access, and email delivery
+ * attempts.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -119,10 +129,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_object_sync_queue.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_oidc_auth_requests.identity_id -> awcms_identities(id)",
       classification: "app-lookup"
     },
@@ -148,27 +154,11 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_profile_entity_links.profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_profile_identifiers.profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_profiles.merged_into_profile_id -> awcms_profiles(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_registration_requests.created_identity_id -> awcms_identities(id)",
       classification: "app-lookup"
     },
     {
       key: "awcms_registration_requests.reviewed_by_tenant_user_id -> awcms_tenant_users(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_reporting_export_runs.scheduled_export_id -> awcms_reporting_scheduled_exports(id)",
       classification: "app-lookup"
     },
     {
@@ -180,27 +170,7 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       classification: "app-lookup"
     },
     {
-      key: "awcms_sync_conflicts.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_sync_inbox.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_sync_push_batches.node_id -> awcms_sync_nodes(id)",
-      classification: "app-lookup"
-    },
-    {
       key: "awcms_tenant_users.identity_id -> awcms_identities(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_theming_preview_sessions.version_id -> awcms_theming_config_versions(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_theming_tenant_state.active_version_id -> awcms_theming_config_versions(id)",
       classification: "app-lookup"
     },
     {
