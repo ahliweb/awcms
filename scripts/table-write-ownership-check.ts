@@ -327,14 +327,27 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
     [
       "awcms_crm_lead_intake_rules",
       "awcms_crm_lead_source_touches",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
       "awcms_crm_leads_settings",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines",
       "awcms_engagement_sources",
-      "awcms_engagement_submissions"
+      "awcms_engagement_submissions",
+      // The throwaway tenant and the identity rows the probe seeds so a lead
+      // can name a profile / a tenant user; rolled back with the rest.
+      "awcms_identities",
+      "awcms_profiles",
+      "awcms_tenant_users",
+      "awcms_tenants"
     ],
     "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
       "(Issue #1674, sql/720) seeds a throwaway tenant, a website source, " +
       "submissions in every state that matters, the module switch and one intake " +
-      "rule (the rule table included) inside ONE transaction that it ALWAYS rolls back (it throws a " +
+      "rule (the rule table included), plus the pipeline, stages and leads the " +
+      "decision acts on and the tenant, profile and account rows they hang " +
+      "from, inside ONE transaction that it ALWAYS rolls back (it throws a " +
       "sentinel), with the foreign keys and triggers suspended only while " +
       "seeding (`session_replication_role`, superuser-only and restored before " +
       "any role is assumed), and proves as `awcms_worker` and as the owner role " +
