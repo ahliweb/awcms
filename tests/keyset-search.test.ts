@@ -8,8 +8,10 @@ import { describe, expect, test } from "bun:test";
 import {
   containsPattern,
   decodeDirectionalCursor,
+  decodeIdCursor,
   decodeNameCursor,
   decodeSequenceCursor,
+  encodeIdCursor,
   encodeNameCursor,
   encodeSequenceCursor,
   MAX_NAME_CURSOR_KEY_LENGTH,
@@ -208,5 +210,40 @@ describe("name cursors (roles, users; Issue #1727)", () => {
     expect(decodeNameCursor(enc(["n", "owner", ID, "extra"]))).toBeNull();
     expect(decodeNameCursor(`${encodeNameCursor("owner", ID)}=`)).toBeNull();
     expect(decodeNameCursor(enc({ 0: "n", 1: "owner", 2: ID }))).toBeNull();
+  });
+});
+
+describe("id cursors (users; Issue #1727)", () => {
+  test("round-trip in both directions, carrying only the id", () => {
+    const bare = encodeIdCursor(ID);
+    expect(Buffer.from(bare, "base64url").toString("utf8")).toBe(`i:${ID}`);
+    expect(decodeIdCursor(bare)).toEqual({ direction: "after", id: ID });
+    expect(decodeIdCursor(withDirection("before", bare))).toEqual({
+      direction: "before",
+      id: ID
+    });
+  });
+
+  test("other cursor kinds do not decode as id cursors, and the reverse", () => {
+    expect(decodeIdCursor(encodeKeysetCursor(AT, ID))).toBeNull();
+    expect(decodeIdCursor(encodeSequenceCursor(5))).toBeNull();
+    expect(decodeIdCursor(encodeNameCursor("owner", ID))).toBeNull();
+    expect(decodeDirectionalCursor(encodeIdCursor(ID))).toBeNull();
+    expect(decodeSequenceCursor(encodeIdCursor(ID))).toBeNull();
+    expect(decodeNameCursor(encodeIdCursor(ID))).toBeNull();
+  });
+
+  test("anything that is not a canonical lower-case uuid is refused", () => {
+    const enc = (value: string) => Buffer.from(value).toString("base64url");
+
+    expect(decodeIdCursor("")).toBeNull();
+    expect(decodeIdCursor("!!!")).toBeNull();
+    expect(decodeIdCursor(enc("i:not-a-uuid"))).toBeNull();
+    expect(decodeIdCursor(enc(`i:${ID}x`))).toBeNull();
+    expect(
+      decodeIdCursor(enc("i:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"))
+    ).toBeNull();
+    expect(decodeIdCursor(enc(`x:${ID}`))).toBeNull();
+    expect(decodeIdCursor(`${encodeIdCursor(ID)}=`)).toBeNull();
   });
 });

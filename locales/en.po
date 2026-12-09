@@ -9078,8 +9078,8 @@ msgstr ""
 msgid "Remove filter: {label}"
 msgstr ""
 
-msgid "{count} user matches your search and filters"
-msgid_plural "{count} users match your search and filters"
+msgid "{count} user on this page matches your search and filters"
+msgid_plural "{count} users on this page match your search and filters"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -13506,3 +13506,9 @@ msgid "{count} role on this page matches your search"
 msgid_plural "{count} roles on this page match your search"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Name, or the full login identifier"
+msgstr ""
+
+msgid "The full login identifier"
+msgstr ""
