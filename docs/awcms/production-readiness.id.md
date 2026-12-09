@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-readiness.md)
 
-<!-- i18n-source-hash: sha256:8ef5b628c5e7a57b96b66dbd11751ec67b1b0545a0a909feb17b8691bd3d276a -->
+<!-- i18n-source-hash: sha256:2c6511cc1a10cc7b373d239f5bec1c9fb120ff59797c648e95cd10d3b583f195 -->
 
 # Production Security Readiness
 
@@ -128,6 +128,37 @@ Exit non-zero bila **ada satu saja** check `critical` berstatus `fail`.
 | Security response headers (CSP/HSTS/dst.)          | **Otomatis** (warning) — hit server nyata, cek `content-security-policy`/`x-content-type-options`/`x-frame-options`/`referrer-policy`/`permissions-policy` di respons `GET /login`                                                                                    |
 | Login rate limiting (sumber+tenant)                | **Otomatis** (warning) — `checkRateLimit()` murni, menegaskan percobaan ke-4 ditolak setelah `maxAttempts=3`                                                                                                                                                          |
 | Email provider config lengkap bila diaktifkan      | **Otomatis** (critical) — `checkEmailProviderConfigReady` menggunakan ulang `checkEmailConfig`; skip (pass) bila `EMAIL_ENABLED` bukan `"true"`                                                                                                                       |
+
+### Probe perilaku: probe yang dilewati adalah kegagalan bernama di produksi (Issue #1837)
+
+Banyak check mengunci bentuk katalog yang persis (ekspresi policy, grant) **dan**
+menjalankan _probe perilaku_: transaksi ber-rollback yang menyemai baris dan
+mengambil alih role yang diperiksa, sehingga pin tidak bisa hijau sementara database
+berperilaku lain. Probe membutuhkan koneksi superuser, atau anggota role yang
+diprobe; login `awcms_app` milik aplikasi bukan keduanya. Probe semacam itu dulu
+menjawab "tidak berjalan" dan laporan tetap hijau hanya dengan pin.
+
+Setiap pelewatan kini melalui `skipProbe` (`scripts/lib/readiness-probe-skips.ts`),
+yang mencatat probe itu dengan namanya, dan check **"No behavioural probe was
+skipped"** membaca catatan itu setelah semua check yang memakai probe selesai:
+
+| `APP_ENV`                    | Sebuah probe tidak dapat berjalan                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `production` (strict)        | **Kegagalan `critical` yang menyebut setiap probe yang dilewati: `GO-LIVE DIBLOKIR`**. Jalankan readiness dari koneksi yang dapat memprobe |
+| selain itu (development, CI) | Kegagalan `warning` yang menyebut setiap probe yang dilewati; diizinkan, dan terlihat di setiap run                                        |
+
+Check agregat "Behavioural probes of the dedicated DB roles ran" naik tingkat dengan
+cara yang sama. Laporan mencetak baris `Behavioural probes skipped: none.` (atau
+jumlah dan nama) pada **setiap** run. Mode strict adalah `APP_ENV=production` dan
+tidak ada yang lain: tidak ada saklar yang mematikan gerbang ini. Jalankan readiness
+produksi dari koneksi superuser atau migrator (`DATABASE_URL` menunjuk ke sana untuk
+run itu saja, bukan role runtime); deployment yang tidak dapat menyediakannya adalah
+pengecualian yang dicatat, bukan lolos diam-diam.
+
+`tests/security-readiness-probe-skips.test.ts` memerahkan `return { ran: false }` /
+`return null` telanjang (setiap jalan keluar awal wajib melalui `skipProbe`), dan
+`tests/integration/security-readiness-probe-skips.integration.test.ts` menjalankan probe
+sungguhan sebagai `awcms_app` dan sebagai superuser.
 
 ### Item di luar cakupan atau perlu penyesuaian skop AWCMS
 
