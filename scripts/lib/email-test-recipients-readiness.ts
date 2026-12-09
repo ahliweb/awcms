@@ -191,7 +191,16 @@ export async function probeEmailTestRecipientsRetentionFloor(
            (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super
   `) as { present: boolean; super: boolean }[];
 
-  if (!can[0]?.present || !can[0].super) return { ran: false, findings: [] };
+  // An unprovisioned worker role is "nothing to probe"; a present role this
+  // connection cannot probe is a skip, and the register says so (Issue #1837).
+  if (!can[0]?.present) return { ran: false, findings: [] };
+
+  if (!can[0].super) {
+    return skipProbe("probeEmailTestRecipientsRetentionFloor", {
+      ran: false,
+      findings: []
+    });
+  }
 
   const findings: string[] = [];
 
