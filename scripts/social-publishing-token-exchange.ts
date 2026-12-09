@@ -60,7 +60,8 @@ import type { SocialPublishHttp } from "../src/modules/social-publishing/domain/
 import { isSocialPublishingEnabled } from "../src/modules/social-publishing/domain/social-publishing-constants";
 import {
   composeTokenExchangers,
-  isSocialTokenFacebookExchangeEnabled
+  isSocialTokenFacebookExchangeEnabled,
+  isSocialTokenInstagramEnabled
 } from "../src/modules/social-publishing/infrastructure/social-token-exchangers";
 
 /** The run-wide lock name (`src/lib/jobs/advisory-lock.ts` derives the key). */
@@ -168,7 +169,8 @@ async function main(): Promise<void> {
 
   if (
     !isSocialTokenLoginConfigured() &&
-    !isSocialTokenFacebookExchangeEnabled()
+    !isSocialTokenFacebookExchangeEnabled() &&
+    !isSocialTokenInstagramEnabled()
   ) {
     console.log(
       "social-publishing:token-exchange skipped — SOCIAL_TOKEN_DATABASE_URL is not configured (the awcms_social_token role is not activated) and no connector is switched on"
