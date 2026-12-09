@@ -695,6 +695,52 @@ export function socialTokenExchangeProblems(env: EnvBag): string[] {
 }
 
 /**
+ * Issue #1147 and owner decision Q10: the Instagram connector is not
+ * production-ready either (Meta app review and business verification are a hard
+ * gate). Both of its switches, the token jobs' and the publisher's, are refused
+ * unless `APP_ENV` is explicitly `development` or `test`; an unset `APP_ENV`
+ * counts as production. Both need `social_publishing` on.
+ */
+export function socialInstagramConnectorProblems(env: EnvBag): string[] {
+  const problems: string[] = [];
+  const appEnv = env.APP_ENV?.trim();
+  const nonProduction = appEnv === "development" || appEnv === "test";
+
+  for (const name of [
+    "SOCIAL_TOKEN_INSTAGRAM_ENABLED",
+    "SOCIAL_PUBLISHING_INSTAGRAM_ENABLED"
+  ]) {
+    if (env[name] !== "true") continue;
+
+    if (!nonProduction) {
+      problems.push(
+        `${name}=true ditolak di produksi (APP_ENV yang tidak diset dianggap produksi): konektor Instagram belum siap produksi sampai Meta app review dan business verification selesai (keputusan pemilik Q10).`
+      );
+    }
+
+    if (env.SOCIAL_PUBLISHING_ENABLED !== "true") {
+      problems.push(
+        `${name}=true memerlukan SOCIAL_PUBLISHING_ENABLED=true (konektor Instagram adalah bagian dari modul social_publishing).`
+      );
+    }
+  }
+
+  if (env.SOCIAL_TOKEN_INSTAGRAM_ENABLED === "true") {
+    if ((env.SOCIAL_TOKEN_DATABASE_URL ?? "").trim() === "") {
+      problems.push(...socialTokenLoginProblems(env));
+    }
+
+    if (!/^[0-9]{1,32}$/.test((env.SOCIAL_INSTAGRAM_APP_ID ?? "").trim())) {
+      problems.push(
+        "SOCIAL_TOKEN_INSTAGRAM_ENABLED=true memerlukan SOCIAL_INSTAGRAM_APP_ID berupa Instagram App ID (angka)."
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
  * The shared rule of a dedicated-role job's login: present with a user, and
  * that user is none of the shared logins (app, worker, and since the #1271
  * audit L2 the setup one as well). No value is echoed.
@@ -1180,6 +1226,7 @@ export function validateEnv(
   // job's own login, and the Facebook exchange switch.
   problems.push(...socialAppSecretPlacementProblems(env));
   problems.push(...socialTokenExchangeProblems(env));
+  problems.push(...socialInstagramConnectorProblems(env));
   problems.push(...privateMediaConfigProblems(env));
 
   if (

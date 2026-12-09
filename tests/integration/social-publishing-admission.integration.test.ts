@@ -1134,8 +1134,8 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     // is what a mutation is restored to. The connections policy is still sql/358's.
     // sql/661 (Issue #1712) re-created both again, now requiring the bot's
     // "may publish" marker.
-    const SECRETS_FILE =
-      "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
+    // sql/775 (Issue #1147) re-created the secret policy once more (Instagram).
+    const SECRETS_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
     const PROVIDER_POLICIES_FILE =
       "sql/358_awcms_social_dispatch_credential_role.sql";
     const ACCOUNT_POLICY_FILE =
@@ -1219,8 +1219,8 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
         "a WhatsApp provider added",
         (s) =>
           s.replace(
-            "c.provider = 'facebook'",
-            "c.provider IN ('whatsapp_cloud', 'facebook')"
+            "c.provider IN ('facebook', 'instagram')",
+            "c.provider IN ('whatsapp_cloud', 'facebook', 'instagram')"
           )
       ]
     ];

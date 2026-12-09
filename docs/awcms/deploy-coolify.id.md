@@ -383,6 +383,7 @@ Aplikasi web menolak start bila `SOCIAL_META_APP_SECRET` (atau `_NEXT`) atau `SO
 SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/awcms   # wajib
 SOCIAL_META_APP_SECRET=<app secret Meta>                                              # opsional
 SOCIAL_META_APP_SECRET_NEXT=<nilai rotasi>                                            # opsional
+SOCIAL_META_APP_SECRET_INSTAGRAM=<secret App Instagram>                               # opsional (Issue #1147; job refresh tidak memerlukannya)
 ```
 
 Runner **menolak** (exit non-nol, menyebut berkas atau nama variabel, tidak pernah nilainya) bila berkas hilang atau symlink, modenya membuka akses grup/other (atau ada bit execute), pemiliknya bukan user runner, ada baris cacat atau ber-CR, muncul variabel di luar ketiga di atas (`DATABASE_URL`, `WORKER_DATABASE_URL`, `SETUP_DATABASE_URL` mendapat pesan sendiri), ada variabel berulang, atau `SOCIAL_TOKEN_DATABASE_URL` hilang atau kosong. Nilai ditambahkan ke berkas env sementara 0600 milik runner dan diteruskan ke container job lewat `--env-file`; tidak pernah di-echo, dicatat, atau ditaruh di baris perintah. Job lain tidak membaca direktori itu. Daftarnya ada di `JOB_SECRET_FILE` dalam `scripts/jobs-env-allowlist.ts` (hanya job dedicated-role yang boleh terdaftar); `tests/jobs-runner-secret-file.test.ts` menjalankan runner asli terhadap `docker` palsu. Pasang: `install -d -m 0700 /etc/awcms/job-secrets` dan buat berkas dengan `umask 077`.

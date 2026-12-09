@@ -546,6 +546,14 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "bool"
   },
+  // Issue #1147: the Instagram Professional connector. OFF by default, and
+  // refused in production until Meta app review (Q10; the cross-rule is in
+  // validate-env.ts).
+  {
+    name: "SOCIAL_PUBLISHING_INSTAGRAM_ENABLED",
+    required: false,
+    type: "bool"
+  },
   // Issue #1157: the Telegram channel connector. OFF by default, like Facebook.
   {
     name: "SOCIAL_PUBLISHING_TELEGRAM_ENABLED",
