@@ -140,46 +140,29 @@ export type DownloadMessages = Record<DownloadFailureKind, string> & {
 };
 
 /**
- * English fallbacks. The page passes the SERVER-translated sentences down as
- * `data-msg-download-*` attributes (a client script cannot translate: the
- * catalogue is a server module), and these are what a missing attribute degrades
- * to, so a wiring slip shows readable English rather than an empty message.
- * None carries the response, the link or the object's name.
+ * The server-translated sentences arrive as `data-msg-download-*` attributes (a
+ * client script cannot translate: the catalogue is a server module, and a second
+ * copy of each sentence here would ship every English string twice). A missing
+ * attribute degrades to this one short fallback, never to an empty message. None
+ * carries the response, the link or the object's name.
  */
-export const DEFAULT_DOWNLOAD_MESSAGES: DownloadMessages = {
-  busy: "Preparing…",
-  started:
-    "The download has started. The link is short-lived and is not kept on this page.",
-  denied:
-    "You do not have permission to download private media (media_library.media.download).",
-  not_found:
-    "This object is not available for download. It may have been deleted, or it is not verified yet.",
-  not_private:
-    "This object is public and has its own address, so there is nothing to download through a private link.",
-  rate_limited:
-    "Too many download links were requested. Try again in a minute.",
-  unavailable:
-    "Private media is not available on this deployment. This needs an administrator.",
-  failed: "Could not create the download link. Please try again."
-};
+const FALLBACK = "Download failed.";
 
-/** Reads the messages off a `dataset`, falling back per key to the English default. */
 export function readDownloadMessages(
   dataset: DOMStringMap | undefined
 ): DownloadMessages {
-  const pick = (value: string | undefined, fallback: string): string =>
-    typeof value === "string" && value.trim().length > 0 ? value : fallback;
-  const d = DEFAULT_DOWNLOAD_MESSAGES;
+  const pick = (value: string | undefined): string =>
+    value && value.trim() ? value : FALLBACK;
 
   return {
-    busy: pick(dataset?.msgDownloadBusy, d.busy),
-    started: pick(dataset?.msgDownloadStarted, d.started),
-    denied: pick(dataset?.msgDownloadDenied, d.denied),
-    not_found: pick(dataset?.msgDownloadNotFound, d.not_found),
-    not_private: pick(dataset?.msgDownloadNotPrivate, d.not_private),
-    rate_limited: pick(dataset?.msgDownloadRateLimited, d.rate_limited),
-    unavailable: pick(dataset?.msgDownloadUnavailable, d.unavailable),
-    failed: pick(dataset?.msgDownloadFailed, d.failed)
+    busy: pick(dataset?.msgDownloadBusy),
+    started: pick(dataset?.msgDownloadStarted),
+    denied: pick(dataset?.msgDownloadDenied),
+    not_found: pick(dataset?.msgDownloadNotFound),
+    not_private: pick(dataset?.msgDownloadNotPrivate),
+    rate_limited: pick(dataset?.msgDownloadRateLimited),
+    unavailable: pick(dataset?.msgDownloadUnavailable),
+    failed: pick(dataset?.msgDownloadFailed)
   };
 }
 

@@ -237,9 +237,6 @@ export function describeUploadFailure(outcome: {
     if (outcome.errorCode === "FORBIDDEN") {
       return "You do not have permission to upload media in this tenant.";
     }
-    if (outcome.errorCode === "MEDIA_PRIVATE_UNAVAILABLE") {
-      return "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry.";
-    }
     return "Could not start the upload. Nothing was sent.";
   }
 
