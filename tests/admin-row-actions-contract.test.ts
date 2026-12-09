@@ -10,7 +10,8 @@ import { readFile } from "node:fs/promises";
 
 import {
   rowMenuKeyTarget,
-  rowMenuSpaceActivatesLink
+  rowMenuSpaceActivatesLink,
+  rowMenuTriggerOffscreen
 } from "../src/lib/ui/row-actions-client";
 
 const SCREENS = [
@@ -77,6 +78,21 @@ describe("Issue #1728: row-actions keyboard model", () => {
     expect(rowMenuKeyTarget("Enter", 1, 3)).toBeNull();
     expect(rowMenuKeyTarget("ArrowDown", -1, 0)).toBeNull();
     expect(rowMenuKeyTarget("Escape", -1, 0)).toBe("close");
+  });
+});
+
+describe("Issue #1900: a scroll keeps the menu, only an offscreen trigger closes it", () => {
+  test("closes only when the trigger is fully out of the viewport", () => {
+    expect(rowMenuTriggerOffscreen({ top: 100, bottom: 130 }, 800)).toBe(false);
+    expect(rowMenuTriggerOffscreen({ top: -10, bottom: 20 }, 800)).toBe(false);
+    expect(rowMenuTriggerOffscreen({ top: -40, bottom: 0 }, 800)).toBe(true);
+    expect(rowMenuTriggerOffscreen({ top: 800, bottom: 830 }, 800)).toBe(true);
+  });
+
+  test("the client no longer closes the menu on every scroll", async () => {
+    const client = await readFile("src/lib/ui/row-actions-client.ts", "utf8");
+    expect(client).not.toContain('addEventListener("scroll", dismiss');
+    expect(client).toContain('addEventListener("scroll", follow, true)');
   });
 });
 
