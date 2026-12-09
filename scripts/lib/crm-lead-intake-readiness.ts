@@ -11,6 +11,8 @@
  * and the behavioural probe proves the FLOORS and the FUNCTION, not their text.
  */
 
+import { skipProbe } from "./readiness-probe-skips";
+
 export const CRM_LEAD_INTAKER_ROLE = "awcms_crm_lead_intaker";
 
 /** Column privileges of the owner role, exactly (a privilege not here is a finding; one missing is a finding). */
@@ -430,7 +432,9 @@ export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can) {
+    return skipProbe("probeCrmLeadWebsiteIntake", { ran: false });
+  }
 
   const unexpected: string[] = [];
   const ROLLBACK = new Error("rollback");
