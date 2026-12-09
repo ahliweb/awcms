@@ -330,12 +330,23 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     });
 
     test("M2, narrowed by MEDIUM-1 of the #1145 credential-path review: only a connected account, an active grant and a GRANTED publish capability are visible", async () => {
-      const visible = [await seedSocial(TENANT_A, { status: "connected" })];
+      // sql/775 (Issue #1147) admits Instagram exactly like Facebook: its token
+      // is visible under the SAME four conditions. YouTube (no connector yet)
+      // is still sealed below, so the provider test stays pinned by this test.
+      const visible = [
+        await seedSocial(TENANT_A, { status: "connected" }),
+        await seedSocial(TENANT_A, { provider: "instagram" })
+      ];
       const hidden = [
         // sql/427: the adapter never decrypts these, so the role cannot read them.
         await seedSocial(TENANT_A, { status: "degraded" }),
         await seedSocial(TENANT_A, { grantState: "expired" }),
-        await seedSocial(TENANT_A, { provider: "instagram" }),
+        await seedSocial(TENANT_A, { provider: "youtube" }),
+        // An Instagram account is held to the same conditions as Facebook.
+        await seedSocial(TENANT_A, {
+          provider: "instagram",
+          status: "degraded"
+        }),
         await seedSocial(TENANT_A, { status: "revoked" }),
         await seedSocial(TENANT_A, { status: "disabled" }),
         await seedSocial(TENANT_A, { status: "pending" }),
@@ -1134,8 +1145,8 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     // is what a mutation is restored to. The connections policy is still sql/358's.
     // sql/661 (Issue #1712) re-created both again, now requiring the bot's
     // "may publish" marker.
-    const SECRETS_FILE =
-      "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
+    // sql/775 (Issue #1147) re-created the secret policy once more (Instagram).
+    const SECRETS_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
     const PROVIDER_POLICIES_FILE =
       "sql/358_awcms_social_dispatch_credential_role.sql";
     const ACCOUNT_POLICY_FILE =
@@ -1219,8 +1230,8 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
         "a WhatsApp provider added",
         (s) =>
           s.replace(
-            "c.provider = 'facebook'",
-            "c.provider IN ('whatsapp_cloud', 'facebook')"
+            "c.provider IN ('facebook', 'instagram')",
+            "c.provider IN ('whatsapp_cloud', 'facebook', 'instagram')"
           )
       ]
     ];

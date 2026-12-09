@@ -655,16 +655,20 @@ export const JOB_SECRET_FILE: readonly JobSecretFile[] = [
   {
     target: "social-publishing:token-exchange",
     required: ["SOCIAL_TOKEN_DATABASE_URL"],
-    optional: ["SOCIAL_META_APP_SECRET", "SOCIAL_META_APP_SECRET_NEXT"],
+    optional: [
+      "SOCIAL_META_APP_SECRET",
+      "SOCIAL_META_APP_SECRET_NEXT",
+      "SOCIAL_META_APP_SECRET_INSTAGRAM"
+    ],
     reason:
-      "the token exchange connects as awcms_social_token and holds the platform Meta app secret (and its rotation value); the web container must not hold either, so both come from a 0600 file only the runner reads"
+      "the token exchange connects as awcms_social_token and holds the platform Meta app secret (and its rotation value) and the Instagram App secret (Issue #1147); the web container must not hold any of them, so all come from a 0600 file only the runner reads"
   },
   {
     target: "social-publishing:token-refresh",
     required: ["SOCIAL_TOKEN_DATABASE_URL"],
     optional: [],
     reason:
-      "the token refresh connects as awcms_social_token (ADR-0174 slice S3) and holds no provider client secret yet: no connector registers a refresher, so it needs no app secret, and the one a future connector needs is added to this entry in that connector's change; the login comes from a 0600 file only the runner reads, never from the web container"
+      "the token refresh connects as awcms_social_token (ADR-0174 slice S3) and holds no provider client secret: the one refresher registered (Instagram, Issue #1147) sends none (the documented refresh request carries only the token), and a future connector whose refresh needs one adds it to this entry in that connector's change; the login comes from a 0600 file only the runner reads, never from the web container"
   }
 ];
 
@@ -997,6 +1001,18 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "social-publishing:token-exchange",
         reason:
           "exchanges an authorisation code for tokens (the only reader, social-token-exchangers.ts). It is NOT copied from the app container, which config:validate keeps free of it: it comes from the job-only secret file (JOB_SECRET_FILE, owner decision of 2026-12-01); without that file the job refuses to start"
+      }
+    ]
+  },
+  {
+    name: "SOCIAL_META_APP_SECRET_INSTAGRAM",
+    reason:
+      "the OAuth client secret of the Instagram app of the platform-owned Meta publishing app (Issue #1147, ADR-0174 section 3, owner decisions Q4 and Q5); the Instagram product has its own App ID and secret, distinct from the Meta app's. Whoever holds it, with a person's authorisation code, can mint that person's Instagram token. It keeps the SOCIAL_META_APP_SECRET prefix on purpose, so config:validate refuses it in the web application's environment and the publish dispatcher refuses to start with it. The refresh job holds none: the documented refresh request carries no client secret",
+    jobs: [
+      {
+        target: "social-publishing:token-exchange",
+        reason:
+          "exchanges an Instagram authorisation code for a short-lived and then a long-lived token (the only reader, instagram-token-exchange.ts via social-token-exchangers.ts). It is NOT copied from the app container, which config:validate keeps free of it: it comes from the job-only secret file (JOB_SECRET_FILE); without it the Instagram connector is not composed"
       }
     ]
   },
@@ -1753,6 +1769,12 @@ export const GLOBAL_SECRETS: readonly {
     kind: "not-a-secret",
     reason:
       "a boolean switch of the Facebook token exchange (ADR-0174 slice S2, default off); TOKEN is in its name, not in its value"
+  },
+  {
+    name: "SOCIAL_TOKEN_INSTAGRAM_ENABLED",
+    kind: "not-a-secret",
+    reason:
+      "a boolean switch of the Instagram token jobs, exchange and refresh (Issue #1147, default off, refused outside an explicit non-production deployment); TOKEN is in its name, not in its value"
   },
   {
     name: "SOCIAL_TOKEN_REFRESH_WINDOW_DAYS",
