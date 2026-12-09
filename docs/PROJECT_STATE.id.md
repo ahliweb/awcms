@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:060fb597407fa1adb31ea9c16b00446e4c8653ad1d62276d1fb22ba5a68167d0 -->
+<!-- i18n-source-hash: sha256:baeb06b84236375e0680b76c7d24adef668f9efe20f2c49322d8677c172118be -->
 
 # AWCMS — Project State & Continuation
 
@@ -136,7 +136,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                             | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v10.12.0..HEAD`                                                   |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **374** (`sql/001`–`982`)                                                                                      | `ls sql/`                                                                               |
+| Migrasi                            | **375** (`sql/001`–`982`)                                                                                      | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0190** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
 | Layar admin                        | **108** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **135** (80.936 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
