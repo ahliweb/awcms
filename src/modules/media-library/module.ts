@@ -63,6 +63,19 @@ export const mediaLibraryModule = defineModule({
   name: "Media Library",
   version: "0.1.0",
   status: "active",
+  // ADR-0186 slice S4 (Issue #1745): the private-media Download action and the
+  // upload visibility choice on /admin/media ship in that screen's script (the
+  // download client `src/lib/ui/media-download-client.ts` plus its page wiring).
+  // The client was first shrunk (no duplicated English copy, a code table, one
+  // try/catch; the APP surface went from +1,145 B to +0 B over), and the APP
+  // surface then met 786 B over the budget after #1900 landed on main. This
+  // allowance is that 786 B (measured with a local build against main on
+  // 2026-12-09) plus a 144 B margin; the central budget is unchanged.
+  clientAssetAllowance: {
+    appBytes: 930,
+    reason:
+      "Private-media Download action and upload visibility choice on /admin/media (ADR-0186 S4, #1745)."
+  },
   description:
     "Tenant-scoped media object registry and upload flow, reusable by every website module (ADR-0036, System Foundation). Owns `awcms_news_media_objects` (migrations 041/042/045) — a generic registry keyed by `module_key` with `owner_resource_type`/`owner_resource_id` references, direct-to-R2 presigned upload with real magic-byte MIME sniffing and server-side SHA-256 checksum verification, orphan lifecycle, and R2 reconciliation (the `news-media:reconcile` job). The table keeps its `news_media` name deliberately (ADR-0036 §3): it is referenced by three migrations and a hard composite FK from `awcms_news_portal_ad_placements`, so renaming would trade a cosmetic annoyance for real risk. Provides the `media_library` capability (`_shared/ports/media-library-port.ts`), whose sole consumer since ADR-0044 is `blog_content` — required, because the ad placements it absorbed from the retired `news_portal` module hold a real FK to a media object, while its post/page media handling no-ops for any tenant that has not switched enforcement on: media reference safety, resolution, and whether managed-media enforcement is active for a tenant (this module's own readiness plus its own per-tenant flag, migration 053) — so a brochure site gets managed media without a news portal. Turning that flag ON is a dedicated, readiness-gated, one-way switch (`POST /api/v1/media/enforcement`, migration 054). This module never transcodes bytes inside a DB transaction (ADR-0006), and is deliberately not a CDN, image proxy, or DAM. STILL ABSENT vs awcms-micro: responsive `srcset` render and the PDF media type. The media lifecycle/browser surface (`/api/v1/media/objects/*`, `/admin/media`) is NO LONGER absent — ADR-0056 built the admin screen and the object endpoints resolve media references over HTTP.",
   dependencies: ["tenant_admin", "identity_access"],
