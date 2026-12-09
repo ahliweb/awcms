@@ -677,6 +677,7 @@ describe("DATABASE_URL is withheld from jobs that cannot reach the app connectio
       "email:templates:seed-defaults",
       "entitlements:backfill",
       "identity-access:permissions:backfill",
+      "identity-access:sso-jit-display-name:backfill",
       "identity:mfa-collisions:preflight",
       "identity:principals:preflight",
       "db:migrate"

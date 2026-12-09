@@ -15,11 +15,12 @@
  *   focuses the first, ArrowUp the last.
  * - menu: ArrowDown / ArrowUp move (wrapping), Home / End jump, Esc closes and
  *   returns focus to the trigger, Tab closes and lets focus move on.
- * - a click outside, a scroll, or a resize closes it.
+ * - a click outside closes it; a scroll or resize keeps it beside its trigger and closes it only when the trigger leaves the screen.
  *
  * Choosing an item closes the menu WITHOUT moving focus: the item's own handler
  * may open a confirmation dialog, and stealing focus back to the trigger would
- * fight it. The items are ordinary `<button>`s that keep their `js-*` hooks, so
+ * fight it. The items are ordinary `<button>`s (or, for navigation, `<a>` links with
+ * `role="menuitem"`; Space activates those too) that keep their `js-*` hooks, so
  * the page's `onAction()` handlers (and their single flight) are untouched.
  *
  * Call {@link initRowActions} once from a page script that imports this module
@@ -57,6 +58,31 @@ export function rowMenuKeyTarget(
     default:
       return null;
   }
+}
+
+/**
+ * A menu item may be a link (`<a role="menuitem">`) as well as a `<button>`.
+ * A native button is activated by Enter and Space, a link only by Enter, so
+ * Space on a link item is turned into a click (the menu role promises it).
+ */
+export function rowMenuSpaceActivatesLink(
+  key: string,
+  tagName: string
+): boolean {
+  return key === " " && tagName.toLowerCase() === "a";
+}
+
+/**
+ * True when the trigger has scrolled completely out of the viewport, the only
+ * case where an open menu should close on scroll. Any other scroll (including
+ * the one `focus()` or `scrollIntoView()` fires a frame AFTER the menu opened)
+ * just re-places the menu next to its trigger.
+ */
+export function rowMenuTriggerOffscreen(
+  rect: { top: number; bottom: number },
+  viewportHeight: number
+): boolean {
+  return rect.bottom <= 0 || rect.top >= viewportHeight;
 }
 
 function menuFor(trigger: Element): HTMLElement | null {
@@ -191,6 +217,14 @@ export function initRowActions(): void {
     if (!owner) return;
     const items = itemsOf(owner);
     const current = items.indexOf(target as HTMLElement);
+    if (
+      current >= 0 &&
+      rowMenuSpaceActivatesLink(event.key, (target as HTMLElement).tagName)
+    ) {
+      event.preventDefault();
+      (target as HTMLElement).click();
+      return;
+    }
     const result = rowMenuKeyTarget(event.key, current, items.length);
     if (result === null) return;
 
@@ -210,8 +244,28 @@ export function initRowActions(): void {
     items[result]?.focus({ preventScroll: true });
   });
 
-  // A fixed menu would float away from its row, so any scroll or resize closes it.
-  const dismiss = (): void => closeAll();
-  window.addEventListener("resize", dismiss);
-  window.addEventListener("scroll", dismiss, true);
+  // A fixed menu would float away from its row, so a scroll or resize puts it
+  // back beside its trigger. It closes only when the trigger left the screen.
+  // (Closing on EVERY scroll raced with the scroll event that focusing or
+  // clicking the trigger fires a frame after the menu opened: the menu opened
+  // and shut at once, for people and for the e2e tests alike.)
+  const follow = (): void => {
+    for (const trigger of document.querySelectorAll<HTMLElement>(TRIGGER)) {
+      if (!isOpen(trigger)) continue;
+      const menu = menuFor(trigger);
+      if (
+        !menu ||
+        rowMenuTriggerOffscreen(
+          trigger.getBoundingClientRect(),
+          window.innerHeight
+        )
+      ) {
+        closeMenu(trigger, false);
+      } else {
+        place(trigger, menu);
+      }
+    }
+  };
+  window.addEventListener("resize", follow);
+  window.addEventListener("scroll", follow, true);
 }

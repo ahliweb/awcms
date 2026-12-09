@@ -16,6 +16,7 @@
  * Every gate here is UX-only; the endpoint guards are the authority.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
@@ -497,27 +498,38 @@ const messages = {
                 </td>
                 {showActions && (
                   <td data-label={t("Actions")} class="stacked-block">
-                    <div class="row-actions">
-                      {canUpdate && (
-                        <a
-                          class="btn btn-secondary"
-                          href={`/admin/booking/resources?edit=${resource.id}`}
-                          aria-label={t("Edit {code}", { code: resource.code })}
-                        >
-                          {t("Edit")}
-                        </a>
-                      )}
+                    <RowActions
+                      menuId={`resource-menu-${resource.id}`}
+                      label={t("More actions for {name}", {
+                        name: resource.code
+                      })}
+                      menu={canDelete}
+                    >
+                      <Fragment slot="primary">
+                        {canUpdate && (
+                          <a
+                            class="btn btn-secondary admin-row-primary"
+                            href={`/admin/booking/resources?edit=${resource.id}`}
+                            aria-label={t("Edit {code}", {
+                              code: resource.code
+                            })}
+                          >
+                            {t("Edit")}
+                          </a>
+                        )}
+                      </Fragment>
                       {canDelete && (
                         <button
                           type="button"
-                          class="module-toggle resource-delete-btn"
+                          role="menuitem"
+                          class="admin-row-menu-item admin-row-menu-item--danger resource-delete-btn"
                           data-resource-id={resource.id}
                           data-resource-code={resource.code}
                         >
                           {t("Delete")}
                         </button>
                       )}
-                    </div>
+                    </RowActions>
                   </td>
                 )}
               </tr>
@@ -703,27 +715,36 @@ const messages = {
                   <td data-label={t("Resources")}>{pool.memberCount}</td>
                   {showActions && (
                     <td data-label={t("Actions")} class="stacked-block">
-                      <div class="row-actions">
-                        {canUpdate && (
-                          <button
-                            type="button"
-                            class="module-toggle pool-save-btn"
-                            data-pool-id={pool.id}
-                          >
-                            {t("Save")}
-                          </button>
-                        )}
+                      <RowActions
+                        menuId={`pool-menu-${pool.id}`}
+                        label={t("More actions for {name}", {
+                          name: pool.code
+                        })}
+                        menu={canDelete}
+                      >
+                        <Fragment slot="primary">
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              class="btn-secondary admin-row-primary pool-save-btn"
+                              data-pool-id={pool.id}
+                            >
+                              {t("Save")}
+                            </button>
+                          )}
+                        </Fragment>
                         {canDelete && (
                           <button
                             type="button"
-                            class="module-toggle pool-delete-btn"
+                            role="menuitem"
+                            class="admin-row-menu-item admin-row-menu-item--danger pool-delete-btn"
                             data-pool-id={pool.id}
                             data-pool-code={pool.code}
                           >
                             {t("Delete")}
                           </button>
                         )}
-                      </div>
+                      </RowActions>
                     </td>
                   )}
                 </tr>
@@ -762,6 +783,7 @@ const messages = {
 <script>
   // The import is load-bearing for CSP: it makes Astro bundle this script as an
   // external file (an import-free script is inlined, and inline is blocked).
+  import { initRowActions } from "../../../lib/ui/row-actions-client";
   import {
     inputValue,
     onAction,
@@ -1020,4 +1042,6 @@ const messages = {
       `/api/v1/booking/resource-pools/${id}/restore`
     );
   });
+
+  initRowActions();
 </script>

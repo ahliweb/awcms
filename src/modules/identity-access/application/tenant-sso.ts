@@ -60,6 +60,10 @@ import {
   isAllowedSsoClientSecretEnvVar,
   isAutoLinkAllowedForProvider
 } from "../domain/tenant-sso-policy";
+import {
+  resolveSsoDisplayName,
+  type IdpNameClaims
+} from "../domain/sso-display-name";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { resolveChallengeTtlSec } from "../../../lib/auth/mfa-config";
 import { createMfaChallenge, findActiveMfaFactor } from "./mfa";
@@ -277,6 +281,8 @@ export type VerifyIdTokenResult =
       subject: string;
       email: string | null;
       emailVerified: boolean;
+      /** Raw `name` / `given_name` / `family_name` claims of the VERIFIED token; shaped by `resolveSsoDisplayName` before use (Issue #1901). */
+      nameClaims: IdpNameClaims;
     }
   | { ok: false; code: "SSO_ID_TOKEN_INVALID" | "SSO_PROVIDER_UNAVAILABLE" };
 
@@ -363,7 +369,12 @@ export async function verifyTenantOidcIdToken(
     issuer: claimsValidation.issuer,
     subject: claimsValidation.subject,
     email,
-    emailVerified
+    emailVerified,
+    nameClaims: {
+      name: parsed.payload.name,
+      givenName: parsed.payload.given_name,
+      familyName: parsed.payload.family_name
+    }
   };
 }
 
@@ -474,6 +485,8 @@ export async function jitProvisionIdentity(
     subject: string;
     email: string;
     emailVerified: boolean;
+    /** The verified token's name claims. Absent means "no name": the profile gets the neutral placeholder, never the address (Issue #1901). */
+    nameClaims?: IdpNameClaims;
     now: Date;
   }
 ): Promise<JitProvisionResult> {
@@ -517,8 +530,12 @@ export async function jitProvisionIdentity(
 
   // `verified`: JIT only runs after the IdP asserted `email_verified` (see the
   // auto-link guardrail), so the claim is evidenced rather than self-declared.
+  //
+  // The name is the IdP's own claim or a neutral placeholder, NEVER the address
+  // (Issue #1901): `display_name` is what directory screens render and search,
+  // and the login identifier is masked everywhere else on purpose.
   const profileId = await createPersonProfileForIdentity(tx, input.tenantId, {
-    displayName: input.email,
+    displayName: resolveSsoDisplayName(input.nameClaims),
     emailVerified: true
   });
 
@@ -796,6 +813,7 @@ export async function completeTenantSsoCallback(
           subject: verifyResult.subject,
           email: verifyResult.email ?? "",
           emailVerified: verifyResult.emailVerified,
+          nameClaims: verifyResult.nameClaims,
           now
         });
 
