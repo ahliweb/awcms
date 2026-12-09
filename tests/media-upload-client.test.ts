@@ -145,12 +145,15 @@ describe("uploadMediaBytes — the happy path", () => {
       errorCode: "MEDIA_PRIVATE_UNAVAILABLE"
     });
     expect(calls).toEqual(["createSession"]);
+    // The page words this one from its server-translated `data-msg-*`
+    // attribute (`admin-media-page-contract`), so the client carries no English
+    // copy of it: the generic session message is only the fallback.
     expect(
       describeUploadFailure({
         step: "session",
         errorCode: "MEDIA_PRIVATE_UNAVAILABLE"
       })
-    ).toContain("not a retry");
+    ).toBe("Could not start the upload. Nothing was sent.");
   });
 
   test("reports progress to the caller", async () => {

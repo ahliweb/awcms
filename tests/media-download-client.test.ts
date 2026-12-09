@@ -15,7 +15,6 @@ import { stripComments } from "../scripts/lib/source-text";
 import {
   classifyDownloadFailure,
   type DownloadFailureKind,
-  DEFAULT_DOWNLOAD_MESSAGES,
   downloadPrivateObject,
   isFollowableDownloadUrl,
   readDownloadMessages,
@@ -61,7 +60,6 @@ describe("downloadPrivateObject", () => {
 
   test.each<[string | null, DownloadFailureKind]>([
     ["ACCESS_DENIED", "denied"],
-    ["FORBIDDEN", "denied"],
     ["STEP_UP_REQUIRED", "denied"],
     ["MFA_ENROLMENT_REQUIRED", "denied"],
     ["RESOURCE_NOT_FOUND", "not_found"],
@@ -155,15 +153,14 @@ describe("isFollowableDownloadUrl", () => {
     // Audit L5: a plain-http link would send its bearer signature in the clear.
     expect(isFollowableDownloadUrl("http://lan.example/x")).toBe(false);
     expect(isFollowableDownloadUrl("ftp://a.example/x")).toBe(false);
-    expect(isFollowableDownloadUrl("HTTPS:\u0000//a")).toBe(false);
+    expect(isFollowableDownloadUrl("HTTPS://a.example/x")).toBe(false);
+    expect(isFollowableDownloadUrl("https:/a.example/x")).toBe(false);
   });
 });
 
 describe("readDownloadMessages", () => {
-  test("falls back per key to readable English, never an empty message", () => {
+  test("a missing attribute degrades to one short fallback, never an empty message", () => {
     const messages = readDownloadMessages(undefined);
-
-    expect(messages).toEqual(DEFAULT_DOWNLOAD_MESSAGES);
 
     for (const value of Object.values(messages)) {
       expect(value.trim().length).toBeGreaterThan(0);
@@ -189,13 +186,16 @@ describe("readDownloadMessages", () => {
     expect(messages.rate_limited).toBe("Terlalu banyak");
     expect(messages.unavailable).toBe("Tidak tersedia");
     expect(messages.failed).toBe("Gagal");
-    expect(messages.busy).toBe(DEFAULT_DOWNLOAD_MESSAGES.busy);
+    expect(messages.busy).toBe(readDownloadMessages(undefined).busy);
   });
 
-  test("no message can carry the response: none has a placeholder", () => {
-    for (const value of Object.values(DEFAULT_DOWNLOAD_MESSAGES)) {
-      expect(value).not.toMatch(/\{[a-z]+\}/);
-    }
+  test("the client ships no English copy of the page's sentences (they arrive as data attributes)", () => {
+    const code = stripComments(
+      readFileSync("src/lib/ui/media-download-client.ts", "utf8")
+    );
+
+    expect(code).not.toContain("short-lived");
+    expect(code).not.toContain("permission");
   });
 });
 

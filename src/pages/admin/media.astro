@@ -1297,9 +1297,6 @@ const columnCount = canActOnAny ? 10 : 9;
       // button is locked by `onSubmit` for the whole flow, compression
       // included; only the file input is this page's.
       fileInput.disabled = true;
-      if (visibilityInput instanceof HTMLSelectElement) {
-        visibilityInput.disabled = true;
-      }
 
       showProgress("Reading the file…");
 
@@ -1365,9 +1362,6 @@ const columnCount = canActOnAny ? 10 : 9;
         );
       } finally {
         fileInput.disabled = false;
-        if (visibilityInput instanceof HTMLSelectElement) {
-          visibilityInput.disabled = false;
-        }
       }
     });
   }

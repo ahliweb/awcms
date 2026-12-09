@@ -61,40 +61,30 @@ export type DownloadDeps = {
   start(url: string): void;
 };
 
-/** `true` only for an absolute `https:` URL: a bearer link is never followed in the clear. */
+/**
+ * `true` only for a string that starts with `https://`: a bearer link is never
+ * followed in the clear, and `javascript:`, `data:`, `blob:`, relative and
+ * scheme-relative values all fail the prefix.
+ */
 export function isFollowableDownloadUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0) return false;
-
-  try {
-    const url = new URL(value);
-
-    return url.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return typeof value === "string" && value.startsWith("https://");
 }
 
-/** Maps the endpoint's error code to the fixed category the page words. */
+/** The endpoint's error codes and the fixed category each is worded as; anything else is `failed`. */
+const KIND_BY_CODE: Record<string, DownloadFailureKind> = {
+  ACCESS_DENIED: "denied",
+  STEP_UP_REQUIRED: "denied",
+  MFA_ENROLMENT_REQUIRED: "denied",
+  RESOURCE_NOT_FOUND: "not_found",
+  MEDIA_NOT_PRIVATE: "not_private",
+  RATE_LIMITED: "rate_limited",
+  MEDIA_PRIVATE_UNAVAILABLE: "unavailable"
+};
+
 export function classifyDownloadFailure(
   errorCode: string | null
 ): DownloadFailureKind {
-  switch (errorCode) {
-    case "ACCESS_DENIED":
-    case "FORBIDDEN":
-    case "STEP_UP_REQUIRED":
-    case "MFA_ENROLMENT_REQUIRED":
-      return "denied";
-    case "RESOURCE_NOT_FOUND":
-      return "not_found";
-    case "MEDIA_NOT_PRIVATE":
-      return "not_private";
-    case "RATE_LIMITED":
-      return "rate_limited";
-    case "MEDIA_PRIVATE_UNAVAILABLE":
-      return "unavailable";
-    default:
-      return "failed";
-  }
+  return (errorCode && KIND_BY_CODE[errorCode]) || "failed";
 }
 
 /**
@@ -106,31 +96,22 @@ export async function downloadPrivateObject(
   objectId: string,
   deps: DownloadDeps
 ): Promise<DownloadOutcome> {
-  let minted: MintResult;
-
   try {
-    minted = await deps.mint(objectId);
-  } catch {
-    return { ok: false, kind: "failed" };
-  }
+    const minted = await deps.mint(objectId);
+    const url = minted.data?.url;
 
-  if (!minted.ok) {
-    return { ok: false, kind: classifyDownloadFailure(minted.errorCode) };
-  }
+    if (!minted.ok) {
+      return { ok: false, kind: classifyDownloadFailure(minted.errorCode) };
+    }
 
-  const url = minted.data?.url;
+    if (!isFollowableDownloadUrl(url)) return { ok: false, kind: "failed" };
 
-  if (!isFollowableDownloadUrl(url)) {
-    return { ok: false, kind: "failed" };
-  }
-
-  try {
     deps.start(url);
+
+    return { ok: true };
   } catch {
     return { ok: false, kind: "failed" };
   }
-
-  return { ok: true };
 }
 
 /** What the page words, one fixed sentence per outcome. */
@@ -148,22 +129,30 @@ export type DownloadMessages = Record<DownloadFailureKind, string> & {
  */
 const FALLBACK = "Download failed.";
 
+/** Each message and the `data-msg-download-*` attribute (as a `dataset` key) it comes from. */
+const MESSAGE_KEYS = {
+  busy: "msgDownloadBusy",
+  started: "msgDownloadStarted",
+  denied: "msgDownloadDenied",
+  not_found: "msgDownloadNotFound",
+  not_private: "msgDownloadNotPrivate",
+  rate_limited: "msgDownloadRateLimited",
+  unavailable: "msgDownloadUnavailable",
+  failed: "msgDownloadFailed"
+} as const;
+
 export function readDownloadMessages(
   dataset: DOMStringMap | undefined
 ): DownloadMessages {
-  const pick = (value: string | undefined): string =>
-    value && value.trim() ? value : FALLBACK;
+  const messages = {} as DownloadMessages;
 
-  return {
-    busy: pick(dataset?.msgDownloadBusy),
-    started: pick(dataset?.msgDownloadStarted),
-    denied: pick(dataset?.msgDownloadDenied),
-    not_found: pick(dataset?.msgDownloadNotFound),
-    not_private: pick(dataset?.msgDownloadNotPrivate),
-    rate_limited: pick(dataset?.msgDownloadRateLimited),
-    unavailable: pick(dataset?.msgDownloadUnavailable),
-    failed: pick(dataset?.msgDownloadFailed)
-  };
+  for (const name of Object.keys(MESSAGE_KEYS) as (keyof DownloadMessages)[]) {
+    const value = dataset?.[MESSAGE_KEYS[name]];
+
+    messages[name] = value && value.trim() ? value : FALLBACK;
+  }
+
+  return messages;
 }
 
 /** The real mint call: a bodyless POST through the shared envelope helper. */
