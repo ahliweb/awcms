@@ -8638,7 +8638,9 @@ export async function probeSocialDispatchInstagramBoundary(
     FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false };
+  if (!can[0]?.can) {
+    return skipProbe("probeSocialDispatchInstagramBoundary", { ran: false });
+  }
 
   const failures: string[] = [];
 
