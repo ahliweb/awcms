@@ -609,6 +609,15 @@ export type SubjectErasureOutcome = {
   rowsAffected: number;
 };
 
+export type SubjectErasureOptions = {
+  /**
+   * The tenant user who APPROVED the erasure: stamped as the revoker of a row
+   * the `status_transition_then_purge` mode revokes. Absent, the account being
+   * erased is the revoker (see the branch below).
+   */
+  revokedByTenantUserId?: string;
+};
+
 export type SubjectErasureResult = {
   outcomes: readonly SubjectErasureOutcome[];
   /**
@@ -636,7 +645,8 @@ export async function runSubjectErasure(
   tenantId: string,
   plan: SubjectPlan,
   columnTypes: ReadonlyMap<string, ColumnType[]>,
-  uniqueColumns: ReadonlyMap<string, ReadonlySet<string>> = new Map()
+  uniqueColumns: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  options: SubjectErasureOptions = {}
 ): Promise<SubjectErasureResult> {
   const outcomes: SubjectErasureOutcome[] = [];
   const skipped: string[] = [];
@@ -757,10 +767,29 @@ export async function runSubjectErasure(
       // `subject-data:registry:check` refuses this erasure mode for a table
       // without `revoked_at`, so a mismatch is a CI failure rather than a throw
       // in the middle of an erasure whose request has already been claimed.
+      //
+      // `revoked_by_tenant_user_id` is written WITH it (Issue #1845, found by the
+      // first test that erased a person holding a live machine credential): the
+      // table's `revoked_consistency_check` refuses `revoked_at` without a
+      // revoker, so the UPDATE used to abort with SQLSTATE 23514 and the whole
+      // approval rolled back. The revoker is the person who APPROVED the
+      // erasure; with no actor named it is the account being erased (the
+      // credential's own `tenant_user_id`, which is the subject by this very
+      // predicate).
+      const revokerParameter = options.revokedByTenantUserId
+        ? "$" + String(predicate.values.length + 2) + "::uuid"
+        : '"tenant_user_id"';
       const rows = (await tx.unsafe(
-        `UPDATE ${table} SET "revoked_at" = now() ` +
+        `UPDATE ${table} SET "revoked_at" = now(), ` +
+          `"revoked_by_tenant_user_id" = ${revokerParameter} ` +
           `WHERE ${tenantColumn} = $1::uuid AND ${predicate.sql} AND revoked_at IS NULL RETURNING 1`,
-        [tenantId, ...predicate.values]
+        [
+          tenantId,
+          ...predicate.values,
+          ...(options.revokedByTenantUserId
+            ? [options.revokedByTenantUserId]
+            : [])
+        ]
       )) as unknown[];
       rowsAffected = rows.length;
     }

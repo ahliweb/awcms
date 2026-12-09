@@ -30,6 +30,10 @@ import {
   type SubjectResolution
 } from "../../../../../../modules/data-lifecycle/application/subject-request-service";
 import { descriptorsForScope } from "../../../../../../modules/data-lifecycle/domain/subject-request-scope";
+import {
+  listLiveCredentialsCreatedBy,
+  type CreatedCredentialsReport
+} from "../../../../../../modules/identity-access/application/machine-credential-directory";
 import { isStillDueForRetentionAnonymization } from "../../../../../../modules/data-lifecycle/application/retention-anonymization";
 import {
   bodyTooLargeResponse,
@@ -58,6 +62,17 @@ import {
  * the request with its own reason and writes nothing, and both outcomes are
  * audited `critical` — a refusal to erase is as much a data-protection decision
  * as an erasure.
+ *
+ * ## What the erasure leaves live is REPORTED (Issue #1845, F-4)
+ *
+ * Erasing a person revokes the machine credentials issued TO them, not the ones
+ * they CREATED for another service account: those belong to that account, and
+ * revoking them would stop a job nobody asked to stop (owner decision of
+ * 2026-12-09). They are therefore listed in the approval's response
+ * (`credentialsCreatedBySubject`: id, name, status, created and expiry instants,
+ * never a secret) and their ids in the audit row, so an administrator revokes
+ * them by hand. The same credentials appear, as actor-stamped metadata, in the
+ * subject-access export.
  */
 const IDEMPOTENCY_SCOPE = "data_lifecycle_subject_erasure_decide";
 
@@ -260,6 +275,13 @@ export const POST = defineTenantRoute<Prepared>({
       rowsAffected: number;
     }[] = [];
     let skippedColumns: readonly string[] = [];
+    // Issue #1845 (F-4): machine credentials the erased person CREATED for
+    // another account. The erasure does not revoke them (they are that
+    // account's); the report names them so they are revoked by hand.
+    let createdCredentials: CreatedCredentialsReport = {
+      credentials: [],
+      truncated: false
+    };
     let rowsAffected = 0;
     let tablesUnanswered = 0;
 
@@ -297,7 +319,8 @@ export const POST = defineTenantRoute<Prepared>({
         tenantId,
         plan,
         columnTypes,
-        uniqueColumns
+        uniqueColumns,
+        { revokedByTenantUserId: auth.context.tenantUserId }
       );
 
       erasedTables = result.outcomes.map((outcome) => ({
@@ -311,6 +334,13 @@ export const POST = defineTenantRoute<Prepared>({
         0
       );
       tablesUnanswered = plan.unansweredEntries.length;
+      // After the erasure, in the same transaction: what is still live is what
+      // the erasure left behind. Ids, names and instants only.
+      createdCredentials = await listLiveCredentialsCreatedBy(
+        tx,
+        tenantId,
+        claim.request.subjectTenantUserId
+      );
 
       await recordErasureOutcome(tx, tenantId, requestId, {
         tablesAnswered: targets.length,
@@ -355,7 +385,16 @@ export const POST = defineTenantRoute<Prepared>({
         // Carried into the audit row, not just the response: a column the
         // engine could not write is the one thing a compliance reviewer would
         // most want to find later, and the response body is not kept.
-        skippedColumns
+        skippedColumns,
+        // Which credentials the subject created are still live after the
+        // erasure (ids only: the audit trail never carries a name chosen by a
+        // person, and the response body is not kept). The attribute names avoid
+        // the words the shared redaction masks (`credential`, `token`, ...), or
+        // the ids would print as [REDACTED].
+        stillLiveCreatedIds: createdCredentials.credentials.map(
+          (credential) => credential.id
+        ),
+        stillLiveCreatedTruncated: createdCredentials.truncated
       },
       correlationId: locals.correlationId ?? undefined
     });
@@ -363,7 +402,9 @@ export const POST = defineTenantRoute<Prepared>({
     const successResponse = ok({
       request: { ...claim.request, rowsAffected, tablesUnanswered },
       erasedTables,
-      skippedColumns
+      skippedColumns,
+      credentialsCreatedBySubject: createdCredentials.credentials,
+      credentialsCreatedBySubjectTruncated: createdCredentials.truncated
     });
     const successBody = await successResponse.clone().json();
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:ed7febe2d015a3abe73753950768606eeb037b3af8eba41864ceda4f0bd9ff3a -->
+<!-- i18n-source-hash: sha256:049fd99a52e3de9dfdb0e5bce3c3ce128c4c17161764833ef52aa00c3ff26582 -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -124,6 +124,50 @@ kolom tak terklasifikasi. Dicatat sebagai keputusan, bukan bawaan: tabel yang
 mencatat perbuatan orang itu SENDIRI (audit, keputusan, jendela baca) memberi
 kolom aktornya `subject`, karena catatan atas apa yang ia lakukan berhak ia
 lihat; tabel tempat ia hanya mengurus baris orang lain memberinya `actor`.
+
+## Amandemen: apa yang ditinggalkan penghapusan DILAPORKAN, dan dua residu dicatat (Issue #1845, keputusan pemilik 2026-12-09)
+
+**F-4: kredensial mesin yang DIBUAT orang tersebut.** Penghapusan mencabut
+kredensial yang diterbitkan KEPADA orang itu (akun layanannya sendiri, ADR-0092,
+`status_transition_then_purge`), tetapi tidak yang ia terbitkan untuk akun
+layanan orang lain: kredensial itu milik akun tersebut dan mungkin menjalankan
+job produksi, sehingga mencabutnya saat penghapusan akan menghentikan pekerjaan
+yang tak diminta siapa pun. Pemilik memilih membiarkannya dan MENAMPILKANNYA,
+sehingga administrator mencabutnya secara manual
+(`POST /api/v1/access/machine-credentials/{id}/revoke`) atau sengaja
+mempertahankannya:
+
+- **Di ekspor akses subjek**, kredensial semacam itu adalah metadata stempel
+  aktor (`actorStampedRows`): id-nya, NAMA-nya dan instan-instannya (dibuat,
+  kedaluwarsa, dicabut, terakhir dipakai). Tidak pernah hash, kunci izin,
+  rentang IP, maupun id akun layanannya. Nama adalah teks bebas, yang ditolak
+  gerbang baris-aktor (`ACTOR_ROW_COLUMN_PERSONAL`) menurut pola; ia diterima
+  oleh SATU pengecualian persis, `identity_access.machine_credentials.name`
+  (`ACTOR_ROW_COLUMN_EXCEPTIONS`, di-pin sebagai daftar), karena ia label yang
+  diketik administrator untuk kredensial mesin, aset tenant dan bukan nama orang.
+- **Di laporan penghapusan** (respons persetujuan `POST
+/subject-requests/{id}/decide`), `credentialsCreatedBySubject` mendaftar
+  kredensial yang dibuat orang itu yang masih hidup (belum dicabut, belum
+  kedaluwarsa), terlama dahulu, dibatasi 100 dengan
+  `credentialsCreatedBySubjectTruncated` yang menyatakannya. Baris audit memuat
+  id-nya (`stillLiveCreatedIds`), tidak pernah nama. Penolakan melaporkan daftar
+  kosong.
+- Menjalankan ini untuk pertama kali menemukan bahwa penghapusan orang yang
+  memegang kredensial mesin HIDUP gagal dengan SQLSTATE 23514: UPDATE
+  `status_transition_then_purge` menulis `revoked_at` tanpa
+  `revoked_by_tenant_user_id`, yang ditolak CHECK tabelnya sendiri, sehingga
+  seluruh persetujuan di-rollback. Eksekutor kini menulis penyetuju sebagai
+  pencabut (akun yang dihapus sendiri bila tak ada yang disebut), dan gerbang
+  registry menolak mode itu pada tabel tanpa kolom tersebut.
+
+**F-5: surat.** Email uji yang diantrekan seseorang ke alamatnya sendiri hilang
+bersama retensi daftar izin Issue #1829 (180 hari, `sql/735`) dan retensi
+antrean email sendiri. **Surat yang DITERIMA seseorang adalah residu yang
+dicatat:** pesan antrean dikunci hash alamat, bukan akun, sehingga penghapusan
+tidak menjangkaunya sampai retensi antrean menghapusnya (90 hari setelah
+selesai), dan ekspor tidak mengembalikannya. `to_address` baris semacam itu
+adalah alamat apa adanya; penghapusan menganonimkan alamat login akun itu
+sendiri, bukan antreannya.
 
 ## Ditolak
 
