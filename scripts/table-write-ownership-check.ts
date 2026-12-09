@@ -242,7 +242,12 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ),
   ...toolingProbe(
     "scripts/lib/workflow-retention-readiness.ts",
-    ["awcms_workflow_definitions", "awcms_workflow_instances"],
+    [
+      "awcms_tenants",
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_workflow_definitions",
+      "awcms_workflow_instances"
+    ],
     "`probeWorkflowRetentionExpand` (Issue #1818, ADR-0185) seeds a " +
       "throwaway tenant, an active definition and instances finished at " +
       "chosen ages inside ONE transaction that it ALWAYS rolls back (it " +

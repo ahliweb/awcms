@@ -29,6 +29,7 @@
  * eligible) come first, so a function that refuses everything does not pass.
  */
 import type { PinnedTrigger } from "../security-readiness";
+import { skipProbe } from "./readiness-probe-skips";
 
 export const WORKFLOW_INSTANCES_TABLE = "awcms_workflow_instances";
 export const WORKFLOW_TOMBSTONES_TABLE = "awcms_workflow_purge_tombstones";
@@ -410,7 +411,12 @@ export async function probeWorkflowRetentionExpand(
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
 
-  if (!can[0]?.can) return { ran: false, findings: [] };
+  if (!can[0]?.can) {
+    return skipProbe("probeWorkflowRetentionExpand", {
+      ran: false,
+      findings: []
+    });
+  }
 
   const findings: string[] = [];
   // A transaction handle has `savepoint` and no `begin`; the root client is the
