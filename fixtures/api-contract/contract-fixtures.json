@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "3e845fdf5f0588924265b35d30a31431e907e802de9b6efb92e8db4de6ff99d9",
-  "contentSha256": "5ddf4fc4b017018cde34a357f79044416768548c8e2ab02ef3bb0cc1d5c9c87f",
+  "contractSha256": "5d1285440394942ea394195e39dbf6cf40e6876b968b548a5c324f6b1f3e1838",
+  "contentSha256": "21b10d0204c427f2fd786d3f7af708f022f9a9c0240a9e9f2fae8824479d7a64",
   "summary": {
     "operations": 780,
     "fixtures": 1908,
@@ -19356,7 +19356,19 @@
               ],
               "skippedColumns": [
                 "example"
-              ]
+              ],
+              "credentialsCreatedBySubject": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000000",
+                  "name": "example",
+                  "status": "active",
+                  "createdAt": "2026-01-01T00:00:00Z",
+                  "expiresAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "credentialsCreatedBySubjectCount": 1,
+              "credentialsCreatedBySubjectDetail": true,
+              "credentialsCreatedBySubjectTruncated": true
             }
           }
         },

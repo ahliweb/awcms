@@ -116,11 +116,13 @@ describe("the DELETE names the statuses — the descriptor cannot express them",
       "EMAIL_ATTEMPTS_LIFECYCLE_KEY",
       "EMAIL_MESSAGES_LIFECYCLE_KEY",
       // Issue #1161: the provider-event quarantine has its own hold.
-      "EMAIL_PROVIDER_EVENTS_LIFECYCLE_KEY"
+      "EMAIL_PROVIDER_EVENTS_LIFECYCLE_KEY",
+      // Issue #1829: so does the test-send recipient allowlist.
+      "EMAIL_TEST_RECIPIENTS_LIFECYCLE_KEY"
     ]) {
       expect(source).toContain(key);
     }
-    expect(source.match(/isDescriptorHeld\(/g)?.length).toBe(3);
+    expect(source.match(/isDescriptorHeld\(/g)?.length).toBe(4);
   });
 });
 
@@ -157,7 +159,9 @@ describe("the descriptors and the ledger agree", () => {
       "awcms_email_delivery_attempts",
       "awcms_email_messages",
       // Issue #1161: the provider-event quarantine, purged by the same job.
-      "awcms_email_provider_events"
+      "awcms_email_provider_events",
+      // Issue #1829: the test-send recipient allowlist, purged by the same job.
+      "awcms_email_test_recipients"
     ]);
 
     for (const descriptor of descriptors) {
@@ -224,5 +228,86 @@ describe("the worker got exactly the verb the purge needs", () => {
     expect(migration).toContain(
       "awcms_email_messages_retention_idx\n  ON awcms_email_messages (tenant_id, status, updated_at)"
     );
+  });
+});
+
+describe("the test-recipient allowlist step (Issue #1829, sql/735)", () => {
+  const RETENTION_MIGRATION =
+    "sql/735_awcms_email_test_recipients_retention.sql";
+  const descriptor = (emailModule.dataLifecycle ?? []).find(
+    (candidate) => candidate.tableName === "awcms_email_test_recipients"
+  )!;
+
+  test("the window is 180 days with a 30-day floor, on a clock the worker cannot write", () => {
+    expect(descriptor.defaultRetentionDays).toBe(180);
+    expect(descriptor.retentionMinDays).toBe(30);
+    expect(descriptor.cursorColumn).toBe("created_at");
+    expect(descriptor.executionMode).toBe("delegated");
+  });
+
+  test("the purge keys on the row's age alone and is bounded and oldest-first", () => {
+    const source = readFileSync(PURGE, "utf8");
+    const start = source.indexOf("DELETE FROM awcms_email_test_recipients");
+
+    expect(start).toBeGreaterThan(-1);
+
+    const statement = source.slice(start, start + 400);
+
+    expect(statement).toContain("created_at < ${testRecipientCutoff}");
+    expect(statement).toContain("ORDER BY created_at ASC");
+    expect(statement).toContain("LIMIT ${batchLimit}");
+  });
+
+  test("the dry run counts INSIDE the tenant transaction (a bare handle sees no rows under FORCE RLS and reports 0)", () => {
+    const job = readFileSync(JOB, "utf8");
+    const preview = job.slice(job.indexOf("if (dryRun) {"));
+
+    expect(preview.slice(0, 700)).toContain("withTenantOrThrow(");
+    expect(preview.slice(0, 700)).toContain("previewTenant(tx");
+  });
+
+  test("the dry run counts with the same window", () => {
+    const job = readFileSync(JOB, "utf8");
+
+    expect(job).toContain("EMAIL_TEST_RECIPIENT_DEFAULT_RETENTION_DAYS");
+    expect(job).toContain("FROM awcms_email_test_recipients");
+    expect(job).toContain("created_at < ${testRecipientCutoff}");
+  });
+
+  test("sql/735 grants the worker SELECT and DELETE only, and the readiness map agrees", () => {
+    const migration = readFileSync(RETENTION_MIGRATION, "utf8");
+    const grants = [
+      ...migration.matchAll(/^GRANT ([^;]+) ON (\S+) TO (\S+);/gm)
+    ].map((found) => [found[1], found[2], found[3]]);
+
+    expect(grants).toEqual([
+      ["SELECT, DELETE", "awcms_email_test_recipients", "awcms_worker"]
+    ]);
+    expect(WORKER_ROLE_GRANTS.awcms_email_test_recipients).toEqual([
+      "SELECT",
+      "DELETE"
+    ]);
+  });
+
+  test("the table is no longer excused as bounded-by-design: it has a descriptor", async () => {
+    const { BOUNDED_BY_DESIGN } =
+      await import("../scripts/data-lifecycle-table-coverage-check");
+
+    expect(BOUNDED_BY_DESIGN.map((entry) => entry.table)).not.toContain(
+      "awcms_email_test_recipients"
+    );
+  });
+});
+
+describe("the job warns when it is not running as the worker role (#1909 LOW-2)", () => {
+  test("main() asks and logs a named warning, never a refusal and never a connection string", () => {
+    const job = readFileSync(JOB, "utf8");
+    const main = job.slice(job.indexOf("async function main()"));
+
+    expect(main).toContain("await roleWhenNotWorker(sql)");
+    expect(main).toContain('"warning"');
+    expect(main).toContain("NOT_WORKER_ROLE_MARKER");
+    expect(main).not.toContain("WORKER_DATABASE_URL}");
+    expect(job).toContain("pg_has_role(current_user, 'awcms_worker', 'USAGE')");
   });
 });

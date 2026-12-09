@@ -964,7 +964,8 @@ suite("identifier protection, release N (ADR-0182, Issue #1704)", () => {
           TENANT_A,
           plan,
           columnTypes,
-          uniqueColumns
+          uniqueColumns,
+          { revokedByTenantUserId: "00000000-0000-4000-8000-00000000a99e" }
         );
       });
 
