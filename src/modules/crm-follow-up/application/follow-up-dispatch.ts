@@ -36,6 +36,7 @@ import type { WorkflowNotificationPort } from "../../_shared/ports/workflow-noti
 import {
   CRM_FOLLOW_UP_MODULE_KEY,
   isCrmFollowUpEnabled,
+  isCrmFollowUpScopeRecheckEnabled,
   LIVE_TASK_STATUSES,
   NOTIFICATION_TEMPLATE_KEYS,
   type NotificationKind,
@@ -180,6 +181,8 @@ type NoticeTask = {
   due_at: Date;
   assignee_tenant_user_id: string | null;
   rule_revision_id: string;
+  /** The pipeline stamped on the task (sql/750); NULL = the lead is gone. */
+  pipeline_id: string | null;
 };
 
 async function settle(
@@ -225,6 +228,32 @@ async function recentlyEnqueuedFor(
   return Number(rows[0]?.n ?? 0);
 }
 
+/**
+ * Does the recipient still cover the business scope of the task's pipeline?
+ * ONE boolean from a narrow definer function (`sql/768`): the dispatcher is a
+ * system actor with no session, holds nothing on the pipeline catalogue or the
+ * office tree, and so cannot ask the chokepoint. A person with no confining
+ * assignment is tenant-wide (covered); a confined person covers only a pipeline
+ * whose office they hold or an ancestor of. ABAC denies and scoped grants are
+ * not evaluated (they need a session); the chokepoint applies them on every
+ * request the person makes.
+ */
+export async function recipientCoversTaskScope(
+  tx: Sql,
+  tenantId: string,
+  pipelineId: string | null,
+  recipient: string,
+  now: Date
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT awcms_crm_follow_up_recipient_covers_pipeline(
+      ${tenantId}::uuid, ${pipelineId}::uuid, ${recipient}::uuid,
+      ${now}::timestamptz) AS covered
+  `) as { covered: boolean }[];
+
+  return rows[0]?.covered === true;
+}
+
 async function dispatchDueNotices(
   tx: Bun.TransactionSQL,
   tenantId: string,
@@ -260,7 +289,7 @@ async function dispatchDueNotices(
 
     const tasks = (await tx`
       SELECT id, lead_id, status, title, due_at, assignee_tenant_user_id,
-             rule_revision_id
+             rule_revision_id, pipeline_id
       FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND id = ${notice.task_id}
     `) as NoticeTask[];
@@ -292,6 +321,24 @@ async function dispatchDueNotices(
 
     if (!(await isActiveTenantUser(tx, tenantId, recipient))) {
       await settle(tx, tenantId, notice.id, "suppressed", "recipient_inactive");
+      pass.suppressed += 1;
+      continue;
+    }
+
+    // ADR-0183 section 2 (Issue #1877): a person is not mailed about a task they
+    // can no longer open. The task itself stays open and visible to tenant-wide
+    // staff; only the notice is settled, with the closed reason `scope_lost`.
+    if (
+      isCrmFollowUpScopeRecheckEnabled() &&
+      !(await recipientCoversTaskScope(
+        tx,
+        tenantId,
+        task.pipeline_id,
+        recipient,
+        now
+      ))
+    ) {
+      await settle(tx, tenantId, notice.id, "suppressed", "scope_lost");
       pass.suppressed += 1;
       continue;
     }
