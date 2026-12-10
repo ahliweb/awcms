@@ -9,20 +9,24 @@
  *
  * A real connector is not REGISTERED by import order: the default registry
  * answers it from {@link builtInAdapter}, which reads its deployment switch on
- * every call (`SOCIAL_PUBLISHING_FACEBOOK_ENABLED`, `SOCIAL_PUBLISHING_TELEGRAM_ENABLED`, default off). So the enqueue
+ * every call (`SOCIAL_PUBLISHING_FACEBOOK_ENABLED`, `SOCIAL_PUBLISHING_INSTAGRAM_ENABLED`, `SOCIAL_PUBLISHING_TELEGRAM_ENABLED`, default off). So the enqueue
  * path (app process) and the dispatcher (job process) agree without either
  * composition root having to remember to register it, and switching the flag
  * off withdraws the adapter from both at once. Today the built-ins are Facebook
- * Pages (Issue #1146) and Telegram channels (Issue #1157). An explicitly
+ * Pages (Issue #1146), Instagram Professional (Issue #1147, additionally refused
+ * outside an explicit non-production deployment, the Q10 gate) and Telegram
+ * channels (Issue #1157). An explicitly
  * registered adapter (tests) takes precedence.
  */
 import type { SocialPublishAdapter } from "../domain/social-publish-adapter";
 import { isAnchoredPattern } from "../domain/social-publish-post-reference";
 import {
   isSocialPublishingFacebookEnabled,
+  isSocialPublishingInstagramEnabled,
   isSocialPublishingTelegramEnabled
 } from "../domain/social-publishing-constants";
 import { facebookPagesAdapter } from "./facebook-pages-adapter";
+import { instagramPublishingAdapter } from "./instagram-publishing-adapter";
 import { telegramChannelAdapter } from "./telegram-channel-adapter";
 
 const PROVIDER_KEY = /^[a-z][a-z0-9_]{1,31}$/;
@@ -97,6 +101,10 @@ export function builtInAdapter(
     return facebookPagesAdapter;
   }
 
+  if (provider === "instagram" && isSocialPublishingInstagramEnabled(env)) {
+    return instagramPublishingAdapter;
+  }
+
   if (provider === "telegram" && isSocialPublishingTelegramEnabled(env)) {
     return telegramChannelAdapter;
   }
@@ -109,7 +117,7 @@ export const socialAdapterRegistry: SocialAdapterRegistry = {
   list: () => {
     const listed = [...adapters.values()];
 
-    for (const provider of ["facebook", "telegram"]) {
+    for (const provider of ["facebook", "instagram", "telegram"]) {
       const builtIn = builtInAdapter(provider);
 
       if (builtIn && !adapters.has(provider)) listed.push(builtIn);
@@ -121,6 +129,7 @@ export const socialAdapterRegistry: SocialAdapterRegistry = {
 
 // The built-in connectors pass the same admission as a registered adapter.
 assertAdmissible(facebookPagesAdapter);
+assertAdmissible(instagramPublishingAdapter);
 assertAdmissible(telegramChannelAdapter);
 
 /** A fixed registry, for tests and for a composition root that wants one explicit set. */

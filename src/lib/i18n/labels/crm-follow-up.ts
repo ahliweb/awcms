@@ -179,6 +179,10 @@ export function noticeSettleLabel(t: T, reason: string | null): string {
       return t("The recipient is no longer active");
     case "recipient_changed":
       return t("The task moved to someone else");
+    case "scope_lost":
+      return t("The recipient no longer covers the task's business scope");
+    case "permission_missing":
+      return t("The recipient cannot open follow-up tasks");
     case "calendar_unschedulable":
       return t("The rule's calendar has no working time");
     case "not_queued":

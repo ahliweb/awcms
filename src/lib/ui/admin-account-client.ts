@@ -71,12 +71,22 @@ function selectValueOrNull(id: string): string | null {
 // ---------------------------------------------------------------- profile --
 
 onSubmit("account-profile-form", async ({ data, submit }) => {
+  const name = field(data, "displayName");
+
   await mutateAndReload(
     submit,
     profileError,
     () =>
       sendJson("PATCH", "/api/v1/auth/profile", {
-        displayName: field(data, "displayName"),
+        // Only when edited (Issue #1908): `undefined` is dropped by
+        // `JSON.stringify`, and resending the stored name would make a name
+        // that no longer passes the rule block every other change.
+        displayName:
+          name ===
+          (document.getElementById("account-display-name") as HTMLInputElement)
+            .defaultValue
+            ? undefined
+            : name,
         // ADR-0109. Sent on EVERY profile save, including as an empty string —
         // which the endpoint normalises to `null`, i.e. "no byline". The
         // alternative (omitting it when empty) would make clearing a byline the
@@ -87,7 +97,7 @@ onSubmit("account-profile-form", async ({ data, submit }) => {
       errorCode === "VALIDATION_ERROR"
         ? message(
             "profileInvalid",
-            "Enter a display name of 1 to 200 characters, and a byline of at most 120."
+            "Enter a valid name and a byline of at most 120."
           )
         : message(
             "profileFailed",

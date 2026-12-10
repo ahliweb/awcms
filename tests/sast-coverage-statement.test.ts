@@ -111,6 +111,16 @@ describe("keamanan.yml — the coverage statement", () => {
     expect(coverage).toContain("GITHUB_STEP_SUMMARY");
   });
 
+  test("it names the excluded built bundles, derived from the registry, and the sources stay analysed (Issue #1853)", () => {
+    const coverage = step("State coverage");
+
+    expect(coverage).toContain("scripts/lib/generated-bundles");
+    expect(coverage).toContain("Excluded built bundles");
+    expect(coverage).toContain("their sources ARE analysed");
+    // ANALYSED must not count the excluded outputs.
+    expect(coverage).toMatch(/ANALYSED=\$\(git ls-files .*"\$\{EXCL\[@\]\}"/);
+  });
+
   test("it names `.astro` as NOT analysed, and says why", () => {
     const coverage = step("State coverage");
 
