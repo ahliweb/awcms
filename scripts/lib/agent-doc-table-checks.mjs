@@ -31,10 +31,27 @@
  *
  * Scope is deliberately NARROW (agent-loaded files only); the other `docs/**`
  * files are tidied separately and are not gated (see `isAgentDocPath`).
+ *
+ * ## Filler runs anywhere in the file
+ *
+ * The owner's decision names a second shape besides the long cell: repeated
+ * text of 500 characters or more. `checkAgentDocFillerRuns` rejects a run of
+ * `MIN_FILLER_RUN_LENGTH` (500) or more of ONE padding character (space, `-`,
+ * `=`, `_`, `.`) on any line of an agent-loaded file, table or not, fenced or
+ * not: a rule line of 600 `=` or a padded code block costs the same tokens and
+ * carries the same refusal risk as a padded table. Inside a table row the
+ * stricter 300 limit above already applies; this rule covers the rest.
  */
 
 export const MAX_CELL_LENGTH = 300;
 export const MAX_RUN_LENGTH = 300;
+/** A run of this many identical padding characters (or more) fails. */
+export const MIN_FILLER_RUN_LENGTH = 500;
+
+const FILLER_RUN = new RegExp(
+  `( |-|=|_|\\.)\\1{${MIN_FILLER_RUN_LENGTH - 1},}`,
+  "g"
+);
 
 /** @typedef {{ file: string, line: number, message: string }} Problem */
 
@@ -108,6 +125,31 @@ export function checkAgentDocTables(file, text) {
         file,
         line: i + 1,
         message: `run of ${longestRun} spaces/dashes in a table row (max ${MAX_RUN_LENGTH}); a long cell makes prettier pad the whole column (Issue #1711)`
+      });
+    }
+  }
+  return problems;
+}
+
+/**
+ * Runs of `MIN_FILLER_RUN_LENGTH` or more of one padding character, on any line
+ * (tables, prose, blockquotes and fenced blocks alike).
+ *
+ * @param {string} file path used in the report
+ * @param {string} text file contents
+ * @returns {Problem[]}
+ */
+export function checkAgentDocFillerRuns(file, text) {
+  /** @type {Problem[]} */
+  const problems = [];
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    for (const match of (lines[i] ?? "").matchAll(FILLER_RUN)) {
+      const char = match[1] === " " ? "space" : `"${match[1]}"`;
+      problems.push({
+        file,
+        line: i + 1,
+        message: `run of ${match[0].length} identical ${char} characters (max ${MIN_FILLER_RUN_LENGTH - 1}); repeated padding is rejected anywhere in an agent-loaded file (Issue #1711)`
       });
     }
   }
