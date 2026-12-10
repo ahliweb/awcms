@@ -9,6 +9,7 @@ import type { MiddlewareHandler } from "astro";
 import { installExtensionPointSource } from "./modules/_shared/extension-point-source";
 import { installEmailRecipientRingFromEnv } from "./modules/email/domain/email-recipient-ring-env";
 import { listModules } from "./modules";
+import { installSocialChannelOAuthAdaptersFromEnv } from "./modules/social-publishing/infrastructure/social-oauth-adapters";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
 import { getDatabaseClient } from "./lib/database/client";
@@ -57,6 +58,15 @@ installExtensionPointSource(listModules);
 // #1663): the outbox, the suppression list and the provider-event intake hash
 // under EMAIL_RECIPIENT_HASH_KEYS, which only a composition root reads.
 installEmailRecipientRingFromEnv();
+
+// Web composition root of the provider authorisation adapters (Issue #1147):
+// `channel_accounts` starts a flow only for a provider whose connector is
+// installed here, and a connector is installed only while its own switch is on
+// and the deployment is explicitly non-production (ADR-0174 Q10). A refusal is
+// logged and the process still boots, with the connector unavailable.
+for (const reason of installSocialChannelOAuthAdaptersFromEnv()) {
+  log("warning", "channel_accounts.oauth_adapter.refused", { reason });
+}
 
 const PROTECTED_PREFIX = "/admin";
 const API_PREFIX = "/api/";

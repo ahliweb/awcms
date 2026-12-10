@@ -46,7 +46,10 @@ import {
   keysetCursorCreatedAtSql
 } from "../../_shared/keyset-pagination";
 import { recordAuditEvent } from "../../logging/application/audit-log";
-import { getChannelOAuthAdapter } from "./oauth-adapter-registry";
+import {
+  channelOAuthScopesAcceptable,
+  getChannelOAuthAdapter
+} from "./oauth-adapter-registry";
 import { SecretStoreError } from "./secret-store-error";
 import type { SecretStorePort } from "./secret-store";
 
@@ -520,6 +523,7 @@ export type StartOAuthOutcome =
         | "PROVIDER_NOT_REGISTRABLE"
         | "AUTH_MODE_INVALID"
         | "PROVIDER_ADAPTER_UNAVAILABLE"
+        | "SCOPES_NOT_PERMITTED"
         | "TOO_MANY_PENDING";
     };
 
@@ -546,6 +550,12 @@ export async function startOAuthGrant(
 
   if (!adapter) {
     return { outcome: "refused", code: "PROVIDER_ADAPTER_UNAVAILABLE" };
+  }
+
+  // The scopes a client names are a request (Issue #1147): the connector's
+  // declared policy decides, before any state or secret is written.
+  if (!channelOAuthScopesAcceptable(adapter, input.scopes)) {
+    return { outcome: "refused", code: "SCOPES_NOT_PERMITTED" };
   }
 
   // No declared `APP_URL` = no callback this deployment can honestly name:

@@ -7,7 +7,8 @@
  * authorisation URL, the switches and the Q10 production gate, and the
  * placement of the app secret.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import {
   socialAppSecretPlacementProblems,
@@ -40,7 +41,19 @@ import {
   createInstagramPublishingAdapter,
   instagramPublishingAdapter
 } from "../src/modules/social-publishing/infrastructure/instagram-publishing-adapter";
-import { createInstagramOAuthAdapter } from "../src/modules/social-publishing/infrastructure/instagram-oauth";
+import {
+  INSTAGRAM_OAUTH_SCOPES,
+  createInstagramOAuthAdapter
+} from "../src/modules/social-publishing/infrastructure/instagram-oauth";
+import {
+  clearChannelOAuthAdaptersForTests,
+  channelOAuthScopesAcceptable,
+  getChannelOAuthAdapter
+} from "../src/modules/channel-accounts/application/oauth-adapter-registry";
+import {
+  composeChannelOAuthAdapters,
+  installSocialChannelOAuthAdaptersFromEnv
+} from "../src/modules/social-publishing/infrastructure/social-oauth-adapters";
 import {
   INSTAGRAM_EXCHANGE_FAILURE_CODES,
   createInstagramTokenExchanger
@@ -1480,5 +1493,173 @@ describe("Issue #1147 audit follow-ups", () => {
       unknown: true
     });
     expect(atBound.outcome).toBe("refreshed");
+  });
+});
+
+describe("the authorisation adapter: scope policy and registration (Issue #1147)", () => {
+  const DEV = {
+    SOCIAL_PUBLISHING_ENABLED: "true",
+    SOCIAL_TOKEN_INSTAGRAM_ENABLED: "true",
+    SOCIAL_INSTAGRAM_APP_ID: "1234567890",
+    APP_ENV: "development"
+  } as unknown as NodeJS.ProcessEnv;
+  const without = (name: string) => {
+    const copy = { ...DEV } as Record<string, string | undefined>;
+
+    delete copy[name];
+
+    return copy as unknown as NodeJS.ProcessEnv;
+  };
+
+  afterEach(() => clearChannelOAuthAdaptersForTests());
+
+  test("the adapter pins publishing: exactly the two scopes, both required, nothing else", () => {
+    const oauth = createInstagramOAuthAdapter("1234567890");
+
+    expect([...INSTAGRAM_OAUTH_SCOPES]).toEqual([
+      "instagram_business_basic",
+      "instagram_business_content_publish"
+    ]);
+    expect(
+      channelOAuthScopesAcceptable(oauth, [...INSTAGRAM_OAUTH_SCOPES])
+    ).toBe(true);
+
+    for (const scopes of [
+      [],
+      ["instagram_business_basic"],
+      ["instagram_business_content_publish"],
+      [...INSTAGRAM_OAUTH_SCOPES, "instagram_business_manage_messages"],
+      [...INSTAGRAM_OAUTH_SCOPES, "instagram_business_manage_comments"],
+      ["instagram_business_content_publish", "pages_show_list"]
+    ]) {
+      expect(channelOAuthScopesAcceptable(oauth, scopes), scopes.join()).toBe(
+        false
+      );
+    }
+  });
+
+  test("an adapter that declares no policy leaves the scopes alone (the other providers behave as before)", () => {
+    expect(
+      channelOAuthScopesAcceptable(
+        {
+          provider: "x",
+          supportsPkce: true,
+          buildAuthorizationUrl: () => "https://x.example/"
+        },
+        ["anything", "goes"]
+      )
+    ).toBe(true);
+  });
+
+  test("registered only with BOTH switches, an explicit non-production deployment and a numeric app id", () => {
+    expect(
+      composeChannelOAuthAdapters(DEV).adapters.map((a) => a.provider)
+    ).toEqual(["instagram"]);
+    expect(composeChannelOAuthAdapters(DEV).refused).toEqual([]);
+
+    // Off by default, and the switch is exactly "true".
+    expect(composeChannelOAuthAdapters({} as NodeJS.ProcessEnv)).toEqual({
+      adapters: [],
+      refused: []
+    });
+    expect(
+      composeChannelOAuthAdapters({
+        ...DEV,
+        SOCIAL_TOKEN_INSTAGRAM_ENABLED: "1"
+      } as unknown as NodeJS.ProcessEnv).adapters
+    ).toEqual([]);
+
+    // Without social_publishing, without the app id, or with a non-numeric one.
+    for (const env of [
+      without("SOCIAL_PUBLISHING_ENABLED"),
+      without("SOCIAL_INSTAGRAM_APP_ID"),
+      {
+        ...DEV,
+        SOCIAL_INSTAGRAM_APP_ID: "12ab"
+      } as unknown as NodeJS.ProcessEnv
+    ]) {
+      const composed = composeChannelOAuthAdapters(env);
+
+      expect(composed.adapters).toEqual([]);
+      expect(composed.refused).toHaveLength(1);
+    }
+  });
+
+  test("the Q10 gate: production, staging, an unset APP_ENV and look-alikes register nothing and say why", () => {
+    for (const appEnv of [
+      undefined,
+      "",
+      "production",
+      "staging",
+      "Development",
+      "devel"
+    ]) {
+      const env = { ...DEV, APP_ENV: appEnv } as unknown as NodeJS.ProcessEnv;
+      const composed = composeChannelOAuthAdapters(env);
+
+      expect(composed.adapters, String(appEnv)).toEqual([]);
+      expect(composed.refused[0], String(appEnv)).toContain("ADR-0174 Q10");
+    }
+
+    // " test " is trimmed exactly like the token job reads it.
+    expect(
+      composeChannelOAuthAdapters({
+        ...DEV,
+        APP_ENV: " test "
+      } as unknown as NodeJS.ProcessEnv).adapters
+    ).toHaveLength(1);
+  });
+
+  test("installing registers it with channel_accounts, and a refused deployment leaves the registry empty", () => {
+    expect(installSocialChannelOAuthAdaptersFromEnv(DEV)).toEqual([]);
+    expect(getChannelOAuthAdapter("instagram")?.provider).toBe("instagram");
+
+    clearChannelOAuthAdaptersForTests();
+
+    const refused = installSocialChannelOAuthAdaptersFromEnv({
+      ...DEV,
+      APP_ENV: "production"
+    } as unknown as NodeJS.ProcessEnv);
+
+    expect(refused).toHaveLength(1);
+    expect(getChannelOAuthAdapter("instagram")).toBeNull();
+  });
+
+  test("the web composition root installs it, and nothing in its closure reads the app secret", () => {
+    const middleware = readFileSync("src/middleware.ts", "utf8");
+
+    expect(middleware).toContain("installSocialChannelOAuthAdaptersFromEnv()");
+
+    // The web process holds the PUBLIC app id only: the secret's name appears in
+    // the token job's composition and nowhere in this file or the adapter.
+    for (const file of [
+      "src/modules/social-publishing/infrastructure/social-oauth-adapters.ts",
+      "src/modules/social-publishing/infrastructure/instagram-oauth.ts"
+    ]) {
+      const source = readFileSync(file, "utf8");
+
+      expect(source, file).not.toMatch(/env\.SOCIAL_META_APP_SECRET/);
+      expect(source, file).not.toMatch(/client_secret/);
+    }
+  });
+
+  test("the authorisation URL carries no PKCE parameter and exactly the documented ones", () => {
+    const oauth = createInstagramOAuthAdapter("1234567890");
+    const url = new URL(
+      oauth.buildAuthorizationUrl({
+        state: "s",
+        codeChallenge: null,
+        redirectUri: "https://cms.example.test/cb",
+        scopes: [...INSTAGRAM_OAUTH_SCOPES]
+      })
+    );
+
+    expect([...url.searchParams.keys()].sort()).toEqual([
+      "client_id",
+      "redirect_uri",
+      "response_type",
+      "scope",
+      "state"
+    ]);
   });
 });
