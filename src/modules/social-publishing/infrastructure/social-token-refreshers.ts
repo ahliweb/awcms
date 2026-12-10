@@ -5,16 +5,18 @@
  * business verification are done (owner decision Q10, the same hard gate as
  * the exchange, `isExplicitlyNonProduction`).
  *
- * ## No refresher is registered by this slice
+ * ## One refresher is registered: Instagram (Issue #1147)
  *
  * The refresh ENGINE (selection, lease, breaker, atomic swap, scope allow-list,
  * backoff, audit) is provider-neutral and ships here; the provider calls are
  * the connector's, one per remaining provider, each stating its own token
  * model (ADR-0174 section 2, the connector issues #1147, #1157, #1151, #1149,
  * #1148). Facebook needs none: a Page token has no refresh and is re-derived
- * only by re-authorisation (ADR-0174 section 4). So `composeTokenRefreshers`
- * composes nothing today, and the job is a no-op until a connector adds its
- * factory to {@link TOKEN_REFRESHER_FACTORIES}. A connector's factory MUST:
+ * only by re-authorisation (ADR-0174 section 4). Instagram's factory
+ * (`instagram-token-refresh.ts`) composes nothing while
+ * `SOCIAL_TOKEN_INSTAGRAM_ENABLED` is off, so the job stays a no-op by default;
+ * a further connector adds its factory to {@link TOKEN_REFRESHER_FACTORIES}. A
+ * connector's factory MUST:
  *
  *   - declare `allowedScopes`, the per-provider OAuth scope allow-list (audit
  *     L4): the scopes the connector may ever hold, never empty;
@@ -43,6 +45,7 @@ import {
   type ChannelTokenRefresher
 } from "../../channel-accounts/domain/channel-token-refresh";
 import type { SocialPublishHttp } from "../domain/social-publish-adapter";
+import { instagramRefresherFactory } from "./instagram-token-refresh";
 
 export type TokenRefresherFactory = {
   readonly provider: string;
@@ -53,8 +56,14 @@ export type TokenRefresherFactory = {
   ): { refresher: ChannelTokenRefresher } | { refused: string } | null;
 };
 
-/** The connectors that refresh a token. Empty until the first connector issue adds its own. */
-export const TOKEN_REFRESHER_FACTORIES: readonly TokenRefresherFactory[] = [];
+/**
+ * The connectors that refresh a token: Instagram Professional (Issue #1147, a
+ * long-lived token that is itself extended). Each factory composes nothing
+ * while its own switch is off.
+ */
+export const TOKEN_REFRESHER_FACTORIES: readonly TokenRefresherFactory[] = [
+  instagramRefresherFactory
+];
 
 export type ComposedRefreshers = {
   refreshers: ChannelTokenRefresher[];

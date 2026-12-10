@@ -102,6 +102,7 @@ import {
   SOCIAL_DISPATCH_PROVIDERS,
   ADMITTED_EXTERNAL_POST_ID_PATTERN,
   ADMITTED_EXTERNAL_POST_URL_PREFIX,
+  ADMITTED_INSTAGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
@@ -1836,6 +1837,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // provider-reported events, under a RESTRICTIVE delete floor on
   // `received_at` (a column only the table's trigger writes).
   awcms_email_provider_events: ["SELECT", "DELETE"],
+  // `sql/735` (Issue #1829) for the same job: the test-send recipient allowlist,
+  // under a RESTRICTIVE delete floor on `created_at` (the worker holds no INSERT
+  // or UPDATE, so it cannot move the column the floor rests on).
+  awcms_email_test_recipients: ["SELECT", "DELETE"],
   awcms_workflow_tasks: ["SELECT", "UPDATE"],
   awcms_workflow_instances: ["SELECT"],
   awcms_workflow_definitions: ["SELECT"],
@@ -2401,7 +2406,10 @@ import {
   SESSION_CONTAINMENT_FUNCTION,
   SESSION_CONTAINMENT_ROLE
 } from "./lib/session-containment-readiness";
-import { probeEmailTestRecipientsGrants } from "./lib/email-test-recipients-readiness";
+import {
+  probeEmailTestRecipientsGrants,
+  probeEmailTestRecipientsRetentionFloor
+} from "./lib/email-test-recipients-readiness";
 import {
   countEmailRecipientHashesByKeyId,
   evaluateEmailRecipientHashReadiness,
@@ -3150,14 +3158,15 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
   {
     // The #1145 credential-path review, MEDIUM-1 + L3 (sql/427): only what the
     // credential adapter decrypts. An `active` grant, a `connected` account, a
-    // granted publish capability, of Facebook; and (sql/570, Issue #1157) the
+    // granted publish capability, of Facebook (and, sql/775, Issue #1147, of
+    // Instagram); and (sql/570, Issue #1157) the
     // BOT token of a connected Telegram bot that authorises a live channel.
     table: "awcms_channel_secrets",
     policy: "awcms_channel_secrets_social_dispatch_publish",
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = 'facebook'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
@@ -3222,7 +3231,7 @@ export const SOCIAL_DISPATCH_WRITE_POLICIES: readonly PinnedPolicy[] = [
     command: "w",
     expression:
       "(status = ANY (ARRAY['queued'::text, 'retry_wait'::text, 'publishing'::text]))",
-    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
+    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'instagram'::text) AND (external_post_id ~ '${ADMITTED_INSTAGRAM_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
   },
   {
     // L1 (sql/427): the attempt ledger's free text is a fixed phrase.
@@ -3303,6 +3312,20 @@ export const EMAIL_PROVIDER_EVENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
     "((received_at < (now() - '30 days'::interval)) AND ((review_status <> 'pending'::text) OR (received_at < (now() - '365 days'::interval))))"
 };
 
+/**
+ * sql/735 (Issue #1829): the worker's retention DELETE on the test-send
+ * recipient allowlist, pinned to its exact canonical expression. The floor is
+ * 30 days (the descriptor's `retentionMinDays`); the 180-day window is the
+ * job's own cut-off.
+ */
+export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_email_test_recipients",
+  policy: "awcms_email_test_recipients_worker_retention_floor",
+  role: WORKER_ROLE,
+  command: "d",
+  expression: "(created_at < (now() - '30 days'::interval))"
+};
+
 /** A trigger whose function body is pinned exactly (whitespace-normalised `prosrc`). */
 export type PinnedTrigger = {
   table: string;
@@ -3355,6 +3378,31 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_email_provider_events_delete_floor",
     events: "delete",
     body: "BEGIN IF OLD.received_at >= now() - interval '30 days' OR (OLD.review_status = 'pending' AND OLD.received_at >= now() - interval '365 days') THEN RAISE EXCEPTION 'a provider event is deleted only by retention, past its window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
+/**
+ * sql/735 (Issue #1829): the clamp that keeps `created_at` (the stamp the
+ * retention floor rests on) from being in the future, and the worker-keyed
+ * DELETE floor that holds where the restrictive policy does not bind. The
+ * request role may still delete a row of any age (the management route), so the
+ * floor is keyed on the worker role and its members (`pg_has_role(...,
+ * 'USAGE')`, the test a `TO awcms_worker` policy applies), superusers aside.
+ */
+export const EMAIL_TEST_RECIPIENT_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_email_test_recipients",
+    trigger: "awcms_email_test_recipients_stamp",
+    fn: "awcms_email_test_recipients_stamp",
+    events: "insert",
+    body: "BEGIN IF NEW.created_at > now() THEN NEW.created_at := now(); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_email_test_recipients",
+    trigger: "awcms_email_test_recipients_delete_floor",
+    fn: "awcms_email_test_recipients_delete_floor",
+    events: "delete",
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND OLD.created_at >= now() - interval '30 days' THEN RAISE EXCEPTION 'a test recipient is purged only past its retention window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
   }
 ];
 
@@ -4127,6 +4175,13 @@ export type PinnedTriggerSet = {
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    table: "awcms_email_test_recipients",
+    triggers: [
+      "awcms_email_test_recipients_delete_floor",
+      "awcms_email_test_recipients_stamp"
+    ]
+  },
+  {
     table: "awcms_email_provider_events",
     triggers: [
       "awcms_email_provider_events_delete_floor",
@@ -4280,6 +4335,9 @@ export async function probeSocialDispatchSecretVisibility(
 
   let visible: string[] = [];
   let expected = "";
+  // sql/775 (Issue #1147): the access token of a live, publish-granted
+  // Instagram professional account is the third secret the role may see.
+  let expectedInstagram = "";
   // sql/570 (Issue #1157): the bot token of a connected bot that authorises a
   // live Telegram channel is the second secret the role may see.
   let expectedBot = "";
@@ -4400,10 +4458,64 @@ export async function probeSocialDispatchSecretVisibility(
         grantState: "expired"
       });
       await account({
+        provider: "threads",
+        kind: "profile",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "youtube",
+        kind: "channel",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+
+      // sql/775 (Issue #1147): Instagram is admitted exactly as Facebook is.
+      // One live shape is visible; each negative differs from it in one
+      // condition the policy decides (capability, status, grant state, purpose).
+      expectedInstagram = await account({
         provider: "instagram",
         kind: "professional_account",
         status: "connected",
         purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "denied"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "revoked",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "degraded",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted",
+        grantState: "expired"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_refresh_token",
         capability: "granted"
       });
 
@@ -4592,13 +4704,14 @@ export async function probeSocialDispatchSecretVisibility(
   }
 
   if (
-    visible.length !== 2 ||
+    visible.length !== 3 ||
     !visible.includes(expected) ||
+    !visible.includes(expectedInstagram) ||
     !visible.includes(expectedBot)
   ) {
     return {
       ran: true,
-      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly two were expected: the one live, publish-granted Facebook access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
+      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly three were expected: the one live, publish-granted Facebook access token, the one live, publish-granted Instagram access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
     };
   }
 
@@ -8565,6 +8678,253 @@ export async function probeSocialDispatchWriteBoundary(
 }
 
 // ---------------------------------------------------------------------------
+// sql/775 (Issue #1147): the Instagram half of the dispatcher's write bounds.
+// The pins above fix the policies' words; this probe runs the statements as the
+// role, in a rolled-back transaction, so a policy that reads right but admits
+// the wrong value (a Facebook-shaped id or a URL for an Instagram job, a token
+// shaped like a code) is a finding too.
+// ---------------------------------------------------------------------------
+
+export async function probeSocialDispatchInstagramBoundary(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
+    FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) {
+    return skipProbe("probeSocialDispatchInstagramBoundary", { ran: false });
+  }
+
+  const failures: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      let seq = 0;
+      const account = async (provider: string, kind: string, status: string) =>
+        (
+          (await tx`
+            INSERT INTO awcms_channel_accounts
+              (tenant_id, provider, account_kind, external_id, display_name,
+               auth_mode, status)
+            VALUES (${tenant}, ${provider}, ${kind}, ${`probe-${(seq += 1)}`},
+                    'probe', 'oauth2', ${status})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      const instagram = await account(
+        "instagram",
+        "professional_account",
+        "connected"
+      );
+      const revoked = await account(
+        "instagram",
+        "professional_account",
+        "revoked"
+      );
+      const facebook = await account("facebook", "page", "connected");
+      // One job per publication: a job is unique per (publication, account).
+      const job = async (key: string): Promise<string> => {
+        const publication = (
+          (await tx`
+            INSERT INTO awcms_social_publications
+              (tenant_id, source_kind, trigger_event, state, title, caption,
+               content_hash, approval_required)
+            VALUES (${tenant}, 'manual', 'manual_editor_action', 'ready',
+                    'probe', 'probe', ${key.repeat(64)}, false)
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+
+        return (
+          (await tx`
+            INSERT INTO awcms_social_publish_jobs
+              (tenant_id, publication_id, channel_account_id, provider,
+               account_kind, variant, idempotency_key)
+            VALUES (${tenant}, ${publication}, ${instagram}, 'instagram',
+                    'professional_account', 'text', ${key.repeat(64)})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      };
+      const jobs = [await job("a"), await job("b"), await job("c")];
+
+      await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+
+      const attempt = async (
+        statement: () => Promise<unknown[]>
+      ): Promise<number> => {
+        try {
+          return await tx.savepoint(async () => {
+            const result = (await statement()) as unknown[] & {
+              count?: number;
+            };
+
+            return result.count ?? result.length;
+          });
+        } catch {
+          return -1;
+        }
+      };
+      const refused = (what: string, got: number) => {
+        if (got > 0) failures.push(`${what} was allowed`);
+      };
+      const publish = (id: string, postId: string, url: string | null) =>
+        attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET status = 'published', published_at = now(),
+                external_post_id = ${postId}, external_post_url = ${url}
+            WHERE tenant_id = ${tenant} AND id = ${id} RETURNING id
+          `
+        );
+
+      // Claim first, as the dispatcher does: a queued job cannot become
+      // published at all, so every refusal below would be vacuous without it.
+      const claimed = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET status = 'publishing', dedupe_key_supported = true
+          WHERE tenant_id = ${tenant} AND id = ${jobs[0]!} RETURNING id
+        `
+      );
+
+      if (claimed !== 1) {
+        failures.push(
+          `claiming a queued Instagram job was refused (changed ${claimed}, expected 1)`
+        );
+      }
+
+      refused(
+        "a Facebook-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "111_222", null)
+      );
+      refused(
+        "a token-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "IGAAabcDEF123xyzMixedCase", null)
+      );
+      refused(
+        "a post URL on an Instagram job",
+        await publish(
+          jobs[0]!,
+          "17900000000000003",
+          "https://www.instagram.com/p/abc/"
+        )
+      );
+      refused(
+        "a free code as an Instagram failure_code",
+        await attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET failure_code = 'IGAAABCDEF0123456789'
+            WHERE tenant_id = ${tenant} AND id = ${jobs[1]!} RETURNING id
+          `
+        )
+      );
+
+      const stored = await publish(jobs[0]!, "17900000000000003", null);
+
+      if (stored !== 1) {
+        failures.push(
+          `storing the admitted Instagram media id was refused (changed ${stored}, expected 1)`
+        );
+      }
+
+      const coded = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET failure_code = 'IG_MEDIA_REJECTED'
+          WHERE tenant_id = ${tenant} AND id = ${jobs[2]!} RETURNING id
+        `
+      );
+
+      if (coded !== 1) {
+        failures.push(
+          `writing a declared Instagram failure code was refused (changed ${coded}, expected 1)`
+        );
+      }
+
+      const report = async (accountId: string): Promise<string> => {
+        try {
+          return await tx.savepoint(async () => {
+            const rows = (await tx`
+              SELECT awcms_social_report_credential_rejected(
+                ${tenant}::uuid, ${accountId}::uuid
+              ) AS code
+            `) as { code: string }[];
+
+            return rows[0]?.code ?? "none";
+          });
+        } catch {
+          return "refused";
+        }
+      };
+      const answers: [string, string, string][] = [
+        ["a live Instagram account", await report(instagram), "DEGRADED"],
+        ["the same account again", await report(instagram), "UNCHANGED"],
+        ["a revoked Instagram account", await report(revoked), "UNCHANGED"]
+      ];
+
+      for (const [what, got, want] of answers) {
+        if (got !== want) {
+          failures.push(
+            `reporting ${what} credential rejected answered ${got}, expected ${want}`
+          );
+        }
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      const after = (await tx`
+        SELECT id, status FROM awcms_channel_accounts
+        WHERE tenant_id = ${tenant}
+      `) as { id: string; status: string }[];
+      const status = (id: string) => after.find((row) => row.id === id)?.status;
+
+      if (status(instagram) !== "degraded") {
+        failures.push(
+          "the report did not degrade a connected Instagram account"
+        );
+      }
+      if (status(revoked) !== "revoked") {
+        failures.push("the report moved a revoked Instagram account");
+      }
+      if (status(facebook) !== "connected") {
+        failures.push("the Instagram report touched a Facebook account");
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the awcms_social_dispatch Instagram write-boundary probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (failures.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_social_dispatch Instagram write boundary (sql/775) does not hold: ${failures.join("; ")}`
+    };
+  }
+
+  return { ran: true };
+}
+
+// ---------------------------------------------------------------------------
 // sql/386 (Issue #1145, residual L8 of ADR-0157): the social dispatcher's
 // source re-check. Two SECURITY DEFINER functions answer one closed code per
 // (tenant, id); the dispatcher's role holds EXECUTE and no read of either table.
@@ -8725,12 +9085,13 @@ export const SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS
 export const SOCIAL_DISPATCH_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
-      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel.
+      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel;
+      // sql/775 (Issue #1147) to an Instagram professional account.
       signature: "awcms_social_report_credential_rejected(uuid,uuid)",
       owner: SOCIAL_CREDENTIAL_REPORT_ROLE,
       executors: [SOCIAL_DISPATCH_ROLE],
       volatility: "v",
-      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
+      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'instagram' AND a.account_kind = 'professional_account') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
     },
     {
       // sql/570 (Issue #1157, ADR-0152 E3): the Telegram channel rights
@@ -9678,13 +10039,22 @@ export async function checkWorkerSetupRoleGrants(
           has_table_privilege(${role}, c.oid, 'SELECT') AS sel,
           has_table_privilege(${role}, c.oid, 'INSERT') AS ins,
           has_table_privilege(${role}, c.oid, 'UPDATE') AS upd,
-          has_table_privilege(${role}, c.oid, 'DELETE') AS del
+          has_table_privilege(${role}, c.oid, 'DELETE') AS del,
+          has_table_privilege(${role}, c.oid, 'TRUNCATE') AS trunc,
+          has_table_privilege(${role}, c.oid, 'TRIGGER') AS trig,
+          has_table_privilege(${role}, c.oid, 'REFERENCES') AS refs,
+          has_any_column_privilege(${role}, c.oid, 'REFERENCES') AS col_refs
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname LIKE 'awcms\\_%' AND c.relkind IN ('r', 'p')
           AND n.nspname = current_schema()
         ORDER BY c.relname
-      `) as NamedGrantRow[];
+      `) as (NamedGrantRow & {
+        trunc: boolean;
+        trig: boolean;
+        refs: boolean;
+        col_refs: boolean;
+      })[];
 
       for (const row of rows) {
         const held = new Set(
@@ -9704,6 +10074,27 @@ export async function checkWorkerSetupRoleGrants(
         const extra = ALL_FOUR_PRIVILEGES.filter(
           (p) => held.has(p) && !expected.has(p)
         );
+
+        // Beyond the four verbs (audit M-1 of #1909): no matrix entry of any
+        // role here ever grants TRUNCATE, TRIGGER or REFERENCES, so holding one
+        // is always excess. TRUNCATE is the one that matters most: it is not
+        // subject to row-level security or to a row trigger, so a role holding it
+        // empties every tenant's rows and every retention floor with one
+        // statement (the audit proved `awcms_worker` doing it to two tenants'
+        // 0-day rows while this check stayed green).
+        const beyondFour: string[] = [];
+
+        if (row.trunc) beyondFour.push("TRUNCATE");
+        if (row.trig) beyondFour.push("TRIGGER");
+        if (row.refs) beyondFour.push("REFERENCES");
+        if (row.col_refs && !row.refs) {
+          beyondFour.push("column-level REFERENCES");
+        }
+        if (beyondFour.length > 0) {
+          findings.push(
+            `${role} over-granted on ${row.relname} (holds ${beyondFour.join(", ")}: TRUNCATE ignores RLS and every row trigger, so it empties every tenant's rows and defeats each retention floor; no matrix grants TRUNCATE, TRIGGER or REFERENCES)`
+          );
+        }
 
         if (missing.length > 0) {
           findings.push(
@@ -10068,6 +10459,23 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/735 (Issue #1829): the same two layers on the test-send recipient
+      // allowlist, pinned exactly. Its behavioural probe is its own check
+      // (`checkEmailTestRecipientsRetention`), so this one stays inside the
+      // time a worker-setup test allows.
+      const testRecipientFloor = await pinPolicyExpression(
+        sql,
+        EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY
+      );
+
+      if (testRecipientFloor) findings.push(testRecipientFloor);
+
+      for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of WHATSAPP_META_AUDIT_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -10151,6 +10559,11 @@ export async function checkWorkerSetupRoleGrants(
       const writeProbe = await probeSocialDispatchWriteBoundary(sql);
 
       if (writeProbe.finding) findings.push(writeProbe.finding);
+
+      // sql/775 (Issue #1147): the Instagram values the same bounds admit.
+      const instagramProbe = await probeSocialDispatchInstagramBoundary(sql);
+
+      if (instagramProbe.finding) findings.push(instagramProbe.finding);
 
       // sql/570 (Issue #1157): the Telegram channel rights verdict function.
       const channelProbe = await probeSocialTelegramChannelCheck(sql);
@@ -14689,6 +15102,70 @@ export async function checkEmailSendersVerifyRole(options?: {
 }
 
 /**
+ * `awcms_email_test_recipients` retention (Issue #1829, `sql/735`): the worker
+ * may delete only rows past the 30-day DATABASE floor and nothing else. The
+ * exact policy and trigger pins live in `checkWorkerSetupRoleGrants`; this is
+ * their behavioural half, as the real worker role in a rolled-back transaction.
+ * A floor policy widened or dropped AND its trigger neutralised, a worker grant
+ * widened to INSERT/UPDATE, or a clock that accepts a future `created_at`, all
+ * fail here.
+ */
+export async function checkEmailTestRecipientsRetention(): Promise<SecurityCheckResult> {
+  const name =
+    "Email test-recipient allowlist retention: the worker deletes only rows past the database floor";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const pins: string[] = [];
+    const floor = await pinPolicyExpression(
+      sql,
+      EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY
+    );
+
+    if (floor) pins.push(floor);
+
+    for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) pins.push(finding);
+    }
+
+    const probe = await probeEmailTestRecipientsRetentionFloor(sql);
+    const findings = [...pins, ...probe.findings];
+
+    if (findings.length > 0) {
+      return {
+        name,
+        severity,
+        status: "fail",
+        evidence: `The retention floor of awcms_email_test_recipients is not what sql/735 installs: ${findings.join("; ")}.`
+      };
+    }
+
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: probe.ran
+        ? "The floor policy and both triggers match their reviewed definitions, and a rolled-back probe as awcms_worker deleted only the rows past 30 days (never a 10-day or 29-day row, nor another tenant's), was refused an INSERT, an UPDATE and a TRUNCATE, saw a member of the worker role held to the same floor, and saw a future created_at clamped."
+        : "The policy and trigger pins match, but the behavioural probe did NOT run (the connection is not a superuser, or awcms_worker is not provisioned); the 'Behavioural probes of the dedicated DB roles ran' check names it."
+    };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the test-recipient allowlist retention: ${errorMessage(error)}.`
+    };
+  }
+}
+
+/**
  * `awcms_email_test_recipients` (Issue #1627, `sql/490`): the request role holds
  * exactly SELECT, INSERT and DELETE (the exact set is pinned by
  * `checkRuntimeRoleGrants`), and the rolled-back probe as `awcms_app` shows what
@@ -15017,6 +15494,9 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
       );
       skipped.push(
         `the test-recipient grant probe (${LEAST_PRIVILEGE_APP_ROLE} on awcms_email_test_recipients)`
+      );
+      skipped.push(
+        `the test-recipient retention probe (${WORKER_ROLE} on awcms_email_test_recipients)`
       );
     }
 
@@ -15570,6 +16050,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
     await checkEmailTestRecipientsGrants(),
+    await checkEmailTestRecipientsRetention(),
     await checkPayrollCatalogAuditRole(),
     await checkPayrollCatalogAuditActivated(),
     await checkChannelAccountsAccessGuards(),

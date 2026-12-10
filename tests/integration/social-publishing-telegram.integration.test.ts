@@ -74,7 +74,10 @@ const TENANT_A = "a1157000-0000-4000-8000-00000000000a";
 const TENANT_B = "a1157000-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_dispatch";
 const ROLE_PASSWORD = "t1157-fixture-password";
-const SQL_FILE = "sql/570_awcms_social_dispatch_telegram_channel.sql";
+// Issue #1147: sql/775 re-created the four write policies and the secret policy
+// (now also admitting Instagram); the CURRENT definition is what a mutation is
+// restored to.
+const SQL_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
 // Issue #1712: sql/661 re-created the secret policy and the verification
 // function (now requiring the bot's "may publish" marker); the CURRENT
 // definition of each is what a mutation is restored to.
@@ -1385,7 +1388,7 @@ suite("the Telegram channel connector against PostgreSQL", () => {
         const original = await statement(
           `CREATE POLICY ${name}\n`,
           "\n  );",
-          AUTHORIZATION_SQL_FILE
+          SQL_FILE
         );
         const mutated = widen(original);
 

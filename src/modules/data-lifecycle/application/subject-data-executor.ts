@@ -609,6 +609,17 @@ export type SubjectErasureOutcome = {
   rowsAffected: number;
 };
 
+export type SubjectErasureOptions = {
+  /**
+   * The tenant user who APPROVED the erasure: stamped as the revoker of a row
+   * the `status_transition_then_purge` mode revokes. REQUIRED, with no fallback
+   * (audit LOW-5 of #1914): a revocation that names nobody, or the account it
+   * is revoking, is a record that cannot say who decided it. The approval route
+   * passes the checker; a caller with no actor has no business erasing.
+   */
+  revokedByTenantUserId: string;
+};
+
 export type SubjectErasureResult = {
   outcomes: readonly SubjectErasureOutcome[];
   /**
@@ -636,8 +647,21 @@ export async function runSubjectErasure(
   tenantId: string,
   plan: SubjectPlan,
   columnTypes: ReadonlyMap<string, ColumnType[]>,
-  uniqueColumns: ReadonlyMap<string, ReadonlySet<string>> = new Map()
+  uniqueColumns: ReadonlyMap<string, ReadonlySet<string>>,
+  options: SubjectErasureOptions
 ): Promise<SubjectErasureResult> {
+  // Required at runtime as well as in the type: an untyped caller, or a cast, must
+  // not reach a revoking UPDATE with no revoker (it would abort on the table's
+  // own CHECK, mid-erasure, with the request already claimed).
+  if (
+    typeof options?.revokedByTenantUserId !== "string" ||
+    options.revokedByTenantUserId === ""
+  ) {
+    throw new Error(
+      "runSubjectErasure requires options.revokedByTenantUserId: the person who approved the erasure."
+    );
+  }
+
   const outcomes: SubjectErasureOutcome[] = [];
   const skipped: string[] = [];
 
@@ -757,10 +781,20 @@ export async function runSubjectErasure(
       // `subject-data:registry:check` refuses this erasure mode for a table
       // without `revoked_at`, so a mismatch is a CI failure rather than a throw
       // in the middle of an erasure whose request has already been claimed.
+      //
+      // `revoked_by_tenant_user_id` is written WITH it (Issue #1845, found by the
+      // first test that erased a person holding a live machine credential): the
+      // table's `revoked_consistency_check` refuses `revoked_at` without a
+      // revoker, so the UPDATE used to abort with SQLSTATE 23514 and the whole
+      // approval rolled back. The revoker is the person who APPROVED the
+      // erasure, and is REQUIRED (checked at the top of this function).
+      const revokerParameter =
+        "$" + String(predicate.values.length + 2) + "::uuid";
       const rows = (await tx.unsafe(
-        `UPDATE ${table} SET "revoked_at" = now() ` +
+        `UPDATE ${table} SET "revoked_at" = now(), ` +
+          `"revoked_by_tenant_user_id" = ${revokerParameter} ` +
           `WHERE ${tenantColumn} = $1::uuid AND ${predicate.sql} AND revoked_at IS NULL RETURNING 1`,
-        [tenantId, ...predicate.values]
+        [tenantId, ...predicate.values, options.revokedByTenantUserId]
       )) as unknown[];
       rowsAffected = rows.length;
     }

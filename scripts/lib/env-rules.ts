@@ -442,7 +442,16 @@ export const RULES: readonly Rule[] = [
     type: "enum",
     values: ["legacy", "declarative"]
   },
-  { name: "PUSH_FCM_CREDENTIALS_BASE64", required: false, type: "string" },
+  // Issue #1829: the four rules below carry key or credential MATERIAL (a
+  // service-account private key, a VAPID private key, provider tokens). They
+  // were not marked `secret: true`, so no ring was ever checked against them
+  // (audit F-3 of #1775 derives the foreign-secret list from this flag).
+  {
+    name: "PUSH_FCM_CREDENTIALS_BASE64",
+    required: false,
+    type: "string",
+    secret: true
+  },
   {
     name: "PUSH_AUTH_SECRET_ENCRYPTION_KEYS",
     required: false,
@@ -450,7 +459,12 @@ export const RULES: readonly Rule[] = [
     secret: true
   },
   { name: "PUSH_VAPID_PUBLIC_KEY", required: false, type: "string" },
-  { name: "PUSH_VAPID_PRIVATE_KEY", required: false, type: "string" },
+  {
+    name: "PUSH_VAPID_PRIVATE_KEY",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "PUSH_VAPID_SUBJECT", required: false, type: "string" },
 
   // whatsapp_delivery (ADR-0133, Issue #963). Off by default; off means enqueue
@@ -513,8 +527,18 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
-  { name: "WHATSAPP_FONNTE_TOKEN", required: false, type: "string" },
-  { name: "WHATSAPP_META_ACCESS_TOKEN", required: false, type: "string" },
+  {
+    name: "WHATSAPP_FONNTE_TOKEN",
+    required: false,
+    type: "string",
+    secret: true
+  },
+  {
+    name: "WHATSAPP_META_ACCESS_TOKEN",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "WHATSAPP_META_PHONE_NUMBER_ID", required: false, type: "string" },
   { name: "WHATSAPP_META_API_VERSION", required: false, type: "string" },
   // StarSender (UNOFFICIAL WhatsApp gateway, Issue #1142, ADR-0148 section 7).
@@ -543,6 +567,14 @@ export const RULES: readonly Rule[] = [
   { name: "SOCIAL_PUBLISHING_ENABLED", required: false, type: "bool" },
   {
     name: "SOCIAL_PUBLISHING_FACEBOOK_ENABLED",
+    required: false,
+    type: "bool"
+  },
+  // Issue #1147: the Instagram Professional connector. OFF by default, and
+  // refused in production until Meta app review (Q10; the cross-rule is in
+  // validate-env.ts).
+  {
+    name: "SOCIAL_PUBLISHING_INSTAGRAM_ENABLED",
     required: false,
     type: "bool"
   },
