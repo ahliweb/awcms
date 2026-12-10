@@ -99,6 +99,7 @@
             "restart",
             "update",
             "status",
+            "health_resources",
             "backup",
             "restore",
             "rollback"

@@ -771,7 +771,7 @@ paths:
         - OMES Control Center
       summary: Submit a safe OMES operation
       description: >-
-        Guarded per-operation: status/preflight require deployments.read; start/stop/restart/update/backup
+        Guarded per-operation: status/health_resources/preflight require deployments.read; start/stop/restart/update/backup
         require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied
         verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback)
         route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED
@@ -798,6 +798,7 @@ paths:
                   enum:
                     [
                       status,
+                      health_resources,
                       preflight,
                       start,
                       stop,

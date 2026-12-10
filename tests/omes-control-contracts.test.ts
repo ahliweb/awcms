@@ -26,6 +26,7 @@ import {
   getOmesStateMachine,
   OMES_CONTRACT_PIN,
   OMES_CONTRACT_VERSION,
+  type JsonValue,
   scanForRawSecrets,
   validateOmesContract,
   validateOmesContractText
@@ -370,5 +371,52 @@ describe("contracts:omes:sync drift/pin gate", () => {
     const a = hashVendoredFiles(realVendoredDir);
     const b = hashVendoredFiles(realVendoredDir);
     expect(a).toEqual(b);
+  });
+});
+
+describe("health_resources operation (ahliweb/omes#404, ahliweb/awcms#1631)", () => {
+  const base = JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dir,
+        "../src/modules/omes-control/contracts/v1/fixtures/operation-request/valid-02-health-resources.json"
+      ),
+      "utf8"
+    )
+  ) as { [k: string]: JsonValue };
+
+  test("operation-request accepts health_resources and still refuses an unknown operation", async () => {
+    expect(await validateOmesContract("operation-request", base)).toEqual([]);
+    const unknown = await validateOmesContract("operation-request", {
+      ...base,
+      operation: "health_resources_v2"
+    });
+    expect(unknown.length).toBeGreaterThan(0);
+    const shell = await validateOmesContract("operation-request", {
+      ...base,
+      operation: "shell"
+    });
+    expect(shell.length).toBeGreaterThan(0);
+  });
+
+  test("the widened enum also covers deployment.request", async () => {
+    const req = JSON.parse(
+      readFileSync(
+        path.join(
+          import.meta.dir,
+          "../src/modules/omes-control/contracts/v1/fixtures/deployment.request/valid-03-health-resources.json"
+        ),
+        "utf8"
+      )
+    );
+    expect(await validateOmesContract("deployment.request", req)).toEqual([]);
+    expect(
+      (
+        await validateOmesContract("deployment.request", {
+          ...req,
+          operation: "not_an_operation"
+        })
+      ).length
+    ).toBeGreaterThan(0);
   });
 });
