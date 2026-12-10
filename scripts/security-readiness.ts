@@ -100,6 +100,7 @@ import {
   SOCIAL_DISPATCH_PROVIDERS,
   ADMITTED_EXTERNAL_POST_ID_PATTERN,
   ADMITTED_EXTERNAL_POST_URL_PREFIX,
+  ADMITTED_INSTAGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
@@ -3176,14 +3177,15 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
   {
     // The #1145 credential-path review, MEDIUM-1 + L3 (sql/427): only what the
     // credential adapter decrypts. An `active` grant, a `connected` account, a
-    // granted publish capability, of Facebook; and (sql/570, Issue #1157) the
+    // granted publish capability, of Facebook (and, sql/775, Issue #1147, of
+    // Instagram); and (sql/570, Issue #1157) the
     // BOT token of a connected Telegram bot that authorises a live channel.
     table: "awcms_channel_secrets",
     policy: "awcms_channel_secrets_social_dispatch_publish",
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = 'facebook'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
@@ -3248,7 +3250,7 @@ export const SOCIAL_DISPATCH_WRITE_POLICIES: readonly PinnedPolicy[] = [
     command: "w",
     expression:
       "(status = ANY (ARRAY['queued'::text, 'retry_wait'::text, 'publishing'::text]))",
-    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
+    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'instagram'::text) AND (external_post_id ~ '${ADMITTED_INSTAGRAM_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
   },
   {
     // L1 (sql/427): the attempt ledger's free text is a fixed phrase.
@@ -4400,6 +4402,9 @@ export async function probeSocialDispatchSecretVisibility(
 
   let visible: string[] = [];
   let expected = "";
+  // sql/775 (Issue #1147): the access token of a live, publish-granted
+  // Instagram professional account is the third secret the role may see.
+  let expectedInstagram = "";
   // sql/570 (Issue #1157): the bot token of a connected bot that authorises a
   // live Telegram channel is the second secret the role may see.
   let expectedBot = "";
@@ -4520,10 +4525,64 @@ export async function probeSocialDispatchSecretVisibility(
         grantState: "expired"
       });
       await account({
+        provider: "threads",
+        kind: "profile",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "youtube",
+        kind: "channel",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+
+      // sql/775 (Issue #1147): Instagram is admitted exactly as Facebook is.
+      // One live shape is visible; each negative differs from it in one
+      // condition the policy decides (capability, status, grant state, purpose).
+      expectedInstagram = await account({
         provider: "instagram",
         kind: "professional_account",
         status: "connected",
         purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "denied"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "revoked",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "degraded",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted",
+        grantState: "expired"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_refresh_token",
         capability: "granted"
       });
 
@@ -4712,13 +4771,14 @@ export async function probeSocialDispatchSecretVisibility(
   }
 
   if (
-    visible.length !== 2 ||
+    visible.length !== 3 ||
     !visible.includes(expected) ||
+    !visible.includes(expectedInstagram) ||
     !visible.includes(expectedBot)
   ) {
     return {
       ran: true,
-      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly two were expected: the one live, publish-granted Facebook access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
+      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly three were expected: the one live, publish-granted Facebook access token, the one live, publish-granted Instagram access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
     };
   }
 
@@ -8892,6 +8952,253 @@ export async function probeSocialDispatchWriteBoundary(
 }
 
 // ---------------------------------------------------------------------------
+// sql/775 (Issue #1147): the Instagram half of the dispatcher's write bounds.
+// The pins above fix the policies' words; this probe runs the statements as the
+// role, in a rolled-back transaction, so a policy that reads right but admits
+// the wrong value (a Facebook-shaped id or a URL for an Instagram job, a token
+// shaped like a code) is a finding too.
+// ---------------------------------------------------------------------------
+
+export async function probeSocialDispatchInstagramBoundary(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
+    FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) {
+    return skipProbe("probeSocialDispatchInstagramBoundary", { ran: false });
+  }
+
+  const failures: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      let seq = 0;
+      const account = async (provider: string, kind: string, status: string) =>
+        (
+          (await tx`
+            INSERT INTO awcms_channel_accounts
+              (tenant_id, provider, account_kind, external_id, display_name,
+               auth_mode, status)
+            VALUES (${tenant}, ${provider}, ${kind}, ${`probe-${(seq += 1)}`},
+                    'probe', 'oauth2', ${status})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      const instagram = await account(
+        "instagram",
+        "professional_account",
+        "connected"
+      );
+      const revoked = await account(
+        "instagram",
+        "professional_account",
+        "revoked"
+      );
+      const facebook = await account("facebook", "page", "connected");
+      // One job per publication: a job is unique per (publication, account).
+      const job = async (key: string): Promise<string> => {
+        const publication = (
+          (await tx`
+            INSERT INTO awcms_social_publications
+              (tenant_id, source_kind, trigger_event, state, title, caption,
+               content_hash, approval_required)
+            VALUES (${tenant}, 'manual', 'manual_editor_action', 'ready',
+                    'probe', 'probe', ${key.repeat(64)}, false)
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+
+        return (
+          (await tx`
+            INSERT INTO awcms_social_publish_jobs
+              (tenant_id, publication_id, channel_account_id, provider,
+               account_kind, variant, idempotency_key)
+            VALUES (${tenant}, ${publication}, ${instagram}, 'instagram',
+                    'professional_account', 'text', ${key.repeat(64)})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      };
+      const jobs = [await job("a"), await job("b"), await job("c")];
+
+      await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+
+      const attempt = async (
+        statement: () => Promise<unknown[]>
+      ): Promise<number> => {
+        try {
+          return await tx.savepoint(async () => {
+            const result = (await statement()) as unknown[] & {
+              count?: number;
+            };
+
+            return result.count ?? result.length;
+          });
+        } catch {
+          return -1;
+        }
+      };
+      const refused = (what: string, got: number) => {
+        if (got > 0) failures.push(`${what} was allowed`);
+      };
+      const publish = (id: string, postId: string, url: string | null) =>
+        attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET status = 'published', published_at = now(),
+                external_post_id = ${postId}, external_post_url = ${url}
+            WHERE tenant_id = ${tenant} AND id = ${id} RETURNING id
+          `
+        );
+
+      // Claim first, as the dispatcher does: a queued job cannot become
+      // published at all, so every refusal below would be vacuous without it.
+      const claimed = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET status = 'publishing', dedupe_key_supported = true
+          WHERE tenant_id = ${tenant} AND id = ${jobs[0]!} RETURNING id
+        `
+      );
+
+      if (claimed !== 1) {
+        failures.push(
+          `claiming a queued Instagram job was refused (changed ${claimed}, expected 1)`
+        );
+      }
+
+      refused(
+        "a Facebook-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "111_222", null)
+      );
+      refused(
+        "a token-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "IGAAabcDEF123xyzMixedCase", null)
+      );
+      refused(
+        "a post URL on an Instagram job",
+        await publish(
+          jobs[0]!,
+          "17900000000000003",
+          "https://www.instagram.com/p/abc/"
+        )
+      );
+      refused(
+        "a free code as an Instagram failure_code",
+        await attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET failure_code = 'IGAAABCDEF0123456789'
+            WHERE tenant_id = ${tenant} AND id = ${jobs[1]!} RETURNING id
+          `
+        )
+      );
+
+      const stored = await publish(jobs[0]!, "17900000000000003", null);
+
+      if (stored !== 1) {
+        failures.push(
+          `storing the admitted Instagram media id was refused (changed ${stored}, expected 1)`
+        );
+      }
+
+      const coded = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET failure_code = 'IG_MEDIA_REJECTED'
+          WHERE tenant_id = ${tenant} AND id = ${jobs[2]!} RETURNING id
+        `
+      );
+
+      if (coded !== 1) {
+        failures.push(
+          `writing a declared Instagram failure code was refused (changed ${coded}, expected 1)`
+        );
+      }
+
+      const report = async (accountId: string): Promise<string> => {
+        try {
+          return await tx.savepoint(async () => {
+            const rows = (await tx`
+              SELECT awcms_social_report_credential_rejected(
+                ${tenant}::uuid, ${accountId}::uuid
+              ) AS code
+            `) as { code: string }[];
+
+            return rows[0]?.code ?? "none";
+          });
+        } catch {
+          return "refused";
+        }
+      };
+      const answers: [string, string, string][] = [
+        ["a live Instagram account", await report(instagram), "DEGRADED"],
+        ["the same account again", await report(instagram), "UNCHANGED"],
+        ["a revoked Instagram account", await report(revoked), "UNCHANGED"]
+      ];
+
+      for (const [what, got, want] of answers) {
+        if (got !== want) {
+          failures.push(
+            `reporting ${what} credential rejected answered ${got}, expected ${want}`
+          );
+        }
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      const after = (await tx`
+        SELECT id, status FROM awcms_channel_accounts
+        WHERE tenant_id = ${tenant}
+      `) as { id: string; status: string }[];
+      const status = (id: string) => after.find((row) => row.id === id)?.status;
+
+      if (status(instagram) !== "degraded") {
+        failures.push(
+          "the report did not degrade a connected Instagram account"
+        );
+      }
+      if (status(revoked) !== "revoked") {
+        failures.push("the report moved a revoked Instagram account");
+      }
+      if (status(facebook) !== "connected") {
+        failures.push("the Instagram report touched a Facebook account");
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the awcms_social_dispatch Instagram write-boundary probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (failures.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_social_dispatch Instagram write boundary (sql/775) does not hold: ${failures.join("; ")}`
+    };
+  }
+
+  return { ran: true };
+}
+
+// ---------------------------------------------------------------------------
 // sql/386 (Issue #1145, residual L8 of ADR-0157): the social dispatcher's
 // source re-check. Two SECURITY DEFINER functions answer one closed code per
 // (tenant, id); the dispatcher's role holds EXECUTE and no read of either table.
@@ -9052,12 +9359,13 @@ export const SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS
 export const SOCIAL_DISPATCH_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
-      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel.
+      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel;
+      // sql/775 (Issue #1147) to an Instagram professional account.
       signature: "awcms_social_report_credential_rejected(uuid,uuid)",
       owner: SOCIAL_CREDENTIAL_REPORT_ROLE,
       executors: [SOCIAL_DISPATCH_ROLE],
       volatility: "v",
-      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
+      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'instagram' AND a.account_kind = 'professional_account') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
     },
     {
       // sql/570 (Issue #1157, ADR-0152 E3): the Telegram channel rights
@@ -10547,6 +10855,11 @@ export async function checkWorkerSetupRoleGrants(
       const writeProbe = await probeSocialDispatchWriteBoundary(sql);
 
       if (writeProbe.finding) findings.push(writeProbe.finding);
+
+      // sql/775 (Issue #1147): the Instagram values the same bounds admit.
+      const instagramProbe = await probeSocialDispatchInstagramBoundary(sql);
+
+      if (instagramProbe.finding) findings.push(instagramProbe.finding);
 
       // sql/570 (Issue #1157): the Telegram channel rights verdict function.
       const channelProbe = await probeSocialTelegramChannelCheck(sql);

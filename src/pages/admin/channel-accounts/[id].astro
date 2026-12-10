@@ -60,7 +60,9 @@ import {
   channelGrantStateTone,
   channelHealthStateLabel,
   channelHealthTone,
-  channelProviderLabel
+  channelProviderLabel,
+  channelRefreshFailuresLabel,
+  channelTokenStatusLabel
 } from "../../../lib/i18n/labels/channel-accounts";
 import {
   capabilityRowDisplay,
@@ -91,7 +93,9 @@ import {
 } from "../../../modules/channel-accounts/application/capability-directory";
 import { asUuid } from "../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { isWhatsappSenderShape } from "../../../modules/channel-accounts/application/channel-account-port-adapter";
+import { listConnectionRefreshFailures } from "../../../modules/channel-accounts/application/connection-token-status";
 import { isChannelAccountsEnabled } from "../../../modules/channel-accounts/domain/channel-accounts-constants";
+import { tokenExpiryStatus } from "../../../modules/channel-accounts/domain/channel-token-status";
 import {
   resolveSenderScreen,
   type SenderScreen
@@ -197,6 +201,8 @@ type DetailData =
       health: AccountHealthView | null;
       capabilities: CapabilityView[];
       write: AccountWriteAccess;
+      /** Failed refresh attempts since the last success, of the connection the caller sees (ADR-0174 S4); 0 when none. */
+      refreshFailures: number;
       sender: SenderScreen | null;
       progress: WhatsappSenderProgressSnapshot | null;
     };
@@ -242,6 +248,16 @@ const screen = await loadAdminScreen({
         grantCapability: CAPABILITY_GUARD
       }
     });
+    // ADR-0174 section 4, slice S4: the token status of the authorisation the
+    // caller already sees (`access.connection` is null when they may not).
+    const refreshFailures =
+      access.connection === null
+        ? 0
+        : ((
+            await listConnectionRefreshFailures(tx, ssr.tenantId, [
+              access.connection.id
+            ])
+          ).get(access.connection.id) ?? 0);
     let sender: SenderScreen | null = null;
 
     if (isWhatsappSenderShape(account.provider, account.accountKind)) {
@@ -272,6 +288,7 @@ const screen = await loadAdminScreen({
       health,
       capabilities,
       write,
+      refreshFailures,
       sender,
       progress
     };
@@ -289,6 +306,27 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const data = screen.state === "allowed" ? screen.data : null;
 const detail = data !== null && data.found ? { ...data, ...data.access } : null;
+// The token status of the authorisation (ADR-0174 section 4, slice S4): days
+// left, the 7-day warning, "Expired", and the failed refresh attempts.
+const tokenStatus =
+  detail !== null && detail.connection !== null
+    ? channelTokenStatusLabel(
+        t,
+        tn,
+        tokenExpiryStatus({
+          grantState: detail.connection.grantState,
+          expiresAt:
+            detail.connection.expiresAt === null
+              ? null
+              : new Date(detail.connection.expiresAt),
+          now: new Date()
+        })
+      )
+    : null;
+const refreshFailuresText =
+  detail !== null
+    ? channelRefreshFailuresLabel(tn, detail.refreshFailures)
+    : null;
 const deploymentEnabled = data === null ? true : data.enabled;
 const notFound = data !== null && !data.found && data.enabled;
 
@@ -603,6 +641,30 @@ function quota(health: AccountHealthView): string | null {
             <dd>{formatUtcMinute(detail.connection.issuedAt)}</dd>
             <dt>{t("Expires")}</dt>
             <dd>{formatUtcMinute(detail.connection.expiresAt)}</dd>
+            {tokenStatus !== null && (
+              <>
+                <dt>{t("Token")}</dt>
+                <dd id="channel-account-token-status">
+                  {tokenStatus.tone === null ? (
+                    tokenStatus.text
+                  ) : (
+                    <span
+                      class="admin-status-pill"
+                      data-tone={tokenStatus.tone}
+                    >
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {tokenStatus.text}
+                    </span>
+                  )}
+                  {tokenStatus.hint !== null && (
+                    <span class="cell-muted"> {tokenStatus.hint}</span>
+                  )}
+                  {refreshFailuresText !== null && (
+                    <span class="cell-muted"> {refreshFailuresText}</span>
+                  )}
+                </dd>
+              </>
+            )}
           </dl>
         </section>
       )}

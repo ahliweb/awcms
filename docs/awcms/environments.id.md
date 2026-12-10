@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](environments.md)
 
-<!-- i18n-source-hash: sha256:8bd041483b886ebb0eb000d97a03738bada11f890f0c43557512418c4e809e56 -->
+<!-- i18n-source-hash: sha256:4f3aac93f9d0c822a84ed0e1b5b6060060d1216c2d1d456023bcd2b474a4903d -->
 
 # Environment awcms — satu deployment, dan kontrak isolasi bila ada environment kedua
 
@@ -264,6 +264,21 @@ dikunjungi). Tiap penulisan membuat satu event audit
 Menjalankan ulang tidak mengubah apa pun. Tenant yang gagal dilaporkan dengan
 kelas error dan SQLSTATE PostgreSQL-nya (tak pernah pesan) dan perintah keluar
 non-nol, sementara tenant lain tetap diproses.
+
+### Profil akses terdelegasi (Issue #1908)
+
+Penebusan kode akses terdelegasi dulu juga menamai profil keanggotaan barunya
+dengan email partner. Penebusan kini menyimpan placeholder netral `SSO user`,
+dan perintah yang sama memperbaiki baris yang tertulis sebelumnya:
+`--source sso-jit | delegated | all` (default `all`) memilih jalur pembuatan
+(`bun run identity-access:sso-jit-display-name:backfill --source delegated`).
+Profil terdelegasi dipilih lewat keanggotaannya (`principal_kind = 'delegated'`,
+nilai yang hanya ditulis jalur penebusan), bukan tautan SSO; semua aturan lain di
+atas berlaku sama (profil person hidup, nama sama dengan login identifier, tidak
+pernah diedit, tanpa jejak undangan atau registrasi). Baris grant tidak
+diwajibkan, karena purge data-lifecycle menghapusnya seiring waktu. Tiap
+penulisan membuat event audit tanpa nilai `delegated_profile.display_name_neutralised`,
+dan laporan dry-run memecah hitungan per sumber.
 
 ## Development lokal disamakan dengan produksi (2026-07-26)
 

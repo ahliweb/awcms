@@ -18,32 +18,71 @@ export type RegistrationChoice = {
   provider: string;
   accountKind: string;
   authMode: string;
+  /** The kind of account this one hangs under (a WABA for a phone number), or `null` for a kind with no parent. */
+  parentKind: string | null;
 };
 
 /**
- * The registrations a person can make with NO provider connector: a method
- * that carries its own credential (device key, bot token, API token), for an
- * admitted provider, of a kind with no parent account. OAuth accounts hang off a
- * provider authorisation that nothing can obtain yet (the wizard waits for the
- * connector, #1473); a child kind (a WABA phone number) needs its parent picked.
+ * What exists to hang a registration on. A choice that needs a parent or an
+ * OAuth connection is offered only when a candidate exists: offering "WhatsApp
+ * phone number" with an empty parent list is a form that cannot be submitted.
+ * `parents` holds `provider:parentKind`, `connections` holds `provider`.
  */
-export function registrationChoices(): RegistrationChoice[] {
+export type RegistrationAvailability = {
+  parents: ReadonlySet<string>;
+  connections: ReadonlySet<string>;
+};
+
+/** The id of the form field group a choice needs a parent for. The browser module builds the same string. */
+export function parentFieldKey(provider: string, parentKind: string): string {
+  return `parent:${provider}:${parentKind}`;
+}
+
+/** The id of the form field group an OAuth choice needs a connection for. The browser module builds the same string. */
+export function connectionFieldKey(provider: string): string {
+  return `conn:${provider}`;
+}
+
+/**
+ * The registrations the form offers, for an admitted provider.
+ *
+ * With NO `available`, only the self-contained ones: a method that carries its
+ * own credential (device key, bot token, API token) for a kind with no parent,
+ * which need nothing else to exist. With `available`, also the OAuth methods
+ * for which an ACTIVE provider authorisation exists (the account borrows its
+ * token) and the child kinds for which a parent exists. A provider with no
+ * connector still has no Connect button: an OAuth account here is registered
+ * under an authorisation that something already obtained.
+ */
+export function registrationChoices(
+  available?: RegistrationAvailability
+): RegistrationChoice[] {
   const choices: RegistrationChoice[] = [];
 
   for (const [provider, row] of Object.entries(PROVIDER_MATRIX)) {
     if (!row.registrable || row.phase !== undefined) continue;
 
     for (const [accountKind, rule] of Object.entries(row.kinds)) {
-      if (rule.parentKind !== undefined) continue;
+      const parentKind = rule.parentKind ?? null;
+
+      if (
+        parentKind !== null &&
+        !available?.parents.has(`${provider}:${parentKind}`)
+      ) {
+        continue;
+      }
 
       for (const authMode of row.authModes) {
-        if (authMode === "oauth2") continue;
+        if (authMode === "oauth2" && !available?.connections.has(provider)) {
+          continue;
+        }
 
         choices.push({
           value: `${provider}|${accountKind}|${authMode}`,
           provider,
           accountKind,
-          authMode
+          authMode,
+          parentKind
         });
       }
     }
@@ -54,9 +93,13 @@ export function registrationChoices(): RegistrationChoice[] {
 
 /** Splits a form value back into its parts, or `null` when it is not one the form offered. */
 export function parseRegistrationChoice(
-  value: string
+  value: string,
+  available?: RegistrationAvailability
 ): RegistrationChoice | null {
-  return registrationChoices().find((choice) => choice.value === value) ?? null;
+  return (
+    registrationChoices(available).find((choice) => choice.value === value) ??
+    null
+  );
 }
 
 export type CapabilityFormRow = {

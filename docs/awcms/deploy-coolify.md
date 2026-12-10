@@ -381,6 +381,7 @@ The web application refuses to start with `SOCIAL_META_APP_SECRET` (or `_NEXT`) 
 SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<secret>@<host>:5432/awcms   # required
 SOCIAL_META_APP_SECRET=<meta app secret>                                            # optional
 SOCIAL_META_APP_SECRET_NEXT=<rotation value>                                        # optional
+SOCIAL_META_APP_SECRET_INSTAGRAM=<Instagram App secret>                             # optional (Issue #1147; the refresh job needs none)
 ```
 
 The runner **refuses** (exit non-zero, naming the file or variable, never a value) when the file is missing or a symlink, its mode lets group or other in (or sets an execute bit), its owner is not the runner's user, a line is malformed or has a CR, a variable outside the three above appears (`DATABASE_URL`, `WORKER_DATABASE_URL` and `SETUP_DATABASE_URL` get their own message), a variable repeats, or `SOCIAL_TOKEN_DATABASE_URL` is absent or blank. Values are appended to the runner's 0600 temporary env file and handed to the job container through `--env-file`; they are never echoed, logged or placed on a command line. No other job reads the directory. The list lives in `JOB_SECRET_FILE` in `scripts/jobs-env-allowlist.ts` (only a dedicated-role job may be listed); `tests/jobs-runner-secret-file.test.ts` runs the real runner against a fake `docker`. Install: `install -d -m 0700 /etc/awcms/job-secrets` and create the file with `umask 077`.

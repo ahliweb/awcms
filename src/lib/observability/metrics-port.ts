@@ -229,6 +229,60 @@ export const METRIC_DEFINITIONS = {
       "`statusClass` is produced by `classifyProviderHttpStatus` and can only be one of four literals — never the raw status, a body, a header or a provider retry hint. `provider` follows the same `deriveProviderFamilyLabel` bounding as provider_call_total. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  // Issue #1473 (ADR-0174 section 4, slice S4) — the social token ingress.
+  // `provider` is one of the six code-defined social providers whose tokens
+  // `awcms_social_token` manages (`SOCIAL_TOKEN_PROVIDERS`), anything else
+  // collapses to `other`; `outcome` and `expiryBucket` are closed enums. Never
+  // a tenant, connection or account id, a token, a code or a failure code (the
+  // failure code is the audit row's, a per-connector vocabulary this registry
+  // cannot bound).
+  channel_token_refresh_total: {
+    name: "channel_token_refresh_total",
+    type: "counter",
+    description:
+      "Count of token-refresh attempts of the social token ingress by provider and outcome (refreshed, failed, reauthorisation_required, lease_contended, lease_lost, circuit_open, error). lease_contended is a race lost BEFORE any provider call; lease_lost is a swap refused AFTER one. Per run and per process.",
+    allowedLabelKeys: ["provider", "outcome"],
+    approxCardinality:
+      "6 social providers (+ other) x 7 outcomes = 49 series bound.",
+    privacyNote:
+      "`provider` is the closed social-provider list or `other`; `outcome` is a closed seven-value enum. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  channel_token_exchange_total: {
+    name: "channel_token_exchange_total",
+    type: "counter",
+    description:
+      "Count of authorisation-code exchanges of the social token ingress by provider and outcome (activated, derived, failed, orphan_failed, error). Per run and per process.",
+    allowedLabelKeys: ["provider", "outcome"],
+    approxCardinality:
+      "6 social providers (+ other) x 5 outcomes = 35 series bound.",
+    privacyNote:
+      "`provider` is the closed social-provider list or `other`; `outcome` is a closed five-value enum. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  channel_token_connections: {
+    name: "channel_token_connections",
+    type: "gauge",
+    description:
+      "Live (active or expired) social provider authorisations by provider and days-to-expiry bucket (expired, within_7d, within_14d, later, no_expiry): the population the refresh job works on and the 7-day warning of ADR-0174. A per-run snapshot aggregated across the tenants one refresh run visited, not a fleet total; every cell is set on each run, zeros included.",
+    allowedLabelKeys: ["provider", "expiryBucket"],
+    approxCardinality:
+      "Exactly 6 social providers x 5 buckets = 30 series (plus the injected workerId when APP_PROCESS_COUNT > 1).",
+    privacyNote:
+      "`provider` is the closed social-provider list; `expiryBucket` is a closed five-value enum computed from `grant_state` and `expires_at`, never an expiry instant. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  channel_token_expiry_probe_failures_total: {
+    name: "channel_token_expiry_probe_failures_total",
+    type: "counter",
+    description:
+      "Count of tenants whose days-to-expiry probe failed in a token-refresh run (Issue #1473 slice S4). When any probe failed the channel_token_connections gauge is NOT set for that run (a partial snapshot would read as an all-clear), so this counter is what makes the blindness visible. Per run and per process.",
+    allowedLabelKeys: [],
+    approxCardinality: "Exactly 1 series: unlabeled.",
+    privacyNote:
+      "No label at all: not even which tenant failed (a tenant id is never a label). " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   provider_circuit_state: {
     name: "provider_circuit_state",
     type: "gauge",
