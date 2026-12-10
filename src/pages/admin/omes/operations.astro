@@ -4,8 +4,9 @@
  *
  * Lists submitted operation requests (`fetchOperationRequests`) and lets an
  * operator submit a new one against the fixed, OMES-owned safe-operation
- * allowlist (`OMES_OPERATION_CODES` — `status`, `preflight`, `start`,
- * `stop`, `restart`, `update`, `backup`, `rollback`; nothing else is
+ * allowlist (`OMES_OPERATION_CODES` — `status`, `health_resources`,
+ * `preflight`, `start`, `stop`, `restart`, `update`, `backup`, `rollback`;
+ * nothing else is
  * offered, matching issue #200's "only capabilities backed by OMES
  * evidence"). `stop` and `rollback` are destructive
  * (`isDestructiveOmesOperation`) and are routed through the canonical

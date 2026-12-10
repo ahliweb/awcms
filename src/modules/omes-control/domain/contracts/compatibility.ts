@@ -42,10 +42,10 @@ export const DECLARED_CONTRACT = {
   sourceRepo: "ahliweb/omes",
   area: "control-center",
   version: "v1",
-  sourceCommit: "a4026e6338ce917dbd6771c7e1bf02c14e31c38f",
+  sourceCommit: "89e02e859ebec261e3605af2ba3cd09508fe0691",
   /** {@link aggregateContractDigest} over PIN.json's `files` map. */
   aggregateDigest:
-    "43479731f1f574710e5524779cdc591489c64d500d305814a0880571ec390ae4"
+    "fe61f8e71d7f80138d2674ce07d98fdabc4cd1b66220e193d7c721d7384c6234"
 } as const;
 
 /**

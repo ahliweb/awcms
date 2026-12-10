@@ -1,0 +1,988 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contracts/control-center/v1/health-resources.snapshot.schema.json",
+  "title": "health-resources.snapshot",
+  "description": "Versioned, read-only host capacity snapshot produced by `omes health resources --json` (issue #404; the `health_resources` safe operation). Capacity evidence only: no secret, environment value, file content, command line, image, label or path other than a mount point appears in it. Every metric is either a number or the literal string `unavailable`; an unreadable value is NEVER reported as 0, and a section whose values could not be fully read carries state `partial` or `unavailable` with a bounded reason code. Network counters are cumulative since boot; `delta` is computed only against a caller-supplied previous snapshot (`--previous <file>`) and is `unavailable` otherwise. Not a time series, exporter or alert.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "kind",
+    "observed_at",
+    "collection",
+    "host",
+    "cpu",
+    "memory",
+    "disks",
+    "network",
+    "containers",
+    "managed_services",
+    "delta"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "kind": {
+      "type": "string",
+      "const": "health_resources"
+    },
+    "observed_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "collection": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial",
+        "unavailable"
+      ]
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "alias",
+        "omes_version",
+        "uptime_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,62}$"
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        },
+        "alias_reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "omes_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$"
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        },
+        "uptime_seconds": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        }
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": [
+        "state",
+        "cores",
+        "utilisation_percent",
+        "sample_seconds",
+        "load_average"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "cores": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        },
+        "utilisation_percent": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        },
+        "sample_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "load_average": {
+          "type": "object",
+          "required": [
+            "1m",
+            "5m",
+            "15m"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "1m": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "5m": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "15m": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": [
+        "state",
+        "memory",
+        "swap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "memory": {
+          "type": "object",
+          "required": [
+            "total_bytes",
+            "used_bytes",
+            "available_bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "total_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "used_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "available_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            }
+          }
+        },
+        "swap": {
+          "type": "object",
+          "required": [
+            "total_bytes",
+            "used_bytes",
+            "free_bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "total_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "used_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            },
+            "free_bytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "const": "unavailable"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "disks": {
+      "type": "object",
+      "required": [
+        "state",
+        "items",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "mount",
+              "fstype",
+              "state",
+              "total_bytes",
+              "used_bytes",
+              "free_bytes",
+              "used_percent",
+              "inodes_total",
+              "inodes_used",
+              "inodes_free"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "mount": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "fstype": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "partial",
+                  "unavailable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,64}$"
+              },
+              "total_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "used_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "free_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "used_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "inodes_total": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "inodes_used": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "inodes_free": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "state",
+        "items",
+        "truncated",
+        "counters_note"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "counters_note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "interface",
+              "rx_bytes",
+              "tx_bytes",
+              "rx_packets",
+              "tx_packets",
+              "rx_errors",
+              "tx_errors",
+              "rx_dropped",
+              "tx_dropped"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "interface": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:@-]{1,32}$"
+              },
+              "rx_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "rx_packets": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_packets": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "rx_errors": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_errors": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "rx_dropped": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_dropped": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "containers": {
+      "type": "object",
+      "required": [
+        "state",
+        "runtime",
+        "items",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "runtime": {
+          "type": "string",
+          "enum": [
+            "docker"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "cpu_percent",
+              "memory_bytes",
+              "memory_limit_bytes",
+              "memory_percent",
+              "restart_count",
+              "uptime_seconds"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,127}$"
+              },
+              "cpu_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "memory_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "memory_limit_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "memory_percent": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "restart_count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "uptime_seconds": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "managed_services": {
+      "type": "object",
+      "required": [
+        "state",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "unit",
+              "manager_scope",
+              "active_state",
+              "restart_count",
+              "uptime_seconds",
+              "memory_bytes",
+              "cpu_usage_nanoseconds"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "unit": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,127}$"
+              },
+              "manager_scope": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "system"
+                ]
+              },
+              "active_state": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "inactive",
+                  "failed",
+                  "activating",
+                  "deactivating",
+                  "reloading",
+                  "maintenance",
+                  "unknown"
+                ]
+              },
+              "restart_count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "uptime_seconds": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "memory_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "cpu_usage_nanoseconds": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "delta": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        },
+        "previous_observed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "interval_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "memory_used_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "unavailable"
+            }
+          ]
+        },
+        "network": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "interface",
+              "rx_bytes",
+              "tx_bytes",
+              "rx_bytes_per_second",
+              "tx_bytes_per_second"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "interface": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:@-]{1,32}$"
+              },
+              "rx_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "rx_bytes_per_second": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              },
+              "tx_bytes_per_second": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "disks": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "mount",
+              "used_bytes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "mount": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "used_bytes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "containers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "restart_count"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,127}$"
+              },
+              "restart_count": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "const": "unavailable"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "reason_codes": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]{1,64}$"
+      }
+    }
+  }
+}
