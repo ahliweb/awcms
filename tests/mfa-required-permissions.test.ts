@@ -293,10 +293,10 @@ describe("the wiring in the chokepoint", () => {
     // callers that audit WHICH credential acted), so the pattern pins the
     // spread-then-`viaMachineCredential: true` shape, not the whole literal.
     // What may follow the stamp is plain fields only: a second spread after it
-    // (`...extra`) could carry `viaMachineCredential: false` and override the
-    // stamp, so the remainder of the literal is refused if it contains `...`.
+    // (`...extra`) or a second `viaMachineCredential` key would override the
+    // stamp, so the remainder of the literal refuses both.
     expect(source).toMatch(
-      /context: machine\s*\?\s*\{\s*\.\.\.context,\s*viaMachineCredential: true(?:,(?:(?!\.\.\.)[^}])*)?\s*\}\s*: context/
+      /context: machine\s*\?\s*\{\s*\.\.\.context,\s*viaMachineCredential: true(?:,(?:(?!\.\.\.|viaMachineCredential)[^}])*)?\s*\}\s*: context/
     );
   });
 
