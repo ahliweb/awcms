@@ -249,7 +249,7 @@ export const workflowApprovalModule = defineModule({
       command: "bun run workflow:escalations:dispatch",
       schedule: {
         mode: "cron",
-        expression: "*/5 * * * *",
+        expression: "2-59/5 * * * *",
         backlog: "bounded"
       },
       purpose:

@@ -386,7 +386,7 @@ export const emailModule = defineModule({
     },
     {
       command: "bun run email:senders:verify",
-      schedule: { mode: "cron", expression: "0 * * * *", backlog: "bounded" },
+      schedule: { mode: "cron", expression: "8 * * * *", backlog: "bounded" },
       purpose:
         "Read each tenant Mailketing account's credit balance and verified senders (read-only GET /credits and GET /senders) and record them as account health; a sender becomes usable only when the provider reports it verified (Issue #1160).",
       recommendedSchedule:
