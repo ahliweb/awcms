@@ -204,7 +204,7 @@ export const commentsModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Bounded, per-tenant retention/anonymization sweep: NULL author identity fields on comments older than the retention cutoff (retaining row + body + append-only moderation history), delete unconfirmed reply subscriptions past the confirmation window, and age abuse reports from the day they were resolved (anonymise the reporter hash and free text at 90 days, delete at 395; an open report is never touched, Issue #1933). Skips a tenant whose comment content or report descriptor is under an active legal hold (legal hold overrides retention).",
+        "Bounded, per-tenant retention/anonymization sweep: NULL author identity fields on comments older than the retention cutoff (retaining row + body + append-only moderation history), delete unconfirmed reply subscriptions past the confirmation window, and age abuse reports (anonymise the reporter hash and free text 90 days after the report was created, any status; delete 395 days after it was resolved, an open report is never deleted, Issue #1933). Skips a tenant whose comment content or report descriptor is under an active legal hold (legal hold overrides retention).",
       recommendedSchedule: "daily (off-peak)",
       safeInOfflineLan: true
     }
@@ -465,9 +465,10 @@ export const commentsModule = defineModule({
       tableName: "awcms_comments_reports",
       ownerModuleKey: COMMENTS_MODULE_KEY,
       scope: "tenant",
-      // The clock is the RESOLUTION, not the creation: a report still `open`
-      // never ages. `resolved_at` is stamped by a trigger and is not writable by
-      // the worker (sql/985), which is what the floors rest on.
+      // The cursor is the DELETION clock, the RESOLUTION: a report still `open`
+      // is never deleted. `resolved_at` is stamped by a trigger and is not
+      // writable by the worker (sql/985), which is what the delete floor rests
+      // on. The 90-day anonymisation counts from `created_at`, any status.
       cursorColumn: "resolved_at",
       retentionClass: "analytics_telemetry",
       // The DELETE stage. It is not a suggestion: it is the floor sql/985
@@ -479,7 +480,7 @@ export const commentsModule = defineModule({
       partition: {
         eligible: false,
         rationale:
-          "An abuse-report ledger bounded by the dedup index (one flag per comment, reporter address hash and reason) and by this retention window; the partial (tenant, resolved_at) indexes of sql/985 keep both sweep passes cheap without partitioning."
+          "An abuse-report ledger bounded by the dedup index (one flag per comment, reporter address hash and reason) and by this retention window; the partial indexes of sql/985 keep both sweep passes cheap without partitioning."
       },
       archive: {
         archivable: false,
@@ -488,7 +489,7 @@ export const commentsModule = defineModule({
       },
       deletion: {
         mode: "anonymize",
-        rationale: `Two stages, both from the day the report was RESOLVED: after ${REPORT_ANONYMIZE_AFTER_DAYS} days the reporter address hash is replaced by anonymized:<uuid> (unique per row, so the dedup index never collides and no new report is suppressed by it) and the free text 'detail' is emptied, keeping the reason, status and reported comment as moderation evidence; after ${REPORT_DELETE_AFTER_DAYS} days (13 months) the row is hard-deleted. An open report is never touched. A report row is referenced by nothing, so nothing is left dangling.`
+        rationale: `Two stages. After ${REPORT_ANONYMIZE_AFTER_DAYS} days from the day the report was CREATED, in any status (an open report included), the reporter address hash is replaced by anonymized:<uuid> (unique per row, so the dedup index never collides and no new report is suppressed by it) and the free text 'detail' is emptied, keeping the reason, status and reported comment as moderation evidence. After ${REPORT_DELETE_AFTER_DAYS} days (13 months) from the day it was RESOLVED the row is hard-deleted; an open report is never deleted. A report row is referenced by nothing, so nothing is left dangling.`
       },
       legalHold: {
         applicable: true,
@@ -498,7 +499,7 @@ export const commentsModule = defineModule({
         {
           columns: ["tenant_id", "resolved_at"],
           purpose:
-            "awcms_comments_reports_anonymize_idx and awcms_comments_reports_resolved_idx (sql/985) — the partial (tenant, resolved_at) indexes of the anonymise pass and the delete pass."
+            "awcms_comments_reports_resolved_idx (sql/985), partial on resolved status — the delete pass; awcms_comments_reports_anonymize_idx (tenant, created_at), partial on not-yet-anonymised rows — the anonymise pass."
         }
       ],
       batchLimit: 5000,
@@ -509,7 +510,7 @@ export const commentsModule = defineModule({
         jobCommand: "bun run comments:retention",
         purgeFunctionRef:
           "src/modules/comments/application/comment-retention.ts#anonymizeResolvedReports",
-        description: `Anonymises (replaces the reporter address hash with anonymized:<uuid> and empties the free text of) reports resolved more than ${REPORT_ANONYMIZE_AFTER_DAYS} days ago, then deletes reports resolved more than ${REPORT_DELETE_AFTER_DAYS} days ago (purgeResolvedReports), in bounded batches per tenant, skipping a tenant under an active legal hold on this descriptor. The database clock decides; sql/985 binds awcms_worker to the same windows (UPDATE guard trigger and RESTRICTIVE DELETE floor, pinned and probed by security:readiness). data_lifecycle reads this table only for the dry-run backlog count.`
+        description: `Deletes reports resolved more than ${REPORT_DELETE_AFTER_DAYS} days ago (purgeResolvedReports), then anonymises (replaces the reporter address hash with anonymized:<uuid> and empties the free text of) reports created more than ${REPORT_ANONYMIZE_AFTER_DAYS} days ago in any status, an open report included, in bounded batches per tenant, skipping a tenant under an active legal hold on this descriptor. The database clock decides; sql/985 binds awcms_worker to the same windows (UPDATE guard trigger and RESTRICTIVE DELETE floor, pinned and probed by security:readiness). data_lifecycle reads this table only for the dry-run backlog count.`
       }
     }
   ]

@@ -2782,10 +2782,18 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/985 (Issue #1933): exactly the columns the report retention sweep's
   // predicates and floors read (never `detail`, `reason_code`, `comment_id` or
-  // the email hash) and the two it overwrites. `resolved_at`, the age every floor
-  // rests on, is stamped by a trigger and is NOT writable by the worker.
+  // the email hash) and the two it overwrites. `created_at` (the 90-day clock)
+  // and `resolved_at` (the 395-day clock, stamped by a trigger) are NOT writable
+  // by the worker.
   awcms_comments_reports: {
-    SELECT: ["id", "tenant_id", "status", "resolved_at", "reporter_ip_hash"],
+    SELECT: [
+      "id",
+      "tenant_id",
+      "status",
+      "created_at",
+      "resolved_at",
+      "reporter_ip_hash"
+    ],
     UPDATE: ["reporter_ip_hash", "detail"]
   },
   // Every column except the credential the job never reads.
@@ -3881,8 +3889,8 @@ export const VISITOR_SESSIONS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 
 /**
  * sql/985 (Issue #1933): the worker's DELETE of an abuse report, floored at 395
- * days after it was RESOLVED (an `open` report is never the worker's to remove),
- * pinned to its EXACT canonical expression.
+ * days after it was RESOLVED (`reviewed`/`dismissed`; any other status is never
+ * the worker's to remove), pinned to its EXACT canonical expression.
  */
 export const COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
   [
@@ -3892,29 +3900,29 @@ export const COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
       role: WORKER_ROLE,
       command: "d",
       expression:
-        "((status <> 'open'::text) AND (resolved_at < (now() - '395 days'::interval)))"
+        "((status = ANY (ARRAY['reviewed'::text, 'dismissed'::text])) AND (resolved_at < (now() - '395 days'::interval)))"
     }
   ];
 
 /**
  * sql/985 (Issue #1933): the stamp that is the ONLY writer of
- * `awcms_comments_reports.resolved_at` (the clock every floor rests on), and the
- * BEFORE UPDATE guard that bounds the VALUES `awcms_worker` may write (a whole
- * report anonymised once it has been resolved for 90 days, or nothing).
+ * `awcms_comments_reports.resolved_at` (the deletion clock), and the BEFORE UPDATE
+ * guard that bounds the VALUES `awcms_worker` may write (a whole report
+ * anonymised once it was created 90 days ago, any status, or nothing).
  */
 export const COMMENTS_REPORTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
   {
     table: "awcms_comments_reports",
     trigger: "awcms_comments_reports_resolved_stamp",
     fn: "awcms_comments_reports_resolved_stamp",
-    body: "BEGIN IF NEW.status = 'open' THEN NEW.resolved_at := NULL; ELSIF TG_OP = 'INSERT' THEN NEW.resolved_at := now(); ELSE NEW.resolved_at := COALESCE(OLD.resolved_at, now()); END IF; RETURN NEW; END;"
+    body: "BEGIN IF NEW.status NOT IN ('reviewed', 'dismissed') THEN NEW.resolved_at := NULL; ELSIF TG_OP = 'INSERT' THEN NEW.resolved_at := now(); ELSE NEW.resolved_at := COALESCE(OLD.resolved_at, now()); END IF; RETURN NEW; END;"
   },
   {
     table: "awcms_comments_reports",
     trigger: "awcms_comments_reports_worker_guard",
     fn: "awcms_comments_reports_worker_guard",
     events: "update",
-    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF OLD.status = 'open' OR OLD.resolved_at IS NULL OR OLD.resolved_at >= now() - interval '90 days' OR NEW.detail IS NOT NULL OR NEW.reporter_ip_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RAISE EXCEPTION 'the comments retention sweep anonymises a whole report, resolved for 90 days, or nothing' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF OLD.created_at >= now() - interval '90 days' OR NEW.detail IS NOT NULL OR NEW.reporter_ip_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RAISE EXCEPTION 'the comments retention sweep anonymises a whole report, created 90 days ago, or nothing' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -4222,6 +4230,15 @@ export type PinnedTriggerSet = {
 };
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
+  {
+    // sql/985 (Issue #1933): the deletion-clock stamp and the worker's UPDATE
+    // guard. No other trigger may sit beside them.
+    table: "awcms_comments_reports",
+    triggers: [
+      "awcms_comments_reports_resolved_stamp",
+      "awcms_comments_reports_worker_guard"
+    ]
+  },
   {
     table: "awcms_email_test_recipients",
     triggers: [
@@ -7353,9 +7370,10 @@ export async function probeRetainedProfileAnonymization(
  * sql/985 (Issue #1933): behavioural proof of the report retention floors.
  * Seeds, inside ONE transaction that is ALWAYS rolled back, a throwaway tenant, a
  * comment and reports of every age and status, assumes `awcms_worker` and checks
- * that it may anonymise only a whole report resolved for more than 90 days, may
- * not move `resolved_at` or `status`, and may delete only a report resolved for
- * more than 395 days (never an `open` one, however old).
+ * that it may anonymise only a whole report CREATED more than 90 days ago (any
+ * status, `open` included), may not move `created_at`, `resolved_at` or
+ * `status`, and may delete only a report RESOLVED more than 395 days ago (never
+ * an `open` one, however old).
  *
  * Skipped (and said so) on a connection that is not a superuser; the exact pins
  * are then the guard.
@@ -7396,38 +7414,43 @@ export async function probeCommentsReportRetentionFloors(
         RETURNING id
       `) as { id: string }[];
 
-      // The stamp ignores a back-dated value, so the age is set by rewriting the
-      // stamped column as the (superuser) probe connection after the INSERT.
+      // The stamp ignores a back-dated value, so the resolution age is set by
+      // rewriting the stamped column after the INSERT with the stamp trigger
+      // switched off (the probe connection is a superuser and the transaction
+      // is rolled back). `created_at` is a plain column.
       const report = async (
         status: "open" | "reviewed",
-        ageDays: number
+        createdDays: number,
+        resolvedDays: number | null
       ): Promise<string> => {
         const rows = (await tx`
           INSERT INTO awcms_comments_reports
             (tenant_id, comment_id, reporter_ip_hash, reason_code, detail,
-             status)
+             status, created_at)
           VALUES
             (${tenant}, ${comment[0]!.id}, ${`sha256:${crypto.randomUUID()}`},
-             'spam', 'probe detail', ${status})
+             'spam', 'probe detail', ${status},
+             now() - make_interval(days => ${createdDays}))
           RETURNING id
         `) as { id: string }[];
 
-        await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
-        await tx`
-          UPDATE awcms_comments_reports
-          SET resolved_at = CASE WHEN ${status} = 'open' THEN NULL
-                                 ELSE now() - make_interval(days => ${ageDays}) END
-          WHERE id = ${rows[0]!.id}
-        `;
-        await tx`ALTER TABLE awcms_comments_reports ENABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+        if (resolvedDays !== null) {
+          await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+          await tx`
+            UPDATE awcms_comments_reports
+            SET resolved_at = now() - make_interval(days => ${resolvedDays})
+            WHERE id = ${rows[0]!.id}
+          `;
+          await tx`ALTER TABLE awcms_comments_reports ENABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+        }
 
         return rows[0]!.id;
       };
 
-      const openOld = await report("open", 500);
-      const young = await report("reviewed", 10);
-      const middle = await report("reviewed", 100);
-      const old = await report("reviewed", 400);
+      const openOld = await report("open", 500, null);
+      const young = await report("reviewed", 10, 10);
+      const middle = await report("reviewed", 100, 100);
+      const old = await report("reviewed", 400, 400);
 
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
@@ -7463,7 +7486,6 @@ export async function probeCommentsReportRetentionFloors(
         "UPDATE awcms_comments_reports SET detail = NULL, reporter_ip_hash = 'anonymized:' || gen_random_uuid()::text WHERE id = $1 RETURNING id";
 
       await attempt("anonymising a 10-day report", anonymize, young, false);
-      await attempt("anonymising an open report", anonymize, openOld, false);
       await attempt(
         "emptying only the detail of a 100-day report",
         "UPDATE awcms_comments_reports SET detail = NULL WHERE id = $1 RETURNING id",
@@ -7486,13 +7508,17 @@ export async function probeCommentsReportRetentionFloors(
         false
       );
       await attempt(
+        "moving created_at back",
+        "UPDATE awcms_comments_reports SET created_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
         "reopening a report",
         "UPDATE awcms_comments_reports SET status = 'open' WHERE id = $1 RETURNING id",
         old,
         false
       );
-      await attempt("anonymising a 100-day report", anonymize, middle, true);
-      await attempt("anonymising a 400-day report", anonymize, old, true);
       await attempt(
         "deleting an open report, however old",
         "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",
@@ -7511,6 +7537,14 @@ export async function probeCommentsReportRetentionFloors(
         middle,
         false
       );
+      await attempt("anonymising a 100-day report", anonymize, middle, true);
+      await attempt(
+        "anonymising an open report created 500 days ago",
+        anonymize,
+        openOld,
+        true
+      );
+      await attempt("anonymising a 400-day report", anonymize, old, true);
       await attempt(
         "deleting a 400-day report",
         "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",

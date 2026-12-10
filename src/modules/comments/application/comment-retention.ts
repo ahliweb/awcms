@@ -17,9 +17,10 @@
  *      notify, so retaining a recipient reference serves no purpose).
  *
  * Two more passes own the abuse-report ledger (`awcms_comments_reports`, Issue
- * #1933, sql/985), both measured from the day a report was RESOLVED and never
- * touching an `open` one: `anonymizeResolvedReports` (90 days) and
- * `purgeResolvedReports` (395 days, "13 months").
+ * #1933, sql/985): `anonymizeResolvedReports` (90 days after the report was
+ * CREATED, any status, `open` included) and `purgeResolvedReports` (395 days,
+ * "13 months", after the report was RESOLVED; an `open` report is never
+ * deleted).
  *
  * The `abuse_events` and confirmed-but-stale `reply_subscriptions` age-based
  * purge is handled by the `data_lifecycle` generic engine via the descriptors in
@@ -230,9 +231,11 @@ export type ReportRetentionResult = {
 };
 
 /**
- * Anonymise abuse reports resolved more than `REPORT_ANONYMIZE_AFTER_DAYS` ago
- * (Issue #1933): `detail` (free text the reporter typed) is emptied and
- * `reporter_ip_hash` is replaced by `anonymized:<uuid>`.
+ * Anonymise abuse reports created more than `REPORT_ANONYMIZE_AFTER_DAYS` ago
+ * (Issue #1933, owner decision of 10 December 2026): `detail` (free text the
+ * reporter typed) is emptied and `reporter_ip_hash` is replaced by
+ * `anonymized:<uuid>`. The clock is `created_at` and the status is irrelevant:
+ * an `open` report is anonymised too (it is only never DELETED).
  *
  * The replacement is not NULL (the column is NOT NULL) and not one constant
  * (the dedup unique index would collide on the second report of a comment with
@@ -240,10 +243,9 @@ export type ReportRetentionResult = {
  * `sha256:<hex>` address hash. "Already anonymised" is read from the data (the
  * prefix), so a re-run, or a restored backup, is picked up again.
  *
- * Only a RESOLVED report ages: `resolved_at` is NULL while `open`, and the
- * predicate names the status as well. The database clock decides (`now()`), as
- * the sql/985 guard compares with it: a JS clock would test the skew between two
- * clocks. The statement returns ids only, never the values it erased.
+ * The database clock decides (`now()`), as the sql/985 guard compares with it: a
+ * JS clock would test the skew between two clocks. The statement returns ids
+ * only, never the values it erased.
  */
 export async function anonymizeResolvedReports(
   tx: Bun.SQL,
@@ -264,10 +266,9 @@ export async function anonymizeResolvedReports(
     WITH candidates AS (
       SELECT id FROM awcms_comments_reports
       WHERE tenant_id = ${tenantId}
-        AND status <> 'open'
         AND reporter_ip_hash NOT LIKE 'anonymized:%'
-        AND resolved_at < now() - make_interval(days => ${REPORT_ANONYMIZE_AFTER_DAYS})
-      ORDER BY resolved_at
+        AND created_at < now() - make_interval(days => ${REPORT_ANONYMIZE_AFTER_DAYS})
+      ORDER BY created_at
       LIMIT ${batchLimit}
     )
     UPDATE awcms_comments_reports r
@@ -282,9 +283,11 @@ export async function anonymizeResolvedReports(
 }
 
 /**
- * Delete abuse reports resolved more than `REPORT_DELETE_AFTER_DAYS` ago
- * (Issue #1933). An `open` report is never deleted, whatever its age. The same
- * 395 is the floor of the worker's RESTRICTIVE DELETE policy (sql/985).
+ * Delete abuse reports resolved (`reviewed` or `dismissed`) more than
+ * `REPORT_DELETE_AFTER_DAYS` ago (Issue #1933). Only a RESOLVED report is
+ * deleted, named by the positive status list rather than "not open"; an `open`
+ * report is never deleted, whatever its age. The same 395 is the floor of the
+ * worker's RESTRICTIVE DELETE policy (sql/985).
  */
 export async function purgeResolvedReports(
   tx: Bun.SQL,
@@ -305,7 +308,7 @@ export async function purgeResolvedReports(
     WITH candidates AS (
       SELECT id FROM awcms_comments_reports
       WHERE tenant_id = ${tenantId}
-        AND status <> 'open'
+        AND status IN ('reviewed', 'dismissed')
         AND resolved_at < now() - make_interval(days => ${REPORT_DELETE_AFTER_DAYS})
       ORDER BY resolved_at
       LIMIT ${batchLimit}
@@ -351,14 +354,18 @@ export async function previewResolvedReports(
     SELECT
       count(*) FILTER (
         WHERE reporter_ip_hash NOT LIKE 'anonymized:%'
-          AND resolved_at < now() - make_interval(days => ${REPORT_ANONYMIZE_AFTER_DAYS})
-          AND resolved_at >= now() - make_interval(days => ${REPORT_DELETE_AFTER_DAYS})
+          AND created_at < now() - make_interval(days => ${REPORT_ANONYMIZE_AFTER_DAYS})
+          AND NOT (
+            status IN ('reviewed', 'dismissed')
+            AND resolved_at < now() - make_interval(days => ${REPORT_DELETE_AFTER_DAYS})
+          )
       )::int AS would_anonymize,
       count(*) FILTER (
-        WHERE resolved_at < now() - make_interval(days => ${REPORT_DELETE_AFTER_DAYS})
+        WHERE status IN ('reviewed', 'dismissed')
+          AND resolved_at < now() - make_interval(days => ${REPORT_DELETE_AFTER_DAYS})
       )::int AS would_delete
     FROM awcms_comments_reports
-    WHERE tenant_id = ${tenantId} AND status <> 'open'
+    WHERE tenant_id = ${tenantId}
   `) as { would_anonymize: number; would_delete: number }[];
 
   return {

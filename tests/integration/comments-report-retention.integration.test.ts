@@ -121,6 +121,11 @@ type SeedReport = {
   status: "open" | "reviewed" | "dismissed";
   /** Time since the report was resolved, in hours, on the DATABASE clock. */
   resolvedHoursAgo?: number;
+  /**
+   * Time since the report was CREATED, in hours (the anonymisation clock).
+   * Defaults to `resolvedHoursAgo`, or 0 for a report that is not resolved.
+   */
+  createdHoursAgo?: number;
   detail?: string | null;
   reason?: "spam" | "abuse" | "offensive" | "other";
   hash?: string;
@@ -132,13 +137,15 @@ async function seedReport(input: SeedReport): Promise<string> {
   const admin = getAdminSql();
   const rows = (await admin`
     INSERT INTO awcms_comments_reports
-      (tenant_id, comment_id, reporter_ip_hash, reason_code, detail, status)
+      (tenant_id, comment_id, reporter_ip_hash, reason_code, detail, status,
+       created_at)
     VALUES
       (${tenantId}, ${commentByTenant.get(tenantId)!},
        ${input.hash ?? `sha256:${crypto.randomUUID()}`},
        ${input.reason ?? "spam"},
        ${input.detail === undefined ? "free text the reporter typed" : input.detail},
-       ${input.status})
+       ${input.status},
+       now() - make_interval(hours => ${input.createdHoursAgo ?? input.resolvedHoursAgo ?? 0}))
     RETURNING id
   `) as { id: string }[];
   const id = rows[0]!.id;
@@ -337,27 +344,32 @@ suite("comments report retention (integration, Issue #1933)", () => {
   });
 
   workerTest(
-    "an open report is never touched, however old (as awcms_worker)",
+    "an open report is anonymised after 90 days from creation but never deleted, however old (as awcms_worker)",
     async () => {
-      const ancient = await seedReport({ status: "open" });
-
-      // An old `open` report: its created_at is aged too, so only the status
-      // can be what protects it.
-      await getAdminSql()`
-        UPDATE awcms_comments_reports
-        SET created_at = now() - interval '900 days' WHERE id = ${ancient}
-      `;
-
-      const before = await readReports();
+      const ancient = await seedReport({
+        status: "open",
+        createdHoursAgo: days(900)
+      });
+      const fresh = await seedReport({ status: "open" });
+      const beforeFresh = (await readReports()).get(fresh)!;
       const result = await sweepAs(asWorker());
 
-      expect(result).toEqual({ deleted: 0, anonymized: 0, held: false });
-      expect((await readReports()).get(ancient)).toEqual(before.get(ancient)!);
+      expect(result).toEqual({ deleted: 0, anonymized: 1, held: false });
+
+      const after = await readReports();
+      const row = after.get(ancient)!;
+
+      // Anonymised, but still there, still open, still unresolved.
+      expect(isAnonymized(row)).toBe(true);
+      expect(row.detail).toBeNull();
+      expect(row.status).toBe("open");
+      expect(row.resolved_at).toBeNull();
+      expect(after.get(fresh)).toEqual(beforeFresh);
     }
   );
 
   workerTest(
-    "anonymise boundary: resolved 90 days minus an hour is untouched, plus an hour is anonymised (as awcms_worker)",
+    "anonymise boundary: created 90 days minus an hour is untouched, plus an hour is anonymised, resolved or open (as awcms_worker)",
     async () => {
       const young = await seedReport({
         status: "reviewed",
@@ -368,15 +380,40 @@ suite("comments report retention (integration, Issue #1933)", () => {
         resolvedHoursAgo: days(90) + 1,
         reason: "abuse"
       });
+      // The clock is CREATION, not resolution: a report created long ago and
+      // resolved only yesterday is anonymised, and an open one is too.
+      const resolvedRecently = await seedReport({
+        status: "reviewed",
+        createdHoursAgo: days(120),
+        resolvedHoursAgo: 24
+      });
+      const openIdle = await seedReport({
+        status: "open",
+        createdHoursAgo: days(90) + 1
+      });
+      const openYoung = await seedReport({
+        status: "open",
+        createdHoursAgo: days(90) - 1
+      });
+      const resolvedLongAfterCreation = await seedReport({
+        status: "reviewed",
+        createdHoursAgo: days(10),
+        resolvedHoursAgo: 1
+      });
       const before = await readReports();
       const result = await sweepAs(asWorker());
 
-      expect(result).toEqual({ deleted: 0, anonymized: 1, held: false });
+      expect(result).toEqual({ deleted: 0, anonymized: 3, held: false });
 
       const after = await readReports();
 
-      // The young row is byte-identical, every column.
-      expect(after.get(young)).toEqual(before.get(young)!);
+      // The young rows are byte-identical, every column.
+      for (const id of [young, openYoung, resolvedLongAfterCreation]) {
+        expect(after.get(id)).toEqual(before.get(id)!);
+      }
+      expect(isAnonymized(after.get(resolvedRecently)!)).toBe(true);
+      expect(isAnonymized(after.get(openIdle)!)).toBe(true);
+      expect(after.get(openIdle)!.status).toBe("open");
 
       const anonymised = after.get(idle)!;
 
@@ -615,36 +652,50 @@ suite("comments report retention (integration, Issue #1933)", () => {
     expect(isAnonymized(after.get(justInside)!)).toBe(true);
   });
 
-  test("an open report is untouched even when its clock is forged (the status predicate, as the runtime role)", async () => {
-    // The stamp trigger makes an open report's clock NULL for every writer, so
-    // the only way to meet this row is to switch the trigger off for the seed.
-    // It proves the sweep's own `status <> 'open'` predicate and nothing else
-    // here: the sweep must not read a resolved clock as a resolution.
+  test("the database refuses a report whose resolution clock disagrees with its status (CHECK, 23514)", async () => {
+    // The stamp trigger already makes the two agree for every writer, so the
+    // only way to meet a disagreeing row is to switch the trigger off: the CHECK
+    // is what then refuses it. Each attempt runs in its own transaction that
+    // rolls back, so the trigger is never left disabled.
     const admin = getAdminSql();
-    const forged = await seedReport({ status: "open" });
-
-    await admin.begin(async (tx) => {
-      await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
-      await tx`UPDATE awcms_comments_reports SET resolved_at = now() - interval '900 days' WHERE id = ${forged}`;
-      await tx`ALTER TABLE awcms_comments_reports ENABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+    const open = await seedReport({ status: "open" });
+    const reviewed = await seedReport({
+      status: "reviewed",
+      resolvedHoursAgo: days(5)
     });
 
-    const before = (await readReports()).get(forged)!;
+    await expectRefused(
+      admin.begin(async (tx) => {
+        await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+        await tx`UPDATE awcms_comments_reports SET resolved_at = now() - interval '900 days' WHERE id = ${open}`;
+      }),
+      "an open report carrying a resolution clock",
+      "23514"
+    );
+    await expectRefused(
+      admin.begin(async (tx) => {
+        await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+        await tx`UPDATE awcms_comments_reports SET resolved_at = NULL WHERE id = ${reviewed}`;
+      }),
+      "a resolved report without a resolution clock",
+      "23514"
+    );
 
-    expect(before.resolved_at).not.toBeNull();
-    expect(await sweepAs(asApp())).toEqual({
-      deleted: 0,
-      anonymized: 0,
-      held: false
-    });
-    expect((await readReports()).get(forged)).toEqual(before);
+    const after = await readReports();
+
+    expect(after.get(open)!.resolved_at).toBeNull();
+    expect(after.get(reviewed)!.resolved_at).not.toBeNull();
   });
 
   describe("the floor holds WITHOUT the application (awcms_worker, real login)", () => {
     workerTest(
-      "the worker's UPDATE is refused unless it anonymises a whole report resolved for 90 days; the clock and status are not its columns",
+      "the worker's UPDATE is refused unless it anonymises a whole report created 90 days ago (any status); the clocks and status are not its columns",
       async () => {
         const open = await seedReport({ status: "open" });
+        const openOld = await seedReport({
+          status: "open",
+          createdHoursAgo: days(100)
+        });
         const young = await seedReport({
           status: "reviewed",
           resolvedHoursAgo: days(10)
@@ -664,7 +715,7 @@ suite("comments report retention (integration, Issue #1933)", () => {
 
         await expectRefused(
           run(anonymize(open)),
-          "anonymising an open report",
+          "anonymising a report created today",
           "23514"
         );
         await expectRefused(
@@ -707,6 +758,7 @@ suite("comments report retention (integration, Issue #1933)", () => {
         // Not its columns at all: permission denied (42501).
         for (const statement of [
           `UPDATE awcms_comments_reports SET resolved_at = now() - interval '999 days' WHERE id = '${young}'`,
+          `UPDATE awcms_comments_reports SET created_at = now() - interval '999 days' WHERE id = '${young}'`,
           `UPDATE awcms_comments_reports SET status = 'open' WHERE id = '${idle}'`,
           `UPDATE awcms_comments_reports SET reason_code = 'other' WHERE id = '${idle}'`,
           `UPDATE awcms_comments_reports SET reporter_email_hash = 'x' WHERE id = '${idle}'`
@@ -735,6 +787,10 @@ suite("comments report retention (integration, Issue #1933)", () => {
         // The one permitted shape works.
         await run(anonymize(idle));
         expect(isAnonymized((await readReports()).get(idle)!)).toBe(true);
+        // ... for an open report too, once it is old enough, and it stays open.
+        await run(anonymize(openOld));
+        expect(isAnonymized((await readReports()).get(openOld)!)).toBe(true);
+        expect((await readReports()).get(openOld)!.status).toBe("open");
       }
     );
 
@@ -858,16 +914,28 @@ suite("comments report retention (integration, Issue #1933)", () => {
 
     // The unmutated state is clean (so a red below is the mutation's doing).
     expect(await findings([])).toEqual([]);
-    // The status predicate dropped: an open report would become deletable.
+    // The status predicate dropped, or loosened back to "not open": an open
+    // report would become deletable (or a status added later would).
     expect(
       (await findings(floor("resolved_at < now() - interval '395 days'")))
         .length
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await findings(
+          floor(
+            "status <> 'open' AND resolved_at < now() - interval '395 days'"
+          )
+        )
+      ).length
     ).toBeGreaterThan(0);
     // A shorter window, and a `true OR` widening.
     expect(
       (
         await findings(
-          floor("status <> 'open' AND resolved_at < now() - interval '30 days'")
+          floor(
+            "status IN ('reviewed', 'dismissed') AND resolved_at < now() - interval '30 days'"
+          )
         )
       ).length
     ).toBeGreaterThan(0);
@@ -875,7 +943,7 @@ suite("comments report retention (integration, Issue #1933)", () => {
       (
         await findings(
           floor(
-            "true OR (status <> 'open' AND resolved_at < now() - interval '395 days')"
+            "true OR (status IN ('reviewed', 'dismissed') AND resolved_at < now() - interval '395 days')"
           )
         )
       ).length
@@ -918,5 +986,14 @@ suite("comments report retention (integration, Issue #1933)", () => {
 
     expect(loosened).not.toBe(row!.def);
     expect((await findings([loosened])).length).toBeGreaterThan(0);
+    // The 90-day anchor moved back from creation to resolution (the previous
+    // decision): the pin must turn red.
+    const reanchored = row!.def.replace(
+      /OLD\.created_at >= now\(\)/,
+      "OLD.resolved_at >= now()"
+    );
+
+    expect(reanchored).not.toBe(row!.def);
+    expect((await findings([reanchored])).length).toBeGreaterThan(0);
   });
 });

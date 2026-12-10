@@ -58,9 +58,9 @@ describe("the owner's windows", () => {
 
     expect(descriptor.retentionMinDays).toBe(REPORT_DELETE_AFTER_DAYS);
     expect(descriptor.defaultRetentionDays).toBe(REPORT_DELETE_AFTER_DAYS);
-    expect(migration).toContain("resolved_at >= now() - interval '90 days'");
+    expect(migration).toContain("OLD.created_at >= now() - interval '90 days'");
     expect(migration).toContain(
-      "status <> 'open' AND resolved_at < now() - interval '395 days'"
+      "status IN ('reviewed', 'dismissed') AND resolved_at < now() - interval '395 days'"
     );
     expect(COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES[0]!.expression).toContain(
       "395 days"
@@ -117,13 +117,45 @@ describe("the sweep statements", () => {
     source.indexOf("export type ReportRetentionPreview")
   );
 
-  test("both name the status and age from the resolution, never from creation", () => {
+  test("anonymising ages from creation in any status; deleting ages from the resolution of a positively named status", () => {
+    // The SQL only: the docblock of the next function is inside this slice.
+    const anonymizeSql = anonymize.slice(
+      anonymize.indexOf("tx`"),
+      anonymize.indexOf("RETURNING r.id")
+    );
+
+    expect(anonymizeSql).toContain("created_at < now()");
+    expect(anonymizeSql).not.toContain("resolved_at");
+    expect(anonymizeSql).not.toContain("status");
+    expect(purge).toContain("status IN ('reviewed', 'dismissed')");
+    expect(purge).toContain("resolved_at < now()");
+    expect(purge).not.toContain("status <> 'open'");
     for (const statement of [anonymize, purge]) {
-      expect(statement).toContain("status <> 'open'");
-      expect(statement).toContain("resolved_at < now()");
-      expect(statement).not.toContain("created_at");
       expect(statement).toContain("isDescriptorHeld(");
       expect(statement).toContain("COMMENTS_REPORTS_LIFECYCLE_KEY");
+    }
+  });
+
+  test("no resolved/not-open negation survives anywhere: the resolved set is the positive list", () => {
+    for (const file of [
+      "sql/985_awcms_comments_reports_retention.sql",
+      "src/modules/comments/application/comment-retention.ts",
+      "scripts/security-readiness.ts"
+    ]) {
+      const code = read(file)
+        .split("\n")
+        .filter((line) => !/^\s*(--|\/\/|\*|\/\*)/.test(line))
+        .join("\n");
+      const slice = file.endsWith("security-readiness.ts")
+        ? code.slice(
+            code.indexOf("COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES"),
+            code.indexOf(
+              "export async function probeCommentsReportRetentionFloors"
+            )
+          )
+        : code;
+
+      expect(slice, file).not.toMatch(/status <> 'open'/);
     }
   });
 
@@ -154,17 +186,29 @@ describe("the worker's privileges", () => {
       "id",
       "tenant_id",
       "status",
+      "created_at",
       "resolved_at",
       "reporter_ip_hash"
     ]);
     expect(grants.UPDATE).toEqual(["reporter_ip_hash", "detail"]);
   });
 
+  test("the migration states the resolved-clock invariant as a CHECK after the backfill", () => {
+    const migration = read("sql/985_awcms_comments_reports_retention.sql");
+
+    expect(migration).toContain(
+      "CHECK ((status IN ('reviewed', 'dismissed')) = (resolved_at IS NOT NULL))"
+    );
+    expect(migration.indexOf("ADD CONSTRAINT")).toBeGreaterThan(
+      migration.indexOf("SET status = status")
+    );
+  });
+
   test("the migration grants exactly that, plus DELETE behind a RESTRICTIVE floor", () => {
     const migration = read("sql/985_awcms_comments_reports_retention.sql");
 
     expect(migration).toContain(
-      "GRANT SELECT (id, tenant_id, status, resolved_at, reporter_ip_hash)"
+      "GRANT SELECT (id, tenant_id, status, created_at, resolved_at, reporter_ip_hash)"
     );
     expect(migration).toContain("GRANT UPDATE (reporter_ip_hash, detail)");
     expect(migration).toContain("AS RESTRICTIVE");

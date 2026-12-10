@@ -16,13 +16,18 @@
  *      no purpose.
  *
  *   3. Abuse reports (`awcms_comments_reports`, Issue #1933, sql/985): reports
- *      resolved more than 395 days ago are DELETED, and reports resolved more
- *      than 90 days ago are ANONYMISED (reporter address hash replaced by
+ *      RESOLVED (`reviewed`/`dismissed`) more than 395 days ago are DELETED, and
+ *      reports CREATED more than 90 days ago, in ANY status (an `open` report
+ *      included), are ANONYMISED (reporter address hash replaced by
  *      `anonymized:<uuid>`, free text emptied). An `open` report is never
- *      touched. Deletion runs first so a report old enough to go is not
+ *      deleted. Deletion runs first so a report old enough to go is not
  *      rewritten. SKIPPED for a tenant under an active legal hold on the
  *      `comments.reports` descriptor. The two windows are the owner's and are
  *      fixed (also enforced in the database for this role), not env settings.
+ *      The first run after the migration anonymises every report created more
+ *      than 90 days ago. A failure of a report pass for one tenant is logged,
+ *      sets a non-zero exit code at the end, and stops neither the comment
+ *      passes nor the other tenants.
  *
  * The abuse-event and long-stale confirmed-subscription purges are NOT here —
  * those are `generic` data_lifecycle descriptors handled by that engine
@@ -164,6 +169,7 @@ async function main() {
     let totalReportsDeleted = 0;
     let totalReportsAnonymized = 0;
     let reportHeldTenants = 0;
+    const reportPassFailures: string[] = [];
     let heldTenants = 0;
     const now = new Date();
     let cutoffIso = "";
@@ -175,23 +181,34 @@ async function main() {
         [purgeResolvedReports, "deleted"],
         [anonymizeResolvedReports, "anonymized"]
       ] as const) {
-        for (let i = 0; i < MAX_PASSES_PER_TENANT; i += 1) {
-          const result = await withTenantOrThrow(
-            sql,
-            tenant.id,
-            (tx) => pass(tx, tenant.id, legalHoldGuardPortAdapter),
-            { workClass: "maintenance" }
-          );
+        try {
+          for (let i = 0; i < MAX_PASSES_PER_TENANT; i += 1) {
+            const result = await withTenantOrThrow(
+              sql,
+              tenant.id,
+              (tx) => pass(tx, tenant.id, legalHoldGuardPortAdapter),
+              { workClass: "maintenance" }
+            );
 
-          if (result.skippedForLegalHold) {
-            if (total === "deleted" && i === 0) reportHeldTenants += 1;
-            break;
+            if (result.skippedForLegalHold) {
+              if (total === "deleted" && i === 0) reportHeldTenants += 1;
+              break;
+            }
+
+            if (total === "deleted") totalReportsDeleted += result.count;
+            else totalReportsAnonymized += result.count;
+
+            if (result.count === 0) break;
           }
-
-          if (total === "deleted") totalReportsDeleted += result.count;
-          else totalReportsAnonymized += result.count;
-
-          if (result.count === 0) break;
+        } catch (error) {
+          // One tenant's failing report pass must not stop the comment passes
+          // below or the other tenants: record it (named by tenant and pass),
+          // keep going, and end with a non-zero exit code.
+          reportPassFailures.push(`${tenant.id}:${total}`);
+          logScriptFailure(
+            `comments:retention report pass (${total}) FAILED for tenant ${tenant.id}`,
+            error
+          );
         }
       }
 
@@ -244,7 +261,8 @@ async function main() {
         `unconfirmedSubscriptionsPurged=${totalPurged} ` +
         `reportsDeleted=${totalReportsDeleted} ` +
         `reportsAnonymized=${totalReportsAnonymized} ` +
-        `legalHoldSkipped=${heldTenants} reportLegalHoldSkipped=${reportHeldTenants}`
+        `legalHoldSkipped=${heldTenants} reportLegalHoldSkipped=${reportHeldTenants} ` +
+        `reportPassFailures=${reportPassFailures.length}`
     );
   } catch (error) {
     logScriptFailure("comments:retention FAILED", error);

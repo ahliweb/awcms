@@ -103,26 +103,36 @@ engine be driven from a fixture registry in tests.
 ## Retention of abuse reports (enforced, Issue #1933)
 
 `awcms_comments_reports` follows the **telemetry** class (owner decisions of
-2026-12-09, Issues #1690 and #1933, epic #1397). Both stages count from the day
-the report was **resolved** (`status` `reviewed` or `dismissed`); a report that
-is still `open` is never touched, whatever its age:
+2026-12-09 and 2026-12-10, Issues #1690 and #1933, epic #1397). The two stages
+count from different days:
 
-- after **90 days** the reporter address hash is replaced by
-  `anonymized:<uuid>` and the free text `detail` is emptied (`NULL`). The reason,
-  status and reported comment stay as moderation evidence;
-- after **395 days (13 months)** the row is deleted.
+- **90 days after the report was created**, in **any status** (an `open` report
+  included), the reporter address hash is replaced by `anonymized:<uuid>` and the
+  free text `detail` is emptied (`NULL`). The reason, status and reported
+  comment stay as moderation evidence;
+- **395 days (13 months) after the report was resolved** (`status` `reviewed` or
+  `dismissed`) the row is deleted. A report that is still `open` is **never
+  deleted**, whatever its age.
 
 `bun run comments:retention` runs both passes (delete first, so a report old
 enough to go is not rewritten), per tenant, in bounded batches, skipping a tenant
 under an active legal hold on `comments.reports` (or tenant-wide). The windows
 are the owner's numbers, not settings (`domain/report-retention-windows.ts`).
 
-- **The clock** is `resolved_at` (`sql/985`). The database stamps it when
-  `status` leaves `open` and ignores a value a statement supplies, so no writer
-  can back-date it; re-opening clears it. Reports already resolved before the
-  migration start counting at the migration (their real decision time was never
-  recorded and `created_at` is earlier than it), so they are anonymised and
-  deleted later than the rule, never earlier.
+- **The clocks.** Anonymisation counts from `created_at`, which the worker
+  cannot write. Deletion counts from `resolved_at` (`sql/985`): the database
+  stamps it when `status` becomes `reviewed` or `dismissed` and ignores a value a
+  statement supplies, so no writer can back-date it; re-opening clears it, and a
+  CHECK keeps the stamp present if and only if the report is resolved. Reports
+  already resolved before the migration start their deletion clock at the
+  migration (their real decision time was never recorded), so they are deleted
+  later than the rule, never earlier.
+- **First run after deploy.** The first `comments:retention` run after the
+  migration anonymises every report created more than 90 days ago, whatever its
+  status. After that, the same address can report the same comment and reason
+  again: duplicate suppression by address holds only inside the 90 days.
+- **A failing report pass** for one tenant is logged, makes the run exit with a
+  non-zero code, and stops neither the comment passes nor the other tenants.
 - **The replacement is not `NULL` or a constant.** `reporter_ip_hash` is `NOT
 NULL` and part of the unique dedup index, so each anonymised row gets its own
   `anonymized:<uuid>` (one-way, and it can never be mistaken for a real
@@ -131,9 +141,9 @@ NULL` and part of the unique dedup index, so each anonymised row gets its own
   duplicates from the same address.
 - **The database binds the role that runs it.** `awcms_worker` reads five
   columns, writes only `reporter_ip_hash` and `detail` (and only in one
-  statement that anonymises a whole report resolved for 90 days, with the exact
+  statement that anonymises a whole report created 90 days ago, with the exact
   `anonymized:<uuid>` shape), and may delete only a report resolved for 395 days
-  (a RESTRICTIVE policy). `security:readiness` pins the policy and both triggers
+  (a RESTRICTIVE policy on the positive list `reviewed`, `dismissed`). `security:readiness` pins the policy and both triggers
   exactly and probes them on back-dated rows. The legal hold itself is checked by
   the application, not the database.
 - **The descriptor** `comments.reports` is `delegated` to this job, and the table

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:cf9d2cfdf202d973fd7f101aea35ba01fc63833cb3716ed8fc4db3c7cf30b872 -->
+<!-- i18n-source-hash: sha256:8daabf4ca11e683532e2cbc296e9f856db6d0dd7e4304cec4b0ba692c480159e -->
 
 # comments
 
@@ -113,14 +113,16 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
 ## Retensi laporan penyalahgunaan (ditegakkan, Isu #1933)
 
 `awcms_comments_reports` mengikuti kelas **telemetri** (keputusan pemilik
-2026-12-09, Isu #1690 dan #1933, epik #1397). Kedua tahap dihitung dari hari
-laporan **diselesaikan** (`status` `reviewed` atau `dismissed`); laporan yang
-masih `open` tidak pernah disentuh, berapa pun umurnya:
+2026-12-09 dan 2026-12-10, Isu #1690 dan #1933, epik #1397). Kedua tahap
+dihitung dari hari yang berbeda:
 
-- setelah **90 hari** hash alamat pelapor diganti `anonymized:<uuid>` dan teks
-  bebas `detail` dikosongkan (`NULL`). Alasan, status, dan komentar yang
-  dilaporkan tetap sebagai bukti moderasi;
-- setelah **395 hari (13 bulan)** barisnya dihapus.
+- **90 hari setelah laporan dibuat**, dalam **status apa pun** (laporan `open`
+  termasuk), hash alamat pelapor diganti `anonymized:<uuid>` dan teks bebas
+  `detail` dikosongkan (`NULL`). Alasan, status, dan komentar yang dilaporkan
+  tetap sebagai bukti moderasi;
+- **395 hari (13 bulan) setelah laporan diselesaikan** (`status` `reviewed` atau
+  `dismissed`) barisnya dihapus. Laporan yang masih `open` **tidak pernah
+  dihapus**, berapa pun umurnya.
 
 `bun run comments:retention` menjalankan kedua lintasan (hapus dulu, agar laporan
 yang sudah waktunya hilang tidak ditulis ulang), per tenant, dalam batch
@@ -128,13 +130,23 @@ terbatas, melewati tenant yang berada di bawah legal hold aktif pada
 `comments.reports` (atau seluruh tenant). Kedua jendela adalah angka pemilik,
 bukan pengaturan (`domain/report-retention-windows.ts`).
 
-- **Jamnya** adalah `resolved_at` (`sql/985`). Basis data mencapnya saat `status`
-  meninggalkan `open` dan mengabaikan nilai yang diberikan pernyataan, sehingga
-  tidak ada penulis yang bisa memundurkannya; membuka ulang menghapusnya. Laporan
-  yang sudah diselesaikan sebelum migrasi mulai dihitung pada migrasi (waktu
-  keputusan aslinya tidak pernah dicatat dan `created_at` lebih awal darinya),
-  jadi dianonimkan dan dihapus lebih lambat dari aturan, tidak pernah lebih
-  awal.
+- **Jam-jamnya.** Anonimisasi dihitung dari `created_at`, yang tidak bisa
+  ditulis worker. Penghapusan dihitung dari `resolved_at` (`sql/985`): basis data
+  mencapnya saat `status` menjadi `reviewed` atau `dismissed` dan mengabaikan
+  nilai yang diberikan pernyataan, sehingga tidak ada penulis yang bisa
+  memundurkannya; membuka ulang menghapusnya, dan sebuah CHECK menjaga cap itu
+  ada jika dan hanya jika laporan sudah selesai. Laporan yang sudah diselesaikan
+  sebelum migrasi memulai jam penghapusannya pada migrasi (waktu keputusan
+  aslinya tidak pernah dicatat), jadi dihapus lebih lambat dari aturan, tidak
+  pernah lebih awal.
+- **Menjalankan pertama setelah deploy.** Run `comments:retention` pertama
+  setelah migrasi menganonimkan setiap laporan yang dibuat lebih dari 90 hari
+  lalu, apa pun statusnya. Sesudahnya alamat yang sama dapat melaporkan komentar
+  dan alasan yang sama lagi: penahanan duplikat per alamat hanya berlaku dalam 90
+  hari.
+- **Lintasan laporan yang gagal** pada satu tenant dicatat, membuat run keluar
+  dengan kode non-nol, dan tidak menghentikan lintasan komentar maupun tenant
+  lain.
 - **Penggantinya bukan `NULL` atau konstanta.** `reporter_ip_hash` adalah `NOT
 NULL` dan bagian dari indeks unik dedup, sehingga tiap baris teranonimkan
   mendapat `anonymized:<uuid>` sendiri (satu arah, dan tak mungkin disangka
@@ -143,9 +155,10 @@ NULL` dan bagian dari indeks unik dedup, sehingga tiap baris teranonimkan
   duplikat dari alamat yang sama.
 - **Basis data mengikat role yang menjalankannya.** `awcms_worker` membaca lima
   kolom, hanya menulis `reporter_ip_hash` dan `detail` (dan hanya dalam satu
-  pernyataan yang menganonimkan satu laporan utuh yang sudah selesai 90 hari,
+  pernyataan yang menganonimkan satu laporan utuh yang dibuat 90 hari lalu,
   dengan bentuk `anonymized:<uuid>` yang persis), dan hanya boleh menghapus
-  laporan yang sudah selesai 395 hari (kebijakan RESTRICTIVE).
+  laporan yang sudah selesai 395 hari (kebijakan RESTRICTIVE pada daftar positif
+  `reviewed`, `dismissed`).
   `security:readiness` mem-pin kebijakan dan kedua trigger secara persis dan
   memprobenya pada baris yang dimundurkan umurnya. Legal hold sendiri diperiksa
   aplikasi, bukan basis data.
