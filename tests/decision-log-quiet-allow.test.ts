@@ -12,7 +12,14 @@ import { join } from "node:path";
 const ALLOWED = new Set([
   "src/modules/omnichannel-inbox/application/inbox-status-progress.ts",
   "src/modules/channel-accounts/application/channel-accounts-route-support.ts",
-  "src/modules/crm-leads/application/lead-scope.ts"
+  "src/modules/crm-leads/application/lead-scope.ts",
+  // Issue #1154: the /admin/channel-accounts register form offers only the
+  // offices (and parent connections) the caller's create guard covers. Each
+  // candidate is a scope probe for an option list, not an action: one ALLOW row
+  // per office would flood the decision log on every page view, while a DENY is
+  // still recorded by the chokepoint.
+  "src/modules/channel-accounts/application/registration-screen.ts",
+  "src/pages/admin/channel-accounts.astro"
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

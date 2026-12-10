@@ -489,6 +489,13 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // deployment without the profile_identity key rings, an operation
       // description, and the 1..512-byte bound on `value` the handler already
       // enforced as a 400. Every existing field and response is preserved.
+      // #1922 puts the shared display-name rule on the administrative profile
+      // create/update: a `maxLength: 200` and a description on `displayName`
+      // (new keys only; the 400 VALIDATION_ERROR was already declared).
+      "/api/v1/profiles":
+        "#1922 displayName maxLength + shared-rule description (additive)",
+      "/api/v1/profiles/{id}":
+        "#1922 displayName maxLength + shared-rule description (additive)",
       "/api/v1/profiles/{id}/identifiers":
         "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
     };

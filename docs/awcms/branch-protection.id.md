@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](branch-protection.md)
 
-<!-- i18n-source-hash: sha256:7e4815b3ee0c4fd0d7a4a07c3f41aff74c41b9e5b3138732bf2928fb46de0a0f -->
+<!-- i18n-source-hash: sha256:b20646d2c782165711c9e15a71b6fa32869f8f053efdf1a39ccf51341154899f -->
 
 # Branch Protection — Required Status Checks
 
@@ -140,6 +140,24 @@ penulisan dokumen ini check ini **tidak** ada di daftar
 sebagai required check adalah keputusan operasional repo-admin
 tersendiri (lihat perintah `gh api` di bagian "Applying this"), bukan
 sesuatu yang dokumen ini menetapkan atau merekomendasikan satu arah.
+
+### Bundle klien ter-build dikecualikan dari OpenGrep (Issue #1853)
+
+Leg `keamanan / sast-rahasia-dependensi` tidak memindai bundle klien **ter-build**
+yang di-commit dan dihasilkan skrip `build:*` dari sumber di `src/` (hari ini
+`public/js/blog-preview-overlay.js`, dibangun dari
+`src/lib/ui/blog-preview-overlay.ts`). Bundle yang di-minify menaruh semua modul
+terbundel di beberapa baris raksasa, sehingga perubahan pada modul **mana pun**
+menggeser sidik jari baseline semua temuan di berkas itu dan membuat temuan lama
+tampak baru. Keputusan pemilik 9 Desember 2026: kecualikan bundle, pindai sumbernya.
+
+- **Sumber kebenaran tunggal:** `scripts/lib/generated-bundles.ts` (`GENERATED_BUNDLES`). Skrip build membaca path dari sana dan `tools/ci/sast/opengrep-scan.ts` menurunkan daftar `--exclude` darinya; tidak ada daftar kedua.
+- **Eksplisit per berkas**, bukan glob atau direktori: `public/js/` juga berisi skrip tulisan tangan yang tetap dipindai.
+- **Pemindaian gagal tertutup** (sebelum OpenGrep berjalan) kecuali untuk tiap entri: keluarannya berkas nyata yang spanduknya berisi `GENERATED` dan `Source: <sumber persis itu>`; sumbernya ada, bukan keluaran entri lain, dan tidak dikecualikan oleh `DEFAULT_EXCLUDES`, flag `--exclude`, atau pengecualian bundle lain. Sesudah berjalan ia juga gagal kecuali daftar `paths.scanned` dari mesin memuat sumbernya dan tidak memuat keluarannya.
+- **Tidak berubah:** gitleaks, `bun audit`, dan aturan baseline yang hanya menyusut (agen tidak pernah menambah entri baseline, EKS-21). Delapan entri baseline basi yang disebut isu ini dibuang dengan `baseline --rapikan` (hanya penghapusan).
+- **Syarat entri:** selain spanduk, tiap entri butuh skrip `package.json` `buildScript` DAN `<buildScript>:check`, dan `bun run <buildScript>:check` harus ada di rantai `check`, sehingga bundle terdaftar selalu dibandingkan byte-per-byte dengan build baru dari sumbernya di job wajib. Path keluaran wajib memuat `/` (OpenGrep v2.1.0 menganggap nama polos sebagai pola mengambang yang cocok di semua direktori).
+- **Menambah entri registry SETARA menambah entri baseline:** wajib tinjauan manusia, dan agen tidak boleh melakukannya untuk meloloskan PR-nya sendiri (EKS-21).
+- Langkah `State coverage` di `keamanan.yml` menyebut bundle yang dikecualikan, dibaca dari registry yang sama.
 
 ### Memensiunkan CodeQL (ADR-0173) — tindakan pemilik
 
