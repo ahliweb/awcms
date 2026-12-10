@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   MAX_CELL_LENGTH,
+  MIN_FILLER_RUN_LENGTH,
+  checkAgentDocFillerRuns,
   checkAgentDocTables,
   isAgentDocPath
 } from "../scripts/lib/agent-doc-table-checks.mjs";
@@ -71,6 +73,33 @@ describe("checkAgentDocTables", () => {
   });
 });
 
+describe("checkAgentDocFillerRuns", () => {
+  test("the owner's figure: 500 identical padding characters", () => {
+    expect(MIN_FILLER_RUN_LENGTH).toBe(500);
+  });
+  for (const char of [" ", "-", "=", "_", "."]) {
+    test(`a run of 499 ${JSON.stringify(char)} passes and 500 fails`, () => {
+      const at = (/** @type {number} */ n) => "start" + char.repeat(n) + "end";
+      expect(checkAgentDocFillerRuns("a.md", at(499))).toEqual([]);
+      const problems = checkAgentDocFillerRuns("a.md", "x\n" + at(500));
+      expect(problems.length).toBe(1);
+      expect(problems[0]?.line).toBe(2);
+    });
+  }
+  test("fenced blocks, prose and blockquotes are all checked", () => {
+    const run = "=".repeat(600);
+    for (const text of ["```\n" + run + "\n```", run, "> " + run]) {
+      expect(checkAgentDocFillerRuns("a.md", text).length).toBe(1);
+    }
+  });
+  test("a long run of MIXED characters is not a filler run", () => {
+    expect(checkAgentDocFillerRuns("a.md", "=-".repeat(600))).toEqual([]);
+  });
+  test("ordinary text of any length passes", () => {
+    expect(checkAgentDocFillerRuns("a.md", "word ".repeat(400))).toEqual([]);
+  });
+});
+
 describe("the real repo", () => {
   test("gate script passes on the working tree", () => {
     const out = execFileSync("bun", ["scripts/check-agent-doc-tables.mjs"], {
@@ -87,5 +116,11 @@ describe("the real repo", () => {
       `\n| Kategori | Modul |\n| --- | ${"-".repeat(long.length)} |\n| a | ${long} |\n`;
     expect(checkAgentDocTables("AGENTS.md", text)).toEqual([]);
     expect(checkAgentDocTables("AGENTS.md", mutated).length).toBeGreaterThan(0);
+  });
+  test("mutation: a 500-character rule line in AGENTS.md is caught", () => {
+    const text = readFileSync(resolve(ROOT, "AGENTS.md"), "utf8");
+    expect(checkAgentDocFillerRuns("AGENTS.md", text)).toEqual([]);
+    const mutated = text + "\n" + "=".repeat(500) + "\n";
+    expect(checkAgentDocFillerRuns("AGENTS.md", mutated).length).toBe(1);
   });
 });
