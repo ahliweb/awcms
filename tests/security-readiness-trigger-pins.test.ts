@@ -20,6 +20,7 @@ import {
 } from "../scripts/lib/channel-accounts-access-guards";
 import {
   EMAIL_PROVIDER_EVENT_TRIGGERS,
+  EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
@@ -47,6 +48,7 @@ class Rollback extends Error {}
 
 const FAMILIES: Record<string, readonly PinnedTrigger[]> = {
   "email provider events": EMAIL_PROVIDER_EVENT_TRIGGERS,
+  "email test recipients": EMAIL_TEST_RECIPIENT_TRIGGERS,
   "email worker guard": EMAIL_WORKER_GUARD_TRIGGERS,
   "whatsapp meta audit": WHATSAPP_META_AUDIT_TRIGGERS,
   "social terminal stamp": SOCIAL_TERMINAL_STAMP_TRIGGERS,

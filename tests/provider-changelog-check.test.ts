@@ -242,7 +242,8 @@ describe("the repository's own register, against the real source tree", () => {
     providerHosts: PROVIDER_HOSTS,
     sources,
     readFile: (relative) => sources.get(relative),
-    today: "2026-11-14",
+    // The anchor must not precede the newest `recordedOn` of the register.
+    today: "2026-12-09",
     warnDays: WARN_DAYS,
     // Structure only: the clock is the CLI gate's job, a test that fails on a
     // calendar date would break unrelated PRs.
@@ -302,6 +303,9 @@ const NOT_A_PROVIDER: Record<string, readonly string[]> = {
       "wa.me",
       "twitter.com",
       "www.facebook.com",
+      // The Instagram authorisation window (Issue #1147): a URL the person's
+      // browser is sent to; the server never calls it.
+      "www.instagram.com",
       "www.linkedin.com",
       "github.com"
     ],
