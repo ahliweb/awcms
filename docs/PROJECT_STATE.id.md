@@ -1,6 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:df7f8cd16e02d7de5efa9c80f2a24d97d4db1bc011d611f104d75224e409ae3f -->
+<!-- i18n-source-hash: sha256:940627a8547fc14fe3ee4f5e68ba0a2130b9657aedfa079fe21d7b89c0564879 -->
+
+<<<<<<< ours
+
+||||||| base
+
+=======
+
+> > > > > > > theirs
 
 # AWCMS — Project State & Continuation
 
@@ -139,7 +147,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Migrasi                            | **385** (`sql/001`–`991`)                                                                                      | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0190** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
 | Layar admin                        | **108** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **135** (81.374 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **135** (81.604 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **82** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 

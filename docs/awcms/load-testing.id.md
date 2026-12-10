@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](load-testing.md)
 
-<!-- i18n-source-hash: sha256:817e948acbd2bb1b136e38a773b579213b4729f1136a151b727e16906d959274 -->
+<!-- i18n-source-hash: sha256:d5c2047ce59dd6fec0b3c2bc09c984f5e85bc26c3aaec607d06a32f2fc7848e3 -->
 
 # Uji beban terdistribusi (Issue #1283, ADR-0161)
 
@@ -195,6 +195,59 @@ keluar 1, tabel tetap dicetak) bila skenario, profil, target laju, atau jumlah
 generator berbeda, atau bila salah satu run tidak diterima: run yang ditolak
 bukan baseline. Persentil membandingkan generator terburuk (batas konservatif).
 Bandingkan hanya run dari environment dan perangkat keras yang sama.
+
+## Menjalankannya di GitHub (manual, indikatif)
+
+Keputusan pemilik 9 Desember 2026 (#1283, #1508, #1632): harness dapat
+dijalankan tanpa workstation lewat workflow **Load test (manual, indicative)**
+(`.github/workflows/loadtest.yml`). Hanya `workflow_dispatch` (tab Actions, "Run workflow"; tidak
+pernah pada push, pull request, atau jadwal), memakai environment sementara yang
+sama dan empat perintah yang sama (`loadtest:env:up`, `loadtest:run`,
+`loadtest:merge`, `loadtest:compare`), tidak membaca secret repositori, dan
+menghancurkan environment di akhir. Hanya satu run beban berjalan pada satu
+waktu.
+
+**Setiap angka yang dihasilkan bersifat indikatif.** Aplikasi, PostgreSQL
+(tmpfs, `fsync=off`), dan generator k6 berbagi satu VM kecil GitHub-hosted yang
+punya tetangga, dan tidak ada CDN. Hasilnya menunjukkan pergerakan relatif antara
+dua run pada tipe runner yang sama (sebelum dan sesudah perubahan, N=1 versus N=2
+proses). Ini **bukan** baseline ADR-0161, bukan setara produksi, dan vonis
+"bertahan / direvisi" per nilai ADR-0161 tetap menunggu environment #1281.
+Ringkasan job menyatakannya pada setiap run.
+
+| Input           | Arti                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scenario`      | `public-page`, `admin-read`, atau `api-write`                                                                                                               |
+| `profile`       | `smoke` (hanya cek sambungan), `baseline`, atau `spike`                                                                                                     |
+| `target_rps`    | Laju agregat, 1 sampai 5000                                                                                                                                 |
+| `hold`          | Lama tahan profil `baseline`, misalnya `2m`                                                                                                                 |
+| `generators`    | Generator k6 pada runner, 1 sampai 4                                                                                                                        |
+| `posts`         | Pos terbit sintetis, 1 sampai 500                                                                                                                           |
+| `edge_cache`    | `off` (origin tanpa cache, kasus terburuk), `auto`, atau `on`                                                                                               |
+| `process_count` | `APP_PROCESS_COUNT` kontainer aplikasi, 1 sampai 4 (#1508, ADR-0172)                                                                                        |
+| `app_cpus`      | Pin CPU kontainer aplikasi, `0` bila tanpa pin (pakai `2` untuk membandingkan N=1 dengan N=2)                                                               |
+| `cpu_basis`     | `process` (bawaan di sini: CPU proses k6) atau `host`; lihat §Membaca hasil                                                                                 |
+| `baseline_ref`  | Ref git opsional yang diukur lebih dulu sebagai "sebelum", lalu dibandingkan dengan ref yang dijalankan lewat `loadtest:compare` (#1632); kosong = satu run |
+
+Input divalidasi dan hanya sampai ke shell lewat environment. Setiap run
+mengunggah `loadtest-results/` sebagai artifact (berkas ringkasan dan saturasi
+per generator, `merged.json`, laporan teks, dan `compare.report.txt`, disimpan
+30 hari) dan menampilkan laporannya di ringkasan job.
+
+- **#1632 (lompatan 307 locale dan dua transaksi per tampilan publik):** jalankan
+  dengan `scenario=public-page`, `edge_cache=off`, `target_rps` tetap, dan
+  `baseline_ref` berisi commit sebelum PR #1706. Perbandingan hanya bermakna bila
+  kedua run diterima; `loadtest:compare` menyatakannya dan keluar dengan kode 1
+  bila tidak.
+- **#1508 (penskalaan `APP_PROCESS_COUNT`):** jalankan dua kali pada ref yang sama
+  dengan `app_cpus` sama (misalnya `2`) dan `process_count` 1 lalu 2, lalu
+  bandingkan kedua laporan merged secara manual: workflow membandingkan ref
+  dengan ref, bukan dua pengaturan. Uji koherensi lintas dua proses nyata pada
+  #1508 adalah uji integrasi dan tidak dijalankan workflow ini.
+- Checkout `baseline_ref` membangun image aplikasinya sendiri dengan salinan
+  harness-nya sendiri; ref yang lebih lama dari flag `--process-count` /
+  `--app-cpus` mengabaikannya (aplikasi "sebelum" lalu berjalan dengan satu proses
+  tanpa pin).
 
 ## Batas environment sementara
 
