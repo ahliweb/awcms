@@ -70,11 +70,19 @@ import {
   formatByteSizeAgainstCap
 } from "./media-image-compression-plan";
 
+/**
+ * ADR-0186: the class an upload is created in, chosen once and never changed. A
+ * private object goes to the separate private bucket and has no public URL; the
+ * server refuses (503 `MEDIA_PRIVATE_UNAVAILABLE`) when the deployment has none.
+ */
+export type UploadVisibility = "public" | "private";
+
 export type UploadSessionData = {
   objectId: string;
   objectKey: string;
   presignedUrl: string;
   expiresAt: string;
+  visibility?: UploadVisibility;
 };
 
 export type UploadOutcome =
@@ -96,6 +104,7 @@ export type UploadTransport = {
     fileName: string;
     mimeType: string;
     byteSize: number;
+    visibility: UploadVisibility;
   }): Promise<{
     ok: boolean;
     data: UploadSessionData | null;
@@ -127,14 +136,16 @@ export type UploadTransport = {
 export async function uploadMediaBytes(
   file: { name: string; type: string; bytes: ArrayBuffer },
   transport: UploadTransport,
-  onProgress: (progress: UploadProgress) => void = () => {}
+  onProgress: (progress: UploadProgress) => void = () => {},
+  visibility: UploadVisibility = "public"
 ): Promise<UploadOutcome> {
   const byteSize = file.bytes.byteLength;
 
   const session = await transport.createSession({
     fileName: file.name,
     mimeType: file.type,
-    byteSize
+    byteSize,
+    visibility
   });
 
   if (!session.ok || session.data === null) {
@@ -293,6 +304,8 @@ export type UploadMediaFileDeps = {
   /** Called once the compressed bytes are ready, before anything is sent. */
   onCompressed?: (summary: CompressionSummary) => void;
   onProgress?: (progress: UploadProgress) => void;
+  /** ADR-0186. Absent is `public`, the only class before the ADR. */
+  visibility?: UploadVisibility;
 };
 
 /**
@@ -378,7 +391,8 @@ export async function uploadMediaFile(
   const outcome = await uploadMediaBytes(
     upload,
     deps.transport,
-    deps.onProgress
+    deps.onProgress,
+    deps.visibility ?? "public"
   );
 
   return outcome.ok ? { ...outcome, compression } : outcome;
