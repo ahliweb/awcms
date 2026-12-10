@@ -1088,7 +1088,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Enrollment & trust evidence": ["Bukti pendaftaran & kepercayaan"],
   "Enrollment tokens": ["Token pendaftaran"],
   "Enrollments": ["Pendaftaran"],
-  "Enter a display name of 1 to 200 characters, and a byline of at most 120.": ["Masukkan nama tampilan sepanjang 1 sampai 200 karakter, dan byline paling panjang 120 karakter."],
+  "Enter a display name of up to 200 characters that is not an email address, and a byline of at most 120.": ["Masukkan nama tampilan paling panjang 200 karakter yang bukan alamat email, dan byline paling panjang 120 karakter."],
   "Enter a prospect by hand. This creates a lead only: no profile, no consent and no customer.": ["Masukkan prospek secara manual. Ini hanya membuat prospek: tanpa profil, tanpa persetujuan, dan tanpa pelanggan."],
   "Enter a valid email address.": ["Masukkan alamat email yang valid."],
   "Enter the 6-digit PIN the bot sent to that Telegram chat. If you did not receive one, this is not your chat: press No.": ["Masukkan PIN 6 digit yang dikirim bot ke chat Telegram tersebut. Jika Anda tidak menerimanya, ini bukan chat Anda: tekan Bukan."],

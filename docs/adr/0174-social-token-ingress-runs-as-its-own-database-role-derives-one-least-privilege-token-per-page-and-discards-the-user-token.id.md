@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:c6787449c72e89c2cb7c27eb33afac553b7fa497f95a7fc23111c329218ca0e5 -->
+<!-- i18n-source-hash: sha256:d9b44e5671bb04d2709d3dd88aa913e8e80441fa35d61715e9d801b0811611c0 -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
@@ -172,6 +172,10 @@ Audit independen S3 (putusan PASS-WITH-FOLLOWUPS, 2026-12-07) meninggalkan enam 
 - **L5, waktu terhadap lease.** Dua timeout penyedia 15 dtk sama dengan lease 30 dtk. Kini setiap panggilan refresher dipotong pada 20 dtk (`REFRESH_CALL_DEADLINE_MS`, di atas timeout transport), satu percobaan paling banyak dua panggilan, dan job mengambil lease selama kedua panggilan ditambah margin 60 dtk (`refreshLeaseSeconds`, 100 dtk; dinaikkan menjadi 90 dtk dan 130 dtk oleh Issue #1825, L-b, di bawah), sehingga lease melampaui percobaan. Panggilan yang melewati batas waktunya adalah jawaban hilang (`REFRESH_TIMEOUT`, `unknown`), yang untuk refresher yang merotasi mengambil satu retry lalu mengakhiri grant, seperti sebelumnya. Panjang lease adalah parameter `acquireRefreshLease`; pemanggil lain tetap 30 dtk.
 - **L6, log.** Galat tak terduga pada satu koneksi dulu hanya dihitung. Kini dilaporkan sebagai tuple tertutup `{connectionId, sqlstate}` (SQLSTATE dari `errno`, atau `none`), tidak pernah teks galat, yang dapat mengutip token.
 - **L7, titik masuk.** `main` menerima satu argumen, factory konektor yang disusun, sehingga penolakan `current_user` di balik "ada refresher tersusun" dapat dijangkau dari tes yang di-spawn (`tests/fixtures/social-token-refresh-entry.ts`). Argumen, bukan environment: tidak ada yang disetel saat deploy yang menyalakan konektor.
+
+### Konektor pertama di atas mesin: Instagram (Issue #1147)
+
+Instagram Professional adalah konektor pertama yang mendaftar pada mesin exchange dan refresh, sesuai urutan yang ditetapkan pemilik pada 2026-12-09 (Instagram, lalu Threads, YouTube, dan TikTok). Ia memakai **Instagram API with Instagram Login**: satu grant per profil (exchange menjawab `grant`, bukan `subjects`), token 60 hari yang dirinya sendiri di-refresh (tanpa refresh token, `rotatesRefreshToken: false`), dan tanpa secret aplikasi di job refresh (permintaan refresh terdokumentasi tidak membawanya). Secret App-nya adalah `SOCIAL_META_APP_SECRET_INSTAGRAM`, yang mempertahankan awalan `SOCIAL_META_APP_SECRET` sehingga setiap penjaga penempatan bagian 3 mencakupnya tanpa daftar kedua. Gerbang Q10 adalah kode: kedua saklar konektor ditolak kecuali `APP_ENV`, setelah spasi di sekelilingnya dipangkas, persis `development` atau `test` (peka huruf besar-kecil; tidak diset, kosong, `production`, `staging`, dan yang mirip seperti `Development` dianggap produksi). Fakta penyedia (diverifikasi 2026-12-09) dan yang tak dapat diverifikasi ada di `src/modules/social-publishing/README.md`; tak ada `sql` ADR ini yang berubah, dan pelebaran dispatcher adalah `sql/775`. Adapter URL otorisasi sudah ditulis dan diuji tetapi tidak didaftarkan, seperti Facebook.
 
 ### Tindak lanjut audit PR #1824 (Issue #1825, audit M-1 dan L-a sampai L-d; `sql/831`)
 
