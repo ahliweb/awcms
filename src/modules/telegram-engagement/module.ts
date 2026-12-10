@@ -168,6 +168,12 @@ export const telegramEngagementModule = defineModule({
     "channel_accounts"
   ],
   type: "system",
+  capabilities: {
+    // `ConsentStatePort` (ADR-0187 slice S3): the current opt-out state of a
+    // contact, read from the consent ledger by a narrow SQL function (sql/972),
+    // so a consumer never has to trust an event payload.
+    provides: ["consent_state"]
+  },
   api: {
     openApiPath: "openapi/modules/telegram-engagement.openapi.yaml",
     basePath: "/api/v1/telegram-engagement"

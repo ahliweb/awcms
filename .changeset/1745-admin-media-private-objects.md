@@ -1,0 +1,5 @@
+---
+"awcms": minor
+---
+
+feat(media_library): `/admin/media` shows and acts on private objects (ADR-0186 slice S4, Issue #1745). Every row gets a visibility column (`Public` / `Private`, as text beside the colour); the page prints no URL and no bucket name for any row, so a private object has nothing to copy; "Not publicly referenceable" now counts a private object. A Download action appears on a live, verified, private row only for a caller who holds `media_library.media.download` (decided by the authorization chokepoint) and only where the deployment has a ready private bucket; the mint endpoint remains the authority and its refusals (403, 404, 409, 429, 503) are worded from fixed, translated sentences. The link is used once in a throwaway anchor and is never written to the page, storage, a message or the console; the call carries no `Idempotency-Key` (it changes no resource state). The uploader offers a Public / Private choice where private media is ready (default Public, permanent). English and Indonesian strings added; `media_library.media.download` leaves the screen-coverage "awaiting a screen" ledger.

@@ -2489,9 +2489,6 @@ msgstr ""
 msgid "Only for an address you have already proven belongs to this person. It mints an account with no evidence its holder controls the address."
 msgstr ""
 
-msgid "Only verified and attached objects resolve"
-msgstr ""
-
 msgid "On this page"
 msgstr ""
 
@@ -9570,6 +9567,33 @@ msgid_plural "{count} connections"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Token"
+msgstr ""
+
+msgid "Does not expire"
+msgstr ""
+
+msgid "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+msgstr ""
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+msgstr ""
+
+msgid "{count} day left"
+msgid_plural "{count} days left"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Expires in {count} day"
+msgid_plural "Expires in {count} days"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} refresh attempt failed since the last success"
+msgid_plural "{count} refresh attempts failed since the last success"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "{count} scope"
 msgid_plural "{count} scopes"
 msgstr[0] ""
@@ -11493,6 +11517,12 @@ msgid "Follow-up for the lead was stopped"
 msgstr ""
 
 msgid "The recipient is no longer active"
+msgstr ""
+
+msgid "The recipient no longer covers the task's business scope"
+msgstr ""
+
+msgid "The recipient cannot open follow-up tasks"
 msgstr ""
 
 msgid "The task moved to someone else"
@@ -13562,4 +13592,44 @@ msgid "Name, or the full login identifier"
 msgstr ""
 
 msgid "The full login identifier"
+msgstr ""
+
+#. /admin/media — private objects (ADR-0186 slice S4)
+msgid "Preparing…"
+msgstr ""
+
+msgid "The download has started. The link is short-lived and is not kept on this page."
+msgstr ""
+
+msgid "You do not have permission to download private media (media_library.media.download)."
+msgstr ""
+
+msgid "This object is not available for download. It may have been deleted, or it is not verified yet."
+msgstr ""
+
+msgid "This object is public and has its own address, so there is nothing to download through a private link."
+msgstr ""
+
+msgid "Too many download links were requested. Try again in a minute."
+msgstr ""
+
+msgid "Private media is not available on this deployment. This needs an administrator."
+msgstr ""
+
+msgid "Could not create the download link. Please try again."
+msgstr ""
+
+msgid "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry."
+msgstr ""
+
+msgid "A public image is served from a permanent address. A private file has no address: it can be downloaded only by people who hold media.download, and it cannot be used in published content. The choice cannot be changed after the upload."
+msgstr ""
+
+msgid "A private object has no address. Its file is reachable only through a short-lived download link, minted when you press Download, and only by people who hold media.download."
+msgstr ""
+
+msgid "Download {label}"
+msgstr ""
+
+msgid "Only public objects that are verified or attached resolve"
 msgstr ""

@@ -5,7 +5,7 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:6bbbd493d32d578df2b52f79c71a8a6ecd849eaa09649f2eb829178671491b45 -->
+<!-- i18n-source-hash: sha256:1546896b5f1f0f8cd107ed2ddf110de9e887adefc4fc7f243c8ba148a0d34d7a -->
 
 # AWCMS — Media Library (registry media per-tenant, ADR-0036 ownership inversion)
 
@@ -118,7 +118,13 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
     privat ia MELEWATI baris privat dan menghitungnya (`privateRowsSkipped`); kunci
     yang dinamai baris bucket lain tidak pernah yatim. Tombstone purge tak
     bergantung bucket dan melindungi byte privat 30 hari.
-- Belum dibangun: lencana/unduh `/admin/media` (S4).
+- S4 (dibangun): `/admin/media` menampilkan kolom visibilitas, tanpa URL/bucket
+  untuk baris mana pun, aksi Unduh pada baris privat hidup yang terverifikasi
+  (hanya dengan `media.download` DAN bucket privat siap; endpoint tetap yang
+  memutuskan), tanpa `Idempotency-Key` padanya, dan pilihan visibilitas unggah
+  (default publik, permanen). Tautan dipakai sekali pada anchor sekali-pakai dan
+  tidak pernah dicetak, disimpan, atau dicatat
+  (`src/lib/ui/media-download-client.ts`).
 
 ## Aturan saat mengubah
 

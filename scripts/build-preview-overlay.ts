@@ -65,11 +65,24 @@
  * artefact, and bytes that MATCH (a match is a match, whoever built it).
  */
 import path from "node:path";
+import { GENERATED_BUNDLES } from "./lib/generated-bundles";
 
 const ROOT = path.resolve(import.meta.dir, "..");
-const ENTRYPOINT = path.join(ROOT, "src/lib/ui/blog-preview-overlay.ts");
-const OUTPUT = path.join(ROOT, "public/js/blog-preview-overlay.js");
-const OUTPUT_LABEL = "public/js/blog-preview-overlay.js";
+// Paths come from the shared registry (Issue #1853): the SAST gate excludes this
+// bundle's OUTPUT from OpenGrep and requires this SOURCE to stay scanned.
+const BUNDLE = (() => {
+  const b = GENERATED_BUNDLES.find(
+    (x) => x.buildScript === "build:preview-overlay"
+  );
+  if (!b)
+    throw new Error(
+      'scripts/lib/generated-bundles.ts has no entry with buildScript "build:preview-overlay"'
+    );
+  return b;
+})();
+const ENTRYPOINT = path.join(ROOT, BUNDLE.source);
+const OUTPUT = path.join(ROOT, BUNDLE.output);
+const OUTPUT_LABEL = BUNDLE.output;
 
 /**
  * The Bun this artefact must be built by, read from the single place the repo
@@ -96,7 +109,7 @@ async function readPinnedBunVersion(): Promise<string> {
  */
 const BANNER = [
   "/* GENERATED — do not edit.",
-  " * Source: src/lib/ui/blog-preview-overlay.ts",
+  ` * Source: ${BUNDLE.source}`,
   " * Rebuild: bun run build:preview-overlay",
   " * Gated by: bun run build:preview-overlay:check (Issue #592)",
   " */"

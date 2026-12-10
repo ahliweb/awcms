@@ -38,6 +38,7 @@
  * simulation), so there is no second copy to drift.
  */
 import { log } from "../../../lib/logging/logger";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   CRM_FOLLOW_UP_MODULE_KEY,
   LIVE_TASK_STATUSES,
@@ -73,6 +74,24 @@ export async function lockLead(
       hashtextextended(${`crm_follow_up:lead:${tenantId}:${leadId}`}, 0)
     )
   `;
+}
+
+/**
+ * Does the lead's ACTIVELY linked contact have an opt-out in force, for ANY
+ * purpose? (ADR-0187 slice S3, owner decision of 9 December 2026.) ONE SQL
+ * function states it (`sql/972`), shared with the stop predicate.
+ */
+export async function contactConsentHolds(
+  tx: Sql,
+  tenantId: string,
+  leadId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT awcms_crm_follow_up_contact_opted_out(
+      ${tenantId}::uuid, ${leadId}::uuid) AS held
+  `) as { held: boolean }[];
+
+  return rows[0]?.held === true;
 }
 
 export async function leadStopApplies(
@@ -219,6 +238,12 @@ async function scheduleAssigneeNotices(
 
 export type TriggerOutcome = {
   stopped: boolean;
+  /**
+   * An ACTIVE opt-out of the lead's linked contact held the cadence (ADR-0187
+   * slice S3): no task was created. Not a stop: a later opt-in that leaves no
+   * purpose opted out lets the next trigger event start a cadence.
+   */
+  held?: boolean;
   created: string[];
   skipped: {
     ruleId: string;
@@ -246,6 +271,24 @@ export async function createTasksForTrigger(
     })
   ) {
     return { stopped: true, created: [], skipped: [] };
+  }
+
+  // An opt-out IN FORCE holds a cadence that would start now (ADR-0187 slice
+  // S3). Audited once per trigger event, without the contact or the lead's name.
+  if (await contactConsentHolds(tx, tenantId, facts.leadId)) {
+    await recordAuditEvent(tx, {
+      tenantId,
+      moduleKey: CRM_FOLLOW_UP_MODULE_KEY,
+      action: "crm_follow_up.cadence.held",
+      resourceType: "crm_follow_up_lead",
+      resourceId: facts.leadId,
+      severity: "warning",
+      message:
+        "A follow-up cadence was not started: the linked contact has an opt-out in force.",
+      attributes: { kind: "consent_withdrawn", sourceEventId }
+    });
+
+    return { stopped: false, held: true, created: [], skipped: [] };
   }
 
   const revisions = await fetchActiveRevisionsForTrigger(

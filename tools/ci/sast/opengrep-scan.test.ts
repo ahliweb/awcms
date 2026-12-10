@@ -9,8 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { GENERATED_BUNDLES } from "../../../scripts/lib/generated-bundles";
 import {
   assertNoAdditions,
+  bundleExcludes,
+  dikecualikanPola,
+  masalahCakupanBundle,
   buildFindings,
   createBaseline,
   diffBaseline,
@@ -1092,5 +1096,222 @@ describe("OpenGrep: cache hit memverifikasi tanda tangan", () => {
       })
     ).rejects.toThrow(/Checksum OpenGrep tidak cocok/);
     expect(f.panggilan.length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- bundle ter-build (Issue #1853)
+
+describe("pengecualian bundle ter-build (Issue #1853)", () => {
+  const SRC = "src/lib/ui/x.ts";
+  const OUT = "public/js/x.js";
+  const reg = [{ source: SRC, output: OUT, buildScript: "build:x" }];
+  const BANNER = `/* GENERATED — do not edit.\n * Source: ${SRC}\n */\nvar a=1;`;
+
+  function fixture(opsi: {
+    banner?: string;
+    sumber?: boolean;
+    keluaran?: boolean;
+    scripts?: Record<string, string>;
+  }): string {
+    const root = mkdtempSync(join(tmpdir(), "bundle-excl-"));
+    dirsToClean.push(root);
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        scripts: opsi.scripts ?? {
+          "build:x": "bun x",
+          "build:x:check": "bun x --check",
+          check: "bun run lint && bun run build:x:check && bun run test"
+        }
+      })
+    );
+    if (opsi.sumber !== false) {
+      mkdirSync(join(root, dirname(SRC)), { recursive: true });
+      writeFileSync(join(root, SRC), "export const a = 1;\n");
+    }
+    if (opsi.keluaran !== false) {
+      mkdirSync(join(root, dirname(OUT)), { recursive: true });
+      writeFileSync(join(root, OUT), opsi.banner ?? BANNER);
+    }
+    return root;
+  }
+  const dirsToClean: string[] = [];
+  afterAll(() => {
+    for (const d of dirsToClean) rmSync(d, { recursive: true, force: true });
+  });
+
+  test("registry nyata: eksplisit per berkas, tanpa masalah di repo ini", async () => {
+    const r = bundleExcludes(join(import.meta.dir, "../../.."));
+    expect(r.masalah).toEqual([]);
+    expect(r.excludes).toEqual(["public/js/blog-preview-overlay.js"]);
+    expect(GENERATED_BUNDLES.length).toBeGreaterThan(0);
+  });
+
+  test("bundle sah: hanya keluaran yang dikecualikan", () => {
+    const r = bundleExcludes(fixture({}), [], reg);
+    expect(r.masalah).toEqual([]);
+    expect(r.excludes).toEqual([OUT]);
+  });
+
+  test("MUTASI: pelebaran ke berkas non-bundle (tanpa spanduk) memerah", () => {
+    const r = bundleExcludes(
+      fixture({ banner: "export const handWritten = 1;\n" }),
+      [],
+      reg
+    );
+    expect(r.masalah.join()).toContain("bukan bundle ter-build terdaftar");
+  });
+
+  test("MUTASI: spanduk menyebut sumber LAIN memerah", () => {
+    const r = bundleExcludes(
+      fixture({ banner: "/* GENERATED\n * Source: src/other.ts */" }),
+      [],
+      reg
+    );
+    expect(r.masalah.join()).toContain("bukan bundle ter-build terdaftar");
+  });
+
+  test("MUTASI: glob atau direktori di registry memerah", () => {
+    for (const output of [
+      "public/js/*.js",
+      "public/js/",
+      "public/js",
+      "../x.js",
+      "/etc/x.js"
+    ]) {
+      const r = bundleExcludes(
+        fixture({}),
+        [],
+        [{ source: SRC, output, buildScript: "b" }]
+      );
+      expect(r.masalah.length).toBeGreaterThan(0);
+      expect(r.excludes).toEqual([]);
+    }
+  });
+
+  test("MUTASI: sumber tidak ada memerah", () => {
+    const r = bundleExcludes(fixture({ sumber: false }), [], reg);
+    expect(r.masalah.join()).toContain("tidak ada");
+    expect(r.excludes).toEqual([]);
+  });
+
+  test("MUTASI: sumber ikut dikecualikan (--exclude, DEFAULT, bundle lain) memerah", () => {
+    const root = fixture({});
+    for (const tambahan of ["src/lib/ui", "x.ts", "src", "src/lib/ui/x.ts"]) {
+      expect(bundleExcludes(root, [tambahan], reg).masalah.join()).toContain(
+        "tidak ikut dipindai"
+      );
+    }
+    const dalamDefault = [
+      { source: "dist/x.ts", output: OUT, buildScript: "b" }
+    ];
+    expect(
+      bundleExcludes(
+        (() => {
+          const r = fixture({
+            banner: "/* GENERATED\n * Source: dist/x.ts */"
+          });
+          mkdirSync(join(r, "dist"), { recursive: true });
+          writeFileSync(join(r, "dist/x.ts"), "");
+          return r;
+        })(),
+        [],
+        dalamDefault
+      ).masalah.join()
+    ).toContain("tidak ikut dipindai");
+    const rantai = [
+      { source: SRC, output: OUT, buildScript: "b" },
+      { source: OUT, output: "public/js/y.js", buildScript: "b" }
+    ];
+    const rr = fixture({});
+    writeFileSync(
+      join(rr, "public/js/y.js"),
+      `/* GENERATED\n * Source: ${OUT} */`
+    );
+    expect(bundleExcludes(rr, [], rantai).masalah.join()).toContain(
+      "adalah keluaran terdaftar"
+    );
+  });
+
+  test("MUTASI: spanduk palsu + buildScript tak ada di package.json memerah", () => {
+    const r = bundleExcludes(
+      fixture({ scripts: { check: "bun run lint" } }),
+      [],
+      [{ source: SRC, output: OUT, buildScript: "nope:does-not-exist" }]
+    );
+    expect(r.masalah.join()).toContain(
+      'skrip package.json "nope:does-not-exist" tidak ada'
+    );
+    expect(r.masalah.join()).toContain('"nope:does-not-exist:check" tidak ada');
+  });
+
+  test("MUTASI: :check ada tetapi tidak di rantai check memerah", () => {
+    const r = bundleExcludes(
+      fixture({
+        scripts: {
+          "build:x": "a",
+          "build:x:check": "b",
+          check: "bun run lint && bun run build:x:check-other"
+        }
+      }),
+      [],
+      reg
+    );
+    expect(r.masalah.join()).toContain("tidak ada di rantai");
+    const r2 = bundleExcludes(
+      fixture({
+        scripts: { "build:x": "a", "build:x:check": "b", check: "bun run lint" }
+      }),
+      [],
+      reg
+    );
+    expect(r2.masalah.join()).toContain("tidak ada di rantai");
+  });
+
+  test("MUTASI: tanpa package.json memerah", () => {
+    const root = fixture({});
+    rmSync(join(root, "package.json"));
+    expect(bundleExcludes(root, [], reg).masalah.join()).toContain(
+      "package.json tidak terbaca"
+    );
+  });
+
+  test("MUTASI: keluaran tanpa direktori (--exclude mengambang) memerah", () => {
+    const r = bundleExcludes(
+      fixture({}),
+      [],
+      [{ source: SRC, output: "sw.js", buildScript: "build:x" }]
+    );
+    expect(r.masalah.join()).toContain('memuat direktori ("/")');
+    expect(r.excludes).toEqual([]);
+  });
+
+  test("root tanpa kedua berkas: dilewati", () => {
+    const r = bundleExcludes(
+      mkdtempSync(join(tmpdir(), "bundle-kosong-")),
+      [],
+      reg
+    );
+    expect(r).toEqual({ excludes: [], masalah: [], bundles: [] });
+  });
+
+  test("bukti mesin: sumber terpindai dan keluaran tidak", () => {
+    expect(masalahCakupanBundle([SRC, "a.ts"], reg)).toEqual([]);
+    expect(masalahCakupanBundle(["a.ts"], reg).join()).toContain(
+      "tidak terpindai"
+    );
+    expect(masalahCakupanBundle([SRC, OUT], reg).join()).toContain(
+      "masih terpindai"
+    );
+  });
+
+  test("dikecualikanPola: segmen, glob, awalan path", () => {
+    expect(dikecualikanPola("a/node_modules/b.ts", ["node_modules"])).toBe(
+      "node_modules"
+    );
+    expect(dikecualikanPola("public/a.min.js", ["*.min.js"])).toBe("*.min.js");
+    expect(dikecualikanPola("src/a.ts", ["src/a.ts"])).toBe("src/a.ts");
+    expect(dikecualikanPola("src/ab.ts", ["src/a"])).toBeUndefined();
+    expect(dikecualikanPola("src/a.ts", ["dist"])).toBeUndefined();
   });
 });
