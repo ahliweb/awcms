@@ -71,6 +71,10 @@ const MIGRATION =
   "sql/661_awcms_social_dispatch_require_bot_publish_authorization.sql";
 const SCHEMA_MIGRATION =
   "sql/660_awcms_channel_accounts_publish_authorization.sql";
+// Issue #1147: sql/775 re-created the secret policy (Instagram admitted beside
+// Facebook), so it is the CURRENT definition a mutation is restored to. The
+// account policy and the verification function are still sql/661's.
+const SECRETS_POLICY_MIGRATION = "sql/775_awcms_social_dispatch_instagram.sql";
 const SECRETS_POLICY = "awcms_channel_secrets_social_dispatch_publish";
 const ACCOUNTS_POLICY = "awcms_channel_accounts_social_dispatch_providers";
 const VERDICT_FN = "awcms_social_report_telegram_channel_check";
@@ -906,7 +910,8 @@ suite(
         test(`the secret policy with ${label} FAILS the pin`, async () => {
           const original = await statement(
             `CREATE POLICY ${SECRETS_POLICY}\n`,
-            "\n  );"
+            "\n  );",
+            SECRETS_POLICY_MIGRATION
           );
           const mutated = widen(original);
 
@@ -929,7 +934,8 @@ suite(
         test(`the secret policy with ${label} FAILS the behavioural probe once the account policy's marker test is relaxed too, or on its own for the status`, async () => {
           const secretOriginal = await statement(
             `CREATE POLICY ${SECRETS_POLICY}\n`,
-            "\n  );"
+            "\n  );",
+            SECRETS_POLICY_MIGRATION
           );
           const accountOriginal = await statement(
             `CREATE POLICY ${ACCOUNTS_POLICY}\n`,

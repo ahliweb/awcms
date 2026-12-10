@@ -21,6 +21,7 @@ import {
   cellGrantability,
   evaluateCapability,
   getProviderRow,
+  type AccountFacts,
   type CapabilityDenialCode,
   type CapabilityEvidenceKind,
   type CapabilityRowFacts,
@@ -90,23 +91,21 @@ function toFacts(row: CapabilityRow): CapabilityRowFacts {
   };
 }
 
-/** Every capability of an account with its matrix cell, stored row and effective verdict. `null` when the account does not exist for this tenant. */
-export async function listAccountCapabilities(
-  tx: Bun.SQL,
-  tenantId: string,
-  accountId: string
-): Promise<CapabilityView[] | null> {
-  const account = await fetchAccountRecord(tx, tenantId, accountId);
+export type CapabilityRowRecord = CapabilityRow;
 
-  if (!account) return null;
-
-  const rows = await loadRows(tx, tenantId, accountId);
+/**
+ * Every capability, in the closed list's order, with its matrix cell, stored
+ * row and effective verdict. Pure, and the one place the view is built, so the
+ * detail screen (one account) and the list summary (many accounts, one
+ * statement) cannot disagree about a verdict. `connectionGrantState` is `null`
+ * for an account with no connection and `"missing"` for one that names a
+ * connection that cannot be read.
+ */
+export function buildCapabilityViews(
+  account: AccountFacts,
+  rows: readonly CapabilityRowRecord[]
+): CapabilityView[] {
   const byCapability = new Map(rows.map((row) => [row.capability, row]));
-  const grantState = await connectionGrantState(
-    tx,
-    tenantId,
-    account.connectionId
-  );
   const matrixRow = getProviderRow(account.provider);
 
   return CHANNEL_CAPABILITIES.map((capability) => {
@@ -121,17 +120,40 @@ export async function listAccountCapabilities(
       matrixVersion: row?.matrix_version ?? null,
       verifiedAt: row?.verified_at?.toISOString() ?? null,
       effective: evaluateCapability({
-        account: {
-          provider: account.provider,
-          accountKind: account.accountKind,
-          status: account.status,
-          connectionGrantState: grantState
-        },
+        account,
         capability,
         row: row ? toFacts(row) : null
       })
     };
   });
+}
+
+/** Every capability of an account with its matrix cell, stored row and effective verdict. `null` when the account does not exist for this tenant. */
+export async function listAccountCapabilities(
+  tx: Bun.SQL,
+  tenantId: string,
+  accountId: string
+): Promise<CapabilityView[] | null> {
+  const account = await fetchAccountRecord(tx, tenantId, accountId);
+
+  if (!account) return null;
+
+  const rows = await loadRows(tx, tenantId, accountId);
+  const grantState = await connectionGrantState(
+    tx,
+    tenantId,
+    account.connectionId
+  );
+
+  return buildCapabilityViews(
+    {
+      provider: account.provider,
+      accountKind: account.accountKind,
+      status: account.status,
+      connectionGrantState: grantState
+    },
+    rows
+  );
 }
 
 export type SetCapabilityOutcome =
