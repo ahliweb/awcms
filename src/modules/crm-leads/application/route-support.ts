@@ -20,6 +20,9 @@
  *               anonymising erasure: a data subject's erasure request must be
  *               answerable even after the controller switched the module off.
  */
+import { createHash } from "node:crypto";
+
+import { checkSharedRateLimit } from "../../../lib/security/rate-limit";
 import {
   bodyTooLargeResponse,
   readCappedText
@@ -41,6 +44,7 @@ import {
 import {
   CRM_LEADS_BODY_LIMIT_BYTES,
   CRM_LEADS_MODULE_KEY,
+  MACHINE_INTAKE_RATE_LIMIT,
   isCrmLeadsEnabled
 } from "../domain/crm-leads-constants";
 import { isUuid, type Validated } from "../domain/crm-leads-validation";
@@ -83,6 +87,63 @@ export function mutationRefusal(auth: AuthLike): Response | null {
   }
 
   return null;
+}
+
+/**
+ * The OPPOSITE refusal, for the ONE route a machine credential may write
+ * (`POST /intake`, Issue #1685): the deployment switch, then a refusal of
+ * anything that is not a machine credential. A person has `POST /leads`; the
+ * intake answers an integration only, so its own idempotency scope, its own
+ * rate budget and its minimal response are not reachable by a session (and a
+ * session's richer answers are not reachable by a credential).
+ */
+export function machineIntakeRefusal(auth: AuthLike): Response | null {
+  const disabled = disabledResponse();
+
+  if (disabled) return disabled;
+
+  if (auth.context.viaMachineCredential !== true) {
+    return fail(
+      403,
+      "MACHINE_CREDENTIAL_REQUIRED",
+      "This endpoint is for integrations that hold a machine credential."
+    );
+  }
+
+  return null;
+}
+
+/**
+ * The per-credential request budget of the machine intake (`429` with
+ * `Retry-After`). Keyed by tenant AND a digest of the credential's token hash,
+ * never shared across tenants; a Redis outage falls back to the in-process
+ * counter rather than to "no limit" (`onBackendError: "local"`).
+ */
+export async function machineIntakeRateLimit(
+  tenantId: string,
+  tokenHash: string
+): Promise<Response | null> {
+  const digest = createHash("sha256")
+    .update(tokenHash)
+    .digest("hex")
+    .slice(0, 32);
+  const budget = await checkSharedRateLimit(
+    `crm_leads:machine_intake:${tenantId}:${digest}`,
+    { ...MACHINE_INTAKE_RATE_LIMIT },
+    Date.now(),
+    { onBackendError: "local" }
+  );
+
+  return budget.allowed
+    ? null
+    : fail(
+        429,
+        "RATE_LIMITED",
+        "Too many requests; retry later.",
+        {},
+        undefined,
+        { "retry-after": String(budget.retryAfterSec) }
+      );
 }
 
 /**

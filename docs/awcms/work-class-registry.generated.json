@@ -807,6 +807,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/intake.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/anonymize.ts",
       "workClass": "interactive",
       "source": "factory"
