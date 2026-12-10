@@ -182,3 +182,176 @@ describe("public byline (ADR-0109, owner decision on #1922)", () => {
     expect(validatePublicBylineName("x".repeat(121)).valid).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Audit follow-ups on #1935 (MEDIUM-1/2, LOW-1/2/3/5).
+// ---------------------------------------------------------------------------
+import {
+  MAX_RAW_NAME_LENGTH,
+  hasVisibleBaseCharacter,
+  stripInvisibleCharacters
+} from "../src/modules/_shared/display-name-normalizer";
+import { validateRegistrationInput } from "../src/modules/identity-access/domain/self-registration-validation";
+import { normalizeIdpNameClaim } from "../src/modules/identity-access/domain/sso-display-name";
+
+describe("public byline: a value that draws nothing is refused (MEDIUM-1)", () => {
+  const blank = [
+    "‍‌", // ZWJ + ZWNJ only
+    "⠀", // BRAILLE PATTERN BLANK
+    "️", // variation selector alone
+    "឴឵", // Khmer inherent vowels (marks)
+    "ㅤﾠᅟᅠ", // Hangul fillers
+    "͏" // combining grapheme joiner
+  ];
+
+  test("each is refused, not stored as a blank byline", () => {
+    for (const value of blank) {
+      expect(validatePublicBylineName(value).valid).toBe(false);
+      expect(validatePublicBylineName(` ${value} `).valid).toBe(false);
+    }
+  });
+
+  test("U+2800 padding is stripped and the visible rest is kept", () => {
+    expect(validatePublicBylineName("⠀⠀a")).toEqual({
+      valid: true,
+      value: "a"
+    });
+  });
+
+  test("joiners and variation selectors are NOT stripped from a real name", () => {
+    const persian = "می‌خواهم";
+    const emoji = "Budi \u{1F468}‍\u{1F469}️";
+    const ivs = "辻\u{E0100}"; // CJK ideograph + variation selector
+
+    for (const value of [persian, emoji, ivs]) {
+      expect(validatePublicBylineName(value)).toEqual({
+        valid: true,
+        value
+      });
+    }
+  });
+
+  test("a pure symbol handle is visible and not an address", () => {
+    expect(validatePublicBylineName("@@@")).toEqual({
+      valid: true,
+      value: "@@@"
+    });
+  });
+
+  test("hasVisibleBaseCharacter", () => {
+    expect(hasVisibleBaseCharacter("a")).toBe(true);
+    expect(hasVisibleBaseCharacter("⠀")).toBe(false);
+    expect(hasVisibleBaseCharacter("‍")).toBe(false);
+    expect(hasVisibleBaseCharacter("️")).toBe(false);
+  });
+});
+
+describe("public byline: the whole Cc category is refused (LOW-1)", () => {
+  test("C1 controls and DEL are refused, not dropped", () => {
+    for (const value of ["A\u0090B", "A\u0085B", "A\u009FB", "A\u007FB"]) {
+      const result = validatePublicBylineName(value);
+
+      expect(result.valid).toBe(false);
+      expect(JSON.stringify(result)).toContain("control characters");
+    }
+  });
+});
+
+describe("public byline: email-shape edges (LOW-2)", () => {
+  test("handles and a handle in prose are accepted", () => {
+    for (const value of [
+      "@budi",
+      "@budi.id",
+      "Budi (@budi.bsky.social)",
+      "Budi @ Acme"
+    ]) {
+      expect(validatePublicBylineName(value).valid).toBe(true);
+    }
+  });
+
+  test("ideographic and halfwidth full stops count as the domain dot", () => {
+    for (const value of [
+      "nama@domain。tld",
+      "a@b｡c",
+      "nama@domain．tld",
+      "nama@domain.tld"
+    ]) {
+      expect(validatePublicBylineName(value).valid).toBe(false);
+    }
+  });
+
+  test("one local-part character right before @ is enough, none is not", () => {
+    expect(looksLikeEmailAddress("a@b.c")).toBe(true);
+    expect(looksLikeEmailAddress("x _a@b.c")).toBe(true);
+    expect(looksLikeEmailAddress("(@b.c)")).toBe(false);
+    expect(looksLikeEmailAddress(" @b.c")).toBe(false);
+  });
+
+  test("disguised spellings are deliberately NOT caught (owner policy: address-shaped only)", () => {
+    for (const value of ["nama (at) domain.tld", "nama @ domain.tld", "a@b"]) {
+      expect(looksLikeEmailAddress(value)).toBe(false);
+    }
+  });
+});
+
+describe("raw length is refused, never cut (LOW-3)", () => {
+  test("a claim longer than the raw bound is null, not its head", () => {
+    const hidden = `Budi${" ".repeat(1100)}@x.io`;
+
+    expect(hidden.length).toBeGreaterThan(MAX_RAW_NAME_LENGTH);
+    expect(normalizeIdpNameClaim(hidden)).toBeNull();
+    // Without the bound this would be the clean name "Budi x" (tail kept) or
+    // "Budi" (tail cut); with it the whole claim is unusable.
+    expect(normalizeIdpNameClaim(`Budi${" ".repeat(1100)}x`)).toBeNull();
+    expect(normalizeOwnDisplayName(hidden)).toBeNull();
+    expect(normalizeIdpNameClaim("x".repeat(MAX_RAW_NAME_LENGTH))).toBeNull(); // over the 200 name ceiling
+    expect(
+      normalizeIdpNameClaim(`Budi${" ".repeat(MAX_RAW_NAME_LENGTH - 4)}`)
+    ).toBe("Budi");
+  });
+
+  test("the byline refuses an over-long raw value too", () => {
+    expect(validatePublicBylineName(`Budi${" ".repeat(1100)}@x.io`).valid).toBe(
+      false
+    );
+  });
+});
+
+describe("invisible-character stripping is stateless and complete (INFO, LOW-5)", () => {
+  test("repeated calls give the same answer (no sticky lastIndex)", () => {
+    for (let i = 0; i < 4; i += 1) {
+      expect(stripInvisibleCharacters("a​b⠀c")).toBe("abc");
+    }
+  });
+
+  test("Hangul fillers, CGJ and U+2800 are dropped from a name", () => {
+    for (const char of ["ᅟ", "ᅠ", "ㅤ", "ﾠ", "͏"]) {
+      expect(normalizeOwnDisplayName(`Bu${char}di`)).toBe("Budi");
+    }
+  });
+
+  test("ZWNJ and ZWJ are kept in a name", () => {
+    expect(normalizeOwnDisplayName("می‌خواهم")).toBe("می‌خواهم");
+    expect(normalizeOwnDisplayName("a‍b")).toBe("a‍b");
+  });
+});
+
+describe("public self-registration displayName (MEDIUM-2)", () => {
+  const base = { loginIdentifier: "x@example.com" };
+
+  test("a clean name is stored normalised", () => {
+    expect(
+      validateRegistrationInput({ ...base, displayName: `Siti${ZWSP}${RLO}` })
+    ).toMatchObject({ valid: true, value: { displayName: "Siti" } });
+  });
+
+  test("hostile names are refused without echoing, and the 120 ceiling holds", () => {
+    for (const bad of [...HOSTILE, "x".repeat(121)]) {
+      const result = validateRegistrationInput({ ...base, displayName: bad });
+
+      expect(result.valid).toBe(false);
+      expect(JSON.stringify(result)).not.toContain("domain.tld");
+      expect(JSON.stringify(result)).not.toContain("budi");
+    }
+  });
+});

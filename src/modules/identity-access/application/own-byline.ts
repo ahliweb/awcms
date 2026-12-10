@@ -34,8 +34,10 @@
 export const MAX_PUBLIC_BYLINE_LENGTH = 120;
 
 import {
-  INVISIBLE_CHARACTERS,
-  looksLikeEmailAddress
+  MAX_RAW_NAME_LENGTH,
+  hasVisibleBaseCharacter,
+  looksLikeEmailAddress,
+  stripInvisibleCharacters
 } from "../../_shared/display-name-normalizer";
 
 export type PublicBylineValidation =
@@ -68,6 +70,14 @@ export function validatePublicBylineName(raw: unknown): PublicBylineValidation {
     };
   }
 
+  // Refused, never cut: a cut can drop what followed and split a surrogate.
+  if (raw.length > MAX_RAW_NAME_LENGTH) {
+    return {
+      valid: false,
+      message: `publicBylineName must be at most ${MAX_PUBLIC_BYLINE_LENGTH} characters.`
+    };
+  }
+
   const trimmed = raw.trim();
 
   if (trimmed.length === 0) {
@@ -78,8 +88,8 @@ export function validatePublicBylineName(raw: unknown): PublicBylineValidation {
   // character in source is invisible in a diff and in a review. Checked on the
   // RAW value, before the invisible-character removal below, so a control
   // character is still refused rather than silently dropped.
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+  // The whole Cc category (C0, DEL and C1), not only C0/DEL.
+  if (/\p{Cc}/u.test(trimmed)) {
     return {
       valid: false,
       message: "publicBylineName must not contain control characters."
@@ -91,13 +101,13 @@ export function validatePublicBylineName(raw: unknown): PublicBylineValidation {
   // (they reorder or hide what follows), the same rule the internal display
   // name uses. Dropping, not refusing: unlike a control character they are
   // normally pasted in by accident (a copied name carries a stray mark).
-  const cleaned = trimmed
-    .normalize("NFC")
-    .replace(INVISIBLE_CHARACTERS, "")
+  const cleaned = stripInvisibleCharacters(trimmed.normalize("NFC"))
     .replace(/\s+/gu, " ")
     .trim();
 
-  if (cleaned.length === 0) {
+  // At least one character that draws something: a value of only joiners,
+  // variation selectors, combining marks or blank symbols shows as empty.
+  if (!hasVisibleBaseCharacter(cleaned)) {
     // Only invisible characters were submitted: that is not "no byline" (the
     // caller did not clear the field), it is a value that shows as blank.
     return {

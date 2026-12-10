@@ -17,8 +17,14 @@
 /** Same ceiling as the self-service rename (`/api/v1/auth/profile`). */
 export const SSO_DISPLAY_NAME_MAX_LENGTH = 200;
 
-/** Cut before normalising so a hostile claim cannot make the regexes below scan megabytes. */
-const MAX_RAW_CLAIM_LENGTH = 1024;
+/**
+ * A raw value longer than this is REFUSED, not cut. Cutting (the first
+ * version did `slice(0, 1024)`) can split a surrogate pair and silently drops
+ * whatever followed, so `"Budi" + 1100 spaces + "@x.io"` was accepted as
+ * `"Budi"`. For an IdP claim (#1901) a refusal means `null`, which the caller
+ * turns into the placeholder name. Also bounds what the regexes below scan.
+ */
+export const MAX_RAW_NAME_LENGTH = 1024;
 
 // Characters that render as nothing (or reorder what follows) and so let a name
 // LOOK empty or look like something it is not:
@@ -29,9 +35,33 @@ const MAX_RAW_CLAIM_LENGTH = 1024;
 //   names need;
 // - the combining grapheme joiner U+034F (a mark, not a format character);
 // - the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, which are LETTERS to
-//   Unicode yet draw as blank.
-export const INVISIBLE_CHARACTERS =
-  /(?![\u200C\u200D])\p{Cf}|[\u034F\u115F\u1160\u3164\uFFA0]/gu;
+//   Unicode yet draw as blank;
+// - U+2800 BRAILLE PATTERN BLANK, a symbol that draws as blank.
+//
+// Module-private and global: a `g` regex is stateful under `.test()`, so only
+// the functions below touch it.
+const INVISIBLE_CHARACTERS =
+  /(?![\u200C\u200D])\p{Cf}|[\u034F\u115F\u1160\u3164\uFFA0\u2800]/gu;
+
+/** The value with every invisible character (see above) removed. */
+export function stripInvisibleCharacters(value: string): string {
+  return value.replace(INVISIBLE_CHARACTERS, "");
+}
+
+/**
+ * At least one character that actually DRAWS something: not white space, not a
+ * format or control character, and not a combining mark (a lone variation
+ * selector or Khmer inherent vowel is a mark and shows nothing on its own).
+ * ZWJ/ZWNJ and variation selectors are NOT stripped from a name (scripts,
+ * emoji sequences and CJK variation sequences need them); a name merely has to
+ * contain a visible base character as well. Pure symbols such as `@@@` count.
+ */
+const VISIBLE_BASE_CHARACTER =
+  /[^\s\p{Cf}\p{Cc}\p{Mn}\p{Me}\u2800\u034F\u115F\u1160\u3164\uFFA0]/u;
+
+export function hasVisibleBaseCharacter(value: string): boolean {
+  return VISIBLE_BASE_CHARACTER.test(value);
+}
 
 /** A name must show at least one letter or digit; punctuation-only is not a name. */
 export const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -42,13 +72,17 @@ export function normalizeIdpNameClaim(value: unknown): string | null {
     return null;
   }
 
-  const cleaned = value
-    .slice(0, MAX_RAW_CLAIM_LENGTH)
-    .normalize("NFC")
-    // Control characters become a space (a newline between two words must not
-    // glue them together), then invisibles are dropped, then runs collapse.
-    .replace(/\p{Cc}/gu, " ")
-    .replace(INVISIBLE_CHARACTERS, "")
+  if (value.length > MAX_RAW_NAME_LENGTH) {
+    return null;
+  }
+
+  const cleaned = stripInvisibleCharacters(
+    value
+      .normalize("NFC")
+      // Control characters become a space (a newline between two words must not
+      // glue them together), then invisibles are dropped, then runs collapse.
+      .replace(/\p{Cc}/gu, " ")
+  )
     .replace(/\s+/gu, " ")
     .trim();
 
@@ -90,9 +124,18 @@ export const normalizeOwnDisplayName: (value: unknown) => string | null =
 /**
  * True when the value, after compatibility folding (so the fullwidth and small
  * commercial-at lookalikes count), contains something shaped like an address:
- * a non-empty local part, `@`, then a dotted domain. A handle such as `@budi`
- * has no local part and is NOT address-shaped.
+ * a local-part character IMMEDIATELY before `@`, then a domain with a dot in
+ * it. A handle (`@budi`, `@budi.id`, `Budi (@budi.bsky.social)`) has no
+ * local-part character right before the `@` and is NOT address-shaped. The
+ * ideographic full stop U+3002 and its halfwidth form U+FF61 (which NFKC leaves
+ * alone) separate domain labels like a dot, so they count as one.
+ *
+ * Deliberately NOT caught: disguised spellings (`nama (at) domain`,
+ * `nama @ domain.tld`) and a domain without a dot. The owner's policy is "an
+ * address-shaped value", not "anything that could lead to an address".
  */
 export function looksLikeEmailAddress(value: string): boolean {
-  return /[^\s@]@[^\s@]+\.[^\s@]+/u.test(value.normalize("NFKC"));
+  return /[\p{L}\p{N}._%+-]@[^\s@]+[.\u3002\uFF0E\uFF61][^\s@]+/u.test(
+    value.normalize("NFKC")
+  );
 }
