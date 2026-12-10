@@ -20548,12 +20548,12 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateInvitationInput
 
-| Field                   | Type                   | Required | Nullable | Description                                                                                                                                |
-| ----------------------- | ---------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `loginIdentifier`       | string                 | yes      | no       | An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.                                  |
-| `displayName`           | string                 | yes      | no       |                                                                                                                                            |
-| `roleIds`               | array of string (uuid) | no       | no       | Absent or empty admits the person without granting anything. A non-empty list additionally requires identity_access.access_control.assign. |
-| `skipEmailConfirmation` | boolean                | no       | no       | PLATFORM-scoped unless the address already holds an active identity in this tenant. Only the literal `true` opts in.                       |
+| Field                   | Type                   | Required | Nullable | Description                                                                                                                                                                                                                         |
+| ----------------------- | ---------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loginIdentifier`       | string                 | yes      | no       | An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.                                                                                                                           |
+| `displayName`           | string                 | yes      | no       | Issue #1922 — the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value. |
+| `roleIds`               | array of string (uuid) | no       | no       | Absent or empty admits the person without granting anything. A non-empty list additionally requires identity_access.access_control.assign.                                                                                          |
+| `skipEmailConfirmation` | boolean                | no       | no       | PLATFORM-scoped unless the address already holds an active identity in this tenant. Only the literal `true` opts in.                                                                                                                |
 
 **Example**
 
