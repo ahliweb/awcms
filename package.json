@@ -52,6 +52,7 @@
     "db:migrate": "bun scripts/db-migrate.ts",
     "ops:restore-drill": "bun scripts/restore-drill.ts",
     "domain-events:deliveries:purge": "bun scripts/domain-event-deliveries-purge.ts",
+    "domain-events:events:purge": "bun scripts/domain-event-events-purge.ts",
     "domain-events:dispatch": "bun scripts/domain-events-dispatch.ts",
     "domain-events:dispatch-email": "bun scripts/domain-events-dispatch-email.ts",
     "sync:objects:purge": "bun scripts/object-queue-purge.ts",

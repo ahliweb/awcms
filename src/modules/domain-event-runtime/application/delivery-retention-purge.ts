@@ -44,6 +44,18 @@ import { DOMAIN_EVENT_DELIVERIES_LIFECYCLE_KEY } from "../module";
  * projection is found to disagree with its source — months after the delivery.
  */
 export const DELIVERY_DEFAULT_RETENTION_DAYS = 120;
+
+/**
+ * The shortest window a caller can ask for (Issue #1694). The event purge
+ * (`event-retention-purge.ts`) deletes an event once no delivery row names it,
+ * and the owner's rule is "no sooner than 90 days after its last delivery
+ * settled". Once a delivery is gone its settle time is gone too, so that clause
+ * is only true if no delivery is purged earlier than 90 days after it settled.
+ * Clamped here, at the one place that deletes deliveries, so a shorter
+ * `retentionDays` (a future per-tenant policy, the descriptor allows 7) cannot
+ * silently shorten the life of the events behind them.
+ */
+export const DELIVERY_MIN_RETENTION_DAYS = 90;
 export const DELIVERY_PURGE_BATCH_LIMIT = 5000;
 
 /**
@@ -85,7 +97,10 @@ export async function purgeSettledDeliveries(
   const batchLimit = options.batchLimit ?? DELIVERY_PURGE_BATCH_LIMIT;
   const cutoff = resolveDeliveryRetentionCutoff(
     now,
-    options.retentionDays ?? DELIVERY_DEFAULT_RETENTION_DAYS
+    Math.max(
+      options.retentionDays ?? DELIVERY_DEFAULT_RETENTION_DAYS,
+      DELIVERY_MIN_RETENTION_DAYS
+    )
   );
 
   return withTenantOrThrow(

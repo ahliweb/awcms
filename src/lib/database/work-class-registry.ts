@@ -311,5 +311,10 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     workClass: "background_sync",
     rationale:
       "Reconciles active platform subdomains to serving DNS records (tenant-domain:dns:sync) — SELECT-only as awcms_worker, but a tenant waiting for its domain to resolve is waiting on this pass, so it is a dispatcher rather than a sweep."
+  },
+  "scripts/domain-event-events-purge.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled retention purge of the outbox (domain-events:events:purge, Issue #1694) — same tolerant-of-delay profile as domain-events:deliveries:purge, which it runs after; purgeSettledDomainEvents and previewSettledDomainEvents pass workClass: "maintenance" explicitly.'
   }
 };

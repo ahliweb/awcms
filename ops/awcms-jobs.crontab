@@ -135,6 +135,14 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # no due backlog.
 * * * * * /usr/bin/flock -n $AWCMS_LOCK/domain-events-dispatch-email.lock $AWCMS_RUN_JOB domain-events:dispatch-email >> $AWCMS_JOB_LOG/domain-events-dispatch-email.log 2>&1
 
+# domain_event_runtime — Delete outbox events (`awcms_domain_events`) recorded
+# more than 120 days ago that no delivery row names any more, for EVERY tenant
+# including suspended ones (legal-hold gated, bounded batches, per-tenant
+# failure isolation, non-zero exit on failure). Never an event with a pending,
+# dead-lettered or replayed delivery; keeps replicable-type events until every
+# active sync node has pulled them.
+50 3 * * * /usr/bin/flock -n $AWCMS_LOCK/domain-events-events-purge.lock $AWCMS_RUN_JOB domain-events:events:purge >> $AWCMS_JOB_LOG/domain-events-events-purge.log 2>&1
+
 # email — Drain the due email delivery queue (claim-lease, retry/backoff,
 # circuit breaker) for every active tenant.
 */2 * * * * /usr/bin/flock -n $AWCMS_LOCK/email-dispatch.lock $AWCMS_RUN_JOB email:dispatch >> $AWCMS_JOB_LOG/email-dispatch.log 2>&1

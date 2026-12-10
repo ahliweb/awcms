@@ -77,9 +77,11 @@ async function main() {
   const now = new Date();
 
   try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    // EVERY tenant, not only active ones (Issue #1694): the event purge
+    // (`domain-events:events:purge`) can delete an event only once its
+    // deliveries are gone, so a delivery sweep that skipped suspended tenants
+    // would pin their events, and their payloads, forever.
+    const tenants = (await sql`SELECT id FROM awcms_tenants`) as TenantRow[];
 
     let total = 0;
 
