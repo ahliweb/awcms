@@ -49,6 +49,7 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { DomainEventForHandler } from "../../src/modules/_shared/domain-event-consumer-contract";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
@@ -454,7 +455,13 @@ async function startCadence(lead: string, owner: string): Promise<void> {
 
 function pass() {
   return withTenantOrThrow(worker(), TENANT, (tx) =>
-    runFollowUpDispatchPass(tx, TENANT, port, new Date(Date.now() + 60_000))
+    runFollowUpDispatchPass(
+      tx,
+      TENANT,
+      port,
+      createCrmFollowUpDispatchComposition().contactStop,
+      new Date(Date.now() + 60_000)
+    )
   );
 }
 
