@@ -21,7 +21,15 @@
  * trusted (A6); `fmt` is returned for telemetry only.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { decodeCbor, decodeCborItem, type CborMap } from "./webauthn-cbor";
+import { log } from "../../../lib/logging/logger";
+import { sanitizeErrorForLog } from "../../../lib/logging/error-sanitizer";
+import { recordCounter } from "../../../lib/observability/metrics-port";
+import {
+  decodeCbor,
+  decodeCborItem,
+  CborError,
+  type CborMap
+} from "./webauthn-cbor";
 import {
   parseCoseKey,
   supportedCoseAlgorithms,
@@ -41,7 +49,11 @@ export type WebAuthnRejectReason =
   | "algorithm" // unsupported alg, kty/crv mismatch, unusable key
   | "signature"
   | "counter_quarantine" // counter did not advance, BE=0: quarantine (A7)
-  | "counter_synced"; // counter did not advance, BE=1: reject + audit high
+  | "counter_synced" // counter did not advance, BE=1: reject + audit high
+  // An exception that is NOT a consequence of the input: a defect in our own
+  // code or a misconfigured caller. Never "hostile input": it is counted and
+  // logged apart from `malformed` (#1608, ADR-0168 S3 prerequisite).
+  | "internal";
 
 export type WebAuthnResult<T> =
   { ok: true; value: T } | { ok: false; reason: WebAuthnRejectReason };
@@ -127,14 +139,47 @@ function reject(reason: WebAuthnRejectReason): never {
   throw new Reject(reason);
 }
 
-function run<T>(body: () => T): WebAuthnResult<T> {
+/** Which ceremony a verification belongs to; the `operation` label of the metric. */
+export type WebAuthnOperation = "registration" | "assertion";
+
+/**
+ * Runs one verification and turns every outcome into a result. Genuine
+ * input problems are `Reject`, `CoseError` and `CborError`; everything the
+ * input can provoke from the platform (invalid UTF-8, invalid JSON) is
+ * converted to `Reject("malformed")` where it happens (`parseClientDataJSON`),
+ * so what reaches the last branch is NOT input: a programmer bug or a caller
+ * that passed a structurally wrong expectation. That is `internal`, it is
+ * logged with the sanitised error, and it is counted separately.
+ *
+ * Every outcome increments `webauthn_verification_total` once. The reason
+ * class is for operators only and must never reach a response (A9).
+ */
+function run<T>(
+  operation: WebAuthnOperation,
+  body: () => T
+): WebAuthnResult<T> {
+  let result: WebAuthnResult<T>;
   try {
-    return { ok: true, value: body() };
+    result = { ok: true, value: body() };
   } catch (error) {
-    if (error instanceof Reject) return { ok: false, reason: error.reason };
-    if (error instanceof CoseError) return { ok: false, reason: "algorithm" };
-    return { ok: false, reason: "malformed" }; // CborError and anything unforeseen
+    if (error instanceof Reject) result = { ok: false, reason: error.reason };
+    else if (error instanceof CoseError)
+      result = { ok: false, reason: "algorithm" };
+    else if (error instanceof CborError)
+      result = { ok: false, reason: "malformed" };
+    else {
+      result = { ok: false, reason: "internal" };
+      log("error", "webauthn.verifier.internal_error", {
+        operation,
+        error: sanitizeErrorForLog(error)
+      });
+    }
   }
+  recordCounter("webauthn_verification_total", {
+    operation,
+    outcome: result.ok ? "ok" : result.reason
+  });
+  return result;
 }
 
 const sha256 = (data: Uint8Array) =>
@@ -172,9 +217,16 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 export function parseClientDataJSON(raw: Uint8Array): Record<string, unknown> {
   if (raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf)
     reject("malformed");
-  // Invalid UTF-8 or JSON throws a TypeError/SyntaxError here; run() turns
-  // it into "malformed". Not wrapped, so a test can tell the BOM refusal apart.
-  const parsed: unknown = JSON.parse(utf8.decode(raw));
+  // Invalid UTF-8 (TypeError), invalid JSON (SyntaxError) and a parser that
+  // gives up on hostile nesting (RangeError) are all consequences of the
+  // INPUT, so they are refused here as `malformed` and never reach run()'s
+  // "unforeseen exception" branch (#1608).
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(utf8.decode(raw));
+  } catch {
+    reject("malformed");
+  }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     reject("malformed");
   return parsed as Record<string, unknown>;
@@ -269,8 +321,10 @@ function checkExpectation(expected: {
   origins: readonly string[];
 }): void {
   // A misconfigured caller fails closed instead of matching nothing loosely.
+  // This is the CALLER's defect, not the client's input, so it is an unforeseen
+  // exception (`internal`: logged and counted apart from `malformed`).
   if (expected.challengeDigest.length !== 32 || expected.origins.length === 0)
-    reject("malformed");
+    throw new Error("webauthn expectation is misconfigured");
 }
 
 /**
@@ -281,7 +335,7 @@ export function verifyRegistration(
   input: unknown,
   expected: RegistrationExpectation
 ): WebAuthnResult<RegisteredCredential> {
-  return run(() => {
+  return run("registration", () => {
     checkExpectation(expected);
     const credential = readObject(input);
     const response = readObject(credential.response);
@@ -349,7 +403,7 @@ export function verifyAssertion(
   expected: AssertionExpectation,
   stored: StoredCredential
 ): WebAuthnResult<VerifiedAssertion> {
-  return run(() => {
+  return run("assertion", () => {
     checkExpectation(expected);
     const credential = readObject(input);
     const response = readObject(credential.response);
@@ -381,7 +435,15 @@ export function verifyAssertion(
       reject("rp_id");
     checkFlags(authData);
     if (authData.be !== stored.backupEligible) reject("flags");
-    if (response.userHandle !== undefined && response.userHandle !== null) {
+    // "No user handle" is absent, null, or the empty string: an authenticator
+    // (or a client library) that has none to return may serialise it as "".
+    // WebAuthn gives the empty value no meaning of its own, so it is treated
+    // as absent; anything else must be strict base64url and equal ours (#1608).
+    if (
+      response.userHandle !== undefined &&
+      response.userHandle !== null &&
+      response.userHandle !== ""
+    ) {
       const handle = decodeBase64UrlStrict(
         response.userHandle,
         MAX_USER_HANDLE_BYTES

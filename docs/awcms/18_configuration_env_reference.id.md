@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:5864b7c1c7f41a5d060f2c49154c607a9655cac4162063f880c2998b36b058ba -->
+<!-- i18n-source-hash: sha256:3855d44f16e755bec033995b49085364ccecf1a42164f84b58ecbf1d47d15ec6 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -250,6 +250,9 @@ horizontal.
 | `TURNSTILE_SECRET_KEY`                      | bila Turnstile | –                                        | Ya       | Secret key — hanya untuk verifikasi server-side                                                                                                                                                                                                                                                                                                                                            |
 | `TURNSTILE_VERIFY_TIMEOUT_MS`               | –              | `5000`                                   | –        | Timeout panggilan siteverify Cloudflare (ms)                                                                                                                                                                                                                                                                                                                                               |
 | `BLOG_VIDEO_EMBED_ENABLED`                  | –              | `false`                                  | –        | ADR-0110 — menambahkan satu origin `youtube-nocookie.com` ke `frame-src` CSP agar embed blok `video_news` bisa dimuat. Bila tidak diset, embed-nya tetap dirender dan diblokir peramban                                                                                                                                                                                                    |
+| `AUTH_PASSKEY_ENABLED`                      | –              | `false`                                  | –        | Upacara passkey (WebAuthn), ADR-0168; bawaan mati. Bila `true`, `config:validate` memeriksa RP ID terhadap setiap origin yang diizinkan dan verifier dipanaskan saat start                                                                                                                                                                                                                 |
+| `AUTH_PASSKEY_RP_ID`                        | –              | APP_URL host                             | –        | RP ID passkey; bawaan host `APP_URL` persis. Harus host atau akhiran-domain (batas titik) dari setiap origin yang diizinkan, tidak pernah public suffix                                                                                                                                                                                                                                    |
+| `AUTH_PASSKEY_EXTRA_ORIGINS`                | –              | –                                        | –        | Origin tambahan yang diizinkan, dipisah koma, masing-masing persis `https://host[:port]`; origin `APP_URL` selalu diizinkan                                                                                                                                                                                                                                                                |
 | `AUTH_MFA_ENABLED`                          | –              | `false`                                  | –        | MFA/TOTP login challenge                                                                                                                                                                                                                                                                                                                                                                   |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY`            | bila MFA       | –                                        | Ya       | Key AES-256-GCM (base64, 32 byte) untuk enkripsi-at-rest TOTP secret                                                                                                                                                                                                                                                                                                                       |
 | `AUTH_MFA_TOTP_ISSUER`                      | –              | `AWCMS`                                  | –        | Nama issuer yang tampil di aplikasi authenticator                                                                                                                                                                                                                                                                                                                                          |
@@ -566,6 +569,7 @@ AUTH_ONLINE_SECURITY_ENABLED=false
 AUTH_ONLINE_SECURITY_PROFILE=disabled
 TURNSTILE_ENABLED=false
 TURNSTILE_VERIFY_TIMEOUT_MS=5000
+AUTH_PASSKEY_ENABLED=false
 AUTH_MFA_ENABLED=false
 AUTH_MFA_TOTP_ISSUER=AWCMS
 AUTH_MFA_TOTP_PERIOD_SEC=30

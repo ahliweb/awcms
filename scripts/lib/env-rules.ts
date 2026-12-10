@@ -178,6 +178,12 @@ export const RULES: readonly Rule[] = [
     min: 1
   },
 
+  // Passkeys (ADR-0168). Off by default; the RP ID and extra origins are
+  // cross-checked by `passkeyRpConfigProblemsFromEnv` in validate-env.ts.
+  { name: "AUTH_PASSKEY_ENABLED", required: false, type: "bool" },
+  { name: "AUTH_PASSKEY_RP_ID", required: false, type: "string" },
+  { name: "AUTH_PASSKEY_EXTRA_ORIGINS", required: false, type: "string" },
+
   { name: "AUTH_SSO_ENABLED", required: false, type: "bool" },
   {
     name: "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
