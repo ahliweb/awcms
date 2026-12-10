@@ -9538,6 +9538,30 @@ msgid "{count} connection"
 msgid_plural "{count} connections"
 msgstr[0] "{count} koneksi"
 
+msgid "Token"
+msgstr "Token"
+
+msgid "Does not expire"
+msgstr "Tidak kedaluwarsa"
+
+msgid "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+msgstr "Penyegaran otomatis belum memperbarui otorisasi ini. Otorisasi penyedia lagi sebelum berakhir."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+msgstr "Otorisasi ini telah berakhir, sehingga tidak ada yang dapat dikirim atau diterbitkan dengannya. Otorisasi penyedia lagi."
+
+msgid "{count} day left"
+msgid_plural "{count} days left"
+msgstr[0] "{count} hari lagi"
+
+msgid "Expires in {count} day"
+msgid_plural "Expires in {count} days"
+msgstr[0] "Kedaluwarsa dalam {count} hari"
+
+msgid "{count} refresh attempt failed since the last success"
+msgid_plural "{count} refresh attempts failed since the last success"
+msgstr[0] "{count} percobaan penyegaran gagal sejak keberhasilan terakhir"
+
 msgid "{count} scope"
 msgid_plural "{count} scopes"
 msgstr[0] "{count} cakupan"
@@ -12679,9 +12703,6 @@ msgstr "Isi identitas dan nama tampilan."
 msgid "Evidence kind"
 msgstr "Jenis bukti"
 
-msgid "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
-msgstr "Untuk akun yang membawa kredensialnya sendiri (kunci perangkat atau token), tanpa masuk ke penyedia. Mendaftar mencatat akun sebagai tertunda: akun belum terhubung sampai konektor memverifikasinya. Kredensial tidak diisi di sini; tulis di halaman akun itu sendiri, yang hanya dapat ditulis."
-
 msgid "Make a person an owner of the account before restricting it to its assigned people."
 msgstr "Jadikan seseorang pemilik akun sebelum membatasinya hanya untuk orang yang ditugaskan."
 
@@ -12727,8 +12748,62 @@ msgstr "Mencatat kemampuan tidak membuatnya dapat dipakai dengan sendirinya: set
 msgid "Register account"
 msgstr "Daftarkan akun"
 
-msgid "Register a token or device account"
-msgstr "Daftarkan akun token atau perangkat"
+msgid "None offered"
+msgstr "Tidak ada yang ditawarkan"
+
+msgid "{usable} of {offered} usable"
+msgstr "{usable} dari {offered} dapat dipakai"
+
+msgid "Checked {when}"
+msgstr "Diperiksa {when}"
+
+msgid "Token expires {when}"
+msgstr "Token kedaluwarsa {when}"
+
+msgid "Not reported"
+msgstr "Belum dilaporkan"
+
+msgid "Register an account"
+msgstr "Daftarkan akun"
+
+msgid "Records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only. An account type that needs a parent account or an active provider authorisation is listed once one exists."
+msgstr "Mencatat akun sebagai tertunda: akun belum tersambung sampai konektor memverifikasinya. Tidak ada kredensial yang dimasukkan di sini; tulis di halaman akun itu sendiri, yang hanya dapat ditulis. Jenis akun yang memerlukan akun induk atau otorisasi penyedia yang aktif baru ditampilkan setelah yang itu ada."
+
+msgid "You are limited to business scopes, and you cover none that can hold an account, so there is nothing you can register."
+msgstr "Anda dibatasi pada lingkup bisnis, dan tidak ada lingkup yang Anda cakup yang dapat memuat akun, sehingga tidak ada yang dapat Anda daftarkan."
+
+msgid "Parent account: {kind}"
+msgstr "Akun induk: {kind}"
+
+msgid "Choose a parent account"
+msgstr "Pilih akun induk"
+
+msgid "Provider authorisation: {provider}"
+msgstr "Otorisasi penyedia: {provider}"
+
+msgid "Choose a provider authorisation"
+msgstr "Pilih otorisasi penyedia"
+
+msgid "Authorisation {id}"
+msgstr "Otorisasi {id}"
+
+msgid "Choose a business scope"
+msgstr "Pilih lingkup bisnis"
+
+msgid "The office this account belongs to. A child account must be in the same scope as a scoped parent, and an account on a scoped authorisation must be in that scope."
+msgstr "Kantor tempat akun ini berada. Akun anak harus berada di lingkup yang sama dengan induknya yang berlingkup, dan akun pada otorisasi berlingkup harus berada di lingkup itu."
+
+msgid "Choose a value in every list that is marked required."
+msgstr "Pilih nilai di setiap daftar yang ditandai wajib."
+
+msgid "That parent account does not fit: it must be of the right kind, in the same business scope, and one you may operate."
+msgstr "Akun induk itu tidak cocok: harus berjenis yang tepat, berada di lingkup bisnis yang sama, dan dapat Anda operasikan."
+
+msgid "That provider authorisation is not active, or it does not cover the business scope you chose."
+msgstr "Otorisasi penyedia itu tidak aktif, atau tidak mencakup lingkup bisnis yang Anda pilih."
+
+msgid "That business scope does not exist in this tenant."
+msgstr "Lingkup bisnis itu tidak ada di tenant ini."
 
 msgid "Role of {name}"
 msgstr "Peran {name}"

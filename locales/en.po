@@ -9570,6 +9570,33 @@ msgid_plural "{count} connections"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Token"
+msgstr ""
+
+msgid "Does not expire"
+msgstr ""
+
+msgid "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+msgstr ""
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+msgstr ""
+
+msgid "{count} day left"
+msgid_plural "{count} days left"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Expires in {count} day"
+msgid_plural "Expires in {count} days"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} refresh attempt failed since the last success"
+msgid_plural "{count} refresh attempts failed since the last success"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "{count} scope"
 msgid_plural "{count} scopes"
 msgstr[0] ""
@@ -12740,9 +12767,6 @@ msgstr ""
 msgid "Evidence kind"
 msgstr ""
 
-msgid "For accounts that carry their own credential (a device key or a token), with no provider sign-in. Registering records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only."
-msgstr ""
-
 msgid "Make a person an owner of the account before restricting it to its assigned people."
 msgstr ""
 
@@ -12788,7 +12812,61 @@ msgstr ""
 msgid "Register account"
 msgstr ""
 
-msgid "Register a token or device account"
+msgid "None offered"
+msgstr ""
+
+msgid "{usable} of {offered} usable"
+msgstr ""
+
+msgid "Checked {when}"
+msgstr ""
+
+msgid "Token expires {when}"
+msgstr ""
+
+msgid "Not reported"
+msgstr ""
+
+msgid "Register an account"
+msgstr ""
+
+msgid "Records the account as pending: it is not connected until a connector verifies it. No credential is entered here; write it on the account's own page, where it is write-only. An account type that needs a parent account or an active provider authorisation is listed once one exists."
+msgstr ""
+
+msgid "You are limited to business scopes, and you cover none that can hold an account, so there is nothing you can register."
+msgstr ""
+
+msgid "Parent account: {kind}"
+msgstr ""
+
+msgid "Choose a parent account"
+msgstr ""
+
+msgid "Provider authorisation: {provider}"
+msgstr ""
+
+msgid "Choose a provider authorisation"
+msgstr ""
+
+msgid "Authorisation {id}"
+msgstr ""
+
+msgid "Choose a business scope"
+msgstr ""
+
+msgid "The office this account belongs to. A child account must be in the same scope as a scoped parent, and an account on a scoped authorisation must be in that scope."
+msgstr ""
+
+msgid "Choose a value in every list that is marked required."
+msgstr ""
+
+msgid "That parent account does not fit: it must be of the right kind, in the same business scope, and one you may operate."
+msgstr ""
+
+msgid "That provider authorisation is not active, or it does not cover the business scope you chose."
+msgstr ""
+
+msgid "That business scope does not exist in this tenant."
 msgstr ""
 
 msgid "Role of {name}"
