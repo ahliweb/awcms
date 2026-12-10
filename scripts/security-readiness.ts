@@ -80,6 +80,7 @@ import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
+import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
@@ -11675,6 +11676,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // follow-up row with its lead's pipeline; column SELECT of three columns of
   // `awcms_crm_leads`, nothing else.
   "awcms_crm_follow_up_stamper",
+  // sql/768 (Issue #1877, ADR-0183): owns the dispatcher's `scope_lost` re-check;
+  // column SELECT on the pipeline catalogue (scope), the office tree and the
+  // business-scope assignments, a boolean out, never a write.
+  "awcms_crm_follow_up_scope_reader",
   // sql/981 (Issue #1682): owns the autonomous retention sweep of leads; column
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
@@ -15489,6 +15494,44 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
 }
 
 /**
+ * The follow-up scope reader (sql/768, Issue #1877, ADR-0183 section 2): its
+ * definer owner, search path, volatility, EXECUTE list and exact column grants
+ * equal their reviewed definitions, and its behaviour (probed in a transaction
+ * that is always rolled back) still answers the coverage questions as the
+ * hierarchy adapter does.
+ */
+export async function checkCrmFollowUpScopeReader(): Promise<SecurityCheckResult> {
+  const name =
+    "The follow-up scope reader is a narrow definer read and still answers as the hierarchy does";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinCrmFollowUpScopeReader(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_crm_follow_up_recipient_coverage() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the follow-up scope reader: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The #1271 audit, L3: the behavioural probes of the dedicated roles
  * (`awcms_worker`'s secret view, `awcms_social_dispatch`'s secret view and
  * write boundary, `awcms_telegram_engagement_dispatch`) run only when the
@@ -16096,6 +16139,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkCrmFollowUpScopeReader(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),

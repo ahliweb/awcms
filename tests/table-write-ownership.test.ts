@@ -206,7 +206,13 @@ describe("findSharedTableWrites", () => {
       "awcms_workflow_task_assignments",
       "awcms_workflow_decisions",
       "awcms_workflow_join_arrivals",
-      "awcms_omes_operation_requests"
+      "awcms_omes_operation_requests",
+      // Issue #1877: the rolled-back follow-up scope-reader probe.
+      "awcms_offices",
+      "awcms_business_scope_assignments",
+      "awcms_role_permissions",
+      "awcms_user_groups",
+      "awcms_user_group_members"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

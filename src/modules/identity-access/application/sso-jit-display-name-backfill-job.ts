@@ -55,6 +55,27 @@ import { SSO_PLACEHOLDER_DISPLAY_NAME } from "../domain/sso-display-name";
  * the IdP name: that claim is only present in a live ID token, and the next login
  * does not rewrite an existing profile.
  *
+ * ## Second source: delegated-access profiles (Issue #1908)
+ *
+ * Redeeming a delegated-access code (`redeemDelegatedAccess`) used to name the
+ * new membership's profile after the partner's email as well, and those profiles
+ * have no SSO link, so rule 1 above never matches them. They are selected by
+ * their own signature instead: the membership behind the identity has
+ * `principal_kind = 'delegated'`, a value only the redemption path writes. Rules
+ * 2 to 4 apply unchanged (no invitation or registration trace, the name still
+ * equals the login identifier, never edited, live), the write is the same
+ * guarded statement, and the rewrite is the same placeholder. The grant row is
+ * deliberately NOT required: it is aged out by the data-lifecycle purge, and the
+ * `principal_kind` marker plus a never-edited profile whose name is the address
+ * is already positive evidence that nobody chose that name. A person who
+ * renamed themselves has `updated_at > created_at` and is left alone.
+ *
+ * One job, two sources, chosen with `--source sso-jit | delegated | all`
+ * (default `all`) rather than a second job: the selection safeguards, the
+ * tenant filter, the batching, the audit shape and the failure isolation are
+ * the same code, and a second command would be a second runbook step an operator
+ * could forget. The audit action names the source.
+ *
  * ## Shape
  *
  * Keyset-paged by profile id, never by "what is left": the dry run changes
@@ -68,11 +89,28 @@ export const JIT_LINK_WINDOW_MINUTES = 10;
 
 const BATCH_SIZE = 200;
 
+/** Which creation path's rows a run repairs. */
+export type DisplayNameBackfillSource = "sso-jit" | "delegated";
+
+export const DISPLAY_NAME_BACKFILL_SOURCES: readonly DisplayNameBackfillSource[] =
+  ["sso-jit", "delegated"];
+
+/** One value-free audit action per source, so an operator can tell them apart. */
+export const DISPLAY_NAME_BACKFILL_AUDIT_ACTIONS: Record<
+  DisplayNameBackfillSource,
+  string
+> = {
+  "sso-jit": "sso_jit_profile.display_name_neutralised",
+  delegated: "delegated_profile.display_name_neutralised"
+};
+
 export type SsoJitBackfillTenantOutcome = {
   tenantId: string;
   tenantCode: string;
-  /** Profiles that match the selection (dry-run) or were rewritten (commit). */
+  /** Profiles that match the selection (dry-run) or were rewritten (commit), all sources together. */
   affected: number;
+  /** The same count split by source. */
+  bySource: Record<DisplayNameBackfillSource, number>;
   /** Set when this tenant's pass failed; the rest of the run is unaffected. The error CLASS only, never a message (it can quote a value). */
   error?: string;
   /** PostgreSQL SQLSTATE of the failure when it was a database error: five characters, no message, no value. */
@@ -90,8 +128,15 @@ type TenantRow = { id: string; tenant_code: string };
 
 export async function runSsoJitDisplayNameBackfill(
   sql: Bun.SQL,
-  options: { commit: boolean; tenantCode?: string; includeSuspended?: boolean }
+  options: {
+    commit: boolean;
+    tenantCode?: string;
+    includeSuspended?: boolean;
+    /** Defaults to every source. */
+    sources?: readonly DisplayNameBackfillSource[];
+  }
 ): Promise<SsoJitBackfillResult> {
+  const sources = options.sources ?? DISPLAY_NAME_BACKFILL_SOURCES;
   // `awcms_tenants` is a root table without RLS, so this listing runs outside a
   // tenant context, like every per-tenant job here.
   const statuses = options.includeSuspended
@@ -116,12 +161,25 @@ export async function runSsoJitDisplayNameBackfill(
 
   for (const tenant of tenantRows) {
     try {
-      const affected = await backfillTenant(sql, tenant.id, options.commit);
+      const bySource: Record<DisplayNameBackfillSource, number> = {
+        "sso-jit": 0,
+        delegated: 0
+      };
+
+      for (const source of sources) {
+        bySource[source] = await backfillTenant(
+          sql,
+          tenant.id,
+          options.commit,
+          source
+        );
+      }
 
       tenants.push({
         tenantId: tenant.id,
         tenantCode: tenant.tenant_code,
-        affected
+        affected: bySource["sso-jit"] + bySource.delegated,
+        bySource
       });
     } catch (error) {
       // tx-swallow-ok: pooled `sql`, autocommit: no transaction is open here.
@@ -132,6 +190,7 @@ export async function runSsoJitDisplayNameBackfill(
         tenantId: tenant.id,
         tenantCode: tenant.tenant_code,
         affected: 0,
+        bySource: { "sso-jit": 0, delegated: 0 },
         error: error instanceof Error ? error.name : "Error",
         sqlState: sqlStateOf(error)
       });
@@ -155,10 +214,92 @@ function sqlStateOf(error: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * The candidate page of one source: profile ids above `afterId`, in id order.
+ * Both statements apply the SAME safeguards (live person profile, never edited,
+ * name equals the login identifier, no invitation or registration trace); they
+ * differ only in the creation-path signature.
+ */
+async function selectCandidates(
+  tx: Bun.SQL,
+  tenantId: string,
+  afterId: string,
+  source: DisplayNameBackfillSource
+): Promise<{ id: string }[]> {
+  if (source === "delegated") {
+    return (await tx`
+      SELECT p.id
+      FROM awcms_profiles p
+      JOIN awcms_identities i
+        ON i.tenant_id = p.tenant_id AND i.profile_id = p.id
+      WHERE p.tenant_id = ${tenantId}
+        AND p.profile_type = 'person'
+        AND p.deleted_at IS NULL
+        AND p.id > ${afterId}
+        AND p.updated_at = p.created_at
+        AND lower(btrim(p.display_name)) = lower(btrim(i.login_identifier))
+        AND EXISTS (
+          SELECT 1 FROM awcms_tenant_users tu
+          WHERE tu.tenant_id = i.tenant_id
+            AND tu.identity_id = i.id
+            AND tu.principal_kind = 'delegated'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_invitations v
+          WHERE v.tenant_id = i.tenant_id
+            AND lower(btrim(v.login_identifier)) = lower(btrim(i.login_identifier))
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_registration_requests r
+          WHERE r.tenant_id = i.tenant_id
+            AND (r.created_identity_id = i.id
+                 OR lower(btrim(r.login_identifier)) = lower(btrim(i.login_identifier)))
+        )
+      ORDER BY p.id
+      LIMIT ${BATCH_SIZE}
+    `) as { id: string }[];
+  }
+
+  return (await tx`
+    SELECT p.id
+    FROM awcms_profiles p
+    JOIN awcms_identities i
+      ON i.tenant_id = p.tenant_id AND i.profile_id = p.id
+    WHERE p.tenant_id = ${tenantId}
+      AND p.profile_type = 'person'
+      AND p.deleted_at IS NULL
+      AND p.id > ${afterId}
+      AND p.updated_at = p.created_at
+      AND lower(btrim(p.display_name)) = lower(btrim(i.login_identifier))
+      AND EXISTS (
+        SELECT 1 FROM awcms_external_identities e
+        WHERE e.tenant_id = i.tenant_id
+          AND e.identity_id = i.id
+          AND e.linked_at BETWEEN
+                i.created_at - make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
+            AND i.created_at + make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_invitations v
+        WHERE v.tenant_id = i.tenant_id
+          AND lower(btrim(v.login_identifier)) = lower(btrim(i.login_identifier))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_registration_requests r
+        WHERE r.tenant_id = i.tenant_id
+          AND (r.created_identity_id = i.id
+               OR lower(btrim(r.login_identifier)) = lower(btrim(i.login_identifier)))
+      )
+    ORDER BY p.id
+    LIMIT ${BATCH_SIZE}
+  `) as { id: string }[];
+}
+
 async function backfillTenant(
   sql: Bun.SQL,
   tenantId: string,
-  commit: boolean
+  commit: boolean,
+  source: DisplayNameBackfillSource
 ): Promise<number> {
   let affected = 0;
   let afterId = "00000000-0000-0000-0000-000000000000";
@@ -168,39 +309,7 @@ async function backfillTenant(
     // failure rolls back only the batch it happened in (the rewrite and its
     // audit rows always commit together).
     const page = await withTenantOrThrow(sql, tenantId, async (tx) => {
-      const candidates = (await tx`
-        SELECT p.id
-        FROM awcms_profiles p
-        JOIN awcms_identities i
-          ON i.tenant_id = p.tenant_id AND i.profile_id = p.id
-        WHERE p.tenant_id = ${tenantId}
-          AND p.profile_type = 'person'
-          AND p.deleted_at IS NULL
-          AND p.id > ${afterId}
-          AND p.updated_at = p.created_at
-          AND lower(btrim(p.display_name)) = lower(btrim(i.login_identifier))
-          AND EXISTS (
-            SELECT 1 FROM awcms_external_identities e
-            WHERE e.tenant_id = i.tenant_id
-              AND e.identity_id = i.id
-              AND e.linked_at BETWEEN
-                    i.created_at - make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
-                AND i.created_at + make_interval(mins => ${JIT_LINK_WINDOW_MINUTES})
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM awcms_invitations v
-            WHERE v.tenant_id = i.tenant_id
-              AND lower(btrim(v.login_identifier)) = lower(btrim(i.login_identifier))
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM awcms_registration_requests r
-            WHERE r.tenant_id = i.tenant_id
-              AND (r.created_identity_id = i.id
-                   OR lower(btrim(r.login_identifier)) = lower(btrim(i.login_identifier)))
-          )
-        ORDER BY p.id
-        LIMIT ${BATCH_SIZE}
-      `) as { id: string }[];
+      const candidates = await selectCandidates(tx, tenantId, afterId, source);
 
       if (candidates.length === 0) {
         return { lastId: null, changed: 0 };
@@ -226,12 +335,12 @@ async function backfillTenant(
         rewritten.map((profileId) => ({
           tenantId,
           moduleKey: "identity_access",
-          action: "sso_jit_profile.display_name_neutralised",
+          action: DISPLAY_NAME_BACKFILL_AUDIT_ACTIONS[source],
           resourceType: "profile",
           resourceId: profileId,
           severity: "info" as const,
           message:
-            "A profile name that was the SSO login identifier was replaced with the neutral placeholder.",
+            "A profile name that was the login identifier was replaced with the neutral placeholder.",
           attributes: { reason: "display_name_was_login_identifier" }
         }))
       );
