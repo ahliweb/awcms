@@ -42,6 +42,7 @@ import {
   type ClaimedHandoff
 } from "./connection-directory";
 import type { SecretStorePort } from "./secret-store";
+import { recordTokenExchangeOutcome } from "./token-metrics";
 
 export const DEFAULT_MAX_EXCHANGES_PER_TENANT = 10;
 export const DEFAULT_UNCLAIMED_SWEEP_LIMIT = 50;
@@ -253,7 +254,7 @@ export async function runTokenExchangeForTenant(
   const providers = options.redirectUri === null ? [] : [...byProvider.keys()];
 
   // 1. Orphans of a crashed run.
-  result.orphansFailed = await inTenantWork(sql, tenantId, async (tx) => {
+  const orphaned = await inTenantWork(sql, tenantId, async (tx) => {
     const orphans = await failOrphanedClaims(tx, options.store, tenantId);
 
     for (const orphan of orphans) {
@@ -267,8 +268,16 @@ export async function runTokenExchangeForTenant(
       });
     }
 
-    return orphans.length;
+    return orphans.map((orphan) => orphan.provider);
   });
+
+  result.orphansFailed = orphaned.length;
+
+  // Metrics are recorded AFTER the transaction committed: a rolled-back pass
+  // must not leave a count behind.
+  for (const provider of orphaned) {
+    recordTokenExchangeOutcome(provider, "orphan_failed");
+  }
 
   // 2. Claim, exchange outside any transaction, finalise.
   const max = options.maxExchangesPerTenant ?? DEFAULT_MAX_EXCHANGES_PER_TENANT;
@@ -299,6 +308,7 @@ export async function runTokenExchangeForTenant(
     if (claim.outcome === "none") break;
     if (claim.outcome === "unreadable") {
       result.failed += 1;
+      recordTokenExchangeOutcome(claim.provider, "failed");
       continue;
     }
 
@@ -326,6 +336,13 @@ export async function runTokenExchangeForTenant(
       result.derivedConnections += done.derived;
       result.activated += done.activated ? 1 : 0;
       result.failed += done.failed ? 1 : 0;
+
+      if (done.activated)
+        recordTokenExchangeOutcome(handoff.provider, "activated");
+      if (done.derived > 0) {
+        recordTokenExchangeOutcome(handoff.provider, "derived", done.derived);
+      }
+      if (done.failed) recordTokenExchangeOutcome(handoff.provider, "failed");
     } catch {
       // tx-swallow-ok: no transaction is open here (pooled `sql`); the
       // finalising transaction already rolled back as a whole.
@@ -333,6 +350,7 @@ export async function runTokenExchangeForTenant(
       // the tokens are discarded with this frame, and the hand-off is failed
       // in a fresh transaction so the person is told to authorise again.
       result.errors += 1;
+      recordTokenExchangeOutcome(handoff.provider, "error");
 
       try {
         await finalise(
@@ -344,6 +362,7 @@ export async function runTokenExchangeForTenant(
           clock()
         );
         result.failed += 1;
+        recordTokenExchangeOutcome(handoff.provider, "failed");
       } catch {
         // tx-swallow-ok: no transaction is open here (pooled `sql`); that
         // transaction rolled back as a whole.

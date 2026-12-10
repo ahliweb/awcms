@@ -15,8 +15,10 @@
  * locale may adapt them, and so the catalogue gate sees every string.
  */
 import type { Translator } from "../catalog";
+import type { TokenExpiryStatus } from "../../../modules/channel-accounts/domain/channel-token-status";
 
 type T = Translator["t"];
+type TN = Translator["tn"];
 
 export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 
@@ -344,4 +346,71 @@ export function providerAvailabilityLabel(
         "Unsupported on this deployment: no connector installed, requires approval"
       );
   }
+}
+
+/**
+ * What the token status of a provider authorisation says (ADR-0174 section 4,
+ * slice S4): the days left, a visible warning at 7 days or fewer, and "Expired"
+ * once the grant ended. `tone` is `null` for an unremarkable status, which the
+ * screen renders as plain text, not a pill; `hint` is the sentence that says
+ * what a person should DO, only where there is one. A grant that is not live
+ * (`none`) says nothing: it has no token to watch.
+ */
+export function channelTokenStatusLabel(
+  t: T,
+  tn: TN,
+  status: TokenExpiryStatus
+): { text: string; tone: StatusTone | null; hint: string | null } | null {
+  switch (status.kind) {
+    case "none":
+      return null;
+    case "no_expiry":
+      return { text: t("Does not expire"), tone: null, hint: null };
+    case "ok":
+      return {
+        text: tn("{count} day left", "{count} days left", status.days, {
+          count: status.days
+        }),
+        tone: null,
+        hint: null
+      };
+    case "warning":
+      return {
+        text: tn(
+          "Expires in {count} day",
+          "Expires in {count} days",
+          status.days,
+          {
+            count: status.days
+          }
+        ),
+        tone: "warning",
+        hint: t(
+          "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+        )
+      };
+    case "expired":
+      return {
+        text: t("Expired"),
+        tone: "danger",
+        hint: t(
+          "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+        )
+      };
+  }
+}
+
+/** The failed-refresh counter of a connection, or `null` when none has failed. */
+export function channelRefreshFailuresLabel(
+  tn: TN,
+  failures: number
+): string | null {
+  return failures > 0
+    ? tn(
+        "{count} refresh attempt failed since the last success",
+        "{count} refresh attempts failed since the last success",
+        failures,
+        { count: failures }
+      )
+    : null;
 }

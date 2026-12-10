@@ -218,6 +218,60 @@ test.describe("channel accounts connection manager", () => {
     ).toHaveCount(0);
   });
 
+  test("list: health is 'Not reported' (never healthy) and capabilities are counted from what the provider can offer", async ({
+    page
+  }) => {
+    await page.goto("/admin/channel-accounts");
+
+    // The phone number is pending and no connector has reported on it: it has
+    // no health, and none of its capabilities is usable yet (the dm evidence
+    // is recorded, but a pending account sends nothing).
+    const row = page.locator("#channel-accounts-table tbody tr", {
+      has: page.getByRole("link", { name: phoneName, exact: true })
+    });
+
+    await expect(row).toContainText("Not reported");
+    await expect(row).not.toContainText("Healthy");
+    await expect(row).toContainText(/0 of \d+ usable/);
+
+    // A WABA is a container: it performs no action, so it offers nothing.
+    const waba = page.locator("#channel-accounts-table tbody tr", {
+      has: page.getByRole("link", { name: wabaName, exact: true })
+    });
+
+    await expect(waba).toContainText("None offered");
+  });
+
+  test("list: the registration form offers a child kind with its parent list, and shows only the lists that apply", async ({
+    page
+  }) => {
+    await page.goto("/admin/channel-accounts");
+
+    const combo = page.locator("#channel-register-combo");
+    const parents = page.locator('[data-for="parent:whatsapp_cloud:waba"]');
+
+    // A WABA exists, so a phone number can be registered under it; before one
+    // existed this option was not offered at all.
+    await expect(
+      combo.locator(
+        'option[value="whatsapp_cloud|waba_phone_number|api_token"]'
+      )
+    ).toHaveCount(1);
+
+    await expect(parents).toBeHidden();
+
+    await combo.selectOption("whatsapp_cloud|waba_phone_number|api_token");
+    await expect(parents).toBeVisible();
+    await expect(parents.locator("select")).toBeEnabled();
+    await expect(parents.locator("select")).toContainText(wabaName);
+
+    // A kind with no parent shows no parent list, and its list is disabled so
+    // it is never sent.
+    await combo.selectOption("starsender|device|device_key");
+    await expect(parents).toBeHidden();
+    await expect(parents.locator("select")).toBeDisabled();
+  });
+
   test("list: speaks Indonesian when the reader's locale is Indonesian", async ({
     page,
     context,

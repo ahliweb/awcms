@@ -31,6 +31,7 @@ import {
   DELEGATED_ACCESS_CODE_TTL_SEC,
   validateDelegatedGrantTtl
 } from "../domain/delegated-access";
+import { SSO_PLACEHOLDER_DISPLAY_NAME } from "../domain/sso-display-name";
 import { materializeMembership } from "./membership-materialization";
 import { findPrincipalById } from "./principal-store";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
@@ -213,7 +214,19 @@ export async function redeemDelegatedAccess(
   // Pelanggan memilih role partnernya, dan `owner` tidak boleh menjadi pilihan.
   const membership = await materializeMembership(tx, tenantId, {
     loginIdentifier: principal.emailNormalized,
-    displayName: principal.emailNormalized,
+    // Issue #1908 — NEVER the address. `display_name` is the column the
+    // directory screens render and ILIKE-search while the login identifier is
+    // masked everywhere else, so naming the profile after the principal's email
+    // published a partner's address, in the clear, to every tenant that grants
+    // them access (the same leak #1901 closed for SSO JIT).
+    //
+    // There is no legitimate name to use here today: the global principal row
+    // carries no name, and copying the partner-tenant profile's name across the
+    // tenant boundary would be a cross-tenant disclosure that no ADR has
+    // decided. Until one does, the shared neutral placeholder (the one #1901
+    // stores for an SSO user with no usable name) is the fail-closed value; the
+    // partner renames themselves through `PATCH /api/v1/auth/profile`.
+    displayName: SSO_PLACEHOLDER_DISPLAY_NAME,
     existingPrincipalId: principalId,
     principalKind: "delegated",
     // Alamatnya sudah terbukti dimiliki manusia itu di tenant asalnya, dan

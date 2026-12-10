@@ -194,3 +194,22 @@ export function isCrmFollowUpEnabled(
 ): boolean {
   return env.CRM_FOLLOW_UP_ENABLED === "true";
 }
+
+/**
+ * Whether the dispatcher re-checks that a notice's recipient still covers the
+ * task's business scope (Issue #1877, ADR-0183 section 2, Owner decision 6).
+ *
+ * It is the SAME switch that governs the confinement of leads and follow-up,
+ * `CRM_LEADS_SCOPE_ENFORCED` (ADR-0183 Owner decision 3: no second rollback
+ * switch), read here as the one-line rule `crm_leads` states
+ * (`isCrmLeadsScopeEnforced`): default ON, only the exact string `false` turns
+ * it off. This module may not import `crm_leads` (ADR-0183 section 1), so the
+ * rule is restated, and `tests/crm-follow-up-scope-lost-contract.test.ts` pins
+ * that the two agree. OFF is fail-open by nature and reported by
+ * `security:readiness`.
+ */
+export function isCrmFollowUpScopeRecheckEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.CRM_LEADS_SCOPE_ENFORCED !== "false";
+}
