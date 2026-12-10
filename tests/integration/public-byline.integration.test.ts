@@ -255,7 +255,9 @@ suite("the opt-in public byline (ADR-0109)", () => {
       const columnTypes = await loadColumnTypes(tx, tables);
       const uniqueColumns = await loadUniqueColumns(tx, tables);
 
-      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns);
+      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns, {
+        revokedByTenantUserId: "00000000-0000-4000-8000-00000000a99e"
+      });
     });
 
     const rows = (await getAdminSql()`

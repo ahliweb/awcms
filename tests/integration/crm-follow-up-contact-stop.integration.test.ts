@@ -48,12 +48,14 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { grantTasksReadTenantWide } from "./crm-follow-up-key-grant";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { DomainEventForHandler } from "../../src/modules/_shared/domain-event-consumer-contract";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { buildDomainEventConsumerRegistry } from "../../src/modules/domain-event-runtime/infrastructure/consumer-registry";
 import { createEmailWorkflowNotificationAdapter } from "../../src/modules/email/application/workflow-notification-port-adapter";
+import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { DEFAULT_EMAIL_TEMPLATES } from "../../src/modules/email/domain/email-default-templates";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { handleContactReplied } from "../../src/modules/crm-follow-up/application/contact-reply-consumer";
@@ -135,6 +137,10 @@ async function seedUser(tenantId: string, tag: string): Promise<string> {
     VALUES (${tenantId}, ${identity[0]!.id})
     RETURNING id
   `) as { id: string }[];
+
+  // A recipient of a notice can open the task (Issue #1877: the dispatcher
+  // suppresses a notice to someone who cannot).
+  await grantTasksReadTenantWide(sql, tenantId, user[0]!.id);
 
   return user[0]!.id;
 }
@@ -468,7 +474,13 @@ async function queuedMails(tenantId: string) {
 
 function dispatchNotices(tenantId: string) {
   return withTenantOrThrow(worker(), tenantId, (tx) =>
-    runFollowUpDispatchPass(tx, tenantId, port, new Date(Date.now() + 60_000))
+    runFollowUpDispatchPass(
+      tx,
+      tenantId,
+      port,
+      createCrmFollowUpDispatchComposition().contactStop,
+      new Date(Date.now() + 60_000)
+    )
   );
 }
 
@@ -1385,7 +1397,7 @@ suite(
                 ${fields.eventId ?? null}, ${fields.sequence ?? null}::bigint,
                 ${fields.by ?? null}, now())`;
 
-      test("the stop CHECK: inbound_event needs an event, a sequence, no author, and kind reply_received only", async () => {
+      test("the stop CHECK: inbound_event needs an event, a sequence, no author, and a reply or consent kind only (sql/971 widened it; the consent kinds are exercised in crm-follow-up-consent-stop)", async () => {
         const lead = crypto.randomUUID();
         const event = crypto.randomUUID();
 
@@ -1417,7 +1429,7 @@ suite(
           },
           {
             source: "inbound_event",
-            kind: "consent_withdrawn",
+            kind: "manual",
             eventId: crypto.randomUUID(),
             sequence: "5"
           },

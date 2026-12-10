@@ -300,8 +300,10 @@ describe("the composition", () => {
     throw new Error("not called");
   }) as never;
 
-  test("no refresher is registered by this slice: the composition is empty", () => {
-    expect(TOKEN_REFRESHER_FACTORIES).toHaveLength(0);
+  test("the one registered factory (Instagram, Issue #1147) composes nothing while its switch is off", () => {
+    expect(TOKEN_REFRESHER_FACTORIES.map((f) => f.provider)).toEqual([
+      "instagram"
+    ]);
     expect(composeTokenRefreshers(() => http, {})).toEqual({
       refreshers: [],
       refused: []
@@ -495,7 +497,9 @@ describe("the exit code", () => {
   const summary = (extra: Partial<typeof totals>, failedTenants = 0) => ({
     tenants: 1,
     failedTenants,
-    totals: { ...totals, ...extra }
+    totals: { ...totals, ...extra },
+    expiry: new Map(),
+    probeFailures: 0
   });
 
   test("provider refusals, ended grants and skipped providers are ordinary outcomes", () => {
@@ -511,6 +515,12 @@ describe("the exit code", () => {
         0
       )
     ).toBe(0);
+  });
+
+  test("a failed expiry probe is not an ordinary outcome: monitoring is blind", () => {
+    expect(tokenRefreshExitCode({ ...summary({}), probeFailures: 1 }, 0)).toBe(
+      1
+    );
   });
 
   test("an unexpected error, a failed tenant or a refused connector is not", () => {

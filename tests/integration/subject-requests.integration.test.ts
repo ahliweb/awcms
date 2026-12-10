@@ -297,7 +297,9 @@ suite("subject-rights export + erasure (ADR-0094, #557)", () => {
       const tables = plan.entries.map((entry) => entry.tableName);
       const columnTypes = await loadColumnTypes(tx, tables);
       const uniqueColumns = await loadUniqueColumns(tx, tables);
-      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns);
+      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns, {
+        revokedByTenantUserId: "00000000-0000-4000-8000-00000000a99e"
+      });
     });
 
     // `hard_delete` really removed the session.
@@ -402,7 +404,9 @@ suite("subject-rights export + erasure (ADR-0094, #557)", () => {
       const tables = plan.entries.map((entry) => entry.tableName);
       const columnTypes = await loadColumnTypes(tx, tables);
       const uniqueColumns = await loadUniqueColumns(tx, tables);
-      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns);
+      return runSubjectErasure(tx, TENANT_A, plan, columnTypes, uniqueColumns, {
+        revokedByTenantUserId: "00000000-0000-4000-8000-00000000a99e"
+      });
     });
 
     const rows = (await admin`

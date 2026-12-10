@@ -40,7 +40,8 @@ import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-po
 import {
   EMAIL_ATTEMPTS_LIFECYCLE_KEY,
   EMAIL_MESSAGES_LIFECYCLE_KEY,
-  EMAIL_PROVIDER_EVENTS_LIFECYCLE_KEY
+  EMAIL_PROVIDER_EVENTS_LIFECYCLE_KEY,
+  EMAIL_TEST_RECIPIENTS_LIFECYCLE_KEY
 } from "../module";
 
 /**
@@ -59,6 +60,13 @@ export const EMAIL_ATTEMPT_DEFAULT_RETENTION_DAYS = 30;
  */
 export const EMAIL_PROVIDER_EVENT_DEFAULT_RETENTION_DAYS = 90;
 export const EMAIL_PROVIDER_EVENT_PENDING_RETENTION_DAYS = 365;
+/**
+ * Issue #1829 (owner decision of 2026-12-09): the test-send recipient allowlist
+ * leaves 180 days after `created_at`. An administrator re-adds an address that
+ * is still wanted. The database floor (`sql/735`) refuses the worker any row
+ * younger than 30 days, whatever this code asks for.
+ */
+export const EMAIL_TEST_RECIPIENT_DEFAULT_RETENTION_DAYS = 180;
 export const EMAIL_PURGE_BATCH_LIMIT = 5000;
 
 /**
@@ -97,6 +105,7 @@ export type PurgeEmailQueueResult = {
   purgedAttempts: number;
   purgedMessages: number;
   purgedProviderEvents: number;
+  purgedTestRecipients: number;
 };
 
 type IdRow = { id: string };
@@ -125,7 +134,8 @@ export async function purgeEmailQueue(
       const result: PurgeEmailQueueResult = {
         purgedAttempts: 0,
         purgedMessages: 0,
-        purgedProviderEvents: 0
+        purgedProviderEvents: 0,
+        purgedTestRecipients: 0
       };
 
       // 1. Attempts. Gated on its OWN descriptor: a hold placed on the attempt
@@ -220,10 +230,40 @@ export async function purgeEmailQueue(
         result.purgedProviderEvents = deleted.length;
       }
 
+      // 4. The test-send recipient allowlist (Issue #1829). Independent of the
+      //    three above: nothing references it, and it references only the
+      //    operator who entered a row. The cut-off is the row's own age, never
+      //    a status: a row is authored, not queued.
+      if (
+        !(await legalHoldGuard.isDescriptorHeld(
+          tx,
+          tenantId,
+          EMAIL_TEST_RECIPIENTS_LIFECYCLE_KEY
+        ))
+      ) {
+        const testRecipientCutoff = resolveEmailRetentionCutoff(
+          now,
+          EMAIL_TEST_RECIPIENT_DEFAULT_RETENTION_DAYS
+        );
+        const deleted = (await tx`
+          DELETE FROM awcms_email_test_recipients
+          WHERE id IN (
+            SELECT id FROM awcms_email_test_recipients
+            WHERE tenant_id = ${tenantId} AND created_at < ${testRecipientCutoff}
+            ORDER BY created_at ASC
+            LIMIT ${batchLimit}
+          )
+          RETURNING id
+        `) as IdRow[];
+
+        result.purgedTestRecipients = deleted.length;
+      }
+
       const total =
         result.purgedAttempts +
         result.purgedMessages +
-        result.purgedProviderEvents;
+        result.purgedProviderEvents +
+        result.purgedTestRecipients;
 
       if (total > 0) {
         await recordAuditEvent(tx, {
@@ -237,6 +277,7 @@ export async function purgeEmailQueue(
             purgedAttempts: result.purgedAttempts,
             purgedMessages: result.purgedMessages,
             purgedProviderEvents: result.purgedProviderEvents,
+            purgedTestRecipients: result.purgedTestRecipients,
             messageCutoff: messageCutoff.toISOString(),
             attemptCutoff: attemptCutoff.toISOString(),
             ...(options.correlationId
