@@ -124,9 +124,11 @@ export function passkeyRpConfigProblems(input: {
     // allow-list entry that is not already in serialised-origin form (a path,
     // a trailing slash, an upper-case host, an explicit default port) can
     // never match and would silently refuse every ceremony.
-    if (url.origin !== origin || url.origin === "null") {
+    const canonicalForm = url.origin;
+
+    if (canonicalForm !== origin || canonicalForm === "null") {
       problems.push(
-        `Passkey: origin "${origin}" harus berbentuk persis skema://host[:port] tanpa path, garis miring akhir, atau kredensial (bentuk yang dipakai browser: "${url.origin}").`
+        `Passkey: origin "${origin}" harus berbentuk persis skema://host[:port] tanpa path, garis miring akhir, atau kredensial (bentuk yang dipakai browser: "${canonicalForm}").`
       );
       continue;
     }
