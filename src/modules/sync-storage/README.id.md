@@ -237,34 +237,54 @@ berjalan (mereka tidak pernah menyentuh provider). Setiap unggahan dibatasi
 timeout (`OBJECT_SYNC_UPLOAD_TIMEOUT_MS`, default 10000). Tidak ada kontrak
 OpenAPI/AsyncAPI baru — dispatcher-nya murni internal.
 
-## Retensi (diputuskan, belum ditegakkan; Issue #1695, epik #1397)
+## Retensi (ditegakkan; Issue #1695, epik #1397)
 
-Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Antrean/arsip":
-baris dihapus **90 hari setelah terselesaikan**, dan kolom jsonb atau teks
-bebas yang status PII-nya `unknown` **ditahan** sampai data nyata disampel.
-Bagian ini mencatat keputusan; ia tidak menegakkan apa pun, dan kedua tabel
-tetap di ledger retensi warisan (`TABLES_PREDATING_THE_RULE`) tanpa
-deskriptor `dataLifecycle`, karena deskriptor adalah kontrak yang dieksekusi
-mesin dan belum ada yang bisa dirujuknya.
+Keputusan pemilik 6 dan 10 Desember 2026, kelas "Antrean/arsip". Kedua tabel
+punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
+`sync_storage.sync_conflicts`) dan sudah keluar dari ledger retensi warisan
+(`TABLES_PREDATING_THE_RULE`). Purge-nya `bun run sync:retention:purge`
+(`scripts/sync-retention-purge.ts`, fungsi di
+`application/sync-retention-purge.ts`), harian pukul 03:47.
 
-| Tabel                  | Jam                                                                  | Kolom ditahan                     | Penegakan hari ini                                                             |
-| ---------------------- | -------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------ |
-| `awcms_sync_conflicts` | `resolved_at` (diisi sekali oleh endpoint resolve)                   | `payload_json`, `resolution_note` | Tidak ada: tak ada `DELETE` di `src/` atau `scripts/`, tak ada grant worker    |
-| `awcms_sync_inbox`     | **Belum terdefinisi**: tak ada status terselesaikan (lihat di bawah) | `payload_json`                    | Tidak ada: tabel tulis-saja, tanpa pembaca, tanpa `DELETE`, tanpa grant worker |
+| Tabel                  | Baris dihapus                                                                                       | Kolom ditahan                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `awcms_sync_inbox`     | 90 hari setelah `received_at`, apa pun statusnya (sudah diproses atau belum)                        | `payload_json`                    |
+| `awcms_sync_conflicts` | 90 hari setelah `resolved_at`, dan hanya bila `status = 'resolved'`; yang open tidak pernah dihapus | `payload_json`, `resolution_note` |
 
-- Konflik `open` tidak pernah dihapus karena umur; hanya yang `resolved` yang
-  menghitung mundur. Eksekutor generik menghapus berdasarkan umur tanpa
-  predikat status, jadi tidak boleh diarahkan ke tabel ini.
-- Baris `awcms_sync_inbox` disisipkan sebagai `received` dan tak ada di
-  repositori ini yang menetapkan `applied` atau `rejected` ("aplikasi turunan
-  yang memprosesnya", lihat di bawah), sehingga "90 hari setelah terselesaikan"
-  tidak punya titik awal untuk baris mana pun. Jam pengganti (misalnya
-  `received_at`) adalah keputusan pemilik, tidak diambil di sini.
-- "Ditahan" berarti tidak ada klaim ke salah satu arah: perubahan ini tidak
-  menyatakan kolom itu bebas PII, dan tidak memutuskan anonimisasi per kolom.
-  Menghapus baris menghapus kolomnya.
-- Jalur retensi (grant, fungsi purge, deskriptor, entri ledger) dilacak
-  terpisah; entri ledger dan deskriptor berpindah bersama dalam perubahan itu.
+- **Delegated, bukan generic.** Eksekutor generik menghapus berdasarkan umur
+  tanpa predikat status, sehingga bila diarahkan ke tabel konflik ia menghapus
+  konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.
+- **Kolom "ditahan".** `payload_json` dan `resolution_note` berstatus PII
+  tidak diketahui. Kebijakan baris di atas tetap berlaku untuknya; "ditahan"
+  hanya berarti tidak ada klaim bebas-PII dan tidak ada anonimisasi per kolom.
+  Barisnya dihapus utuh.
+- **Dua lapis.** 90 hari ditulis di predikat purge sendiri dan sekali lagi
+  sebagai kebijakan RESTRICTIVE `FOR DELETE TO awcms_worker` per tabel
+  (`sql/990`), sehingga predikat yang salah menghapus lebih sedikit, bukan lebih
+  banyak. `awcms_worker` memegang `SELECT` atas empat kolom per tabel (tidak
+  pernah `payload_json` atau `resolution_note`) dan `DELETE`; ia tidak memegang
+  `INSERT` maupun `UPDATE`, dan itulah dasar batas bawahnya. `awcms_app` tidak
+  memegang `DELETE` pada kedua tabel. `security:readiness` mengunci grant dan
+  kedua kebijakan itu.
+- **Setiap tenant.** Job mengunjungi setiap tenant apa pun `status`-nya
+  (`active`, `inactive`, `suspended`): kebijakan kelas pemilik tidak punya
+  pengecualian status tenant, sehingga baris kedaluwarsa tenant yang tidak aktif
+  atau ditangguhkan ikut dihapus. Legal hold pada tenant atau pada deskriptor
+  `sync_storage` melewati tabel itu untuk tenant itu, ditanyakan lewat guard
+  bersama (`LegalHoldGuardPort`, `isDescriptorHeld`), persis seperti sweep
+  lainnya. Jeda antara pengecekan itu dan DELETE adalah keterbatasan guard
+  bersama yang sudah diketahui (Issue #1938), tidak ditutup di sini.
+- **Isolasi kegagalan.** Tenant yang passnya melempar galat tidak menghentikan
+  tenant sesudahnya, dan pass inbox tidak menghentikan pass konflik; run
+  berakhir `partial` dengan exit code bukan nol. Tenant yang mencapai batas pass
+  dengan baris yang masih jatuh tempo disebutkan dan juga membuat run `partial`.
+- **Run pertama.** Kedua jam adalah fakta yang sudah lewat, sehingga run
+  pertama menghapus seluruh timbunan kedaluwarsa sekaligus dan tidak dapat
+  dibatalkan. Job didaftarkan `review-before-first-run`, baris crontab-nya
+  dihasilkan dalam keadaan dikomentari, dan `--dry-run` menghitung per tenant
+  dengan predikat dan pertanyaan legal hold yang sama.
+- **Umur memakai jam database** (`now()` di dalam pernyataan), jam yang
+  dibandingkan oleh batas bawahnya.
 
 ## Belum tersedia
 

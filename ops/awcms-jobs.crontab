@@ -382,6 +382,20 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 #   production tenant first, then enables the crontab line.
 # 50 3 * * * /usr/bin/flock -n $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1
 
+# sync_storage — Deletes sync inbox rows 90 days after received_at (whatever
+# their status, processed or not) and RESOLVED sync conflicts 90 days after
+# resolved_at; an open conflict is never deleted (Issue #1695, class
+# Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or
+# suspended tenant's expired rows are purged like any other's. A legal hold on
+# the tenant or on a sync_storage descriptor skips that table for the tenant.
+#   FIRST RUN: Both clocks describe facts already in the past (received_at,
+#   resolved_at), so every inbox row received more than 90 days ago and every
+#   conflict resolved more than 90 days ago is due on the first pass and is
+#   deleted at once and irreversibly. Owner decision of 2026-12-10 (Issue
+#   #1695): the operator reviews `--dry-run` per production tenant first, then
+#   enables the crontab line.
+# 47 3 * * * /usr/bin/flock -n $AWCMS_LOCK/sync-retention-purge.lock $AWCMS_RUN_JOB sync:retention:purge >> $AWCMS_JOB_LOG/sync-retention-purge.log 2>&1
+
 # ===========================================================================
 # NOT SCHEDULED — structurally operator-run. Listed so that the absence is a
 # recorded decision rather than an omission.

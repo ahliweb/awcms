@@ -1059,7 +1059,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
   // erase the window that is coalescing their reads.
-  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"]
+  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"],
+  // #1695 / `sql/991`. NOT retired -- the push endpoint inserts both and the
+  // resolve endpoint updates a conflict. DELETE is revoked: the only legitimate
+  // DELETE is the 90-day retention purge, which belongs to `awcms_worker`
+  // (`WORKER_ROLE_GRANTS`) behind the RESTRICTIVE floors of `sql/990`. Without
+  // the REVOKE the runtime role could erase an open conflict.
+  awcms_sync_inbox: ["SELECT", "INSERT", "UPDATE"],
+  awcms_sync_conflicts: ["SELECT", "INSERT", "UPDATE"]
 };
 
 type RlsRow = {
@@ -1951,6 +1958,13 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // table-wide SELECT sql/022 gave and re-granted six columns, none of them a
   // credential. See WORKER_COLUMN_GRANTS and WORKER_CREDENTIAL_COLUMN_EXCEPTIONS.
   awcms_sync_nodes: ["SELECT"],
+  // sync_storage -- sync:retention:purge (sql/990, Issue #1695): DELETE only; SELECT
+  // is COLUMN-ONLY (see WORKER_COLUMN_GRANTS): never `payload_json` or
+  // `resolution_note`. No INSERT and no UPDATE, so the clocks the floors rest on
+  // (`received_at`, `resolved_at`, `status`) are not the worker's to move. Each
+  // DELETE is bounded by a RESTRICTIVE floor (SYNC_RETENTION_FLOOR_POLICIES).
+  awcms_sync_inbox: ["DELETE"],
+  awcms_sync_conflicts: ["DELETE"],
   // Issue #180 — identity-access:business-scope:expiry (sql/027): SELECT the
   // expiry backlog + refresh gauges, UPDATE elapsed assignments to expired,
   // INSERT the append-only lifecycle event rows. No DELETE (status transition
@@ -2918,6 +2932,15 @@ export const WORKER_COLUMN_GRANTS: Record<
       "updated_at",
       "pin_attempts"
     ]
+  },
+  // sql/990 (Issue #1695): exactly what the purge's predicate, its ORDER BY and
+  // the RESTRICTIVE floors read; never `payload_json`, `resolution_note`,
+  // `batch_id`, `resolved_by` or any other column. No UPDATE, no INSERT.
+  awcms_sync_inbox: {
+    SELECT: ["id", "tenant_id", "received_at"]
+  },
+  awcms_sync_conflicts: {
+    SELECT: ["id", "tenant_id", "status", "resolved_at"]
   }
 };
 
@@ -3581,6 +3604,32 @@ export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
       expression: "(last_seen_at < (now() - '395 days'::interval))"
     }
   ];
+
+/**
+ * sql/990 (Issue #1695): the worker's DELETE of a sync inbox row (90 days after
+ * `received_at`, whatever the status) and of a sync conflict (ONLY a resolved
+ * one, 90 days after `resolved_at`), pinned to their EXACT canonical
+ * expressions. The conflicts pin is the one that keeps an OPEN conflict out of
+ * the worker's reach: a substring pin would let a dropped `status` condition
+ * through.
+ */
+export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_sync_inbox",
+    policy: "awcms_sync_inbox_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression: "(received_at < (now() - '90 days'::interval))"
+  },
+  {
+    table: "awcms_sync_conflicts",
+    policy: "awcms_sync_conflicts_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status = 'resolved'::text) AND (resolved_at < (now() - '90 days'::interval)))"
+  }
+];
 
 /**
  * The four "Kredensial sementara" tables the worker may purge 30 days after
@@ -10363,6 +10412,16 @@ export async function checkWorkerSetupRoleGrants(
         findings.push(visitorSessionProbe.finding);
       if (!visitorSessionProbe.ran) {
         skippedProbes.push("visitor session retention floors (sql/610)");
+      }
+
+      // sql/990 (Issue #1695): the worker's DELETE floors on the two sync
+      // tables, pinned to their exact canonical expressions. The behaviour is
+      // proved by tests/integration/sync-retention.integration.test.ts, as the
+      // worker, with a mutation of each predicate.
+      for (const pin of SYNC_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
       }
 
       // sql/870 (Issue #1819): the worker's DELETE floor, status guard and the

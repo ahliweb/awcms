@@ -416,8 +416,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_site_search_index_runs",
   "awcms_site_search_settings",
   "awcms_sync_aggregate_versions",
-  "awcms_sync_conflicts",
-  "awcms_sync_inbox",
   "awcms_sync_nodes",
   "awcms_sync_push_batches",
   "awcms_tenant_domains",

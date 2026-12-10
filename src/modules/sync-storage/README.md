@@ -224,34 +224,53 @@ is an overwrite). A per-provider circuit breaker
 (`OBJECT_SYNC_UPLOAD_TIMEOUT_MS`, default 10000). No new OpenAPI/AsyncAPI
 contract — the dispatcher is purely internal.
 
-## Retention (decided, not yet enforced; Issue #1695, epic #1397)
+## Retention (enforced; Issue #1695, epic #1397)
 
-Owner decision of 6 December 2026 (comment on #1397), class "Antrean/arsip":
-rows are removed **90 days after they are resolved**, and a jsonb or free-text
-column whose PII status is `unknown` is **held** until real data has been
-sampled. This section records the decision; it enforces nothing, and both
-tables stay on the legacy retention ledger (`TABLES_PREDATING_THE_RULE`) with
-no `dataLifecycle` descriptor, because a descriptor is a contract the machine
-executes and nothing exists for it to point at.
+Owner decisions of 6 and 10 December 2026, class "Antrean/arsip". Both tables
+have a `delegated` `dataLifecycle` descriptor (`sync_storage.sync_inbox`,
+`sync_storage.sync_conflicts`) and have left the legacy retention ledger
+(`TABLES_PREDATING_THE_RULE`). The purge is
+`bun run sync:retention:purge` (`scripts/sync-retention-purge.ts`, functions in
+`application/sync-retention-purge.ts`), daily at 03:47.
 
-| Table                  | Clock                                               | Held columns                      | Enforcement today                                               |
-| ---------------------- | --------------------------------------------------- | --------------------------------- | --------------------------------------------------------------- |
-| `awcms_sync_conflicts` | `resolved_at` (set once by the resolve endpoint)    | `payload_json`, `resolution_note` | None: no `DELETE` in `src/` or `scripts/`, no worker grant      |
-| `awcms_sync_inbox`     | **Undefined**: no resolved state exists (see below) | `payload_json`                    | None: write-only table, no reader, no `DELETE`, no worker grant |
+| Table                  | Rows are deleted                                                                               | Held columns                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
+| `awcms_sync_inbox`     | 90 days after `received_at`, whatever the status (processed or not)                            | `payload_json`                    |
+| `awcms_sync_conflicts` | 90 days after `resolved_at`, and only when `status = 'resolved'`; an open one is never deleted | `payload_json`, `resolution_note` |
 
-- An `open` conflict is never aged out; only a `resolved` one counts down.
-  The generic executor deletes by age with no status predicate, so it must not
-  be pointed at this table.
-- `awcms_sync_inbox` rows are inserted as `received` and nothing in this
-  repository sets `applied` or `rejected` ("a derived app processes them",
-  see below), so "90 days after resolved" has no start for any row. Which clock
-  stands in (for example `received_at`) is an owner decision, not made here.
-- "Held" means no claim either way: this change does not say the held columns
-  are PII-free, and it does not decide a column-level anonymisation. Removing a
-  row removes its columns with it.
-- The retention path (grant, purge function, descriptor, ledger entry) is
-  tracked separately; the ledger entries and the descriptor move together in
-  that change.
+- **Delegated, not generic.** The generic executor deletes by age with no
+  status predicate, so pointed at the conflicts table it would delete OPEN
+  conflicts. The purge function names `status = 'resolved'`.
+- **"Held" columns.** `payload_json` and `resolution_note` have an unknown PII
+  status. The row policy above still applies to them; "held" only means that
+  no PII-free claim is made and that no per-column anonymisation exists. The row
+  is deleted whole.
+- **Two layers.** The 90 days are written in the purge's own predicate and again
+  as a RESTRICTIVE `FOR DELETE TO awcms_worker` policy per table (`sql/990`), so
+  a wrong predicate removes less, never more. `awcms_worker` holds `SELECT` on
+  four columns per table (never `payload_json` or `resolution_note`) and
+  `DELETE`; it holds no `INSERT` or `UPDATE`, which is what the floors rest on.
+  `awcms_app` holds no `DELETE` on either table. `security:readiness` pins the
+  grants and the two policies.
+- **Every tenant.** The job visits every tenant whatever its `status`
+  (`active`, `inactive`, `suspended`): the owner's class policy has no
+  tenant-status exception, so an inactive or suspended tenant's expired rows
+  are purged too. A legal hold on the tenant or on a `sync_storage` descriptor
+  skips that table for that tenant, asked through the shared guard
+  (`LegalHoldGuardPort`, `isDescriptorHeld`), exactly as the other sweeps do.
+  The window between that check and the DELETE is the shared guard's known
+  limitation (Issue #1938), not closed here.
+- **Failure isolation.** A tenant whose pass throws does not stop the tenants
+  after it, and the inbox pass does not stop the conflicts pass; the run ends
+  `partial` with a non-zero exit code. A tenant that hits the pass cap with rows
+  still due is named and also makes the run `partial`.
+- **First run.** Both clocks are facts already in the past, so the first run
+  deletes the whole expired backlog at once and irreversibly. The job is
+  registered `review-before-first-run`, its crontab line is generated commented
+  out, and `--dry-run` counts per tenant with the same predicates and the same
+  legal-hold question.
+- **Ages use the database clock** (`now()` in the statement), the clock the
+  floors compare with.
 
 ## Not yet available
 
