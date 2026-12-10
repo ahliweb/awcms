@@ -521,6 +521,21 @@ paths:
                         description: "Columns a descriptor named as redactable that the engine did NOT write, because their type cannot hold the sentinel. Reported rather than swallowed."
                         items:
                           type: string
+                      credentialsCreatedBySubject:
+                        type: array
+                        description: "Issue #1845 (F-4). The offboarding part of the report: the machine credentials the erased person CREATED for another service account that are STILL LIVE (not revoked, not expired), oldest first. The erasure does NOT revoke them (they belong to that account and may keep a job running); an administrator revokes them by hand with POST /api/v1/access/machine-credentials/{id}/revoke or keeps them on purpose. Metadata only: never the secret, the permission keys, the IP ranges or the service account's id. The credentials issued TO the erased person are revoked by the erasure and are not listed. Empty on a rejection. The same ids are in the audit row of the approval. Each item is `{id}` ONLY unless the caller ALSO holds identity_access.machine_credentials.read (decided in the same transaction): then it carries name, status and the instants too (`credentialsCreatedBySubjectDetail` says which). A replay of the same Idempotency-Key carries ids only."
+                        items:
+                          $ref: "#/components/schemas/DataLifecycleCreatedCredential"
+                      credentialsCreatedBySubjectCount:
+                        type: integer
+                        minimum: 0
+                        description: "How many are listed (at most 100; see the truncated flag). Always present, so an approver without the directory's read permission still learns that something is left to revoke."
+                      credentialsCreatedBySubjectDetail:
+                        type: boolean
+                        description: "True when the items carry name, status and instants (the caller also holds identity_access.machine_credentials.read); false when they are ids only, and on every replay."
+                      credentialsCreatedBySubjectTruncated:
+                        type: boolean
+                        description: "True when more than 100 such credentials exist and the list is a prefix (oldest first). Said rather than cut silently."
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -538,6 +553,26 @@ paths:
 
 components:
   schemas:
+    DataLifecycleCreatedCredential:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: The label an administrator typed for the credential (a tenant asset, not a person's name).
+        status:
+          type: string
+          enum: [active]
+          description: "Always `active`: only a credential that can still authenticate is listed."
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
     DataLifecycleSubjectRequestInput:
       type: object
       required: [tenantUserId, reason]

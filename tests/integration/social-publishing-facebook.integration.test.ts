@@ -1116,7 +1116,7 @@ suite("the Facebook Pages connector against PostgreSQL", () => {
         // points DATABASE_URL at the ephemeral database).
         const local = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
         const original = await Bun.file(
-          "sql/570_awcms_social_dispatch_telegram_channel.sql"
+          "sql/775_awcms_social_dispatch_instagram.sql"
         ).text();
         const from = original.indexOf(`CREATE POLICY ${policy}\n`);
         const statement = original.slice(

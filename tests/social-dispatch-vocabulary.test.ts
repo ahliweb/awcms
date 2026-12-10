@@ -9,11 +9,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { facebookPagesAdapter } from "../src/modules/social-publishing/infrastructure/facebook-pages-adapter";
+import { instagramPublishingAdapter } from "../src/modules/social-publishing/infrastructure/instagram-publishing-adapter";
 import { telegramChannelAdapter } from "../src/modules/social-publishing/infrastructure/telegram-channel-adapter";
 import {
   ADMITTED_ADAPTER_ERROR_CODES,
   ADMITTED_EXTERNAL_POST_ID_PATTERN,
   ADMITTED_EXTERNAL_POST_URL_PREFIX,
+  ADMITTED_INSTAGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_URL_PATTERN,
   SOCIAL_DISPATCH_CHANNEL_AUDIT_ACTIONS,
@@ -27,10 +29,11 @@ import {
   phraseFor
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
 
-// The CURRENT definition of every bound: sql/570 drops and re-creates each of
-// the policies sql/427 introduced, now with the Telegram vocabulary.
+// The CURRENT definition of every bound: sql/570 re-created each of the
+// policies sql/427 introduced with the Telegram vocabulary, and sql/775 (Issue
+// #1147) re-created them again with the Instagram one.
 const MIGRATION = readFileSync(
-  "sql/570_awcms_social_dispatch_telegram_channel.sql",
+  "sql/775_awcms_social_dispatch_instagram.sql",
   "utf8"
 );
 const DISPATCHER = readFileSync(
@@ -131,6 +134,7 @@ describe("social dispatch vocabulary (L1)", () => {
     expect(
       [
         ...facebookPagesAdapter.errorCodes,
+        ...instagramPublishingAdapter.errorCodes,
         ...telegramChannelAdapter.errorCodes
       ].sort()
     ).toEqual([...ADMITTED_ADAPTER_ERROR_CODES].sort());
@@ -156,6 +160,16 @@ describe("social dispatch vocabulary (L1)", () => {
       new URL(ADMITTED_EXTERNAL_POST_URL_PREFIX).hostname
     ]);
     expect(SOCIAL_DISPATCH_PROVIDERS).toContain(facebookPagesAdapter.provider);
+    // Issue #1147: the Instagram media id shape is the adapter's and the
+    // migration's, and the adapter lists no host, so no URL can ever be stored.
+    expect(instagramPublishingAdapter.externalPostIdPattern.source).toBe(
+      ADMITTED_INSTAGRAM_POST_ID_PATTERN
+    );
+    expect(MIGRATION).toContain(literal(ADMITTED_INSTAGRAM_POST_ID_PATTERN));
+    expect(instagramPublishingAdapter.postUrlHosts).toEqual([]);
+    expect(SOCIAL_DISPATCH_PROVIDERS).toContain(
+      instagramPublishingAdapter.provider
+    );
   });
 
   test("every failure-code list in sql/427 is exactly the enumerated list", () => {
