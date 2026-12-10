@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:480ef865094e81f7bfe07ffa0bb301d5eaf831de404b01615d8169d27b0e6c47 -->
+<!-- i18n-source-hash: sha256:25fc8936193741c2bd57e1b0415d4fece25f3177ebda627f1a3fa0bb2f5a236a -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-190 target menjalankan berkas di `scripts/`; 78 di antaranya
+191 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -210,6 +210,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `subject-data:registry:check`                       | `subject-data-registry-check.ts`                    | ✅   |
 | `sync:objects:dispatch`                             | `object-sync-dispatch.ts`                           | —    |
 | `sync:objects:purge`                                | `object-queue-purge.ts`                             | —    |
+| `sync:retention:purge`                              | `sync-retention-purge.ts`                           | —    |
 | `telegram-engagement:dispatch`                      | `telegram-engagement-dispatch.ts`                   | —    |
 | `telegram:chat:rekey`                               | `telegram-chat-rekey.ts`                            | —    |
 | `telegram:dispatch`                                 | `telegram-dispatch.ts`                              | —    |

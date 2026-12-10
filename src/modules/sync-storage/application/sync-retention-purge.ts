@@ -250,18 +250,18 @@ export async function previewSyncRetention(
 
       const inbox = inboxHeld
         ? 0
-        : (
+        : ((
             (await tx`
               SELECT count(*)::int AS total
               FROM awcms_sync_inbox
               WHERE tenant_id = ${tenantId}
                 AND received_at < now() - make_interval(days => ${SYNC_RETENTION_DAYS})
             `) as CountRow[]
-          )[0]?.total ?? 0;
+          )[0]?.total ?? 0);
 
       const conflicts = conflictsHeld
         ? 0
-        : (
+        : ((
             (await tx`
               SELECT count(*)::int AS total
               FROM awcms_sync_conflicts
@@ -269,7 +269,7 @@ export async function previewSyncRetention(
                 AND status = 'resolved'
                 AND resolved_at < now() - make_interval(days => ${SYNC_RETENTION_DAYS})
             `) as CountRow[]
-          )[0]?.total ?? 0;
+          )[0]?.total ?? 0);
 
       return {
         inboxRows: inbox,
