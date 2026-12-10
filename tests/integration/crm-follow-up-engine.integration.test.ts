@@ -40,6 +40,7 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { grantTasksReadTenantWide } from "./crm-follow-up-key-grant";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { DomainEventForHandler } from "../../src/modules/_shared/domain-event-consumer-contract";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
@@ -100,6 +101,10 @@ async function seedUser(tenantId: string, tag: string): Promise<string> {
     VALUES (${tenantId}, ${identity[0]!.id})
     RETURNING id
   `) as { id: string }[];
+
+  // A recipient of a notice can open the task (Issue #1877: the dispatcher
+  // suppresses a notice to someone who cannot).
+  await grantTasksReadTenantWide(sql, tenantId, user[0]!.id);
 
   return user[0]!.id;
 }

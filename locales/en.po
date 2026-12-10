@@ -11522,6 +11522,12 @@ msgstr ""
 msgid "The recipient is no longer active"
 msgstr ""
 
+msgid "The recipient no longer covers the task's business scope"
+msgstr ""
+
+msgid "The recipient cannot open follow-up tasks"
+msgstr ""
+
 msgid "The task moved to someone else"
 msgstr ""
 

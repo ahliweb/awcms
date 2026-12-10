@@ -11466,6 +11466,12 @@ msgstr "Tindak lanjut untuk prospek dihentikan"
 msgid "The recipient is no longer active"
 msgstr "Penerima tidak lagi aktif"
 
+msgid "The recipient no longer covers the task's business scope"
+msgstr "Penerima tidak lagi meliput cakupan bisnis tugas"
+
+msgid "The recipient cannot open follow-up tasks"
+msgstr "Penerima tidak dapat membuka tugas tindak lanjut"
+
 msgid "The task moved to someone else"
 msgstr "Tugas dipindahkan ke orang lain"
 
