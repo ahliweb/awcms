@@ -147,7 +147,7 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # senders (read-only GET /credits and GET /senders) and record them as account
 # health; a sender becomes usable only when the provider reports it verified
 # (Issue #1160).
-8 * * * * /usr/bin/flock -n $AWCMS_LOCK/email-senders-verify.lock $AWCMS_RUN_JOB email:senders:verify >> $AWCMS_JOB_LOG/email-senders-verify.log 2>&1
+0 * * * * /usr/bin/flock -n $AWCMS_LOCK/email-senders-verify.lock $AWCMS_RUN_JOB email:senders:verify >> $AWCMS_JOB_LOG/email-senders-verify.log 2>&1
 
 # form_drafts — Expire overdue draft rows, then physically delete
 # expired/abandoned drafts past the retention cutoff, for every active tenant.

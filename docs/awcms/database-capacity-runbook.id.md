@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:997b3884eda1085aeec068c02fe944dadcd1254b9144a82e0f4b9e6ad938cf9d -->
+<!-- i18n-source-hash: sha256:d2dbb7ffe696f66d36f79a688dbdd6be4fc33fa55ea6f0fbf11b70f016e828e9 -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -368,7 +368,7 @@ oleh `scripts/lib/jobs-connection-budget.ts`, ditampilkan `bun run jobs:crontab:
 | Kondisi                                    | Menit terburuk                                                     | Job mulai | Batas pool per job | Koneksi kasus terburuk |
 | ------------------------------------------ | ------------------------------------------------------------------ | --------: | -----------------: | ---------------------: |
 | Sebelum (pool diwarisi dari container web) | 02:00, 03:00, 04:00 UTC (setiap :00 dan :30 membawa 23 atau lebih) |        24 |                 20 |                    480 |
-| Sesudah (disebar, cap 3)                   | 03:17 dan 03:45 UTC                                                |        16 |                  3 |                     48 |
+| Sesudah (disebar, cap 3)                   | 02:00, 03:00, 03:17, 03:45, 04:00 UTC                              |        16 |                  3 |                     48 |
 
 Perbaikannya dua bagian, tanpa mengubah seberapa sering job berjalan:
 
@@ -380,12 +380,12 @@ Perbaikannya dua bagian, tanpa mengubah seberapa sering job berjalan:
    (`src/lib/jobs/advisory-lock.ts`) dan satu menjalankan kerja; nilai di bawah 2
    atau salah format diabaikan (tanpa batas) agar job tidak deadlock. Override di
    host dengan `AWCMS_JOB_POOL_MAX=<n>` pada environment crontab.
-2. **Penyebaran fase.** Sembilan job dipindah ke menit lain dengan kadens sama
+2. **Penyebaran fase.** Delapan job dipindah ke menit lain dengan kadens sama
    (`*/2` menjadi `1-59/2` untuk `social-publishing:dispatch`, `sync:objects:dispatch`,
    `whatsapp:dispatch`; `*/15` menjadi `3-59/15`, `6-59/15`, `9-59/15` untuk
    `reporting:exports:dispatch`, `site-search:reconcile`, `tenant-domain:dns:sync`;
    `*/5` menjadi `1-59/5` dan `2-59/5` untuk `omnichannel-inbox:sla`,
-   `workflow:escalations:dispatch`; `email:senders:verify` per jam dari :00 ke :08).
+   `workflow:escalations:dispatch`).
 
 `jobs:crontab:generate` dan `jobs:crontab:check` kini GAGAL bila menit terburuk
 dikali cap melebihi `JOB_CONNECTION_BUDGET` (60), yang menyisakan 40 dari 100

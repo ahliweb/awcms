@@ -352,7 +352,7 @@ by `scripts/lib/jobs-connection-budget.ts`, shown by `bun run jobs:crontab:check
 | State                                          | Worst minute                                                   | Jobs starting | Pool ceiling each | Worst-case connections |
 | ---------------------------------------------- | -------------------------------------------------------------- | ------------: | ----------------: | ---------------------: |
 | Before (pool inherited from the web container) | 02:00, 03:00, 04:00 UTC (every :00 and :30 carried 23 or more) |            24 |                20 |                    480 |
-| After (staggered, cap 3)                       | 03:17 and 03:45 UTC                                            |            16 |                 3 |                     48 |
+| After (staggered, cap 3)                       | 02:00, 03:00, 03:17, 03:45, 04:00 UTC                          |            16 |                 3 |                     48 |
 
 The fix has two parts, neither of which changes how often a job runs:
 
@@ -364,12 +364,12 @@ The fix has two parts, neither of which changes how often a job runs:
    (`src/lib/jobs/advisory-lock.ts`) and one runs the work; a value below 2 or a
    malformed one is ignored (uncapped) instead of deadlocking a job. Override on
    the host with `AWCMS_JOB_POOL_MAX=<n>` in the crontab environment.
-2. **Phase staggering.** Nine jobs moved to other minutes of the same cadence
+2. **Phase staggering.** Eight jobs moved to other minutes of the same cadence
    (`*/2` to `1-59/2` for `social-publishing:dispatch`, `sync:objects:dispatch`,
    `whatsapp:dispatch`; `*/15` to `3-59/15`, `6-59/15`, `9-59/15` for
    `reporting:exports:dispatch`, `site-search:reconcile`, `tenant-domain:dns:sync`;
    `*/5` to `1-59/5` and `2-59/5` for `omnichannel-inbox:sla`,
-   `workflow:escalations:dispatch`; hourly `email:senders:verify` from :00 to :08).
+   `workflow:escalations:dispatch`).
 
 `jobs:crontab:generate` and `jobs:crontab:check` now FAIL when the worst minute
 times the cap exceeds `JOB_CONNECTION_BUDGET` (60), which leaves 40 of the 100
