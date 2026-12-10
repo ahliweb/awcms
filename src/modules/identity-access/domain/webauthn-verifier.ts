@@ -1,8 +1,12 @@
 /**
- * Passkey (WebAuthn) ceremony verification — the pure core of ADR-0168, slice
- * S1. No database, no network, no clock, no configuration: the caller supplies
+ * Passkey (WebAuthn) ceremony verification — the core of ADR-0168, slice S1.
+ * No database, no network, no clock, no configuration read: the caller supplies
  * what was expected (challenge digest, origins, RP ID, the stored credential)
- * and gets back either the facts to persist or a coarse rejection reason.
+ * and gets back either the facts to persist or a coarse rejection reason. The
+ * one side effect is observability (#1608): `run()` increments
+ * `webauthn_verification_total` once per call and logs an `internal` outcome
+ * through the process-wide logger; both are no-ops until a sink or metrics
+ * adapter is mounted, and neither carries a credential, challenge or origin.
  *
  * The checks are ADR-0168 amendment A6, items 1-10, and every one of them has a
  * test that fails when the check is removed (`tests/webauthn-verifier.test.ts`,
@@ -24,6 +28,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { log } from "../../../lib/logging/logger";
 import { sanitizeErrorForLog } from "../../../lib/logging/error-sanitizer";
 import { recordCounter } from "../../../lib/observability/metrics-port";
+import { isWellFormedRpId } from "./passkey-rp-config";
 import {
   decodeCbor,
   decodeCborItem,
@@ -84,12 +89,21 @@ export interface RegisteredCredential {
   challengeDigest: Uint8Array;
 }
 
+/**
+ * What an assertion must match. The verifier supports the NON-DISCOVERABLE flow
+ * only: the principal is known before the ceremony, `allowCredentialIds` is the
+ * non-empty list the options carried, and a returned `userHandle` is OPTIONAL
+ * (absent, `null` and `""` mean none). A future discoverable (usernameless)
+ * mode has no `allowCredentials` to anchor on, so it MUST require `userHandle`
+ * and resolve the principal from it; it must not be added by relaxing this
+ * contract, and an empty `allowCredentialIds` never verifies.
+ */
 export interface AssertionExpectation {
   challengeDigest: Uint8Array;
   origins: readonly string[];
   /** The non-empty allowCredentials list the options carried (A6.9). */
   allowCredentialIds: readonly Uint8Array[];
-  /** The principal's WebAuthn user handle; a returned userHandle must equal it. */
+  /** The principal's WebAuthn user handle (1-64 bytes); a returned userHandle must equal it. */
   userHandle: Uint8Array;
 }
 
@@ -316,15 +330,32 @@ function readCredentialId(input: Record<string, unknown>): Uint8Array {
   return decodeBase64UrlStrict(input.rawId, MAX_CREDENTIAL_ID_BYTES);
 }
 
-function checkExpectation(expected: {
-  challengeDigest: Uint8Array;
-  origins: readonly string[];
-}): void {
+function checkExpectation(
+  expected: {
+    challengeDigest: Uint8Array;
+    origins: readonly string[];
+    userHandle?: Uint8Array;
+  },
+  rpId: string,
+  needsUserHandle: boolean
+): void {
   // A misconfigured caller fails closed instead of matching nothing loosely.
-  // This is the CALLER's defect, not the client's input, so it is an unforeseen
-  // exception (`internal`: logged and counted apart from `malformed`).
-  if (expected.challengeDigest.length !== 32 || expected.origins.length === 0)
-    throw new Error("webauthn expectation is misconfigured");
+  // This is the CALLER's defect (or corrupt server-side data), not the
+  // client's input, so it is an unforeseen exception (`internal`: logged and
+  // counted apart from `malformed`).
+  const misconfigured =
+    !(expected.challengeDigest instanceof Uint8Array) ||
+    expected.challengeDigest.length !== 32 ||
+    !Array.isArray(expected.origins) ||
+    expected.origins.length === 0 ||
+    !expected.origins.every((o) => typeof o === "string" && o !== "") ||
+    !isWellFormedRpId(rpId) ||
+    (needsUserHandle &&
+      (!(expected.userHandle instanceof Uint8Array) ||
+        expected.userHandle.length < 1 ||
+        expected.userHandle.length > MAX_USER_HANDLE_BYTES));
+
+  if (misconfigured) throw new Error("webauthn expectation is misconfigured");
 }
 
 /**
@@ -336,7 +367,7 @@ export function verifyRegistration(
   expected: RegistrationExpectation
 ): WebAuthnResult<RegisteredCredential> {
   return run("registration", () => {
-    checkExpectation(expected);
+    checkExpectation(expected, expected.rpId, false);
     const credential = readObject(input);
     const response = readObject(credential.response);
     const rawId = readCredentialId(credential);
@@ -393,6 +424,23 @@ export function verifyRegistration(
   });
 }
 
+function parseStoredKey(stored: StoredCredential) {
+  let publicKey;
+  try {
+    publicKey = parseCoseKey(stored.publicKeyCose);
+  } catch (error) {
+    throw new Error("the stored credential key is unusable", {
+      cause: error
+    });
+  }
+  if (
+    publicKey.alg !== stored.alg ||
+    !supportedCoseAlgorithms().includes(publicKey.alg)
+  )
+    throw new Error("the stored credential algorithm is unusable");
+  return publicKey;
+}
+
 /**
  * Verifies an authentication (`navigator.credentials.get`) response against
  * the credential the caller looked up by `rawId`. The algorithm always comes
@@ -404,7 +452,7 @@ export function verifyAssertion(
   stored: StoredCredential
 ): WebAuthnResult<VerifiedAssertion> {
   return run("assertion", () => {
-    checkExpectation(expected);
+    checkExpectation(expected, stored.rpId, true);
     const credential = readObject(input);
     const response = readObject(credential.response);
     const rawId = readCredentialId(credential);
@@ -450,12 +498,11 @@ export function verifyAssertion(
       );
       if (!equalBytes(handle, expected.userHandle)) reject("credential");
     }
-    const publicKey = parseCoseKey(stored.publicKeyCose);
-    if (
-      publicKey.alg !== stored.alg ||
-      !supportedCoseAlgorithms().includes(publicKey.alg)
-    )
-      reject("algorithm");
+    // The key and algorithm come from OUR database, not from the client, so a
+    // key that does not parse, an algorithm that disagrees with the one stored
+    // beside it, or one this runtime cannot verify is a server-side defect:
+    // `internal` (logged, counted), never a hostile-input class (#1608).
+    const publicKey = parseStoredKey(stored);
     const signature = decodeBase64UrlStrict(
       response.signature,
       MAX_SIGNATURE_BYTES

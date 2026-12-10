@@ -758,7 +758,9 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
     });
     expect(cryptoVerify(null, randomBytes(32), identity, forged)).toBe(true);
     // Through our verifier: a stored credential carrying that key is refused
-    // before any signature is checked, for a random challenge.
+    // before any signature is checked, for a random challenge. The key is OUR
+    // data, so the refusal is `internal` (#1608); the same key arriving at
+    // REGISTRATION is still `algorithm` (see the small-order tests below).
     const credentialId = sha256("cred:h1");
     const challenge = new Uint8Array(randomBytes(32));
     const a = makeAssertion({
@@ -778,7 +780,7 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
         publicKeyCose: cbor(edCose(NON_CANONICAL_H1[0]!))
       })
     );
-    expect(reason(result)).toBe("algorithm");
+    expect(reason(result)).toBe("internal");
   });
 
   test("small-order keys are refused with either sign bit (masked blocklist)", () => {
@@ -869,13 +871,14 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
 
   test("assertion: the algorithm comes from the stored credential, never the response", () => {
     // Stored alg says RS256, stored key is ES256: refused rather than trusting
-    // either one.
+    // either one. Both come from the database, so the disagreement is a
+    // server-side defect (`internal`, #1608), not a hostile-input class.
     const a = makeAssertion();
     expect(
       reason(
         verifyAssertion(a.response, authExpect(), stored(-7, { alg: -257 }))
       )
-    ).toBe("algorithm");
+    ).toBe("internal");
   });
 });
 
@@ -1194,7 +1197,11 @@ describe("S1 ships dark: nothing outside the pure module reaches it", () => {
       "utf8"
     );
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-    expect(imports).toEqual(["../domain/webauthn-cose"]);
+    // The logger is for the ES256-unavailable start-up error; the only WebAuthn
+    // module reached is the algorithm probe, never the verifier.
+    expect(imports.filter((i) => i!.includes("webauthn"))).toEqual([
+      "../domain/webauthn-cose"
+    ]);
     expect(source).toContain('env.AUTH_PASSKEY_ENABLED !== "true"');
   });
 });

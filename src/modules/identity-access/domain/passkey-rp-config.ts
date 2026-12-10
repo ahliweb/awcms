@@ -1,28 +1,26 @@
 /**
- * Passkey relying-party configuration check (ADR-0168 S3 prerequisite, Issue
- * #1608, item 5). Pure: no I/O, no environment read, so `config:validate`
- * (`scripts/validate-env.ts`) and the future S3 runtime share one rule.
+ * Passkey relying-party configuration (ADR-0168 S3 prerequisite, Issue #1608,
+ * item 5). Pure: no I/O, and the environment is an ARGUMENT, so
+ * `config:validate` (`scripts/validate-env.ts`) and the future S3 runtime read
+ * the same function and cannot disagree.
  *
- * WebAuthn lets a page use an RP ID only when that RP ID is a registrable
- * domain suffix of the page's origin host (§5.1.3 / §5.1.4.1). A configured RP
- * ID that is NOT such a suffix of an allowed origin makes every ceremony on
- * that origin fail in the browser with a `SecurityError`, and one that is a
- * PUBLIC suffix would let every site under it share credentials. Both are
- * deployment mistakes that should fail `config:validate`, not the first user.
+ * The RP ID is ALWAYS the exact host of the validated `APP_URL` (ADR-0168 §Answers
+ * Q2: the parent domain widens the blast radius of a subdomain takeover, and
+ * changing the value after enrolment invalidates every passkey). There is no
+ * override. The allowed origins are the `APP_URL` origin plus the explicit
+ * `AUTH_PASSKEY_EXTRA_ORIGINS`; each extra origin's host must equal the RP ID
+ * or be a dot-boundary subdomain of it, so the browser accepts the RP ID there.
  *
- * Known limit, stated rather than hidden: the registrable-domain test needs
- * the Public Suffix List, which this repository does not vendor (a dependency
- * or a data file is an owner decision). What is enforced WITHOUT it: the RP ID
- * is a well-formed lowercase host name (not an IP, no scheme/port/path), it
- * equals the origin host or is a dot-boundary suffix of it, a single-label RP
- * ID is only accepted when it IS the origin host (`localhost`), and an RP ID
- * that equals one of the entries of {@link KNOWN_PUBLIC_SUFFIXES} is refused.
- * A multi-label public suffix that is not in that short list is NOT detected;
- * the ADR's recommendation (the exact `APP_URL` host as RP ID, answer to Q2)
- * is the deployment-level defence.
+ * Known limit, stated rather than hidden: a registrable-domain test needs the
+ * Public Suffix List, which this repository does not vendor (a dependency or a
+ * data file is an owner decision). {@link KNOWN_PUBLIC_SUFFIXES} is a SHORT
+ * built-in list kept as defence in depth, NOT the full Public Suffix List; a
+ * multi-label public suffix that is not in it is not detected. The real
+ * defence is the exact-host rule above: an `APP_URL` host that is itself a
+ * public suffix is an operator error no list can fully catch.
  */
 
-/** A short, deliberately incomplete list; see the module header. */
+/** A short, deliberately incomplete list, defence in depth only; see the module header. */
 export const KNOWN_PUBLIC_SUFFIXES: ReadonlySet<string> = new Set([
   // Indonesia (the primary market of this template).
   "ac.id",
@@ -161,4 +159,75 @@ export function passkeyRpConfigProblems(input: {
   }
 
   return problems;
+}
+
+/**
+ * True when `rpId` has the exact shape the verifier compares against: a
+ * non-empty, lower-case ASCII host name (labels of letters, digits, hyphens),
+ * not an IP address, with no scheme, port, path or trailing dot.
+ */
+export function isWellFormedRpId(rpId: unknown): rpId is string {
+  return typeof rpId === "string" && rpIdShapeProblem(rpId) === null;
+}
+
+/** The result of {@link resolvePasskeyRpConfig}. */
+export type PasskeyRpConfig =
+  | { ok: true; rpId: string; origins: readonly string[] }
+  | { ok: false; problems: string[] };
+
+/**
+ * Derives the passkey relying-party configuration from the environment: the
+ * RP ID is the exact host of `APP_URL`; the origins are the `APP_URL` origin
+ * plus the comma-separated `AUTH_PASSKEY_EXTRA_ORIGINS`. Independent of
+ * `AUTH_PASSKEY_ENABLED` (the caller decides whether passkeys are on).
+ *
+ * Both `config:validate` and S3 call this, so the value the validator checked
+ * is the value the server uses. `AUTH_PASSKEY_RP_ID` is NOT read as a value; a
+ * non-empty one is reported as a problem so it can never be silently ignored.
+ */
+export function resolvePasskeyRpConfig(
+  env: Readonly<Record<string, string | undefined>>
+): PasskeyRpConfig {
+  let appOrigin: string;
+  let appHost: string;
+
+  try {
+    const url = new URL((env.APP_URL ?? "").trim());
+
+    appOrigin = url.origin;
+    appHost = url.hostname;
+  } catch {
+    return {
+      ok: false,
+      problems: [
+        "Passkey: APP_URL yang sah wajib ada (origin dan RP ID passkey diturunkan darinya)."
+      ]
+    };
+  }
+
+  const problems: string[] = [];
+
+  if ((env["AUTH_PASSKEY_RP_ID"] ?? "").trim() !== "") {
+    problems.push(
+      "Passkey: AUTH_PASSKEY_RP_ID tidak didukung; RP ID selalu host APP_URL persis (ADR-0168 Q2). Hapus variabel itu."
+    );
+  }
+
+  const extras = (env.AUTH_PASSKEY_EXTRA_ORIGINS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => value !== "");
+  const origins = [appOrigin, ...extras];
+
+  problems.push(
+    ...passkeyRpConfigProblems({
+      rpId: appHost,
+      origins,
+      appEnv: env.APP_ENV
+    })
+  );
+
+  return problems.length > 0
+    ? { ok: false, problems }
+    : { ok: true, rpId: appHost, origins };
 }

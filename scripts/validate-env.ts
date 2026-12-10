@@ -27,7 +27,7 @@ import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/vis
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
-import { passkeyRpConfigProblems } from "../src/modules/identity-access/domain/passkey-rp-config";
+import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
@@ -908,39 +908,19 @@ export function privateMediaConfigProblems(env: EnvBag): string[] {
 
 /**
  * Passkey relying-party check (ADR-0168 S3 prerequisite, #1608): with
- * `AUTH_PASSKEY_ENABLED=true`, the RP ID (`AUTH_PASSKEY_RP_ID`, default the
- * exact `APP_URL` host: answer to Q2) must be the host or a dot-boundary
- * suffix of EVERY allowed origin (`APP_URL`'s origin plus the comma-separated
- * `AUTH_PASSKEY_EXTRA_ORIGINS`), and never a public suffix on its own. Silent
- * when passkeys are off.
+ * `AUTH_PASSKEY_ENABLED=true`, the RP ID is the exact `APP_URL` host (Q2, no
+ * override) and every allowed origin (`APP_URL`'s origin plus the
+ * comma-separated `AUTH_PASSKEY_EXTRA_ORIGINS`) must be that host or a
+ * dot-boundary subdomain of it. The derivation lives in
+ * `resolvePasskeyRpConfig`, the same function S3 uses at runtime. Silent when
+ * passkeys are off.
  */
 export function passkeyRpConfigProblemsFromEnv(env: EnvBag): string[] {
   if (env.AUTH_PASSKEY_ENABLED !== "true") return [];
 
-  let appOrigin: string;
-  let appHost: string;
+  const resolved = resolvePasskeyRpConfig(env);
 
-  try {
-    const url = new URL((env.APP_URL ?? "").trim());
-
-    appOrigin = url.origin;
-    appHost = url.hostname;
-  } catch {
-    return [
-      "AUTH_PASSKEY_ENABLED=true membutuhkan APP_URL yang sah (origin dan RP ID passkey diturunkan darinya)."
-    ];
-  }
-
-  const extras = (env.AUTH_PASSKEY_EXTRA_ORIGINS ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value) => value !== "");
-
-  return passkeyRpConfigProblems({
-    rpId: env.AUTH_PASSKEY_RP_ID?.trim() || appHost,
-    origins: [appOrigin, ...extras],
-    appEnv: env.APP_ENV
-  });
+  return resolved.ok ? [] : resolved.problems;
 }
 
 export function validateEnv(

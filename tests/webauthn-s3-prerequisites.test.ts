@@ -9,7 +9,8 @@
  * Each block names the production line whose removal turns it red; the PR body
  * carries the mutation table.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as nodeCrypto from "node:crypto";
 import { join } from "node:path";
 import { createInMemoryMetricsPort } from "../src/lib/observability/in-memory-metrics-port";
 import {
@@ -130,15 +131,52 @@ describe("item 1: the algorithm probe is warmed at start-up", () => {
     );
   });
 
-  test("the web composition root calls it at module scope, not inside a handler", async () => {
-    const source = await Bun.file(
-      join(import.meta.dir, "..", "src", "middleware.ts")
-    ).text();
-    // At column 0 (module scope), after the import.
-    expect(source).toMatch(/^warmPasskeyCapabilities\(\);$/m);
-    expect(source).toMatch(
-      /import \{ warmPasskeyCapabilities \} from "\.\/modules\/identity-access\/application\/passkey-warmup";/
-    );
+  test("loading the real web composition root runs the probe once when the flag is on, never when off", async () => {
+    const mw = join(import.meta.dir, "support", "webauthn-middleware-probe.ts");
+    async function load(flag: string) {
+      const child = Bun.spawn([process.execPath, mw], {
+        env: { ...process.env, AUTH_PASSKEY_ENABLED: flag },
+        stdout: "pipe",
+        stderr: "pipe"
+      });
+      const [out, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        child.exited
+      ]);
+      expect(code).toBe(0);
+      return JSON.parse(out.trim().split("\n").pop() ?? "") as {
+        generated: number;
+        hasOnRequest: string;
+      };
+    }
+    const on = await load("true");
+    expect(on.hasOnRequest).toBe("function");
+    // Three key pairs = the ES256, EdDSA and RS256 probes ran during module
+    // evaluation, before any request handler exists.
+    expect(on.generated).toBe(3);
+    const off = await load("false");
+    expect(off.hasOnRequest).toBe("function");
+    expect(off.generated).toBe(0);
+  });
+
+  test("a runtime that cannot verify ES256 is logged once at start-up", () => {
+    const logs: LogEntry[] = [];
+    setLogSink((entry) => logs.push(entry));
+    expect(
+      warmPasskeyCapabilities({ AUTH_PASSKEY_ENABLED: "true" }, () => [
+        -8, -257
+      ])
+    ).toEqual([-8, -257]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.level).toBe("error");
+    expect(logs[0]?.message).toBe("passkey.warmup.es256_unavailable");
+    logs.length = 0;
+    warmPasskeyCapabilities({ AUTH_PASSKEY_ENABLED: "true" }, () => [-7]);
+    // Flag off: the probe is not even asked.
+    warmPasskeyCapabilities({ AUTH_PASSKEY_ENABLED: "false" }, () => {
+      throw new Error("must not run");
+    });
+    expect(logs).toEqual([]);
   });
 });
 
@@ -455,5 +493,286 @@ describe("item 3 (LOW-4): internal errors are told apart from malformed input", 
     expect(
       METRIC_DEFINITIONS.webauthn_verification_total.approxCardinality
     ).toContain("26");
+  });
+});
+
+describe("F2: stored data and runtime failures are not hostile-input classes", () => {
+  const edgeKey = (over: Record<number, unknown>) => {
+    const key = testKey(-7);
+    const map = new Map<number, unknown>(
+      [...(key.cose as Map<number, unknown>)].map(([k, v]) => [k, v])
+    );
+    for (const [k, v] of Object.entries(over)) map.set(Number(k), v);
+    return cbor(map as never);
+  };
+
+  test("a stored key that does not parse (CBOR, shape, curve) is internal on assertion", () => {
+    const a = makeAssertion();
+    const offCurve = edgeKey({ [-3]: new Uint8Array(32).fill(1) });
+    for (const publicKeyCose of [
+      new Uint8Array([0xff, 0x00, 0x01]), // not CBOR
+      new Uint8Array(0),
+      cbor([1, 2, 3] as never), // not a map
+      offCurve // EC point off the curve
+    ]) {
+      expect(
+        reason(
+          verifyAssertion(a.response, authExpect(), stored({ publicKeyCose }))
+        )
+      ).toBe("internal");
+    }
+  });
+
+  test("the same off-curve key at REGISTRATION (client input) stays `algorithm`", () => {
+    const r = makeRegistration({
+      authData: {
+        coseBytes: cbor(
+          new Map<number, never>([
+            [1, 2],
+            [3, -7],
+            [-1, 1],
+            [-2, new Uint8Array(32).fill(2)],
+            [-3, new Uint8Array(32).fill(1)]
+          ] as never)
+        )
+      }
+    });
+    expect(reason(verifyRegistration(r.response, regExpect()))).toBe(
+      "algorithm"
+    );
+  });
+
+  test("a stored algorithm that disagrees with the stored key is internal", () => {
+    const a = makeAssertion();
+    expect(
+      reason(verifyAssertion(a.response, authExpect(), stored({ alg: -8 })))
+    ).toBe("internal");
+  });
+
+  test("the internal log names the cause chain without the key bytes", () => {
+    const logs: LogEntry[] = [];
+    setLogSink((entry) => logs.push(entry));
+    const a = makeAssertion();
+    verifyAssertion(
+      a.response,
+      authExpect(),
+      stored({ publicKeyCose: new Uint8Array([0xff, 0x00, 0x01]) })
+    );
+    expect(logs).toHaveLength(1);
+    const line = JSON.stringify(logs[0]);
+    expect(line).toContain("the stored credential key is unusable");
+    expect(line).not.toContain(
+      Buffer.from([0xff, 0x00, 0x01]).toString("base64url")
+    );
+  });
+
+  describe("parseCoseKey separates a refusal of the key from a runtime failure", () => {
+    async function freshCose(tag: string) {
+      return (await import(
+        `../src/modules/identity-access/domain/webauthn-cose.ts?f2-${tag}`
+      )) as typeof import("../src/modules/identity-access/domain/webauthn-cose");
+    }
+    const validKey = () => testKey(-7).cose as Map<number, never>;
+
+    test("an unexpected runtime exception propagates as a plain Error", async () => {
+      const spy = spyOn(nodeCrypto, "createPublicKey").mockImplementation(
+        () => {
+          throw new Error("boom");
+        }
+      );
+      try {
+        const cose = await freshCose("plain");
+        let caught: unknown;
+        try {
+          cose.parseCoseKey(validKey());
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(Error);
+        expect(caught).not.toBeInstanceOf(cose.CoseError);
+        expect((caught as Error).message).toBe("boom");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("a missing-property TypeError from the runtime is not a key refusal", async () => {
+      const spy = spyOn(nodeCrypto, "createPublicKey").mockImplementation(
+        () => {
+          throw Object.assign(new TypeError("x"), {
+            code: "ERR_INVALID_ARG_TYPE"
+          });
+        }
+      );
+      try {
+        const cose = await freshCose("argtype");
+        expect(() => cose.parseCoseKey(validKey())).toThrow(TypeError);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("the runtime refusing the key material is a CoseError", async () => {
+      for (const code of [
+        "ERR_CRYPTO_INVALID_JWK",
+        "ERR_OSSL_EC_POINT_IS_NOT_ON_CURVE"
+      ]) {
+        const spy = spyOn(nodeCrypto, "createPublicKey").mockImplementation(
+          () => {
+            throw Object.assign(new TypeError("x"), { code });
+          }
+        );
+        try {
+          const cose = await freshCose(code);
+          expect(() => cose.parseCoseKey(validKey())).toThrow(cose.CoseError);
+        } finally {
+          spy.mockRestore();
+        }
+      }
+    });
+  });
+});
+
+describe("F3: checkExpectation validates the userHandle and the RP ID", () => {
+  test("the expected userHandle must be 1 to 64 bytes", () => {
+    const a = makeAssertion({ userHandle: b64u(new Uint8Array(1).fill(7)) });
+    expect(
+      reason(
+        verifyAssertion(
+          a.response,
+          authExpect({ userHandle: new Uint8Array(1).fill(7) }),
+          stored()
+        )
+      )
+    ).toBe("ok");
+    const b = makeAssertion({ userHandle: b64u(new Uint8Array(64).fill(7)) });
+    expect(
+      reason(
+        verifyAssertion(
+          b.response,
+          authExpect({ userHandle: new Uint8Array(64).fill(7) }),
+          stored()
+        )
+      )
+    ).toBe("ok");
+    for (const userHandle of [
+      new Uint8Array(0),
+      new Uint8Array(65),
+      "handle",
+      null,
+      undefined
+    ]) {
+      expect(
+        reason(
+          verifyAssertion(
+            makeAssertion().response,
+            authExpect({ userHandle: userHandle as unknown as Uint8Array }),
+            stored()
+          )
+        )
+      ).toBe("internal");
+    }
+  });
+
+  const BAD_RP_IDS = [
+    "",
+    "Auth.Example.Test",
+    "https://auth.example.test",
+    "auth.example.test:443",
+    "auth.example.test.",
+    "1.2.3.4",
+    "auth example.test",
+    undefined
+  ];
+
+  test("the registration RP ID must be an exact lower-case host", () => {
+    expect(
+      reason(verifyRegistration(makeRegistration().response, regExpect()))
+    ).toBe("ok");
+    for (const rpId of BAD_RP_IDS) {
+      expect(
+        reason(
+          verifyRegistration(
+            makeRegistration().response,
+            regExpect({ rpId: rpId as unknown as string })
+          )
+        )
+      ).toBe("internal");
+    }
+  });
+
+  test("the stored RP ID (server data) must be an exact lower-case host too", () => {
+    for (const rpId of BAD_RP_IDS) {
+      expect(
+        reason(
+          verifyAssertion(
+            makeAssertion().response,
+            authExpect(),
+            stored({ rpId: rpId as unknown as string })
+          )
+        )
+      ).toBe("internal");
+    }
+  });
+
+  test("the challenge digest and the origin list must be well formed", () => {
+    const a = makeAssertion().response;
+    for (const over of [
+      { challengeDigest: "x".repeat(32) as unknown as Uint8Array },
+      { challengeDigest: new Uint8Array(31) },
+      { challengeDigest: new Uint8Array(33) },
+      { origins: [""] },
+      { origins: [ORIGIN, 5 as unknown as string] },
+      { origins: "https://auth.example.test" as unknown as string[] }
+    ]) {
+      expect(reason(verifyAssertion(a, authExpect(over), stored()))).toBe(
+        "internal"
+      );
+      // The expectation is checked BEFORE the client's input is read, so a
+      // misconfigured caller is `internal` even for a garbage response.
+      expect(reason(verifyAssertion(null, authExpect(over), stored()))).toBe(
+        "internal"
+      );
+    }
+  });
+});
+
+describe("F5: an empty allowCredentialIds never verifies", () => {
+  test("empty, missing or null lists are refused for every algorithm", () => {
+    for (const alg of [-7, -8, -257] as const) {
+      const key = testKey(alg);
+      const id = sha256(`cred:${alg}`);
+      const a = makeAssertion({ alg });
+      const storedFor: StoredCredential = {
+        credentialId: id,
+        publicKeyCose: cbor(key.cose),
+        alg,
+        signCount: 0,
+        backupEligible: false,
+        rpId: RP_ID
+      };
+      // Control: with the credential listed, the same response verifies.
+      expect(
+        reason(
+          verifyAssertion(
+            a.response,
+            authExpect({ allowCredentialIds: [id] }),
+            storedFor
+          )
+        )
+      ).toBe("ok");
+      for (const allowCredentialIds of [[], undefined, null]) {
+        const outcome = reason(
+          verifyAssertion(
+            a.response,
+            authExpect({
+              allowCredentialIds: allowCredentialIds as unknown as Uint8Array[]
+            }),
+            storedFor
+          )
+        );
+        expect(["credential", "internal"]).toContain(String(outcome));
+      }
+    }
   });
 });

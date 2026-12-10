@@ -16,6 +16,7 @@
  * `AUTH_PASSKEY_ENABLED=true` (the whole feature ships off, ADR-0168), so a
  * deployment that does not use passkeys pays nothing.
  */
+import { log } from "../../../lib/logging/logger";
 import {
   supportedCoseAlgorithms,
   type CoseAlgorithm
@@ -23,8 +24,23 @@ import {
 
 /** Returns the algorithms probed, or `null` when passkeys are not enabled. */
 export function warmPasskeyCapabilities(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  /** Injected only by tests; production runs the real probe. */
+  probe: () => readonly CoseAlgorithm[] = supportedCoseAlgorithms
 ): readonly CoseAlgorithm[] | null {
   if (env.AUTH_PASSKEY_ENABLED !== "true") return null;
-  return supportedCoseAlgorithms();
+
+  const algorithms = probe();
+
+  // ES256 is the algorithm every platform authenticator and security key
+  // supports; a runtime that cannot verify it makes passkeys unusable for
+  // practically everyone, which should be loud at start-up, not found by the
+  // first user. Logged once per process (this runs once per process).
+  if (!algorithms.includes(-7)) {
+    log("error", "passkey.warmup.es256_unavailable", {
+      algorithms: [...algorithms]
+    });
+  }
+
+  return algorithms;
 }

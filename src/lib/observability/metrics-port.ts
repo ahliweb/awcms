@@ -456,7 +456,7 @@ export const METRIC_DEFINITIONS = {
       "Count of passkey (WebAuthn) ceremony verifications, by operation and outcome class (ok, or the rejection reason class; `internal` is an unforeseen exception in our own code, never hostile input). Internal-only: the reason class never reaches an HTTP response (ADR-0168 A9).",
     allowedLabelKeys: ["operation", "outcome"],
     approxCardinality:
-      "2 operations (registration, assertion) x 13 outcomes (ok plus the 12 reason classes of WebAuthnRejectReason) = 26 series bound.",
+      "2 operations (registration, assertion) x 13 outcomes (ok plus the 12 reason classes of WebAuthnRejectReason) = 26 series bound per process, times at most N `workerId` values when `APP_PROCESS_COUNT` is above 1 (injected by `recordCounter`, not declared per metric; N is at most the vCPU count).",
     privacyNote:
       "operation and outcome are both closed, code-defined enums; the metric never carries a credential id, challenge, origin, principal or tenant. " +
       PRIVACY_NOTE_CODE_DEFINED_ENUM

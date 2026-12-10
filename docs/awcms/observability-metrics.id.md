@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](observability-metrics.md)
 
-<!-- i18n-source-hash: sha256:e14913a477a1e82af66e5f89ae6df6bc135aa8c61bff553c5b247c7b2505a7d8 -->
+<!-- i18n-source-hash: sha256:4557ce31908a87cd31b20d3eaad0e5a877a0b1a523d1d4b6865e48b41b72e8bb -->
 
 # Observability: Metrics, SLOs, Job Health, and Provider Telemetry
 
@@ -80,7 +80,7 @@ Empat seri menggambarkan job pertukaran dan refresh dari ingress token sosial (`
 
 ## Hasil verifikasi passkey (prasyarat S3 ADR-0168, Issue #1608)
 
-`webauthn_verification_total{operation,outcome}` (counter) dinaikkan sekali per pemanggilan `verifyRegistration` atau `verifyAssertion`. `operation` adalah `registration` atau `assertion`; `outcome` adalah `ok` atau satu kelas alasan `WebAuthnRejectReason` (`malformed`, `client_data`, `challenge`, `origin`, `rp_id`, `flags`, `credential`, `algorithm`, `signature`, `counter_quarantine`, `counter_synced`, `internal`): paling banyak 26 seri, tidak pernah id kredensial, challenge, origin, principal, atau tenant. `internal` berarti pengecualian yang bukan akibat input (cacat pemrogram atau pemanggil yang salah konfigurasi); ia juga dicatat sekali sebagai `webauthn.verifier.internal_error` dengan error tersanitasi. Beri alarm pada setiap `internal` bukan-nol; lonjakan `malformed` adalah input bermusuhan atau rusak. Kelas alasan hanya untuk internal dan tidak pernah sampai ke respons HTTP (ADR-0168 A9). Verifier belum dipanggil endpoint mana pun sebelum S3, jadi seri itu kosong sampai saat itu.
+`webauthn_verification_total{operation,outcome}` (counter) dinaikkan sekali per pemanggilan `verifyRegistration` atau `verifyAssertion`. `operation` adalah `registration` atau `assertion`; `outcome` adalah `ok` atau satu kelas alasan `WebAuthnRejectReason` (`malformed`, `client_data`, `challenge`, `origin`, `rp_id`, `flags`, `credential`, `algorithm`, `signature`, `counter_quarantine`, `counter_synced`, `internal`): paling banyak 26 seri per proses (dikali paling banyak N nilai `workerId` pada node multi-proses: `recordCounter` menyuntikkan label itu, lihat "Proses per node"), tidak pernah id kredensial, challenge, origin, principal, atau tenant. `internal` berarti pengecualian yang bukan akibat input (cacat pemrogram atau pemanggil yang salah konfigurasi); ia juga dicatat sekali sebagai `webauthn.verifier.internal_error` dengan error tersanitasi. Beri alarm pada setiap `internal` bukan-nol; lonjakan `malformed` adalah input bermusuhan atau rusak. Kelas alasan hanya untuk internal dan tidak pernah sampai ke respons HTTP (ADR-0168 A9). Verifier belum dipanggil endpoint mana pun sebelum S3, jadi seri itu kosong sampai saat itu.
 
 ## Membaca p95 dari histogram HTTP
 
