@@ -157,7 +157,12 @@ jobs:
       - name: State coverage
         if: always()
         run: |
-          ANALYSED=$(git ls-files '*.ts' '*.mjs' '*.js' ':!design' ':!tools/ci/sast/rules' | wc -l)
+          # Built client bundles excluded from OpenGrep (Issue #1853), read from the
+          # same registry the scanner reads, so the statement cannot drift.
+          mapfile -t BUNDLES < <(bun -e 'import { GENERATED_BUNDLES as g } from "./scripts/lib/generated-bundles"; for (const b of g) console.log(b.output)')
+          EXCL=()
+          for b in "${BUNDLES[@]}"; do EXCL+=(":!$b"); done
+          ANALYSED=$(git ls-files '*.ts' '*.mjs' '*.js' ':!design' ':!tools/ci/sast/rules' "${EXCL[@]}" | wc -l)
           WORKFLOWS=$(git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml' | wc -l)
           ASTRO=$(git ls-files '*.astro' | wc -l)
           ASTRO_LINES=$(git ls-files '*.astro' | xargs --no-run-if-empty wc -l | tail -1 | awk '{print $1}')
@@ -167,6 +172,7 @@ jobs:
             echo "- **Analysed:** ${ANALYSED} \`.ts\`/\`.mjs\`/\`.js\` files and ${WORKFLOWS} workflow files."
             echo "- **NOT analysed:** ${ASTRO} \`.astro\` files (${ASTRO_LINES:-0} lines) — OpenGrep has no Astro parser."
             echo "- **Excluded:** \`design/\` (reference-only, vendored, never shipped)."
+            echo "- **Excluded built bundles (their sources ARE analysed):** $(printf '`%s` ' "${BUNDLES[@]}")"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Pilot Betterleaks (internal cross-portfolio standard DL-122, rule 19). INFORMATIONAL:
