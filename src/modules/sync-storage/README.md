@@ -224,6 +224,35 @@ is an overwrite). A per-provider circuit breaker
 (`OBJECT_SYNC_UPLOAD_TIMEOUT_MS`, default 10000). No new OpenAPI/AsyncAPI
 contract — the dispatcher is purely internal.
 
+## Retention (decided, not yet enforced; Issue #1695, epic #1397)
+
+Owner decision of 6 December 2026 (comment on #1397), class "Antrean/arsip":
+rows are removed **90 days after they are resolved**, and a jsonb or free-text
+column whose PII status is `unknown` is **held** until real data has been
+sampled. This section records the decision; it enforces nothing, and both
+tables stay on the legacy retention ledger (`TABLES_PREDATING_THE_RULE`) with
+no `dataLifecycle` descriptor, because a descriptor is a contract the machine
+executes and nothing exists for it to point at.
+
+| Table                  | Clock                                               | Held columns                      | Enforcement today                                               |
+| ---------------------- | --------------------------------------------------- | --------------------------------- | --------------------------------------------------------------- |
+| `awcms_sync_conflicts` | `resolved_at` (set once by the resolve endpoint)    | `payload_json`, `resolution_note` | None: no `DELETE` in `src/` or `scripts/`, no worker grant      |
+| `awcms_sync_inbox`     | **Undefined**: no resolved state exists (see below) | `payload_json`                    | None: write-only table, no reader, no `DELETE`, no worker grant |
+
+- An `open` conflict is never aged out; only a `resolved` one counts down.
+  The generic executor deletes by age with no status predicate, so it must not
+  be pointed at this table.
+- `awcms_sync_inbox` rows are inserted as `received` and nothing in this
+  repository sets `applied` or `rejected` ("a derived app processes them",
+  see below), so "90 days after resolved" has no start for any row. Which clock
+  stands in (for example `received_at`) is an owner decision, not made here.
+- "Held" means no claim either way: this change does not say the held columns
+  are PII-free, and it does not decide a column-level anonymisation. Removing a
+  row removes its columns with it.
+- The retention path (grant, purge function, descriptor, ledger entry) is
+  tracked separately; the ledger entries and the descriptor move together in
+  that change.
+
 ## Not yet available
 
 - **Server → node replication** — issue #477 / ADR-0077. The second outbox is

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b962cab53169747ed35dcfbbf6bf183ac422c38ee8fc1ffdf146dfbdfb7ef33b -->
+<!-- i18n-source-hash: sha256:9460c6c55d3c57daf4873ef63b9c8749af470d021a4aae31c043512e1854767f -->
 
 # Sync Storage
 
@@ -236,6 +236,35 @@ adalah penimpaan). Circuit breaker per-provider
 berjalan (mereka tidak pernah menyentuh provider). Setiap unggahan dibatasi
 timeout (`OBJECT_SYNC_UPLOAD_TIMEOUT_MS`, default 10000). Tidak ada kontrak
 OpenAPI/AsyncAPI baru — dispatcher-nya murni internal.
+
+## Retensi (diputuskan, belum ditegakkan; Issue #1695, epik #1397)
+
+Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Antrean/arsip":
+baris dihapus **90 hari setelah terselesaikan**, dan kolom jsonb atau teks
+bebas yang status PII-nya `unknown` **ditahan** sampai data nyata disampel.
+Bagian ini mencatat keputusan; ia tidak menegakkan apa pun, dan kedua tabel
+tetap di ledger retensi warisan (`TABLES_PREDATING_THE_RULE`) tanpa
+deskriptor `dataLifecycle`, karena deskriptor adalah kontrak yang dieksekusi
+mesin dan belum ada yang bisa dirujuknya.
+
+| Tabel                  | Jam                                                                  | Kolom ditahan                     | Penegakan hari ini                                                             |
+| ---------------------- | -------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------ |
+| `awcms_sync_conflicts` | `resolved_at` (diisi sekali oleh endpoint resolve)                   | `payload_json`, `resolution_note` | Tidak ada: tak ada `DELETE` di `src/` atau `scripts/`, tak ada grant worker    |
+| `awcms_sync_inbox`     | **Belum terdefinisi**: tak ada status terselesaikan (lihat di bawah) | `payload_json`                    | Tidak ada: tabel tulis-saja, tanpa pembaca, tanpa `DELETE`, tanpa grant worker |
+
+- Konflik `open` tidak pernah dihapus karena umur; hanya yang `resolved` yang
+  menghitung mundur. Eksekutor generik menghapus berdasarkan umur tanpa
+  predikat status, jadi tidak boleh diarahkan ke tabel ini.
+- Baris `awcms_sync_inbox` disisipkan sebagai `received` dan tak ada di
+  repositori ini yang menetapkan `applied` atau `rejected` ("aplikasi turunan
+  yang memprosesnya", lihat di bawah), sehingga "90 hari setelah terselesaikan"
+  tidak punya titik awal untuk baris mana pun. Jam pengganti (misalnya
+  `received_at`) adalah keputusan pemilik, tidak diambil di sini.
+- "Ditahan" berarti tidak ada klaim ke salah satu arah: perubahan ini tidak
+  menyatakan kolom itu bebas PII, dan tidak memutuskan anonimisasi per kolom.
+  Menghapus baris menghapus kolomnya.
+- Jalur retensi (grant, fungsi purge, deskriptor, entri ledger) dilacak
+  terpisah; entri ledger dan deskriptor berpindah bersama dalam perubahan itu.
 
 ## Belum tersedia
 
