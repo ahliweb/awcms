@@ -93,10 +93,12 @@ function commonMessage(
   }
 }
 
-// ---- Register a token or device account (list page) ------------------------
+// ---- Register an account (list page) ---------------------------------------
 export function mountRegistration(): void {
   const say = sayFrom("channel-register-i18n");
   const error = errorBox("channel-register-error");
+  const form = document.getElementById("channel-register-form");
+  const combo = document.getElementById("channel-register-combo");
 
   function message(code: string | null): string {
     switch (code) {
@@ -104,19 +106,57 @@ export function mountRegistration(): void {
         return say("alreadyRegistered");
       case "EXTERNAL_ID_INVALID":
         return say("externalIdInvalid");
+      case "PARENT_REQUIRED":
+      case "PARENT_INVALID":
+      case "PARENT_NOT_PUBLISH_AUTHORIZED":
+        return say("parentRefused");
+      case "CONNECTION_NOT_FOUND":
+      case "CONNECTION_NOT_ACTIVE":
+        return say("connectionRefused");
+      case "SCOPE_UNRESOLVED":
+        return say("scopeRefused");
       case "PROVIDER_UNKNOWN":
       case "PROVIDER_NOT_REGISTRABLE":
       case "ACCOUNT_KIND_INVALID":
       case "AUTH_MODE_INVALID":
       case "CONNECTION_MISMATCH":
       case "CONNECTION_REQUIRED":
-      case "PARENT_REQUIRED":
-      case "PARENT_INVALID":
         return say("shapeRefused");
       default:
         return commonMessage(say, code) ?? say("failed");
     }
   }
+
+  // A child kind shows the parent list of its provider, an OAuth method the
+  // authorisation list of its provider; every other list stays hidden and
+  // DISABLED, so a hidden choice is neither validated nor sent. The field keys
+  // are `parent:{provider}:{parentKind}` and `conn:{provider}` (the page builds
+  // the same strings).
+  function showRelated(): void {
+    if (!(combo instanceof HTMLSelectElement)) return;
+
+    const [provider, , authMode] = combo.value.split("|");
+    const parentKind = combo.selectedOptions[0]?.dataset.parent;
+    const wanted = [
+      parentKind ? `parent:${provider}:${parentKind}` : "",
+      authMode === "oauth2" ? `conn:${provider}` : ""
+    ];
+
+    form?.querySelectorAll<HTMLElement>("[data-for]").forEach((field) => {
+      const on = wanted.includes(field.dataset.for ?? "");
+      const select = field.querySelector("select");
+
+      field.hidden = !on;
+
+      if (select) {
+        select.disabled = !on;
+        select.required = on;
+      }
+    });
+  }
+
+  combo?.addEventListener("change", showRelated);
+  showRelated();
 
   onSubmit("channel-register-form", async ({ submit }) => {
     error.clear();
@@ -137,7 +177,41 @@ export function mountRegistration(): void {
       return;
     }
 
-    const body = { provider, accountKind, authMode, externalId, displayName };
+    const body: Record<string, unknown> = {
+      provider,
+      accountKind,
+      authMode,
+      externalId,
+      displayName
+    };
+    let missing = false;
+
+    // The related lists (parent, authorisation, business scope): each carries
+    // the body field it fills in `data-k`; the scope is `type:id`.
+    form
+      ?.querySelectorAll<HTMLSelectElement>("select[data-k]:not(:disabled)")
+      .forEach((select) => {
+        const key = select.dataset.k ?? "";
+
+        if (select.value === "") {
+          missing ||= select.required;
+        } else if (key === "businessScope") {
+          const at = select.value.indexOf(":");
+
+          body[key] = {
+            type: select.value.slice(0, at),
+            id: select.value.slice(at + 1)
+          };
+        } else {
+          body[key] = select.value;
+        }
+      });
+
+    if (missing) {
+      error.show(say("chooseRelated"));
+      return;
+    }
+
     const unlock = submit ? lockElement(submit, say("busy")) : () => {};
     const result = await sendJsonForData<{ id?: unknown }>(
       "POST",

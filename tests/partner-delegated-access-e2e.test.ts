@@ -33,6 +33,9 @@
  * - Drop `AND (g.expires_at > now())` from `resolveDelegatedGrantState` → "the
  *   chokepoint refuses the instant the grant's date passes" goes RED, which is
  *   the state the repository actually shipped in until finding A1 (ADR-0090).
+ * - Restore `displayName: principal.emailNormalized` in `redeemDelegatedAccess`
+ *   → "Issue #1908: the redeemed membership's profile is NOT named after the
+ *   partner's email" goes RED.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { APIRoute } from "astro";
@@ -55,6 +58,7 @@ import { DELETE as revokeDELETE } from "../src/pages/api/v1/access/delegated-gra
 import { GET as managedTenantsGET } from "../src/pages/api/v1/partner/tenants/index";
 import { POST as redeemPOST } from "../src/pages/api/v1/auth/delegated-access/redeem";
 import { hashPassword } from "../src/lib/auth/password";
+import { SSO_PLACEHOLDER_DISPLAY_NAME } from "../src/modules/identity-access/domain/sso-display-name";
 import {
   generateSessionToken,
   hashSessionToken
@@ -505,6 +509,29 @@ describeOrSkip("partnership and delegated access (real PostgreSQL)", () => {
 
     expect(rows[0]!.principal_kind).toBe("delegated");
     expect(rows[0]!.status).toBe("active");
+  });
+
+  test("Issue #1908: the redeemed membership's profile is NOT named after the partner's email", async () => {
+    // The directory screens render and ILIKE-search `display_name`, while the
+    // address is masked everywhere else; naming the profile after the principal
+    // published a partner's address in the clear to every tenant they work for.
+    await sql`SELECT set_config('app.current_tenant_id', ${customerTenantId}, false)`;
+    const rows = (await sql`
+      SELECT p.display_name, i.login_identifier
+      FROM awcms_tenant_users tu
+      JOIN awcms_identities i
+        ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id
+      JOIN awcms_profiles p
+        ON p.tenant_id = i.tenant_id AND p.id = i.profile_id
+      WHERE tu.tenant_id = ${customerTenantId} AND tu.id = ${delegatedTenantUserId}
+    `) as { display_name: string; login_identifier: string }[];
+
+    expect(rows).toHaveLength(1);
+    // Non-vacuous: the identity DOES carry the address, so a profile that
+    // equalled it would be the leak.
+    expect(rows[0]!.login_identifier).toContain("@");
+    expect(rows[0]!.display_name).toBe(SSO_PLACEHOLDER_DISPLAY_NAME);
+    expect(rows[0]!.display_name).not.toContain("@");
   });
 
   test("ADR-0090: the role it grants carries the grant's OWN end date", async () => {
