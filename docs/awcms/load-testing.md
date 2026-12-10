@@ -189,6 +189,57 @@ generator count differ, or when either run was not accepted: a rejected run is
 not a baseline. Percentiles compare the worst generator, the conservative bound.
 Compare only runs from the same environment and hardware.
 
+## Running it on GitHub (manual, indicative)
+
+Owner decision of 9 December 2026 (#1283, #1508, #1632): the harness can be
+run without a workstation through the **Load test (manual, indicative)**
+workflow (`.github/workflows/loadtest.yml`). It is `workflow_dispatch` only (Actions tab, "Run
+workflow"; never on push, pull request or schedule), uses the same ephemeral
+environment and the same four commands (`loadtest:env:up`, `loadtest:run`,
+`loadtest:merge`, `loadtest:compare`), reads no repository secret, and destroys
+the environment at the end. Only one load run executes at a time.
+
+**Every number it produces is indicative.** App, PostgreSQL (tmpfs,
+`fsync=off`) and the k6 generators share one small GitHub-hosted VM with
+neighbours, and there is no CDN. It shows relative movement between two runs of
+the same runner type (before and after a change, N=1 versus N=2 processes). It
+is **not** an ADR-0161 baseline, it is not production-equivalent, and the
+"held / revise" verdict per ADR-0161 value still waits for the environment of
+#1281. The job summary says so on every run.
+
+| Input           | Meaning                                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `scenario`      | `public-page`, `admin-read` or `api-write`                                                                                        |
+| `profile`       | `smoke` (wiring only), `baseline` or `spike`                                                                                      |
+| `target_rps`    | Aggregate rate, 1 to 5000                                                                                                         |
+| `hold`          | Hold time of the `baseline` profile, such as `2m`                                                                                 |
+| `generators`    | k6 generators on the runner, 1 to 4                                                                                               |
+| `posts`         | Synthetic published posts, 1 to 500                                                                                               |
+| `edge_cache`    | `off` (uncached origin, the worst case), `auto` or `on`                                                                           |
+| `process_count` | `APP_PROCESS_COUNT` of the app container, 1 to 4 (#1508, ADR-0172)                                                                |
+| `app_cpus`      | CPU pin of the app container, `0` for none (use `2` to compare N=1 with N=2)                                                      |
+| `cpu_basis`     | `process` (default here: the CPU of the k6 processes) or `host`; see §Reading a result                                            |
+| `baseline_ref`  | Optional git ref measured first as "before", then compared with the dispatched ref by `loadtest:compare` (#1632); empty = one run |
+
+Inputs are validated and reach the shell only through the environment. Each
+run uploads `loadtest-results/` as an artifact (per-generator summary and
+saturation files, `merged.json`, the text reports and `compare.report.txt`,
+kept 30 days) and prints the reports in the job summary.
+
+- **#1632 (locale 307 hop and two transactions per public view):** dispatch with
+  `scenario=public-page`, `edge_cache=off`, a fixed `target_rps` and
+  `baseline_ref` set to the commit before PR #1706. The comparison is only
+  meaningful when both runs are accepted; `loadtest:compare` says so and exits
+  1 otherwise.
+- **#1508 (scaling of `APP_PROCESS_COUNT`):** dispatch twice on the same ref with
+  the same `app_cpus` (for example `2`) and `process_count` 1 then 2, and compare
+  the two merged reports by hand: the workflow compares a ref against a ref, not
+  two settings. The coherence tests across two real processes of #1508 are
+  integration tests and are not run by this workflow.
+- A `baseline_ref` checkout builds its own app image with its own copy of the
+  harness; a ref older than the `--process-count` / `--app-cpus` flags ignores
+  them (the "before" app then runs one unpinned process).
+
 ## Limits of the ephemeral environment
 
 It is one host, one PostgreSQL on tmpfs with `fsync=off`, no CDN, no Varnish and
