@@ -19,6 +19,9 @@
  * Pure module: no database, no I/O.
  */
 
+import { resolveDeclaredOrigin } from "../../../lib/http/site-origin";
+import type { NewsletterOriginDecision } from "./newsletter-cors";
+
 export const NEWSLETTER_CONFIRMATION_TEMPLATE_KEY =
   "derived.newsletter_confirmation";
 
@@ -49,4 +52,29 @@ export function buildConfirmationUrl(origin: string, token: string): string {
 
 export function buildUnsubscribeUrl(origin: string, token: string): string {
   return buildTokenUrl(origin, NEWSLETTER_UNSUBSCRIBE_PATH, token);
+}
+
+/**
+ * Which origin the confirmation link points at (ADR-0118).
+ *
+ * For a GRANTED cross-origin request it is the caller's own origin, and it is
+ * safe to echo precisely because it is not taken on trust: the request only
+ * reached this branch because that hostname resolved a tenant through
+ * `awcms_tenant_domains`.
+ *
+ * For everything else it is the operator-declared origin (`APP_URL`), never the
+ * `Host` or `X-Forwarded-Host` the request carried: the link is delivered by
+ * email and carries a bearer token, so the site it names must be one the
+ * deployment declared or verified, not one the sender of the request chose.
+ *
+ * `NEWSLETTER_CONFIRM_PATH` is served by the public site in front of this
+ * deployment (ADR-0070), not by this repo.
+ */
+export function resolveConfirmationOrigin(
+  decision: NewsletterOriginDecision,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  return decision.kind === "granted"
+    ? decision.origin
+    : resolveDeclaredOrigin(env);
 }

@@ -63,7 +63,7 @@ import {
 } from "../../../../modules/identity-access/application/principal-store";
 import { countLoginFailure } from "../../../../modules/identity-access/application/lockout-containment";
 import { createEmailAuthNotificationAdapter } from "../../../../modules/email/application/auth-notification-port-adapter";
-import { resolveRequestOrigin } from "../../../../lib/http/site-origin";
+import { resolveDeclaredOrigin } from "../../../../lib/http/site-origin";
 import {
   generatePrincipalSelectionToken,
   hashPrincipalSelectionToken
@@ -653,7 +653,7 @@ export const POST: APIRoute = async ({
               now,
               correlationId: locals.correlationId,
               notifications: createEmailAuthNotificationAdapter(),
-              accountUrl: `${resolveRequestOrigin(new URL(request.url), request)}/admin/account`
+              accountUrl: `${resolveDeclaredOrigin()}/admin/account`
             }
           });
         }
