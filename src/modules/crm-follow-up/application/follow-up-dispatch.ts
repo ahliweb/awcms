@@ -14,6 +14,8 @@
  *        lead has a stop signal           -> cancelled  lead_stopped
  *        recipient no longer the assignee -> cancelled  recipient_changed
  *        recipient not an ACTIVE user     -> suppressed recipient_inactive
+ *        recipient lost the scope         -> suppressed scope_lost
+ *        recipient lacks the task key     -> suppressed permission_missing
  *        outside the rule's working hours -> deferred to the next working instant
  *        recipient over the hourly cap    -> deferred
  *
@@ -36,6 +38,7 @@ import type { WorkflowNotificationPort } from "../../_shared/ports/workflow-noti
 import {
   CRM_FOLLOW_UP_MODULE_KEY,
   isCrmFollowUpEnabled,
+  isCrmFollowUpScopeRecheckEnabled,
   LIVE_TASK_STATUSES,
   NOTIFICATION_TEMPLATE_KEYS,
   type NotificationKind,
@@ -48,8 +51,14 @@ import {
   type RuleDefinition
 } from "../domain/rule-definition";
 import { nextWorkingInstant } from "../domain/working-calendar";
+import {
+  countPendingConsentStops,
+  sweepConsentWithdrawals,
+  type ConsentSweepDeps
+} from "./consent-withdrawal-sweep";
 import { fetchSettings, isActiveForTenant } from "./settings-directory";
 import {
+  contactConsentHolds,
   isActiveTenantUser,
   leadStopApplies,
   lockLead,
@@ -65,6 +74,10 @@ export const DEFER_MINUTES = 15;
 
 export type DispatchPass = {
   count: number;
+  /** Stops newly recorded by the consent sweep (ADR-0187 slice S3). */
+  stopped: number;
+  /** Consent events whose handling failed and stays pending for the next pass. */
+  stopFailed: number;
   escalated: number;
   enqueued: number;
   cancelled: number;
@@ -75,6 +88,8 @@ export type DispatchPass = {
 
 const EMPTY_PASS: DispatchPass = {
   count: 0,
+  stopped: 0,
+  stopFailed: 0,
   escalated: 0,
   enqueued: 0,
   cancelled: 0,
@@ -180,6 +195,8 @@ type NoticeTask = {
   due_at: Date;
   assignee_tenant_user_id: string | null;
   rule_revision_id: string;
+  /** The pipeline stamped on the task (sql/750); NULL = the lead is gone. */
+  pipeline_id: string | null;
 };
 
 async function settle(
@@ -225,6 +242,39 @@ async function recentlyEnqueuedFor(
   return Number(rows[0]?.n ?? 0);
 }
 
+export type RecipientCoverage = "covered" | "permission_missing" | "scope_lost";
+
+/**
+ * Can the recipient still open the task, and does the recipient still cover the
+ * business scope of the task's pipeline? ONE answer from a narrow definer
+ * function (`sql/768`): `covered`, `permission_missing` (the key that opens a
+ * task is not held tenant-wide by an unconfined person, or not held at all by a
+ * confined one) or `scope_lost`. The dispatcher is a system actor with no
+ * session and holds nothing on the pipeline catalogue, the office tree or the
+ * grants, so it cannot ask the chokepoint. ABAC denies and the coverage a
+ * scoped grant confers are not evaluated (they need a session; the chokepoint
+ * still applies them on every request the person makes).
+ */
+export async function recipientCoverage(
+  tx: Sql,
+  tenantId: string,
+  pipelineId: string | null,
+  recipient: string,
+  now: Date
+): Promise<RecipientCoverage> {
+  const rows = (await tx`
+    SELECT awcms_crm_follow_up_recipient_coverage(
+      ${tenantId}::uuid, ${pipelineId}::uuid, ${recipient}::uuid,
+      ${now}::timestamptz) AS coverage
+  `) as { coverage: string }[];
+  const coverage = rows[0]?.coverage;
+
+  // Fail closed: anything but the three known answers suppresses.
+  return coverage === "covered" || coverage === "permission_missing"
+    ? coverage
+    : "scope_lost";
+}
+
 async function dispatchDueNotices(
   tx: Bun.TransactionSQL,
   tenantId: string,
@@ -260,7 +310,7 @@ async function dispatchDueNotices(
 
     const tasks = (await tx`
       SELECT id, lead_id, status, title, due_at, assignee_tenant_user_id,
-             rule_revision_id
+             rule_revision_id, pipeline_id
       FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND id = ${notice.task_id}
     `) as NoticeTask[];
@@ -281,6 +331,16 @@ async function dispatchDueNotices(
       continue;
     }
 
+    // An opt-out IN FORCE of the lead's linked contact holds the cadence (ADR-0187
+    // slice S3): a running cadence whose opt-out is ordered before its start is
+    // never recorded as a stop, so the re-check asks the state itself (audit of
+    // #1904, LOW-A).
+    if (await contactConsentHolds(tx, tenantId, task.lead_id)) {
+      await settle(tx, tenantId, notice.id, "cancelled", "lead_stopped");
+      pass.cancelled += 1;
+      continue;
+    }
+
     if (
       notice.kind !== "escalated" &&
       task.assignee_tenant_user_id !== recipient
@@ -294,6 +354,27 @@ async function dispatchDueNotices(
       await settle(tx, tenantId, notice.id, "suppressed", "recipient_inactive");
       pass.suppressed += 1;
       continue;
+    }
+
+    // ADR-0183 section 2 (Issue #1877): a person is not mailed about a task they
+    // can no longer open. The task itself stays open and visible to tenant-wide
+    // staff; only the notice is settled, with a closed reason: `scope_lost` (the
+    // recipient no longer covers the scope) or `permission_missing` (the
+    // recipient does not hold the key that opens a task).
+    if (isCrmFollowUpScopeRecheckEnabled()) {
+      const coverage = await recipientCoverage(
+        tx,
+        tenantId,
+        task.pipeline_id,
+        recipient,
+        now
+      );
+
+      if (coverage !== "covered") {
+        await settle(tx, tenantId, notice.id, "suppressed", coverage);
+        pass.suppressed += 1;
+        continue;
+      }
     }
 
     const definition = await fetchDefinition(
@@ -421,18 +502,36 @@ export async function runFollowUpDispatchPass(
   tx: Bun.TransactionSQL,
   tenantId: string,
   port: WorkflowNotificationPort,
+  /**
+   * REQUIRED (audit of #1904, MEDIUM-1): a caller that forgot it would silently
+   * run a pass with no consent sweep, so the type refuses it. The production
+   * wiring is `createDispatchComposition` in `scripts/crm-follow-up-dispatch.ts`.
+   */
+  contactStop: ConsentSweepDeps,
   now: Date = new Date()
 ): Promise<DispatchPass> {
   if (!(await isActiveForTenant(tx, tenantId))) return { ...EMPTY_PASS };
 
   const pass: DispatchPass = { ...EMPTY_PASS };
 
+  // BEFORE the escalation and the notices (ADR-0187 slice S3): a consent
+  // withdrawal recorded before this pass is applied before any notice of the
+  // same pass is handed over, because the dispatch re-check reads the stop.
+  const swept = await sweepConsentWithdrawals(tx, tenantId, contactStop);
+
+  pass.stopped = swept.stopped;
+  pass.stopFailed = swept.failed;
+
   pass.escalated = await escalateDueTasks(tx, tenantId, now);
   await dispatchDueNotices(tx, tenantId, port, now, pass);
   // Deferred notices are not "work done": counting them would make the batch
   // loop spin on a notice that waits for working hours.
   pass.count =
-    pass.escalated + pass.enqueued + pass.cancelled + pass.suppressed;
+    pass.stopped +
+    pass.escalated +
+    pass.enqueued +
+    pass.cancelled +
+    pass.suppressed;
 
   return pass;
 }
@@ -441,9 +540,16 @@ export async function runFollowUpDispatchPass(
 export async function countDueFollowUpWork(
   tx: Sql,
   tenantId: string,
+  contactStop: ConsentSweepDeps,
   now: Date = new Date()
 ): Promise<number> {
   if (!(await isActiveForTenant(tx, tenantId))) return 0;
+
+  const owedStops = await countPendingConsentStops(
+    tx,
+    tenantId,
+    contactStop.leadPort
+  );
 
   const rows = (await tx`
     SELECT
@@ -456,7 +562,7 @@ export async function countDueFollowUpWork(
           AND scheduled_at <= ${now}) AS n
   `) as { n: number | string }[];
 
-  return Number(rows[0]?.n ?? 0);
+  return Number(rows[0]?.n ?? 0) + owedStops;
 }
 
 export type FollowUpDispatchJobResult = {
@@ -470,6 +576,8 @@ export type FollowUpDispatchJobResult = {
 
 function zeroTotals(): FollowUpDispatchJobResult["totals"] {
   return {
+    stopped: 0,
+    stopFailed: 0,
     escalated: 0,
     enqueued: 0,
     cancelled: 0,
@@ -487,6 +595,7 @@ export async function runCrmFollowUpDispatch(
   sql: Sql,
   ctx: Pick<JobContext, "dryRun"> & Partial<Pick<JobContext, "signal">>,
   port: WorkflowNotificationPort,
+  contactStop: ConsentSweepDeps,
   now: () => Date = () => new Date()
 ): Promise<FollowUpDispatchJobResult> {
   if (!isCrmFollowUpEnabled()) {
@@ -507,7 +616,7 @@ export async function runCrmFollowUpDispatch(
       totals.enqueued += await withTenantOrThrow(
         sql,
         tenant.id,
-        (tx) => countDueFollowUpWork(tx, tenant.id, now()),
+        (tx) => countDueFollowUpWork(tx, tenant.id, contactStop, now()),
         { workClass: "maintenance" }
       );
     }
@@ -530,7 +639,8 @@ export async function runCrmFollowUpDispatch(
         const pass = await withTenantOrThrow(
           sql,
           tenantId,
-          (tx) => runFollowUpDispatchPass(tx, tenantId, port, now()),
+          (tx) =>
+            runFollowUpDispatchPass(tx, tenantId, port, contactStop, now()),
           { workClass: "maintenance" }
         );
 

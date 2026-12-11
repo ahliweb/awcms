@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:ed7febe2d015a3abe73753950768606eeb037b3af8eba41864ceda4f0bd9ff3a -->
+<!-- i18n-source-hash: sha256:56ce3f38a569cd1bb3d83767104369b10bdd25700ed36bbd6d5b7e8cc6af07a0 -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -124,6 +124,59 @@ kolom tak terklasifikasi. Dicatat sebagai keputusan, bukan bawaan: tabel yang
 mencatat perbuatan orang itu SENDIRI (audit, keputusan, jendela baca) memberi
 kolom aktornya `subject`, karena catatan atas apa yang ia lakukan berhak ia
 lihat; tabel tempat ia hanya mengurus baris orang lain memberinya `actor`.
+
+## Amandemen: apa yang ditinggalkan penghapusan DILAPORKAN, dan dua residu dicatat (Issue #1845, keputusan pemilik 2026-12-09)
+
+**F-4: kredensial mesin yang DIBUAT orang tersebut.** Penghapusan mencabut
+kredensial yang diterbitkan KEPADA orang itu (akun layanannya sendiri, ADR-0092,
+`status_transition_then_purge`), tetapi tidak yang ia terbitkan untuk akun
+layanan orang lain: kredensial itu milik akun tersebut dan mungkin menjalankan
+job produksi, sehingga mencabutnya saat penghapusan akan menghentikan pekerjaan
+yang tak diminta siapa pun. Pemilik memilih membiarkannya dan MENAMPILKANNYA,
+sehingga administrator mencabutnya secara manual
+(`POST /api/v1/access/machine-credentials/{id}/revoke`) atau sengaja
+mempertahankannya:
+
+- **Di ekspor akses subjek**, kredensial semacam itu adalah metadata stempel
+  aktor (`actorStampedRows`): id-nya, NAMA-nya dan instan-instannya (dibuat,
+  kedaluwarsa, dicabut, terakhir dipakai). Tidak pernah hash, kunci izin,
+  rentang IP, maupun id akun layanannya. Nama adalah teks bebas, yang ditolak
+  gerbang baris-aktor (`ACTOR_ROW_COLUMN_PERSONAL`) menurut pola; ia diterima
+  oleh SATU pengecualian persis, `identity_access.machine_credentials.name`
+  (`ACTOR_ROW_COLUMN_EXCEPTIONS`, di-pin sebagai daftar), karena ia label yang
+  diketik administrator untuk kredensial mesin, aset tenant dan bukan nama orang.
+- **Di laporan penghapusan** (respons persetujuan `POST
+/subject-requests/{id}/decide`), `credentialsCreatedBySubject` mendaftar
+  kredensial yang dibuat orang itu yang masih hidup (belum dicabut, belum
+  kedaluwarsa), terlama dahulu, dibatasi 100 dengan
+  `credentialsCreatedBySubjectTruncated` yang menyatakannya. Baris audit memuat
+  id-nya (`stillLiveCreatedIds`), tidak pernah nama. Nama dan instan hanya
+  dikirim ke pemanggil yang JUGA memegang izin baca
+  `identity_access.machine_credentials` (diputuskan di transaksi yang sama);
+  tanpa itu, item hanya `{id}` plus `credentialsCreatedBySubjectCount`. Catatan
+  idempotency yang disimpan tidak pernah memuat nama (replay membawa id saja).
+  Penolakan melaporkan daftar kosong.
+- Menjalankan ini untuk pertama kali menemukan bahwa penghapusan orang yang
+  memegang kredensial mesin HIDUP gagal dengan SQLSTATE 23514: UPDATE
+  `status_transition_then_purge` menulis `revoked_at` tanpa
+  `revoked_by_tenant_user_id`, yang ditolak CHECK tabelnya sendiri, sehingga
+  seluruh persetujuan di-rollback. Eksekutor kini menulis penyetuju sebagai
+  pencabut (WAJIB, tanpa fallback ke akun yang dihapus), dan gerbang registry
+  menolak mode itu pada tabel tanpa kolom tersebut.
+
+**F-5: surat.** Setiap pesan yang ditujukan kepada seseorang, termasuk email uji
+yang ia antrekan ke alamatnya SENDIRI, adalah baris `awcms_email_messages`
+(`to_address` adalah alamat apa adanya, yang dibutuhkan provider). Ia hilang
+bersama retensi antrean email sendiri (baris terminal, 90 hari setelah selesai,
+`email:queue:purge`), dan hanya dengannya. Khususnya ia TIDAK hilang bersama
+retensi daftar penerima uji Issue #1829 (180 hari, `sql/735`): tabel itu memuat
+alamat PIHAK KETIGA yang diizinkan administrator menerima uji, sebagai hash
+berkunci dan bentuk tersamar, dan alamat login seseorang tidak pernah ada di
+dalamnya. **Surat yang dikirim seseorang ke dirinya atau DITERIMANYA adalah
+residu yang dicatat:** pesan dikunci hash alamat, bukan akun, sehingga
+penghapusan tidak menjangkaunya sampai retensi antrean menghapusnya, dan ekspor
+tidak mengembalikannya. Penghapusan menganonimkan alamat login akun itu sendiri,
+bukan antreannya.
 
 ## Ditolak
 

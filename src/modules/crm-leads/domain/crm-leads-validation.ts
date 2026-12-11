@@ -36,7 +36,10 @@ import {
   TRANSITION_GUARDS,
   type ContactPointKind,
   type ConversionMode,
-  type HttpIntakeSourceKind,
+  type IntakeSourceKind,
+  WEBSITE_FORM_LEAD_KINDS,
+  type WebsiteFormLeadKind,
+  MACHINE_INTAKE_SOURCE_KIND,
   type LegalBasis,
   type StageCategory,
   type TransitionGuard
@@ -64,7 +67,25 @@ const SCOPE_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{1,63}$/;
 const PHONE_PATTERN = /^\+?[0-9]{6,20}$/;
 const PLATFORM_ID_PATTERN = /^[A-Za-z0-9._:@-]{1,128}$/;
-const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * The shapes the attribution fields of a source touch must have, exported so a
+ * second writer of touches (the website-form intake, Issue #1674) shares the
+ * ONE definition instead of re-declaring it.
+ */
+export const SOURCE_ATTRIBUTION_PATTERNS = {
+  utm: UTM_PATTERN,
+  landingPath: PATH_PATTERN,
+  referrerHost: HOST_PATTERN
+} as const;
+
+/** The lengths of the same fields on the HTTP path (`readSource`): one ceiling per field, whichever door the touch came through (audit LOW-1 of #1911). */
+export const SOURCE_ATTRIBUTION_MAX_LENGTH = {
+  utm: 100,
+  landingPath: 200,
+  referrerHost: 253
+} as const;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
@@ -731,7 +752,7 @@ function readContactPoints(reader: Reader, name: string): ContactPointInput[] {
 }
 
 export type SourceInput = {
-  kind: HttpIntakeSourceKind;
+  kind: IntakeSourceKind;
   externalEventId: string | null;
   channelAccountId: string | null;
   campaignRef: string | null;
@@ -747,31 +768,41 @@ export type SourceInput = {
 function readSource(
   parent: Reader,
   name: string,
-  now: Date
+  now: Date,
+  /**
+   * Machine intake (Issue #1685): the kind is a property of the ROUTE, never a
+   * claim of the caller, so `kind` is not an accepted key at all (an unknown
+   * field, like any other) and the source is `api`.
+   */
+  fixedKind?: typeof MACHINE_INTAKE_SOURCE_KIND
 ): SourceInput | undefined {
   const reader = parent.child(name, true);
 
   if (!reader) return undefined;
 
   reader.closed([
-    "kind",
+    ...(fixedKind ? [] : ["kind", "channelAccountId", "legalBasis"]),
     "externalEventId",
-    "channelAccountId",
     "campaignRef",
     "utmSource",
     "utmMedium",
     "utmCampaign",
     "landingPath",
     "referrerHost",
-    "legalBasis",
     "occurredAt"
   ]);
-  const kind = reader.oneOf("kind", HTTP_INTAKE_SOURCE_KINDS, true);
+  const kind =
+    fixedKind ?? reader.oneOf("kind", HTTP_INTAKE_SOURCE_KINDS, true);
   const externalEventId = reader.text("externalEventId", {
     max: 128,
     pattern: REF_PATTERN
   });
-  const channelAccountId = reader.uuid("channelAccountId");
+  // A machine intake names neither: the route files the source under the
+  // recording service account, and the legal basis is `not_stated` (the
+  // integration's claim is not a controller's statement, ADR-0153 section 5).
+  const channelAccountId = fixedKind
+    ? undefined
+    : reader.uuid("channelAccountId");
   const campaignRef = reader.text("campaignRef", {
     max: 64,
     pattern: CAMPAIGN_PATTERN
@@ -796,7 +827,9 @@ function readSource(
     max: 253,
     pattern: HOST_PATTERN
   });
-  const legalBasis = reader.oneOf("legalBasis", LEGAL_BASES);
+  const legalBasis = fixedKind
+    ? undefined
+    : reader.oneOf("legalBasis", LEGAL_BASES);
   const occurredAt = reader.instant("occurredAt", now);
 
   // An import or API intake is replayable only if it names its own event id
@@ -863,6 +896,125 @@ export function validateCreateLead(
     ownerTenantUserId: ownerTenantUserId ?? null,
     contactPoints,
     source: source!
+  }));
+}
+
+/**
+ * The body of a machine-credential intake (Issue #1685): the closed shape of a
+ * lead intake MINUS what only a person decides. There is no `ownerTenantUserId`
+ * (an integration does not hand a lead to a colleague: the owner is assigned by
+ * a person afterwards) and no `source.kind` (the route fixes it to `api`).
+ * `source.externalEventId` is required, because a machine caller is the one
+ * that retries: without its own event id a replayed delivery would be a second
+ * lead (ADR-0153 L4).
+ */
+export type MachineIntakeInput = Omit<CreateLeadInput, "ownerTenantUserId"> & {
+  ownerTenantUserId: null;
+};
+
+export function validateMachineIntake(
+  raw: unknown,
+  now: Date = new Date()
+): Validated<MachineIntakeInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed(["pipelineId", "displayName", "contactPoints", "source"]);
+  const pipelineId = reader.uuid("pipelineId", { required: true });
+  const displayName = reader.text("displayName", {
+    max: MAX_DISPLAY_NAME_LENGTH
+  });
+  const contactPoints = readContactPoints(reader, "contactPoints");
+  const source = readSource(reader, "source", now, "api");
+
+  return result(reader, () => ({
+    pipelineId: pipelineId!,
+    displayName: displayName ?? null,
+    ownerTenantUserId: null,
+    contactPoints,
+    source: source!
+  }));
+}
+
+/**
+ * The tenant's website-form intake rule for ONE source (Issue #1674, O8).
+ * `enabled` defaults to FALSE and an enabled rule must state a legal basis other
+ * than `not_stated` (the database CHECKs it too). `expectedVersion` is required
+ * to change an existing rule and refused for a new one.
+ */
+export type UpsertIntakeRuleInput = {
+  sourceKind: "website_form";
+  sourceRef: string;
+  pipelineId: string;
+  kinds: WebsiteFormLeadKind[];
+  legalBasis: LegalBasis;
+  enabled: boolean;
+  expectedVersion: number | null;
+};
+
+export function validateUpsertIntakeRule(
+  raw: unknown
+): Validated<UpsertIntakeRuleInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed([
+    "sourceKind",
+    "sourceRef",
+    "pipelineId",
+    "kinds",
+    "legalBasis",
+    "enabled",
+    "expectedVersion"
+  ]);
+  const sourceKind = reader.oneOf(
+    "sourceKind",
+    ["website_form"] as const,
+    true
+  );
+  const sourceRef = reader.uuid("sourceRef", { required: true });
+  const pipelineId = reader.uuid("pipelineId", { required: true });
+  const legalBasis = reader.oneOf("legalBasis", LEGAL_BASES, true);
+  const enabled = reader.bool("enabled") ?? false;
+  const expectedVersion = reader.positiveInt("expectedVersion");
+  const rawKinds = reader.list("kinds", {
+    required: true,
+    min: 1,
+    max: WEBSITE_FORM_LEAD_KINDS.length
+  });
+  const kinds: WebsiteFormLeadKind[] = [];
+
+  rawKinds?.forEach((value) => {
+    if (
+      typeof value === "string" &&
+      (WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(value)
+    ) {
+      if (!kinds.includes(value as WebsiteFormLeadKind)) {
+        kinds.push(value as WebsiteFormLeadKind);
+      }
+    } else {
+      reader.error(
+        "kinds",
+        `Each kind must be one of: ${WEBSITE_FORM_LEAD_KINDS.join(", ")}.`
+      );
+    }
+  });
+
+  if (enabled && legalBasis === "not_stated") {
+    reader.error(
+      "legalBasis",
+      "An enabled rule must state a legal basis other than not_stated."
+    );
+  }
+
+  return result(reader, () => ({
+    sourceKind: sourceKind!,
+    sourceRef: sourceRef!,
+    pipelineId: pipelineId!,
+    kinds,
+    legalBasis: legalBasis!,
+    enabled,
+    expectedVersion: expectedVersion ?? null
   }));
 }
 

@@ -40,6 +40,8 @@ services:
       dockerfile: Dockerfile.production
       target: runtime
     restart: "no"
+    # CPU pin for scaling runs (#1508); 0 means no pin.
+    cpus: ${LT_APP_CPUS:-0}
     depends_on:
       db:
         condition: service_healthy
@@ -55,6 +57,8 @@ services:
       AUTH_IP_HASH_SECRET: ${LT_APP_SECRET:?}
       IDEMPOTENCY_HMAC_SECRET: ${LT_IDEMPOTENCY_SECRET:?}
       EDGE_CACHE_MODE: ${LT_EDGE_CACHE_MODE:-off}
+      # Issue #1508 (ADR-0172): processes per container; 1 is today's behaviour.
+      APP_PROCESS_COUNT: ${LT_APP_PROCESS_COUNT:-1}
       LOG_LEVEL: warn
     ports:
       - "127.0.0.1:${LT_APP_PORT}:4321"

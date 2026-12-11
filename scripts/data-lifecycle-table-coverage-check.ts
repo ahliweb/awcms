@@ -101,6 +101,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "Issue #1482 / sql/432. At most ONE row per tenant, by primary key, overwritten in place every time the tenant's ABAC policies change and removed with the tenant (ON DELETE CASCADE): the ceiling is the number of tenants, never a function of how many changes happen. It is a cache-invalidation token, not history. An age-based purge would be actively wrong: deleting the row makes the tenant read version 0, which is safe only because the next policy write issues a fresh value — purging it buys nothing and adds a reload."
   },
   {
+    table: "awcms_workflow_purge_tombstones",
+    reason:
+      "ADR-0185 section 7 / Issue #1818 (sql/757, sql/795). One row per workflow instance the retention purge destroyed, written only by the purge definer function and never updated or deleted (a privilege the runtime lacks and a trigger that refuses it for every role): the ceiling is the number of approvals a tenant ever finished and had purged, at most a few per day, never a function of traffic. It holds no free text and no person (a resource binding, a status, a clock, counts and a SHA-256 digest of identifiers). It must NOT be purged by age: the tombstone is the one provable statement left after the destruction (owner decision of 7 December 2026: kept without a time limit)."
+  },
+  {
     table: "awcms_channel_accounts",
     reason:
       "ADR-0148 / Issue #1140. Every row is AUTHORED by an administrator registering an external account the tenant really operates (a page, a number, a bot), never accumulated by traffic: the ceiling is the number of accounts a business connects, and an account is soft-deleted (terminal) when it is retired. Nothing in a request path or a job inserts one."
@@ -339,11 +344,6 @@ export const BOUNDED_BY_DESIGN: readonly {
     table: "awcms_sensitive_read_windows",
     reason:
       "Issue #978 / hr-payroll.md PS-18. At most ONE row per (tenant, actor, module, kind), by primary key, and a later window OVERWRITES the row in place rather than adding one: the ceiling is actors x registered sensitive-read kinds (a handful), never a function of how many reads happen. It is a working counter, not evidence - the evidence is the audit row the same call writes to `awcms_audit_events`, which has its own retention - and it holds no amount, no name and no record id, only a count. An age-based purge would be actively WRONG rather than merely unnecessary: `executionMode: 'generic'` deletes by age with no status predicate, so it would delete the counter of an actor who is reading RIGHT NOW, the next read would see no window and write a fresh opening audit row, and the coalescing that stops the log flooding would break exactly for the heaviest readers. The application role holds no DELETE on it (sql/224)."
-  },
-  {
-    table: "awcms_email_test_recipients",
-    reason:
-      "Issue #1627 / sql/490. Every row is AUTHORED by a holder of `email.test_recipients.manage` adding an address a test email may be sent to, never accumulated by traffic, and the route refuses a 26th row per tenant (a constant, counted under a per-tenant advisory lock so parallel adds cannot pass it): the ceiling is 25 times the number of tenants. A row is removed by the same person with a hard DELETE (audited, masked address only); the request role holds no UPDATE. It stores a hash and a masked form, never an address, and nothing in a request path or a job inserts one on its own. An age-based purge would be wrong: it would silently stop a deliberately allowed address from receiving a test."
   },
   {
     table: "awcms_profile_entity_links",

@@ -82,6 +82,7 @@ import {
   recordRefreshOutcome
 } from "./connection-directory";
 import { SecretStoreError, type SecretStorePort } from "./secret-store";
+import { recordTokenRefreshOutcome } from "./token-metrics";
 
 export const DEFAULT_MAX_REFRESHES_PER_TENANT = 100;
 const SELECTION_BATCH = 25;
@@ -690,6 +691,7 @@ export async function runTokenRefreshForTenant(
       if (!permit) {
         blocked.add(candidate.provider);
         result.providersSkipped += 1;
+        recordTokenRefreshOutcome(candidate.provider, "circuit_open");
         continue;
       }
 
@@ -703,6 +705,7 @@ export async function runTokenRefreshForTenant(
         if (leased.outcome === "contended") {
           permit.release();
           result.leaseLost += 1;
+          recordTokenRefreshOutcome(candidate.provider, "lease_contended");
           continue;
         }
 
@@ -725,7 +728,7 @@ export async function runTokenRefreshForTenant(
             )
           );
 
-          tally(result, settled);
+          tally(result, settled, candidate.provider);
           continue;
         }
 
@@ -792,13 +795,15 @@ export async function runTokenRefreshForTenant(
 
         tally(
           result,
-          await settle(sql, tenantId, options, refresher, lease, answer)
+          await settle(sql, tenantId, options, refresher, lease, answer),
+          candidate.provider
         );
       } catch (error) {
         // tx-swallow-ok: no transaction is open here (pooled `sql`); the
         // failing transaction rolled back as a whole and the tokens are
         // discarded with this frame. The lease expires on its own.
         result.errors += 1;
+        recordTokenRefreshOutcome(candidate.provider, "error");
         permit.release();
         // Issue #1778, L6: counted AND recorded, as a closed tuple (where, and
         // the SQLSTATE), never the error itself (it may quote a token).
@@ -829,7 +834,8 @@ export async function runTokenRefreshForTenant(
                   policy,
                   clockRows[0]!.now
                 );
-              })
+              }),
+              held.provider
             );
           } catch (finaliseError) {
             // tx-swallow-ok: no transaction is open here (pooled `sql`); that
@@ -844,9 +850,28 @@ export async function runTokenRefreshForTenant(
   return result;
 }
 
-function tally(result: TenantRefreshResult, settled: Settled): void {
-  if (settled === "refreshed") result.refreshed += 1;
-  else if (settled === "failed") result.failed += 1;
-  else if (settled === "reauthorisation") result.reauthorisationRequired += 1;
-  else result.leaseLost += 1;
+/**
+ * Counts one settled attempt in the tenant's result and in the outcome metric
+ * (the provider is a closed label, see `token-metrics.ts`). `lease_lost` here
+ * is a swap refused AFTER the provider was called; a race lost before any call
+ * is `lease_contended` where the lease is taken.
+ */
+function tally(
+  result: TenantRefreshResult,
+  settled: Settled,
+  provider: string
+): void {
+  if (settled === "refreshed") {
+    result.refreshed += 1;
+    recordTokenRefreshOutcome(provider, "refreshed");
+  } else if (settled === "failed") {
+    result.failed += 1;
+    recordTokenRefreshOutcome(provider, "failed");
+  } else if (settled === "reauthorisation") {
+    result.reauthorisationRequired += 1;
+    recordTokenRefreshOutcome(provider, "reauthorisation_required");
+  } else {
+    result.leaseLost += 1;
+    recordTokenRefreshOutcome(provider, "lease_lost");
+  }
 }

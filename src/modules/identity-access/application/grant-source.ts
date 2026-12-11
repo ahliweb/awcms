@@ -101,6 +101,18 @@ export const GRANT_SOURCE_TABLES: readonly string[] = [
  * A soft-deleted group grants nothing — `deleted_at IS NULL` — which is what
  * makes deleting a group a revocation rather than a rename with side effects.
  *
+ * ## The readers that are NOT TypeScript
+ *
+ * Three migrations define a SQL FUNCTION that reads the grant tables itself,
+ * because their caller (a job role, a bootstrap) cannot reach this fragment:
+ * `sql/217`, `sql/768` (the follow-up dispatcher's `scope_lost` /
+ * `permission_missing` re-check, which re-states this fragment's "in force" and
+ * `holdsTenantWidePermissionKey`) and `sql/881`. They are an enumerated list in
+ * `tests/grant-sql-readers.test.ts`, which turns red when a new one appears, and
+ * `sql/768` is compared with the real readers on every grant shape by
+ * `tests/integration/crm-follow-up-scope-lost.integration.test.ts`. A change to
+ * what "in force" means HERE must be made there too.
+ *
  * Returns a Bun.SQL query object used ONLY as an embedded fragment. Awaiting it
  * directly would run the whole tenant's grants, which no caller wants; every
  * caller filters it in the statement it is spliced into.
