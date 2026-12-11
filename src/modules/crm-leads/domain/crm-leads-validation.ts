@@ -830,7 +830,9 @@ function readSource(
   const legalBasis = fixedKind
     ? undefined
     : reader.oneOf("legalBasis", LEGAL_BASES);
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   // An import or API intake is replayable only if it names its own event id
   // (ADR-0153 L4): without one, a re-uploaded row would be a second lead.
@@ -1110,7 +1112,9 @@ export function validateMoveLead(
     pattern: STAGE_KEY_PATTERN
   });
   const reason = reader.text("reason", { max: MAX_REASON_LENGTH });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   return result(reader, () => ({
     expectedVersion: expectedVersion!,
@@ -1250,7 +1254,9 @@ export function validateConversion(
     max: 40,
     pattern: STAGE_KEY_PATTERN
   });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   if (mode === "authority_confirmed" && !externalCustomerRef) {
     reader.error(
@@ -1294,7 +1300,9 @@ export function validateReverseConversion(
     pattern: REF_PATTERN
   });
   const reason = reader.text("reason", { max: MAX_REASON_LENGTH });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   return result(reader, () => ({
     evidenceRef: evidenceRef!,
