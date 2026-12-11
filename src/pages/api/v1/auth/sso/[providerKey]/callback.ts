@@ -17,6 +17,10 @@ import {
 } from "../../../../../../lib/security/client-fingerprint";
 import { resolveLoginPolicyConfig } from "../../../../../../modules/identity-access/application/login-policy";
 import { isSsoEnabled } from "../../../../../../lib/auth/sso-config";
+import {
+  clearSsoBrowserBindingCookie,
+  readSsoBrowserBindingCookie
+} from "../../../../../../lib/auth/sso-browser-binding";
 import { completeTenantSsoCallback } from "../../../../../../modules/identity-access/application/tenant-sso";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
@@ -28,7 +32,10 @@ import {
 /**
  * `GET /api/v1/auth/sso/{providerKey}/callback` (Issue #185) — the IdP's own
  * redirect target: a plain top-level browser navigation, raw JSON error
- * responses (no dedicated error page yet — accepted trade-off). `state`/nonce/
+ * responses (no dedicated error page yet — accepted trade-off). The request is
+ * found only with the binding cookie of the browser that started the flow, so a
+ * callback URL opened in another browser is refused as an invalid state.
+ * `state`/nonce/
  * PKCE/ID-token are all validated cryptographically before any claim is trusted
  * (`completeTenantSsoCallback`). MFA is always checked before session creation
  * (fail-closed). On success mints an awcms OPAQUE session (never the ID token
@@ -93,13 +100,19 @@ export const GET: APIRoute = async ({
   const sql = getDatabaseClient();
   const now = new Date();
 
+  // The binding cookie is single-use: read it, then clear it whatever the
+  // outcome, so a second callback in this browser cannot reuse it.
+  const browserBinding = readSsoBrowserBindingCookie(cookies);
+  clearSsoBrowserBindingCookie(cookies, providerKey);
+
   const result = await completeTenantSsoCallback(
     sql,
     providerKey,
     state,
     code,
     process.env,
-    now
+    now,
+    browserBinding
   );
 
   if (result.outcome === "error") {
