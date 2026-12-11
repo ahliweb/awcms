@@ -221,6 +221,7 @@
     "db:transaction-swallow:check": "bun scripts/transaction-swallow-check.ts",
     "db:fk-index:check": "bun scripts/db-fk-index-check.ts",
     "db:function-search-path:check": "bun scripts/db-function-search-path-check.ts",
+    "db:rls-policy-wrapper:check": "bun scripts/db-rls-policy-wrapper-check.ts",
     "db:work-class:check": "bun scripts/work-class-registry-check.ts",
     "config:env:coverage:check": "bun scripts/env-contract-coverage-check.ts",
     "config:validate": "bun scripts/validate-env.ts",

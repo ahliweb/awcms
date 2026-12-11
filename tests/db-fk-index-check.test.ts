@@ -17,6 +17,11 @@ import {
   parseIndexes,
   reachableColumns
 } from "../scripts/db-fk-index-check";
+import {
+  findUnwrappedPolicies,
+  policyUsesWrappedSetting,
+  stripComments
+} from "../scripts/db-rls-policy-wrapper-check";
 
 describe("parsing foreign keys", () => {
   test("inline column references", () => {
@@ -174,5 +179,61 @@ describe("the live schema", () => {
     const result = Bun.spawnSync(["bun", "scripts/db-fk-index-check.ts"]);
 
     expect(result.exitCode).toBe(0);
+  });
+});
+
+const findUnwrapped = (sql: string, name = "990_awcms_x_y.sql", floor = 983) =>
+  findUnwrappedPolicies([{ name, sql }], floor).length;
+
+/**
+ * Issue #2003 -- the new-policy wrapper check, driven with planted SQL.
+ */
+describe("db:rls-policy-wrapper:check (Issue #2003)", () => {
+  test("flags a bare current_setting() in a new CREATE POLICY", () => {
+    expect(
+      findUnwrapped(`CREATE POLICY p ON awcms_t
+        USING (tenant_id = current_setting('app.current_tenant_id')::uuid);`)
+    ).toBe(1);
+  });
+
+  test("accepts the (SELECT ...) wrapper, with or without wrapper calls", () => {
+    expect(
+      findUnwrapped(`CREATE POLICY p ON awcms_t
+        USING (tenant_id = (SELECT current_setting('app.current_tenant_id')::uuid));`)
+    ).toBe(0);
+    expect(
+      findUnwrapped(`CREATE POLICY p ON awcms_t USING (tenant_id =
+        ( SELECT nullif(current_setting('app.current_tenant_id', true), '')::uuid ));`)
+    ).toBe(0);
+  });
+
+  test("flags a policy where only one of two calls is wrapped", () => {
+    expect(
+      findUnwrapped(`CREATE POLICY p ON awcms_t USING (
+        tenant_id = (SELECT current_setting('a')::uuid)
+        OR owner = current_setting('b')::uuid);`)
+    ).toBe(1);
+  });
+
+  test("covers ALTER POLICY and ignores comments and unrelated statements", () => {
+    expect(
+      findUnwrapped(`-- CREATE POLICY p USING (x = current_setting('a'));
+        ALTER POLICY p ON awcms_t USING (tenant_id = current_setting('a')::uuid);`)
+    ).toBe(1);
+    expect(findUnwrapped(`SELECT current_setting('a');`)).toBe(0);
+  });
+
+  test("leaves migrations below the floor alone", () => {
+    expect(
+      findUnwrapped(
+        `CREATE POLICY p ON awcms_t USING (tenant_id = current_setting('a')::uuid);`,
+        "100_awcms_old_policy.sql"
+      )
+    ).toBe(0);
+  });
+
+  test("helpers", () => {
+    expect(stripComments("a -- b\nc /* d */ e")).not.toContain("b");
+    expect(policyUsesWrappedSetting("USING (x = 1)")).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ description: Audit dan tingkatkan performa aplikasi & database AWCMS. Gunakan sa
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:ea553c6c2f3b78abf8b442106c6c685403c5eb1b945a5670ec2dfad7b242ce18 -->
+<!-- i18n-source-hash: sha256:6291d416dc4e7c570bc1c816903c738e7028716f51e52af40d3bb006180d51ae -->
 
 > **PERINGATAN — sebagian perintah di halaman ini BELUM ADA, dan §Performance
 > suite di bawah MEMBANTAH peringatan ini.**
@@ -81,7 +81,7 @@ Sumber kebenaran: **`docs/awcms/16_backend_data_access_integration.md`** (lapisa
 
 ## Database
 
-- [ ] **Index RLS-aware** — query tenant-scoped selalu difilter `tenant_id`; index komposit **harus** berprefiks `(tenant_id, …)` agar cocok dengan predikat RLS + filter. Cek index hilang via `EXPLAIN` (Seq Scan pada tabel besar = merah).
+- [ ] **Index RLS-aware** — query tenant-scoped selalu difilter `tenant_id`; index komposit **harus** berprefiks `(tenant_id, …)` agar cocok dengan predikat RLS + filter. Cek index hilang via `EXPLAIN` (Seq Scan pada tabel besar = merah). Pada policy BARU tulis setelan sesi sebagai `(SELECT current_setting('app.current_tenant_id')::uuid)` agar dievaluasi sekali per statement, bukan per baris (Issue #2003; lihat aturan 15 `awcms-new-migration`).
 - [ ] **Hindari N+1** — jangan query dalam loop; batch pakai `= ANY(tx.array(ids, "uuid"))` (lihat memory Bun SQL array binding) atau `JOIN`. Cari pola `for (…) await tx\`SELECT …\``.
 - [ ] **Pagination keyset, bukan OFFSET** — `WHERE (created_at, id) < (:cursor)` + `LIMIT`, bukan `OFFSET n` besar (doc 14 §Pagination). OFFSET besar memindai lalu membuang baris. Helper bersama sudah ada (Issue #435): `encodeKeysetCursor`/`decodeKeysetCursor` (`src/modules/_shared/keyset-pagination.ts`, cursor opaque base64 `createdAt|id`, cursor rusak → `400 VALIDATION_ERROR` bukan diam-diam dianggap "tanpa cursor") — **reuse**, jangan implementasi ulang per endpoint.
 - [ ] **Join setelah LIMIT bisa membuat planner salah pilih plan** — kalau query sudah punya index yang tepat tapi `EXPLAIN` tetap menunjukkan Seq Scan, cek apakah `LIMIT` diterapkan **setelah** `JOIN` (planner mengestimasi baris hasil join, bisa meleset jauh dan menganggap Index Scan lebih mahal dari kenyataan). Perbaikan: pindahkan `LIMIT`+`ORDER BY` ke **subquery sebelum join** (pola `fetchObjectQueueEntries`, `src/modules/sync-storage/application/sync-directory.ts`, Issue #435) — planner tidak lagi punya pilihan selain memenuhi `LIMIT` langsung dari index.
