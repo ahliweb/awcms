@@ -110,11 +110,17 @@ export const STOP_SOURCES = ["lead_event", "staff", "inbound_event"] as const;
 export type StopSource = (typeof STOP_SOURCES)[number];
 
 /**
- * The kinds the contact-stop port records (ADR-0187 section 1). Slice S1 admits
- * `reply_received` only; S3 adds the consent kinds, and the database CHECK of
- * sql/970 is widened with them, never before.
+ * The kinds the contact-stop port records (ADR-0187 section 1). Slice S1 admitted
+ * `reply_received` only; slice S3 adds the consent kinds, together with the
+ * widening of the database CHECK (sql/971): `consent_withdrawn` (an `opt_out`,
+ * owner decision 2: of ANY purpose) and `sender_blocked` (an `opt_out` whose
+ * method is a block or a provider refusal).
  */
-export const CONTACT_STOP_KINDS = ["reply_received"] as const;
+export const CONTACT_STOP_KINDS = [
+  "reply_received",
+  "consent_withdrawn",
+  "sender_blocked"
+] as const;
 export type ContactStopKind = (typeof CONTACT_STOP_KINDS)[number];
 
 /** The kinds staff may record by hand; the other three come from lead events only. */
@@ -187,6 +193,30 @@ export const CONTACT_REPLY_SOURCE_EVENT_TYPES = [
   "awcms.telegram_engagement.interaction.received",
   "awcms.website_engagement.submission.received"
 ] as const;
+
+/**
+ * The consent envelope the sweep reads back from the event log (ADR-0187 slice
+ * S3). Strings, not imports: this module depends on the CONTRACT (AsyncAPI),
+ * never on `telegram_engagement`'s code.
+ *
+ * It is READ BACK, not subscribed to: `awcms.telegram_engagement.consent.changed`
+ * can be appended by `awcms_telegram_engagement_dispatch` (a block, a provider
+ * 403), a role that holds no delivery INSERT on purpose (sql/374), so a consumer
+ * of that type would make the producer fail with "permission denied" and a
+ * blocked bot's consent would never be recorded
+ * (`tests/domain-event-delivery-forbidden-subscriptions.test.ts`).
+ */
+export const CONSENT_CHANGED_EVENT =
+  "awcms.telegram_engagement.consent.changed";
+export const CONSENT_CHANGED_PRODUCER_MODULE = "telegram_engagement";
+export const CONSENT_CHANGED_AGGREGATE_TYPE = "telegram_engagement_contact";
+/** The consent methods that mean the sender was BLOCKED (kind `sender_blocked`); every other `opt_out` is `consent_withdrawn`. */
+export const SENDER_BLOCKED_METHODS = [
+  "bot_blocked",
+  "provider_forbidden"
+] as const;
+/** Events handled per tenant per pass; the batch loop repeats the pass while it makes progress. */
+export const CONSENT_SWEEP_BATCH = 50;
 
 /** The deployment switch (ADR-0159 section 1: off by default). */
 export function isCrmFollowUpEnabled(

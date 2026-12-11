@@ -543,6 +543,20 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "tenants."
   ),
   ...toolingProbe(
+    "scripts/lib/telegram-consent-state-reader-guards.ts",
+    [
+      "awcms_tenants",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_consents"
+    ],
+    "`scripts/lib/telegram-consent-state-reader-guards.ts` " +
+      "`probeConsentStateBehaviour` (used by `security:readiness`, Issue #1485, " +
+      "sql/972) seeds one throwaway tenant, contacts and consent-ledger rows INSIDE " +
+      "a transaction it ALWAYS rolls back, then asks the consent-state reader its " +
+      "questions. Nothing is ever committed: a behavioural probe of a function, " +
+      "not a second writer of these tables."
+  ),
+  ...toolingProbe(
     "scripts/lib/crm-follow-up-scope-reader-guards.ts",
     [
       "awcms_offices",

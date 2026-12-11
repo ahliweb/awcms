@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:ebeb13b4216d0d6d64385fbc86cd73451c34ab4bb8b4d4d6bcc29768401b9d63 -->
+<!-- i18n-source-hash: sha256:34fdb89a4e67ae13d7237f7b14e4176afdc0f9df11574262b21d174bb597a090 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-299 titik masuk di 96 berkas; 284 mengirim request yang mengubah data dan 15 tidak. Sebelum #1224 ke-284 itu dijaga `lockElement`/`mutateAndReload` pada 265, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 295 dari 299 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+300 titik masuk di 96 berkas; 284 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-284 itu dijaga `lockElement`/`mutateAndReload` pada 265, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 296 dari 300 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -233,6 +233,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/machine-credentials.astro`        | `issue-credential-form`                        | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/machine-credentials.astro`        | `.js-revoke-credential`                        | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/media.astro`                      | `media-upload-form`                            | onSubmit                | direct submit: flag sendiri (`submit.disabled` + `fileInput.disabled`)                                                                     | single-flight (helper)    | ya                      |
+| `src/pages/admin/media.astro`                      | `.media-download-btn`                          | onAction                | tanpa request                                                                                                                              | single-flight (helper)    | —                       |
 | `src/pages/admin/media.astro`                      | `.media-restore-btn`                           | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/media.astro`                      | `.media-purge-btn`                             | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/media.astro`                      | `media-rights-fields`                          | onSubmit                | direct submit: `lockElement`/`mutateAndReload` (`mutateAndReload`)                                                                         | single-flight (helper)    | ya                      |

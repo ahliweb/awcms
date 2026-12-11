@@ -81,6 +81,7 @@ import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
+import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
@@ -11707,6 +11708,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // column SELECT on the pipeline catalogue (scope), the office tree and the
   // business-scope assignments, a boolean out, never a write.
   "awcms_crm_follow_up_scope_reader",
+  // sql/972 (Issue #1485, ADR-0187 slice S3): owns the consent-state read
+  // (capability consent_state); column SELECT of five consent-ledger columns and
+  // three contact columns, a boolean out, never a write.
+  "awcms_telegram_consent_state_reader",
   // sql/981 (Issue #1682): owns the autonomous retention sweep of leads; column
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
@@ -15527,6 +15532,44 @@ export async function checkCrmFollowUpScopeReader(): Promise<SecurityCheckResult
 }
 
 /**
+ * The consent-state reader (sql/972, Issue #1485, ADR-0187 slice S3): its
+ * definer owner, search path, volatility, EXECUTE list and exact column grants
+ * equal their reviewed definitions, and its answers (read from the consent
+ * ledger, latest row of each purpose, any purpose) hold when probed in a
+ * transaction that is always rolled back.
+ */
+export async function checkTelegramConsentStateReader(): Promise<SecurityCheckResult> {
+  const name =
+    "The consent-state reader is a narrow definer read of the consent ledger";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinTelegramConsentStateReader(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_telegram_engagement_contact_opted_out() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_telegram_consent_state_reader, executable only by its owner, awcms_app and awcms_worker, which holds a column SELECT of exactly the read columns of the consent ledger and the contacts and nothing else; its answers (no row, opted in, opted out, any purpose, latest row decides, another account, malformed reference, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the consent-state reader: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The #1271 audit, L3: the behavioural probes of the dedicated roles
  * (`awcms_worker`'s secret view, `awcms_social_dispatch`'s secret view and
  * write boundary, `awcms_telegram_engagement_dispatch`) run only when the
@@ -16135,6 +16178,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkCrmFollowUpStampGuards(),
     await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
+    await checkTelegramConsentStateReader(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),

@@ -82,10 +82,6 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "media_library.enforcement.enable",
   "media_library.enforcement.read",
 
-  // media_library (1) — ADR-0186 (Issue #1745). The download action on
-  // `/admin/media` is slice S4; the endpoint that mints the link is S2.
-  "media_library.media.download",
-
   // module_management (6)
   "module_management.health.check",
   "module_management.health.read",

@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 382   |
+| Migrations                          | 384   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1183  |
-| Route files                         | 740   |
+| Test files                          | 1192  |
+| Route files                         | 741   |
 | ADR                                 | 382   |
 
 ### Modules
@@ -444,9 +444,11 @@
 | 377 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
 | 378 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
 | 379 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 380 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 381 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 382 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 380 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 381 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 382 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 383 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 384 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -750,16 +752,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 834        |
+| `(root)`      | 840        |
 | `e2e`         | 35         |
-| `integration` | 312        |
+| `integration` | 315        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 600   |
+| `/api/v1/**`    | 601   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 
