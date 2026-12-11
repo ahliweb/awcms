@@ -152,6 +152,18 @@ NULL` and part of the unique dedup index, so each anonymised row gets its own
 `reporter_email_hash` is always `NULL` (the report route passes `null`) and is
 slated for removal by ADR-0179.
 
+## Retention of abuse reports (decided, not yet enforced)
+
+`awcms_comments_reports` follows the **telemetry** class (owner decision of
+2026-12-09, Issue #1690, epic #1397): `reporter_ip_hash` is anonymised after 90
+days and the row is deleted 13 months after the report is resolved. Open
+reports are never aged out. **None of this runs today**: no code deletes or
+anonymises a report row, `awcms_worker` holds no grant on the table, and the
+table has no resolution timestamp to count from. The table therefore stays on
+the legacy ledger (`TABLES_PREDATING_THE_RULE`) with no `dataLifecycle`
+descriptor until Issue #1933 builds the path. `reporter_email_hash` is always
+`NULL` (the report route passes `null`) and is slated for removal by ADR-0179.
+
 ## Configuration
 
 Both secrets are optional and both degrade safely, which is why

@@ -15,7 +15,10 @@ import {
   validateReverseConversion,
   isUuid
 } from "../domain/crm-leads-validation";
-import { listLeadIdsLinkedToContact } from "./contact-link-evidence-directory";
+import {
+  listActiveContactLinks,
+  listLeadIdsLinkedToContact
+} from "./contact-link-evidence-directory";
 import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
 
@@ -69,6 +72,32 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
         tenantId,
         channelAccountId.toLowerCase(),
         contactRef
+      );
+    },
+
+    async listActiveContactLinks(tx, tenantId, request) {
+      const after = request.after;
+
+      // A key that is not a link's own shape cannot continue a page: answered
+      // from the start would loop a caller, so it ends the walk instead.
+      if (
+        after &&
+        (!isUuid(after.channelAccountId) ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(after.contactRef))
+      ) {
+        return { links: [], next: null };
+      }
+
+      return listActiveContactLinks(
+        tx,
+        tenantId,
+        after
+          ? {
+              channelAccountId: after.channelAccountId.toLowerCase(),
+              contactRef: after.contactRef
+            }
+          : null,
+        request.limit
       );
     },
 

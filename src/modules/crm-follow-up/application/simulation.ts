@@ -12,7 +12,11 @@ import {
   planTask
 } from "../domain/rule-definition";
 import { nextWorkingInstant } from "../domain/working-calendar";
-import { isActiveTenantUser, leadStopApplies } from "./task-engine";
+import {
+  contactConsentHolds,
+  isActiveTenantUser,
+  leadStopApplies
+} from "./task-engine";
 
 type Sql = Bun.SQL;
 
@@ -50,7 +54,11 @@ export async function simulateRevision(
   if (!matches) blockedBy.push("not_matched");
 
   if (input.leadId) {
-    const stopped = await leadStopApplies(tx, tenantId, input.leadId, null);
+    // A cadence held by an opt-out in force (ADR-0187 slice S3) is reported as a
+    // stopped lead: the answer the engine would give (it creates no task).
+    const stopped =
+      (await leadStopApplies(tx, tenantId, input.leadId, null)) ||
+      (await contactConsentHolds(tx, tenantId, input.leadId));
     const rows = (await tx`
       SELECT count(*)::int AS n FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND lead_id = ${input.leadId}

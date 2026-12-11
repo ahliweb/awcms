@@ -257,6 +257,29 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "a second writer of this table."
   ),
   ...toolingProbe(
+    "scripts/lib/workflow-retention-readiness.ts",
+    [
+      "awcms_tenants",
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_workflow_definitions",
+      "awcms_workflow_instances",
+      "awcms_workflow_tasks",
+      "awcms_workflow_task_assignments",
+      "awcms_workflow_decisions",
+      "awcms_workflow_join_arrivals",
+      "awcms_omes_operation_requests"
+    ],
+    "`probeWorkflowRetentionExpand` and `probeWorkflowPurge` (Issue #1818, ADR-0185) seed a " +
+      "throwaway tenant, an active definition and instances finished at " +
+      "chosen ages inside ONE transaction that it ALWAYS rolls back (it " +
+      "throws a sentinel), and proves the completion clock and the " +
+      "eligibility function behave as sql/755 and sql/759 require. Nothing " +
+      "it writes is ever committed, so it is a behavioural probe, not a " +
+      "second writer of these tables. (The pinned bodies of the definer " +
+      "functions in the same file also spell INSERT INTO and DELETE FROM as " +
+      "string literals compared with pg_proc.prosrc; they write nothing.)"
+  ),
+  ...toolingProbe(
     SECURITY_READINESS,
     [
       "awcms_sessions",
@@ -337,6 +360,39 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "names also appear in the pinned BODY of the sweep function (a string the " +
       "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
       "behavioural probe, not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    "scripts/lib/crm-lead-intake-readiness.ts",
+    [
+      "awcms_crm_lead_intake_rules",
+      "awcms_crm_lead_source_touches",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
+      "awcms_crm_leads_settings",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines",
+      "awcms_engagement_sources",
+      "awcms_engagement_submissions",
+      // The throwaway tenant and the identity rows the probe seeds so a lead
+      // can name a profile / a tenant user; rolled back with the rest.
+      "awcms_identities",
+      "awcms_profiles",
+      "awcms_tenant_users",
+      "awcms_tenants"
+    ],
+    "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
+      "(Issue #1674, sql/720) seeds a throwaway tenant, a website source, " +
+      "submissions in every state that matters, the module switch and one intake " +
+      "rule (the rule table included), plus the pipeline, stages and leads the " +
+      "decision acts on and the tenant, profile and account rows they hang " +
+      "from, inside ONE transaction that it ALWAYS rolls back (it throws a " +
+      "sentinel), with the foreign keys and triggers suspended only while " +
+      "seeding (`session_replication_role`, superuser-only and restored before " +
+      "any role is assumed), and proves as `awcms_worker` and as the owner role " +
+      "that the intake function and its floors behave. Nothing it writes is " +
+      "ever committed, so it is a behavioural probe, not a second writer of " +
+      "these tables."
   ),
   ...toolingProbe(
     SECURITY_READINESS,
@@ -525,6 +581,18 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "second writer of media objects."
   ),
   ...toolingProbe(
+    "scripts/lib/legal-hold-integrity-probe.ts",
+    ["awcms_tenants", "awcms_data_lifecycle_legal_holds"],
+    "`scripts/lib/legal-hold-integrity-probe.ts` (used by `security:readiness`, " +
+      "Issue #1918, sql/710) seeds a throwaway tenant, assumes `awcms_app` and " +
+      "attempts the legal-hold writes the privilege matrix and the state-machine " +
+      "trigger must refuse (a DELETE, moving the scope or clock of an active " +
+      "hold, a forged release time, reviving a released hold) and the ones they " +
+      "must allow, in a transaction it ALWAYS rolls back. Nothing is ever " +
+      "committed: a behavioural probe, not a second writer of legal holds or " +
+      "tenants."
+  ),
+  ...toolingProbe(
     "scripts/lib/restore-drill.ts",
     ["awcms_booking_resources", "awcms_hr_attendance_events"],
     "`scripts/lib/restore-drill.ts` `runBehaviourProbes` (Issue #968, the " +
@@ -545,6 +613,41 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "tenant's version on every write kind. Nothing is ever committed: a " +
       "behavioural probe of a trigger, not a second writer of ABAC policies or " +
       "tenants."
+  ),
+  ...toolingProbe(
+    "scripts/lib/telegram-consent-state-reader-guards.ts",
+    [
+      "awcms_tenants",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_consents"
+    ],
+    "`scripts/lib/telegram-consent-state-reader-guards.ts` " +
+      "`probeConsentStateBehaviour` (used by `security:readiness`, Issue #1485, " +
+      "sql/972) seeds one throwaway tenant, contacts and consent-ledger rows INSIDE " +
+      "a transaction it ALWAYS rolls back, then asks the consent-state reader its " +
+      "questions. Nothing is ever committed: a behavioural probe of a function, " +
+      "not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    "scripts/lib/crm-follow-up-scope-reader-guards.ts",
+    [
+      "awcms_offices",
+      "awcms_business_scope_assignments",
+      "awcms_role_permissions",
+      "awcms_user_groups",
+      "awcms_user_group_members",
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_crm_pipelines",
+      "awcms_tenants"
+    ],
+    "`scripts/lib/crm-follow-up-scope-reader-guards.ts` `probeScopeReaderBehaviour` " +
+      "(used by `security:readiness`, Issue #1877, sql/768) seeds one throwaway " +
+      "tenant, an office tree (with a deleted, an inactive and cyclic offices), " +
+      "scope assignments, roles carrying the key, a group and its members INSIDE a " +
+      "transaction it ALWAYS rolls back, then asks the scope reader's definer " +
+      "function its coverage questions. Nothing is ever committed: a behavioural " +
+      "probe of a function, not a second writer of these tables."
   )
 ];
 

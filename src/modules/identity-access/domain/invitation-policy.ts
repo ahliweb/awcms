@@ -28,6 +28,7 @@
  * that changing it has to be deliberate.
  */
 import { isMailableLoginIdentifier } from "./password-reset-policy";
+import { normalizeOwnDisplayName } from "../../_shared/display-name-normalizer";
 
 export type ValidationError = {
   field: string;
@@ -110,6 +111,23 @@ export function evaluateInvitation(
   return { outcome: "valid" };
 }
 
+/**
+ * An invitee's name through the shared display-name rule (Issue #1922), then
+ * the invitation's own tighter ceiling. `null` when unusable. The name is typed
+ * by an administrator but lands in the invitee's profile, so it must not carry
+ * an address, bidirectional overrides or invisible characters.
+ */
+function normalizeInvitationDisplayName(value: unknown): string | null {
+  const normalized = normalizeOwnDisplayName(value);
+
+  return normalized !== null &&
+    [...normalized].length <= MAX_DISPLAY_NAME_LENGTH
+    ? normalized
+    : null;
+}
+
+const INVALID_DISPLAY_NAME_MESSAGE = `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`;
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -120,12 +138,14 @@ export function validateCreateInvitationInput(
   const errors: ValidationError[] = [];
   const record = (body ?? {}) as Record<string, unknown>;
 
+  const createDisplayName = normalizeInvitationDisplayName(record.displayName);
+
   if (!isNonEmptyString(record.displayName)) {
     errors.push({ field: "displayName", message: "displayName is required." });
-  } else if (record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH) {
+  } else if (createDisplayName === null) {
     errors.push({
       field: "displayName",
-      message: `displayName must be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+      message: INVALID_DISPLAY_NAME_MESSAGE
     });
   }
 
@@ -192,7 +212,7 @@ export function validateCreateInvitationInput(
     valid: true,
     value: {
       loginIdentifier: (record.loginIdentifier as string).trim(),
-      displayName: (record.displayName as string).trim(),
+      displayName: createDisplayName as string,
       roleIds,
       skipEmailConfirmation: record.skipEmailConfirmation === true
     }
@@ -228,16 +248,18 @@ export function validateAcceptInvitationInput(
     }
   }
 
+  const acceptDisplayName = normalizeInvitationDisplayName(record.displayName);
+
   if (record.displayName !== undefined && record.displayName !== null) {
     if (!isNonEmptyString(record.displayName)) {
       errors.push({
         field: "displayName",
         message: "displayName must be a non-empty string when provided."
       });
-    } else if (record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH) {
+    } else if (acceptDisplayName === null) {
       errors.push({
         field: "displayName",
-        message: `displayName must be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+        message: INVALID_DISPLAY_NAME_MESSAGE
       });
     }
   }
@@ -247,7 +269,7 @@ export function validateAcceptInvitationInput(
   }
 
   const displayName = isNonEmptyString(record.displayName)
-    ? (record.displayName as string).trim()
+    ? (acceptDisplayName as string)
     : undefined;
 
   return {

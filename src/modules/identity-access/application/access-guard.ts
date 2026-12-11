@@ -998,7 +998,14 @@ export async function authorizeInTransaction(
     // Machine-ness travels WITH the authorised context (ADR-0141 / audit F-1),
     // so `evaluateFieldAccessInTransaction` cannot be handed a credential's
     // context and treat it as a session by omission.
-    context: machine ? { ...context, viaMachineCredential: true } : context,
+    context: machine
+      ? {
+          ...context,
+          viaMachineCredential: true,
+          // WHICH credential acted (Issue #1685): for a caller that audits it.
+          machineCredentialId: machine.id
+        }
+      : context,
     grantedPermissionKeys,
     abacPolicyVersion: principal?.abacPolicyVersion
   };

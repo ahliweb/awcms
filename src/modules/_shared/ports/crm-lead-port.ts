@@ -118,6 +118,35 @@ export interface CrmLeadPort {
     contactRef: string
   ): Promise<string[]>;
 
+  /**
+   * One keyset page of the ACTIVE contact links (Issue #1485 O2, ADR-0187 slice
+   * S3, port 1.2.0): the live `contact_link_evidence` rows (neither revoked nor
+   * erased) whose lead is open (not merged, not anonymised, not soft-deleted),
+   * as `(leadId, channelAccountId, contactRef)`, ordered by
+   * `(channelAccountId, contactRef)`. READ-ONLY, ids and the opaque reference
+   * only, no access check (a system caller under the tenant context).
+   *
+   * It exists so that a caller that must look at the contacts of live leads
+   * (the consent sweep of `crm_follow_up`) never reads a lead table itself: what
+   * "active" means stays in ONE place, shared with
+   * {@link CrmLeadPort.listLeadIdsLinkedToContact}. `after` is the last key of the
+   * previous page (`null` for the first); the page holds at most `limit` links
+   * (capped), and `next` is the key to continue from, or `null` at the end. A
+   * live contact links to at most one lead per channel account, so the key is
+   * unique among live links.
+   */
+  listActiveContactLinks(
+    tx: Bun.SQL,
+    tenantId: string,
+    request: {
+      after: { channelAccountId: string; contactRef: string } | null;
+      limit: number;
+    }
+  ): Promise<{
+    links: { leadId: string; channelAccountId: string; contactRef: string }[];
+    next: { channelAccountId: string; contactRef: string } | null;
+  }>;
+
   confirmConversion(
     tx: Bun.SQL,
     tenantId: string,
