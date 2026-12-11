@@ -12,7 +12,7 @@
 | `awcms_*` tables                    | 296   |
 | Tables with `FORCE` RLS             | 274   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1210  |
+| Test files                          | 1212  |
 | Route files                         | 742   |
 | ADR                                 | 382   |
 
@@ -772,9 +772,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 851        |
+| `(root)`      | 852        |
 | `e2e`         | 35         |
-| `integration` | 322        |
+| `integration` | 323        |
 | `unit`        | 2          |
 
 ### Routes

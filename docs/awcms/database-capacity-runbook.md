@@ -453,15 +453,47 @@ so read the shape, not the absolute numbers.
   `withTenantByCodeOrThrow` now makes the lookup the first statement of the one
   transaction and binds `app.current_tenant_id` in that same statement, so the
   context `fn` runs under is identical. Unknown and inactive tenants stay one
-  generic 404. The effect is measured with the harness, not here: see
-  `docs/awcms/load-testing.md` "Comparing two runs".
-- **The locale 307 is by design, not removed.** It happens only for a BARE
-  locale-prefixed-surface URL (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...);
-  our own in-page links, canonical, hreflang, sitemap and feeds already name the
-  prefixed URL, so normal navigation does not pay it. Removing the hop for bare
-  URLs means serving them directly, which is a decision about ADR-0098 (cache key
-  carries the locale in the path), not a performance tweak; it is left to the owner.
-- **Still open**: per-view CPU (route matching, the 307 hop for bare URLs) and
+  generic 404. The routes are pinned by
+  `tests/integration/public-view-single-transaction.integration.test.ts`: one
+  `begin` per view, response headers exactly `content-type`, prefixed canonical
+  and hreflang, tenant isolation under `FORCE` RLS (same slug under two tenant
+  codes), and no tenant left bound on a pooled connection.
+- **Measured, INDICATIVE (Issue #1632, run 48465140121 of the manual
+  `loadtest.yml`).** One GitHub-hosted runner (app, PostgreSQL on tmpfs and three
+  k6 generators on one shared VM, no CDN), `public-page` scenario on bare URLs,
+  300 target rps, 2 min hold, 50 posts, edge cache off, one run per side, so
+  read relative movement only. Before is the commit preceding the merge
+  (`ec9dfed4`); after is `main` plus the test-only change of this PR. The 132
+  commits in between are not isolated, so this is not a clean single-change A/B.
+
+  | metric (worst generator) | before | after | verdict (5% band) |
+  | ------------------------ | ------ | ----- | ----------------- |
+  | mean requests/s          | 474.3  | 471.8 | same              |
+  | 5xx rate                 | 0%     | 0%    | same              |
+  | p50 latency, ms          | 1.80   | 1.96  | within noise      |
+  | p95 latency, ms          | 2.82   | 2.96  | same              |
+  | p99 latency, ms          | 3.86   | 4.13  | within noise      |
+
+  Neither side was near the pool-gate limit at this rate (p95 under 3 ms, no 5xx,
+  no dropped iterations), so this shows **no regression and no measurable gain
+  at 300 target rps**; it cannot show the effect near the knee (about 300 views/s
+  on the laptop baseline), where a view that holds one `interactive` slot instead
+  of an ungated checkout plus a slot should matter. That higher-rate run is not
+  done yet.
+
+- **The locale 307 is by design, not removed (owner decision of 2 December
+  2026, ADR-0098).** It happens only for a BARE locale-prefixed-surface URL
+  (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...); our own in-page links,
+  canonical, hreflang, sitemap and feeds already name the prefixed URL, so normal
+  navigation does not pay it. Removing the hop for bare URLs means serving them
+  directly, which is a decision about ADR-0098 (cache key carries the locale in
+  the path), not a performance tweak. The kept behaviour is pinned by
+  `tests/public-view-bare-url-redirect.test.ts`: a `307`, `private, no-store`, to
+  the prefixed spelling; the tenant default is looked up only without a valid
+  locale cookie and fails open. The load scenario requests bare URLs, so every
+  iteration in the table above is two requests (the 307, then the page).
+- **Still open**: per-view CPU (route matching), the effect of the merged
+  transaction near the pool-gate knee (a higher-rate indicative run), and
   running more than one process per node. ADR-0161's 2,000 rps per
   2-vCPU node is not reachable uncached with one thread; it needs the edge cache
   or a second process, which is an architecture decision and is not made here.

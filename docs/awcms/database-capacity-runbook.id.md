@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:d2dbb7ffe696f66d36f79a688dbdd6be4fc33fa55ea6f0fbf11b70f016e828e9 -->
+<!-- i18n-source-hash: sha256:933ef7fc1d38daf730b7648851051ed7b1d68e5b069f1305463243983eb7ecfd -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -478,20 +478,52 @@ titik), jadi baca bentuknya, bukan angka mutlaknya.
   kedua. `withTenantByCodeOrThrow` kini menjadikan pencarian itu pernyataan
   pertama dari satu transaksi dan mengikat `app.current_tenant_id` pada
   pernyataan yang sama, sehingga konteks tempat `fn` berjalan identik. Tenant
-  tak dikenal dan nonaktif tetap satu 404 generik. Efeknya diukur dengan
-  harness, bukan di sini: lihat `docs/awcms/load-testing.md` "Comparing two
-  runs".
-- **307 locale disengaja, tidak dihapus.** Ia hanya terjadi untuk URL TANPA
-  prefiks pada permukaan berprefiks locale (`/blog/{tenant}`,
-  `/blog/{tenant}/{slug}`, ...); tautan dalam halaman, canonical, hreflang,
-  sitemap, dan feed kita sudah menyebut URL berprefiks, sehingga navigasi
-  normal tidak membayarnya. Menghapus lompatan untuk URL tanpa prefiks berarti
-  melayaninya langsung, yaitu keputusan tentang ADR-0098 (kunci cache membawa
-  locale di path), bukan penyetelan performa; diserahkan ke pemilik.
-- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307 untuk URL
-  tanpa prefiks) dan menjalankan lebih dari satu proses per node. 2.000
-  rps per node 2 vCPU milik ADR-0161 tak tercapai tanpa cache dengan satu thread;
-  ia butuh edge cache atau proses kedua, yang merupakan keputusan arsitektur dan
-  tidak diambil di sini.
+  tak dikenal dan nonaktif tetap satu 404 generik. Rute-rute itu dikunci oleh
+  `tests/integration/public-view-single-transaction.integration.test.ts`: satu
+  `begin` per tampilan, header respons persis `content-type`, canonical dan
+  hreflang berprefiks, isolasi tenant di bawah RLS `FORCE` (slug sama pada dua
+  kode tenant), dan tidak ada tenant yang tertinggal terikat pada koneksi pool.
+- **Terukur, INDIKATIF (Issue #1632, run 48465140121 dari `loadtest.yml`
+  manual).** Satu runner GitHub-hosted (aplikasi, PostgreSQL di tmpfs, dan tiga
+  generator k6 di satu VM bersama, tanpa CDN), skenario `public-page` pada URL
+  tanpa prefiks, target 300 rps, tahan 2 menit, 50 post, edge cache mati, satu
+  run per sisi, jadi baca hanya pergerakan relatif. "Sebelum" adalah commit tepat
+  sebelum penggabungan (`ec9dfed4`); "sesudah" adalah `main` ditambah perubahan
+  hanya-tes PR ini. 132 commit di antaranya tidak terisolasi, sehingga ini bukan
+  A/B satu perubahan yang bersih.
+
+  | metrik (generator terburuk) | sebelum | sesudah | vonis (pita 5%) |
+  | --------------------------- | ------- | ------- | --------------- |
+  | rata-rata request/dtk       | 474,3   | 471,8   | sama            |
+  | laju 5xx                    | 0%      | 0%      | sama            |
+  | latensi p50, ms             | 1,80    | 1,96    | dalam derau     |
+  | latensi p95, ms             | 2,82    | 2,96    | sama            |
+  | latensi p99, ms             | 3,86    | 4,13    | dalam derau     |
+
+  Kedua sisi tidak mendekati batas gerbang pool pada laju ini (p95 di bawah 3
+  ms, tanpa 5xx, tanpa iterasi terbuang), sehingga ini menunjukkan **tak ada
+  regresi dan tak ada keuntungan terukur pada target 300 rps**; ia tidak bisa
+  menunjukkan efek di dekat titik patah (sekitar 300 tampilan/dtk pada baseline
+  laptop), tempat tampilan yang memegang satu slot `interactive` (bukan satu
+  checkout tanpa gerbang ditambah satu slot) seharusnya berarti. Run berlaju
+  lebih tinggi itu belum dilakukan.
+
+- **307 locale disengaja, tidak dihapus (keputusan pemilik 2 Desember 2026,
+  ADR-0098).** Ia hanya terjadi untuk URL TANPA prefiks pada permukaan
+  berprefiks locale (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...); tautan
+  dalam halaman, canonical, hreflang, sitemap, dan feed kita sudah menyebut URL
+  berprefiks, sehingga navigasi normal tidak membayarnya. Menghapus lompatan
+  untuk URL tanpa prefiks berarti melayaninya langsung, yaitu keputusan tentang
+  ADR-0098 (kunci cache membawa locale di path), bukan penyetelan performa.
+  Perilaku yang dipertahankan dikunci oleh
+  `tests/public-view-bare-url-redirect.test.ts`: `307`, `private, no-store`, ke
+  ejaan berprefiks; default tenant hanya dicari tanpa cookie locale yang valid
+  dan gagal-buka. Skenario beban meminta URL tanpa prefiks, sehingga tiap
+  iterasi pada tabel di atas adalah dua request (307, lalu halaman).
+- **Masih terbuka**: CPU per tampilan (pencocokan rute), efek transaksi gabungan
+  di dekat titik patah gerbang pool (run indikatif berlaju lebih tinggi), dan
+  menjalankan lebih dari satu proses per node. 2.000 rps per node 2 vCPU milik
+  ADR-0161 tak tercapai tanpa cache dengan satu thread; ia butuh edge cache atau
+  proses kedua, yang merupakan keputusan arsitektur dan tidak diambil di sini.
 
 </content>
