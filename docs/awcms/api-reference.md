@@ -755,14 +755,14 @@ Grants a role to a tenant user. Idempotent at the DB unique index — a repeat a
 
 **Responses**
 
-| Status | Description                                                                                                                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The created assignment.                                                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | The role is already assigned to this tenant user or group (`ASSIGNMENT_ALREADY_EXISTS`), is a system role (`ROLE_SYSTEM_PROTECTED`), or the target is the caller (`SELF_ASSIGN_DENIED`). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                       | Schema                                 |
+| ------ | ------------------------------------------------- | -------------------------------------- |
+| 200    | The created assignment.                           | object                                 |
+| 400    | Validation error.                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                               | [`ApiError`](#standard-error-envelope) |
+| 409    | The role is already assigned to this tenant user. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/access/assignments` — Revoke a role from a tenant user (high-risk, audited).
 

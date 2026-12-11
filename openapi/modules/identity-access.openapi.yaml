@@ -204,11 +204,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: >-
-            The role is already assigned to this tenant user or group
-            (`ASSIGNMENT_ALREADY_EXISTS`), is a system role
-            (`ROLE_SYSTEM_PROTECTED`), or the target is the caller
-            (`SELF_ASSIGN_DENIED`).
+          description: The role is already assigned to this tenant user.
           content:
             application/json:
               schema:
