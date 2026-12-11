@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b9eadadfe8eddee079c3871a816ad9a87087a558a43ed352c28c43a97403b823 -->
+<!-- i18n-source-hash: sha256:f9ce827bd86995425a7ddc198e6eae5a8d7975e5eaf18142cbfd5dac7727be0e -->
 
 # Identity & Access
 
@@ -91,6 +91,8 @@ action ter-seed:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign idempotent di unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); target tak ada → 404 sebelum tulis (anti existence-oracle).
+  Menetapkan peran ke tenant user yang sedang bertindak ditolak lebih dulu,
+  sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
