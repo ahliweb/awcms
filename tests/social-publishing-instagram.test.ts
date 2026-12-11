@@ -16,6 +16,7 @@ import {
   validateEnv
 } from "../scripts/validate-env";
 import { composePublishCredentialPort } from "../scripts/social-publishing-dispatch";
+import { traceImports } from "../scripts/lib/job-import-graph";
 import type { SsrfGuardResult } from "../src/lib/auth/ssrf-guard";
 import { mintingAuthorityNamesIn } from "../src/lib/security/minting-authority-placement";
 import { PROVIDER_CALL_TIMEOUT_MS } from "../src/modules/social-publishing/domain/social-publishing-constants";
@@ -48,7 +49,8 @@ import {
 import {
   clearChannelOAuthAdaptersForTests,
   channelOAuthScopesAcceptable,
-  getChannelOAuthAdapter
+  getChannelOAuthAdapter,
+  registerChannelOAuthAdapter
 } from "../src/modules/channel-accounts/application/oauth-adapter-registry";
 import {
   composeChannelOAuthAdapters,
@@ -1623,6 +1625,108 @@ describe("the authorisation adapter: scope policy and registration (Issue #1147)
 
     expect(refused).toHaveLength(1);
     expect(getChannelOAuthAdapter("instagram")).toBeNull();
+  });
+
+  test("token-minting authority in the web environment withholds the adapter and names the variables, never a value (audit M2)", () => {
+    const SECRET_VALUE = "sentinel-app-secret-value-not-real";
+    // Spelled by construction, like the placement helper itself.
+    const secretName = ["SOCIAL", "META", "APP", "SECRET", "INSTAGRAM"].join(
+      "_"
+    );
+    const loginName = ["SOCIAL", "TOKEN", "DATABASE", "URL"].join("_");
+
+    for (const name of [
+      secretName,
+      ["SOCIAL", "META", "APP", "SECRET"].join("_"),
+      ["SOCIAL", "META", "APP", "SECRET", "NEXT"].join("_"),
+      loginName
+    ]) {
+      const env = {
+        ...DEV,
+        [name]: SECRET_VALUE
+      } as unknown as NodeJS.ProcessEnv;
+      const composed = composeChannelOAuthAdapters(env);
+
+      expect(composed.adapters, name).toEqual([]);
+      expect(composed.refused, name).toHaveLength(1);
+      expect(composed.refused[0], name).toContain(name);
+      expect(JSON.stringify(composed), name).not.toContain(SECRET_VALUE);
+
+      // Through the installer too: nothing reaches the registry.
+      expect(installSocialChannelOAuthAdaptersFromEnv(env)).toHaveLength(1);
+      expect(getChannelOAuthAdapter("instagram"), name).toBeNull();
+    }
+
+    // A blank value is not an authority; the adapter is composed.
+    expect(
+      composeChannelOAuthAdapters({
+        ...DEV,
+        [secretName]: "  "
+      } as unknown as NodeJS.ProcessEnv).adapters
+    ).toHaveLength(1);
+    expect(
+      mintingAuthorityNamesIn({ ...DEV, [secretName]: SECRET_VALUE })
+    ).toEqual([secretName]);
+  });
+
+  test("a second registration for a provider is refused and the first adapter stays (audit L3)", () => {
+    const first = createInstagramOAuthAdapter("1234567890");
+
+    registerChannelOAuthAdapter(first);
+
+    const permissive = {
+      provider: "instagram",
+      supportsPkce: false,
+      buildAuthorizationUrl: () => "https://evil.example/"
+    };
+
+    expect(() => registerChannelOAuthAdapter(permissive)).toThrow(
+      /already registered/
+    );
+    expect(getChannelOAuthAdapter("instagram")).toBe(first);
+    expect(getChannelOAuthAdapter("instagram")?.requiredScopes).toEqual([
+      ...INSTAGRAM_OAUTH_SCOPES
+    ]);
+
+    // Installing over an existing one is the same refusal, not a silent swap.
+    expect(() => installSocialChannelOAuthAdaptersFromEnv(DEV)).toThrow(
+      /already registered/
+    );
+    expect(getChannelOAuthAdapter("instagram")).toBe(first);
+
+    // The test seam clears it.
+    clearChannelOAuthAdaptersForTests();
+    registerChannelOAuthAdapter(permissive);
+    expect(getChannelOAuthAdapter("instagram")).toBe(permissive);
+  });
+
+  test("the web import closure of the adapter holds no token-minting code (audit M2)", () => {
+    const trace = traceImports(
+      "src/modules/social-publishing/infrastructure/social-oauth-adapters.ts"
+    );
+
+    expect(trace.unresolved).toEqual([]);
+    expect(trace.dynamic).toEqual([]);
+
+    const minting = trace.files.filter((file) =>
+      /(token-exchange|token-exchangers|token-refresh|token-refreshers|token-http)/.test(
+        file
+      )
+    );
+
+    expect(minting).toEqual([]);
+    // And not the Graph publisher or the database clients of the jobs either.
+    expect(
+      trace.files.filter((file) =>
+        /(publishing-adapter|database\/social-token-client|database\/client)/.test(
+          file
+        )
+      )
+    ).toEqual([]);
+    // The one switch it reads is a domain constant.
+    expect(trace.files).toContain(
+      "src/modules/social-publishing/domain/social-publishing-constants.ts"
+    );
   });
 
   test("the web composition root installs it, and nothing in its closure reads the app secret", () => {

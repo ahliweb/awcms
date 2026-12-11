@@ -70,9 +70,23 @@ export function channelOAuthScopesAcceptable(
 
 const adapters = new Map<string, ChannelOAuthAdapter>();
 
+/**
+ * One adapter per provider, for the life of the process. A second registration
+ * for a provider that already has one THROWS instead of replacing it (audit L3
+ * of PR #1952): a late or repeated registration must not be able to swap the
+ * Instagram adapter for one that declares no scope policy. Tests that need a
+ * different adapter clear the registry first
+ * ({@link clearChannelOAuthAdaptersForTests}).
+ */
 export function registerChannelOAuthAdapter(
   adapter: ChannelOAuthAdapter
 ): void {
+  if (adapters.has(adapter.provider)) {
+    throw new Error(
+      `A channel OAuth adapter is already registered for provider "${adapter.provider}".`
+    );
+  }
+
   adapters.set(adapter.provider, adapter);
 }
 
