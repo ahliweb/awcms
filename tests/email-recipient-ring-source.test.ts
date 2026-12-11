@@ -25,7 +25,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { stripEnvironmentDeclaration } from "../scripts/lib/module-environment";
 import { stripComments } from "../scripts/lib/source-text";
@@ -62,6 +63,31 @@ function files(pattern: string): string[] {
   return [...new Glob(pattern).scanSync(".")].sort();
 }
 
+const RELATIVE_IMPORT = /from\s+["'](\.{1,2}\/[^"']+)["']/g;
+
+/**
+ * Whether `file` imports an enqueue entry point, directly or through the
+ * relative imports it makes into `scripts/` (a job's composition module).
+ * Imports into `src/` are not followed: the entry points ARE in `src/`, and
+ * following them would count every module that the adapters themselves reach.
+ */
+function reachesEntryPoint(file: string, seen = new Set<string>()): boolean {
+  if (seen.has(file)) return false;
+  seen.add(file);
+
+  const source = code(file);
+  if (ENQUEUE_ENTRY_POINTS.some((entry) => source.includes(entry))) return true;
+
+  for (const [, specifier] of source.matchAll(RELATIVE_IMPORT)) {
+    const target = join(dirname(file), specifier!).replace(/(\.ts)?$/, ".ts");
+    if (target.startsWith("scripts/") && existsSync(target)) {
+      if (reachesEntryPoint(target, seen)) return true;
+    }
+  }
+
+  return false;
+}
+
 describe("the ring is read in one file, imported by composition roots only", () => {
   test("no file in src/ other than the env file names the variable (descriptor declarations aside)", () => {
     const offenders = files("src/**/*.ts").filter((file) => {
@@ -96,9 +122,10 @@ describe("the jobs that enqueue install the source and hold the ring; the job th
   const scripts = files("scripts/*.ts");
 
   test("every script that imports an enqueue entry point installs the source", () => {
-    const enqueuing = scripts.filter((file) =>
-      ENQUEUE_ENTRY_POINTS.some((entry) => code(file).includes(entry))
-    );
+    // A job may build its graph in a `scripts/lib/` composition module (the
+    // crm_follow_up dispatcher does, #1485 S3), so the entry point is followed
+    // through relative imports, not only looked for in the job file itself.
+    const enqueuing = scripts.filter((file) => reachesEntryPoint(file));
 
     expect(enqueuing.length).toBeGreaterThanOrEqual(2);
 

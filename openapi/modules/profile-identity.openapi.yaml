@@ -91,6 +91,12 @@ paths:
                     - organization
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1922 — the shared display-name rule: control, bidirectional and other invisible
+                    characters are removed, at least one letter or digit must remain, and a value containing
+                    `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed
+                    message, the value is never echoed). The stored value is the normalised form.
                 legalName:
                   type: string
                   nullable: true
@@ -174,6 +180,12 @@ paths:
               properties:
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1922 — the shared display-name rule: control, bidirectional and other invisible
+                    characters are removed, at least one letter or digit must remain, and a value containing
+                    `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed
+                    message, the value is never echoed). The stored value is the normalised form.
                 legalName:
                   type: string
                   nullable: true

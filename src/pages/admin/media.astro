@@ -59,6 +59,31 @@
  *   operator is here to delete. Rendering them is how a policy-violating image
  *   gets shown one more time, to the person removing it.
  *
+ * ## Private objects (ADR-0186 slice S4)
+ *
+ * The registry has two classes of object, chosen once at upload and never
+ * changed. This screen shows the class and acts on it, and it shows nothing it
+ * must not:
+ *
+ * - **A visibility column** on every row (`Public` / `Private`), as text beside
+ *   the colour, so it never rests on colour alone.
+ * - **No address of a private object, anywhere.** A private row has no
+ *   `publicUrl` (the database refuses one), and this page prints no URL for ANY
+ *   row, so there is nothing to copy. The page also never mentions the bucket.
+ * - **A Download action** on a live, `verified`, private row, rendered only when
+ *   the caller holds `media_library.media.download` (decided by the chokepoint,
+ *   like every other flag here) AND the deployment has a ready private bucket.
+ *   It is a hint, not a gate: the endpoint (`POST .../download-url`) decides, and
+ *   a refusal is worded as one. The link it mints is a bearer link, so the
+ *   browser half (`src/lib/ui/media-download-client.ts`) uses it once, in a
+ *   throwaway anchor, and never writes it to the page, storage or a message. The
+ *   call carries no `Idempotency-Key` on purpose: it changes no resource state
+ *   and a replay mints a new short-lived link (ADR-0186 section 6).
+ * - **An upload visibility choice**, offered only where private media is ready.
+ *   It defaults to Public and says that the choice cannot be changed. A private
+ *   upload is refused by the server (503) where no private bucket exists.
+ * - `Not publicly referenceable` counts a private object too: it is not one.
+ *
  * ## Reads
  *
  * `listMediaObjects` inside ONE `withTenantOrThrow`, awaited sequentially —
@@ -109,7 +134,9 @@ import { getTranslatorFor } from "../../lib/i18n";
 import { LOCALE_INTL_TAG } from "../../lib/i18n/locales";
 import { formatByteSize } from "../../lib/ui/media-image-compression-plan";
 import { resolveNewsMediaR2Config } from "../../modules/media-library/domain/media-r2-config";
+import { evaluatePrivateMediaReadiness } from "../../modules/media-library/domain/private-media-readiness";
 import {
+  isNewsMediaObjectSafeForPublicReference,
   listMediaObjects,
   MEDIA_OBJECT_LIST_LIMIT,
   type MediaObjectDeletionFilter,
@@ -250,6 +277,14 @@ const screen = await loadAdminScreen({
       moduleKey: "media_library",
       activityCode: "media",
       action: "cancel"
+    }),
+    // ADR-0186 S4 — the Download action on a private row. Resolved here, by the
+    // chokepoint, so the button is not offered to someone the mint endpoint
+    // (`media.download`, HIGH-RISK, never a machine credential) would refuse.
+    canDownload: await can({
+      moduleKey: "media_library",
+      activityCode: "media",
+      action: "download"
     })
   }),
   onError: (error) => {
@@ -275,6 +310,7 @@ const canPurge = screen.state === "allowed" && screen.data.canPurge;
 const canCreate = screen.state === "allowed" && screen.data.canCreate;
 const canVerify = screen.state === "allowed" && screen.data.canVerify;
 const canCancel = screen.state === "allowed" && screen.data.canCancel;
+const canDownload = screen.state === "allowed" && screen.data.canDownload;
 const canUpdate = screen.state === "allowed" && screen.data.canUpdate;
 const canAdjudicateRights =
   screen.state === "allowed" && screen.data.canAdjudicateRights;
@@ -325,6 +361,17 @@ const uploadConfig = resolveNewsMediaR2Config();
 const uploadAvailable =
   uploadConfig.enabled && uploadConfig.allowedMimeTypes.length > 0;
 const uploadEnabled = canCreate && canVerify && canCancel && uploadAvailable;
+
+/**
+ * ADR-0186: private media is available only when this deployment has its own
+ * private bucket and key pair (`evaluatePrivateMediaReadiness`, the verdict the
+ * upload and download endpoints use too). Where it is not, no visibility choice
+ * is offered and no Download action is rendered: a control that always answers
+ * 503 is worse than none. Row badges still show, because the class of an
+ * existing row is a fact about the row, not about this deployment.
+ */
+const privateAvailable = evaluatePrivateMediaReadiness().ready;
+const showDownload = canDownload && privateAvailable;
 // Holding some of the three but not all: say so, rather than render a form
 // that starts a session it cannot finish or hide the panel with no
 // explanation. Holding none of them stays silent, as before.
@@ -396,6 +443,58 @@ const uploadMessageAttributes = {
 };
 
 /**
+ * ADR-0186: the one message the upload form needs beyond the compressor's — the
+ * server answered 503 to a private upload. Kept apart from
+ * `uploadMessageAttributes` because that object is exactly the compressor's set
+ * (`tests/admin-media-upload-compression-contract.test.ts` holds it equal to
+ * what the client reads).
+ */
+const uploadPrivateMessageAttributes = {
+  "data-msg-private-unavailable": t(
+    "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry."
+  )
+};
+
+/**
+ * The Download action's messages, translated HERE and handed to the client as
+ * `data-msg-*` attributes (a client script cannot translate). One fixed sentence
+ * per category: none carries the response, the link or the object's name.
+ */
+const downloadMessageAttributes = {
+  "data-msg-download-busy": t("Preparing…"),
+  "data-msg-download-started": t(
+    "The download has started. The link is short-lived and is not kept on this page."
+  ),
+  "data-msg-download-denied": t(
+    "You do not have permission to download private media (media_library.media.download)."
+  ),
+  "data-msg-download-not-found": t(
+    "This object is not available for download. It may have been deleted, or it is not verified yet."
+  ),
+  "data-msg-download-not-private": t(
+    "This object is public and has its own address, so there is nothing to download through a private link."
+  ),
+  "data-msg-download-rate-limited": t(
+    "Too many download links were requested. Try again in a minute."
+  ),
+  "data-msg-download-unavailable": t(
+    "Private media is not available on this deployment. This needs an administrator."
+  ),
+  "data-msg-download-failed": t(
+    "Could not create the download link. Please try again."
+  )
+};
+
+/** `NewsMediaVisibility` — the class is a closed enum, never raw text in the markup. */
+const VISIBILITY_LABEL: Record<string, string> = {
+  public: t("Public"),
+  private: t("Private")
+};
+function visibilityLabel(value: string): string {
+  return VISIBILITY_LABEL[value] ?? value;
+}
+
+/**
  * `verified`/`attached` are the two statuses safe to reference publicly
  * (`isNewsMediaObjectSafeForPublicReference`). The rest are shown, and shown as
  * what they are — this list exists for the unhealthy ones.
@@ -462,12 +561,16 @@ function linkWith(overrides: Record<string, string | null>): string {
   return query ? `/admin/media?${query}` : "/admin/media";
 }
 
+// `isNewsMediaObjectSafeForPublicReference` is the one definition of "can be
+// referenced publicly": since ADR-0186 it is a PUBLIC object in a safe status, so
+// a private object counts here too (it never resolves).
 const unsafeCount = objects.filter(
-  (item) => item.status !== "verified" && item.status !== "attached"
+  (item) => !isNewsMediaObjectSafeForPublicReference(item)
 ).length;
 const deletedCount = objects.filter((item) => item.deletedAt !== null).length;
-const canActOnAny = canDelete || canRestore || canPurge || canUpdate;
-const columnCount = canActOnAny ? 9 : 8;
+const canActOnAny =
+  canDelete || canRestore || canPurge || canUpdate || showDownload;
+const columnCount = canActOnAny ? 10 : 9;
 ---
 
 <AdminLayout
@@ -530,6 +633,7 @@ const columnCount = canActOnAny ? 9 : 8;
         data-max-bytes={uploadMaxBytes}
         data-locale={uploadIntlTag}
         {...uploadMessageAttributes}
+        {...uploadPrivateMessageAttributes}
       >
         <div class="form-field">
           <label class="form-label" for="media-upload-file">
@@ -553,6 +657,28 @@ const columnCount = canActOnAny ? 9 : 8;
             )}
           </p>
         </div>
+        {privateAvailable && (
+          <div class="form-field">
+            <label class="form-label" for="media-upload-visibility">
+              {t("Visibility")}
+            </label>
+            <select
+              class="form-input"
+              id="media-upload-visibility"
+              name="visibility"
+            >
+              <option value="public" selected>
+                {t("Public")}
+              </option>
+              <option value="private">{t("Private")}</option>
+            </select>
+            <p class="form-hint">
+              {t(
+                "A public image is served from a permanent address. A private file has no address: it can be downloaded only by people who hold media.download, and it cannot be used in published content. The choice cannot be changed after the upload."
+              )}
+            </p>
+          </div>
+        )}
         <div class="media-upload-status">
           <p
             id="media-upload-compression"
@@ -599,7 +725,7 @@ const columnCount = canActOnAny ? 9 : 8;
           <span class="admin-stat-card-value">{unsafeCount}</span>
           {unsafeCount > 0 && (
             <span class="admin-stat-card-caption">
-              {t("Only verified and attached objects resolve")}
+              {t("Only public objects that are verified or attached resolve")}
             </span>
           )}
         </div>
@@ -675,6 +801,7 @@ const columnCount = canActOnAny ? 9 : 8;
       class="admin-section fade-in-up"
       aria-labelledby="media-objects-title"
       id="media-objects"
+      {...(showDownload ? downloadMessageAttributes : {})}
     >
       <h2 class="admin-section-title" id="media-objects-title">
         {t("Objects")}
@@ -685,6 +812,21 @@ const columnCount = canActOnAny ? 9 : 8;
           "Deleting an object stops every reference to it resolving immediately \u2014 a published page pointing at it loses its image. That is the point when the object should not be served, and restore is how it comes back. Purging removes the registry row only; the stored file is removed later by the reconciliation job, which owns the bucket."
         )}
       </p>
+
+      <p class="admin-card-hint">
+        {t(
+          "A private object has no address. Its file is reachable only through a short-lived download link, minted when you press Download, and only by people who hold media.download."
+        )}
+      </p>
+      {showDownload && (
+        <p
+          id="media-download-status"
+          class="form-hint"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        />
+      )}
 
       <div
         class="data-table-scroll"
@@ -703,6 +845,7 @@ const columnCount = canActOnAny ? 9 : 8;
               <th scope="col">{t("Size")}</th>
               <th scope="col">{t("Dimensions")}</th>
               <th scope="col">{t("Status")}</th>
+              <th scope="col">{t("Visibility")}</th>
               <th scope="col">{t("Created")}</th>
               <th scope="col">{t("Deleted")}</th>
               <th scope="col">{t("Rights")}</th>
@@ -739,6 +882,20 @@ const columnCount = canActOnAny ? 9 : 8;
                     >
                       <span class="admin-status-pill-dot" aria-hidden="true" />
                       {mediaStatusLabel(item.status)}
+                    </span>
+                  </td>
+                  <td
+                    data-label={t("Visibility")}
+                    data-visibility={item.visibility}
+                  >
+                    <span
+                      class="admin-status-pill"
+                      data-tone={
+                        item.visibility === "private" ? "warning" : "info"
+                      }
+                    >
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {visibilityLabel(item.visibility)}
                     </span>
                   </td>
                   <td data-label={t("Created")}>
@@ -796,6 +953,26 @@ const columnCount = canActOnAny ? 9 : 8;
                             {t("Edit rights")}
                           </a>
                         )}
+                        {/* ADR-0186 S4 — only a live, verified, PRIVATE row, and
+                              only where the caller holds media.download and the
+                              deployment can serve it. The label names the object
+                              and starts with the visible word, so the accessible
+                              name contains it. */}
+                        {showDownload &&
+                          item.visibility === "private" &&
+                          item.status === "verified" &&
+                          item.deletedAt === null && (
+                            <button
+                              type="button"
+                              class="btn-inline media-download-btn"
+                              data-media-id={item.id}
+                              aria-label={t("Download {label}", {
+                                label: item.originalFilename ?? item.objectKey
+                              })}
+                            >
+                              {t("Download")}
+                            </button>
+                          )}
                         {item.deletedAt === null
                           ? canDelete && (
                               <button
@@ -1035,6 +1212,7 @@ const columnCount = canActOnAny ? 9 : 8;
   import {
     holdForNavigation,
     inputValue,
+    lockElement,
     messageBox,
     mutateAndReload,
     onAction,
@@ -1051,6 +1229,11 @@ const columnCount = canActOnAny ? 9 : 8;
     uploadMediaFile
   } from "../../lib/ui/media-upload-client";
   import { browserUploadTransport } from "../../lib/ui/media-upload-transport";
+  import {
+    browserDownloadDeps,
+    downloadPrivateObject,
+    readDownloadMessages
+  } from "../../lib/ui/media-download-client";
   import { createBrowserImagePorts } from "../../lib/ui/media-image-compression-browser";
   import {
     fillMessage,
@@ -1071,6 +1254,10 @@ const columnCount = canActOnAny ? 9 : 8;
     const progress = document.getElementById("media-upload-progress");
     const compressionNote = document.getElementById("media-upload-compression");
     const uploadError = messageBox("media-upload-error");
+    // ADR-0186: present only where private media is ready. Anything but the
+    // exact value "private" is `public`, the safe default for a client that
+    // never knew the choice existed.
+    const visibilityInput = document.getElementById("media-upload-visibility");
 
     // Issue #1221 — the cap and the translated compressor messages come from
     // the server-rendered form. A missing/invalid cap means "unknown": the file
@@ -1116,6 +1303,11 @@ const columnCount = canActOnAny ? 9 : 8;
       try {
         const outcome = await uploadMediaFile(file, {
           transport: browserUploadTransport(),
+          visibility:
+            visibilityInput instanceof HTMLSelectElement &&
+            visibilityInput.value === "private"
+              ? "private"
+              : "public",
           maxBytes,
           loadPorts: () => createBrowserImagePorts(),
           onCompressing: () => {
@@ -1152,6 +1344,13 @@ const columnCount = canActOnAny ? 9 : 8;
           uploadError.show(
             describeCompressionFailure(outcome, messages, sizeLocale)
           );
+        } else if (
+          outcome.step === "session" &&
+          outcome.errorCode === "MEDIA_PRIVATE_UNAVAILABLE" &&
+          uploadForm.dataset.msgPrivateUnavailable
+        ) {
+          // Worded server-side, so it is translated.
+          uploadError.show(uploadForm.dataset.msgPrivateUnavailable);
         } else {
           uploadError.show(describeUploadFailure(outcome));
         }
@@ -1181,6 +1380,37 @@ const columnCount = canActOnAny ? 9 : 8;
   // max length, and the `Idempotency-Key` opt-in, so no page-specific
   // handler remains here.
   initReasonPanel();
+
+  /**
+   * ADR-0186 S4 — Download a private object. Present only when the server
+   * rendered the buttons (`media.download` AND a ready private bucket). The link
+   * is minted by the endpoint, used once in a throwaway anchor and never shown,
+   * stored or logged; see `media-download-client.ts`. No `Idempotency-Key`: this
+   * call changes no resource state, and a replay mints a new short-lived link.
+   */
+  const objectsSection = document.getElementById("media-objects");
+  const downloadMessages = readDownloadMessages(objectsSection?.dataset);
+  const downloadStatus = document.getElementById("media-download-status");
+
+  onAction(".media-download-btn", async (button) => {
+    const id = button.dataset.mediaId;
+    if (!id) return;
+
+    actionError.clear();
+    if (downloadStatus) downloadStatus.textContent = "";
+
+    const unlock = lockElement(button, downloadMessages.busy);
+    const outcome = await downloadPrivateObject(id, browserDownloadDeps());
+
+    unlock();
+
+    if (outcome.ok) {
+      if (downloadStatus) downloadStatus.textContent = downloadMessages.started;
+      return;
+    }
+
+    actionError.show(downloadMessages[outcome.kind]);
+  });
 
   onAction(".media-restore-btn", async (button) => {
     const id = button.dataset.mediaId;

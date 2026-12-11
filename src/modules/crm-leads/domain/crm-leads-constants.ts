@@ -193,8 +193,36 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
  * O8); neither consumer exists yet, so both are refused rather than accepted
  * from a caller who merely claims them.
  */
-export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import", "api"] as const;
+export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import"] as const;
 export type HttpIntakeSourceKind = (typeof HTTP_INTAKE_SOURCE_KINDS)[number];
+
+/**
+ * The kind of a MACHINE intake (Issue #1685). A person cannot name it: its source
+ * key is namespaced by the recording service account (`channel_account_id` is
+ * that account's tenant-user id, set by the route), so a person (or another
+ * integration) claiming `api` could squat on an integration's event ids.
+ */
+export const MACHINE_INTAKE_SOURCE_KIND = "api" as const;
+export type IntakeSourceKind =
+  HttpIntakeSourceKind | typeof MACHINE_INTAKE_SOURCE_KIND;
+
+/**
+ * The website-form intake (Issue #1674, ADR-0153 section 4, ADR-0155). The
+ * event is produced by `website_engagement`; `crm_leads` names it as a LITERAL
+ * (the module reads another module's event, never its code).
+ */
+export const WEBSITE_ENGAGEMENT_PRODUCER_MODULE = "website_engagement";
+export const WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE =
+  "awcms.website_engagement.submission.received";
+
+/**
+ * The submission kinds a tenant rule may turn into a lead. `interaction` is
+ * deliberately absent: it carries no contact detail and no consent, so a lead
+ * made from one would have nobody to follow up (ADR-0153 section 4 lets only the
+ * rule decide, and no rule may name it).
+ */
+export const WEBSITE_FORM_LEAD_KINDS = ["lead", "contact"] as const;
+export type WebsiteFormLeadKind = (typeof WEBSITE_FORM_LEAD_KINDS)[number];
 
 /** Recorded, never decided (ADR-0153 section 7, O5). Never a consent grant. */
 export const LEGAL_BASES = [
@@ -315,6 +343,25 @@ export const MAX_LEAD_NOTE_LENGTH = 2000;
 export const MAX_LIVE_NOTES_PER_LEAD = 200;
 export const MAX_DISPLAY_NAME_LENGTH = 120;
 export const CRM_LEADS_BODY_LIMIT_BYTES = 32 * 1024;
+
+/**
+ * Machine-credential intake (Issue #1685). The idempotency scope is its OWN
+ * string, so a key a person used on `POST /leads` can never collide with, or be
+ * replayed by, an integration's key (and the reverse).
+ */
+export const MACHINE_INTAKE_REQUEST_SCOPE = "crm_leads_lead_machine_intake";
+
+/**
+ * The per-credential budget of the machine intake, counted AFTER authentication
+ * (an unauthenticated caller never reaches it, so its key space is bounded by
+ * the credentials that exist) and BEFORE any database work or idempotent replay:
+ * a replay and a refusal spend it like a success, so the budget is no oracle. A
+ * constant, not an environment variable: widening it is a reviewed change.
+ */
+export const MACHINE_INTAKE_RATE_LIMIT = {
+  maxAttempts: 120,
+  windowMs: 60_000
+} as const;
 export const MAX_CANDIDATES = 50;
 
 /** Event types (registered in `domain-event-runtime`, declared in AsyncAPI). */
