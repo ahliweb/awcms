@@ -26,6 +26,20 @@ export type ScheduledExportDispatchResult = {
   failures: { tenantId: string; errorClass: string }[];
 };
 
+type ExportOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+async function settleExport<T>(
+  run: () => Promise<T>
+): Promise<ExportOutcome<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 export async function dispatchDueScheduledExports(
   sql: Bun.SQL,
   now: Date = new Date()
@@ -77,20 +91,24 @@ export async function dispatchDueScheduledExports(
 
       exportsAttempted += 1;
 
-      try {
-        const result = await generateProjectionExport(sql, {
+      // The catch lives in `settleExport`, away from the pool handle: this
+      // call opens its own tenant transaction, so a failure here never
+      // leaves an enclosing transaction aborted.
+      const outcome = await settleExport(() =>
+        generateProjectionExport(sql, {
           tenantId: tenant.id,
           descriptor,
           format: config.format,
           scheduledExportId: config.id,
           requestedBy: null
-        });
-        if (result.status === "failed") {
-          exportsFailed += 1;
-        }
-      } catch (error) {
+        })
+      );
+
+      if (!outcome.ok) {
         exportsFailed += 1;
-        recordFailure(tenant.id, error);
+        recordFailure(tenant.id, outcome.error);
+      } else if (outcome.value.status === "failed") {
+        exportsFailed += 1;
       }
     }
   }
