@@ -228,6 +228,29 @@ On Coolify, run the migration as a separate step **before** the app's first depl
 
 Every application/database in a multi-app topology has its own one-shot migration — do not run one application's migration against another application's database.
 
+### Schema drift: the running app version must match the applied migrations (Issue #1733)
+
+The app queries tables its migrations create. On 2026-12-06 production answered
+`relation does not exist` about 177 times an hour for `awcms_tax_snapshots`
+(`sql/172`), `awcms_procurement_document_events` (`sql/174`) and
+`awcms_inventory_low_stock_signals` (`sql/169`): the image was newer than the
+schema, because migrations run as a separate step (above) and nothing forces it.
+
+Procedure, every release, before you call the deploy done:
+
+1. Run `bun run db:migrate` with the migration role from a checkout **of the same
+   commit as the image** (after the backup in the next section). It applies only
+   what is missing and is idempotent.
+2. Confirm: `GET /api/v1/modules/<moduleKey>/health` (authenticated) must show
+   `migrations_applied` as `pass`. When it fails, its detail now names the first
+   five pending files and how many more remain.
+3. After a first install, or after finding drift, apply ALL pending files in
+   order; do not cherry-pick the three tables, because later files assume the
+   earlier ones.
+
+Do not edit an already-applied migration to "fix" drift: applied files are
+immutable and the runner checks their checksum.
+
 ## Health check — two endpoints, two questions
 
 Endpoint: `GET /api/v1/health` — used as the **Health Check Path** in the Coolify application configuration (see §Two deploy patterns above). Coolify uses this endpoint to decide the container is healthy before marking the deploy successful/before routing traffic.

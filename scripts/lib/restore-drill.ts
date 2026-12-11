@@ -392,6 +392,17 @@ export function summarize(checks: DrillCheck[]): DrillReport {
 const ACL_SORTED = (expr: string) =>
   `coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(${expr}) a), '')`;
 
+/**
+ * The ACL of a relation, with NULL read as the built-in default (the owner holds
+ * everything). A table whose ACL was REVOKEd down to exactly that default (a
+ * table no application role may touch, such as `awcms_workflow_resource_retention`,
+ * sql/756) is stored with an EXPLICIT owner entry, and `pg_dump` writes no GRANT
+ * for it because it equals the default, so the restored table carries NULL. The
+ * two mean the same, and comparing them as text would report a grant that went
+ * missing when none did.
+ */
+const RELATION_ACL = `coalesce(c.relacl, acldefault(CASE c.relkind WHEN 'S' THEN 's'::"char" ELSE 'r'::"char" END, c.relowner))`;
+
 async function lines(sql: Sql, query: string): Promise<string[]> {
   const rows = (await sql.unsafe(query)) as { line: string }[];
 
@@ -447,7 +458,7 @@ export async function collectCatalogFacts(sql: Sql): Promise<CatalogFacts> {
       sql,
       `SELECT c.relname || '|owner=' || pg_get_userbyid(c.relowner) ||
               '|rls=' || c.relrowsecurity || '|force=' || c.relforcerowsecurity ||
-              '|acl=' || ${ACL_SORTED("c.relacl")} AS line
+              '|acl=' || ${ACL_SORTED(RELATION_ACL)} AS line
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')`
     ),

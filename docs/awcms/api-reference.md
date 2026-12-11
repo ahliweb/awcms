@@ -9852,7 +9852,7 @@ Tenant-scoped, moderation-first commenting over PUBLISHED, PUBLIC commentable re
 - **operationId**: `listPublicComments`
 - **Security**: none (public endpoint)
 
-PUBLIC and anonymous. The tenant is resolved from the request host. Only `approved`, non-deleted comments are returned, and never any moderation metadata (reason codes, actor ids, email/ip hashes). An unresolved host, a disabled module, an unpublished resource, and a resource with no comments all return the SAME empty payload — the endpoint is not an existence oracle for unpublished content.
+PUBLIC and anonymous. The tenant is resolved from the request host. Only `approved`, non-deleted comments are returned, and never any moderation metadata (reason codes, actor ids, email/ip hashes). An unresolved host, a disabled module, an unpublished resource, and a resource with no comments all return the SAME empty payload — the endpoint is not an existence oracle for unpublished content. A `resourceId` or `cursorId` that is not a UUID, or a `cursor` that is not a full-precision timestamp of a real calendar date, is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
@@ -9869,6 +9869,7 @@ PUBLIC and anonymous. The tenant is resolved from the request host. Only `approv
 | Status | Description                      | Schema                                 |
 | ------ | -------------------------------- | -------------------------------------- |
 | 200    | Approved comments, newest first. | object                                 |
+| 400    | Validation error.                | [`ApiError`](#standard-error-envelope) |
 | 429    | Per-IP rate limit exceeded.      | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments` — Submit a comment against a published commentable resource.
@@ -9879,6 +9880,7 @@ PUBLIC and anonymous. The tenant is resolved from the request host. Only `approv
 PUBLIC and anonymous, host-resolved, `Idempotency-Key` required. Anti-abuse gated (honeypot field, submit-timing floor, blocked terms, duplicate fingerprint, per-IP rate limit).
 RESPONSES ARE DELIBERATELY UNIFORM. An unresolved resource, a disabled module, an anti-abuse block, and an accepted-but-held-for-moderation comment ALL return `{"status":"received"}`. Only a comment that is immediately publicly visible returns its id and status. A caller therefore cannot use this endpoint to enumerate blocked terms, probe the timing floor, or discover unpublished resources.
 CHALLENGE (Issue #1353): off by default. While a human-presence challenge provider is switched on, a request without a valid challenge field is refused with `400` `TURNSTILE_REQUIRED` (nothing sent) or `TURNSTILE_INVALID` (failed verification), after the per-IP limiter and before any database work.
+A `resourceId` or `parentId` that is not a UUID is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
@@ -17833,6 +17835,57 @@ Issue #1685. The ONE `crm_leads` write a machine credential may reach; every oth
 | 429    | The credential's request budget is spent (`RATE_LIMITED`).                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/intake-rules` — The tenant's website-form intake rules
+
+- **operationId**: `listCrmIntakeRules`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The rules.                                                                  | object                                 |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/crm-leads/intake-rules` — Create or change the intake rule of one website source
+
+- **operationId**: `upsertCrmIntakeRule`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmUpsertIntakeRuleRequest`](#schema-crmupsertintakerulerequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The changed rule.                                                           | object                                 |
+| 201    | The new rule.                                                               | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | `VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`.            | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND`.                                                       | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
@@ -21563,6 +21616,32 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
     }
   ],
   "revokeContactPointIds": ["00000000-0000-0000-0000-000000000000"]
+}
+```
+
+### Schema: CrmUpsertIntakeRuleRequest
+
+| Field             | Type                                                                   | Required | Nullable | Description                                                                                            |
+| ----------------- | ---------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `sourceKind`      | enum(`website_form`)                                                   | yes      | no       |                                                                                                        |
+| `sourceRef`       | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `pipelineId`      | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `kinds`           | array of enum(`lead`, `contact`)                                       | yes      | no       |                                                                                                        |
+| `legalBasis`      | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | yes      | no       |                                                                                                        |
+| `enabled`         | boolean                                                                | no       | no       | A rule is OFF unless this is `true`; an enabled rule must state a legal basis other than `not_stated`. |
+| `expectedVersion` | integer                                                                | no       | no       | Required to change an existing rule, refused for a new one.                                            |
+
+**Example**
+
+```json
+{
+  "sourceKind": "website_form",
+  "sourceRef": "00000000-0000-0000-0000-000000000000",
+  "pipelineId": "00000000-0000-0000-0000-000000000000",
+  "kinds": ["lead"],
+  "legalBasis": "consent",
+  "enabled": false,
+  "expectedVersion": 1
 }
 ```
 
