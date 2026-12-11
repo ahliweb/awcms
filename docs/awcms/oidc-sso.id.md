@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](oidc-sso.md)
 
-<!-- i18n-source-hash: sha256:35b1d593738aa228f18a759b790ad515aa9f76cbc62261a81a4f758ea430ae52 -->
+<!-- i18n-source-hash: sha256:7c069c9ab752517d9a3b0ac83c44afcf1151c91c81b893a659af4403c3d5022f -->
 
 # OIDC/SSO tenant-aware, account linking, dan break-glass
 
@@ -114,7 +114,7 @@ _Kolom:_ Ancaman — Mitigasi
 
 - ****SSRF** (issuer/JWKS/token URL dari data tenant):** HTTPS-only; blok private/loopback/link-local/ULA/CGNAT/metadata IPv4+IPv6 (termasuk IPv4-mapped/NAT64); validasi semua hasil DNS sebelum connect; redirect manual + re-validasi; timeout + size cap; breaker per-`${tenant}:${provider}`. Escape hatch loopback hanya via `AUTH_SSO_ALLOW_INSECURE_HOSTS` (ditolak di produksi). **Sisa:** DNS rebinding flip pasca-validasi tak tertutup tanpa pin connect-time (dibatasi BUKAN oleh TTL cache positif 1 jam, melainkan negative-cache 30 detik + circuit breaker per-`${tenant}:${provider}`; residual diterima, ADR-0028).
 - **Token substitution / alg confusion / `none`:** Allow-list algoritma {RS256, ES256} yang cocok dengan tipe key; signature via WebCrypto; issuer/audience/azp/expiry/iat/nonce fail-closed; `sub` immutable (bukan email).
-- **CSRF / replay callback:** `state` bearer hanya disimpan sebagai hash berkunci di bawah browser binding acak yang tak pernah muncul di URL (cookie HttpOnly milik peramban yang memulai flow), sehingga URL callback yang dibuka di peramban lain tidak menemukan request dan tidak mengonsumsinya; request single-use (FOR UPDATE + CAS) dengan TTL pendek; `nonce` diikat ke ID token; PKCE `code_verifier` single-use server-side.
+- **Penanganan state callback:** `state` bearer hanya disimpan sebagai hash berkunci di bawah browser binding acak yang tak pernah muncul di URL (cookie HttpOnly milik peramban yang memulai flow), sehingga URL callback yang dibuka di peramban lain tidak menemukan request dan tidak mengonsumsinya; request single-use (FOR UPDATE + CAS) dengan TTL pendek; `nonce` diikat ke ID token; PKCE `code_verifier` single-use server-side.
 - **Open redirect:** `redirect_uri` selalu milik-app (bukan client-supplied); `returnTo` pasca-login disanitasi ke path same-origin (default `/admin`).
 - **Tenant confusion / cross-tenant:** Tenant di-resolve sebelum flow, diikat ke `state`, di-derive ulang di callback; state di-scope `(tenant_id, provider_id, state_hash)`; RLS FORCE + FK komposit terikat-tenant. Substitusi state lintas tenant ditolak (`SSO_OAUTH_STATE_INVALID`).
 - **Account takeover via linking:** Linking eksplisit + sesi authenticated + step-up MFA; tak auto-link email tak terverifikasi; kunci `sub` bukan email. Residual (opt-in): `autoLinkVerifiedEmail`/`jitProvisioningEnabled` mengandalkan klaim `email_verified` IdP — jika dinyalakan terhadap IdP konsumen/domain bersama yang memancarkan `email_verified:true` untuk alamat bertabrakan dengan `login_identifier` lokal, ini jadi primitive takeover. Default OFF; hanya untuk domain milik-penuh + IdP tepercaya (§3). JIT tak pernah menimpa identity existing (tabrakan → not-linked).

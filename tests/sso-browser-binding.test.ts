@@ -12,6 +12,7 @@ import {
   readSsoBrowserBindingCookie,
   setSsoBrowserBindingCookie
 } from "../src/lib/auth/sso-browser-binding";
+import { resolveSsoRedirectUri } from "../src/lib/auth/sso-config";
 import { consumeSsoOAuthRequest } from "../src/modules/identity-access/application/tenant-sso";
 
 type SetCall = {
@@ -140,5 +141,23 @@ describe("SSO browser binding (state keyed to the starting browser)", () => {
         options: { path: "/api/v1/auth/sso/okta/callback" }
       }
     ]);
+  });
+});
+
+describe("SSO browser binding cookie path", () => {
+  test("is the path of the redirect URI, also when APP_URL carries a path prefix", () => {
+    for (const appUrl of [
+      "https://idp.example",
+      "https://idp.example/portal/"
+    ]) {
+      const redirectPath = new URL(
+        resolveSsoRedirectUri("corp", { APP_URL: appUrl } as NodeJS.ProcessEnv)
+      ).pathname;
+      const { cookies, sets } = fakeCookies();
+
+      setSsoBrowserBindingCookie(cookies, "corp", "binding", 600);
+
+      expect(sets[0]?.options.path).toBe(redirectPath);
+    }
   });
 });
