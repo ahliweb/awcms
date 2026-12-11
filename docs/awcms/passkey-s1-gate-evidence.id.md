@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](passkey-s1-gate-evidence.md)
 
-<!-- i18n-source-hash: sha256:045d979b38abd9a9a4bf561c38dd9290e4e46d7525fbd168c5f1b1c3fc6f10c8 -->
+<!-- i18n-source-hash: sha256:dff8c8e4b9b17fefbc865da8b9224408f11a8b4069a9746926893408640165b9 -->
 
 # Bukti gerbang S1 passkey (G1 sampai G7) — 2 Desember 2026
 
@@ -113,9 +113,27 @@ Tepat dua tes tidak mungkin berlaku di sana, karena keduanya menyatakan Bun
 ADALAH versi yang dipatok: "Bun version matches the CI pin" dan "Bun version
 matches the production image (Dockerfile.production)". Job lantai menyetel
 `AWCMS_BUN_FLOOR=1` dan kedua tes itu dilewati (`test.skipIf`); sisanya
-berjalan apa adanya, termasuk ketersediaan algoritma. Terukur dengan flag
-lantai: 201 lulus, 2 dilewati, 0 gagal pada kelima berkas. Semuanya tes unit
-murni, jadi job lantai tetap tidak memerlukan basis data maupun jaringan.
+berjalan apa adanya, termasuk ketersediaan algoritma. Terukur di Bun 1.3.0
+sendiri: 201 lulus, 2 dilewati, 0 gagal pada kelima berkas; di Bun yang
+dipatok: 203 lulus, 0 dilewati. Semuanya tes unit murni, jadi job lantai tetap
+tidak memerlukan basis data maupun jaringan.
+
+**Job lantai membuktikan gunanya pada jalan pertama.** `webauthn-gate-hardening`
+menaruh batas 120 detik untuk pembangkitan kunci RSA-4096 sebagai
+`beforeAll(fn, 120_000)`, dan Bun baru menerima timeout pada lifecycle hook
+sejak 1.4. Di lantai, argumen kedua itu adalah error yang menggugurkan SELURUH
+berkas: 6 tes tidak pernah terdaftar dan leg melaporkan `1 error`. Timeout pada
+`test()` diterima kedua runtime, jadi kuncinya sekarang dibangun saat pertama
+dipakai dan batas itu pindah ke dua tes yang menanggungnya. Tidak ada yang
+salah pada verifier — berkas tesnya saja yang tidak bisa jalan di lantai yang
+repo ini janjikan, dan itu persis celah yang ditutup job ini. Membacanya saja
+tidak akan menemukannya.
+
+Kelima nama berkas ada di skrip `test:webauthn`, bukan di ci.yml:
+`tests/db-gated-suite-ci-parity.test.ts` mewajibkan setiap berkas tes root yang
+disebut di workflow ber-DB-gate, sedangkan kelima berkas ini justru
+sebaliknya. Skripnya memakai glob `tests/webauthn-*.test.ts`, jadi berkas tes
+webauthn baru otomatis ikut di job lantai.
 
 ## Prasyarat S3 dari audit
 

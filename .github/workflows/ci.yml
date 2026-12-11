@@ -573,16 +573,15 @@ jobs:
       # AWCMS_BUN_FLOOR=1 skips exactly the two tests that assert Bun is the
       # PINNED version, which by construction cannot hold here; everything else
       # must pass unchanged. These are pure unit tests: no database, no network.
+      #
+      # The file list lives in the `test:webauthn` script, not here: a root test
+      # file named in a workflow must be DB-gated
+      # (tests/db-gated-suite-ci-parity.test.ts), and these five are the
+      # opposite of DB-gated. The script globs, so it cannot go stale either.
       - name: Passkey and WebAuthn tests on minimum Bun
         env:
           AWCMS_BUN_FLOOR: "1"
-        run: |
-          bun test \
-            tests/webauthn-cbor.test.ts \
-            tests/webauthn-vectors.test.ts \
-            tests/webauthn-verifier.test.ts \
-            tests/webauthn-gate-hardening.test.ts \
-            tests/webauthn-s3-prerequisites.test.ts
+        run: bun run test:webauthn
 
   hygiene:
     name: Repo hygiene (Bun-only + no secrets)

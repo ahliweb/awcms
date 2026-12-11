@@ -111,9 +111,26 @@ Exactly two tests cannot hold there, because they assert that Bun IS the
 pinned version: "Bun version matches the CI pin" and "Bun version matches the
 production image (Dockerfile.production)". The floor job sets
 `AWCMS_BUN_FLOOR=1` and those two skip (`test.skipIf`); everything else runs
-unchanged, algorithm availability included. Measured on the floor flag:
-201 pass, 2 skip, 0 fail across the five files. They are pure unit tests, so
-the floor job still needs no database and no network.
+unchanged, algorithm availability included. Measured on Bun 1.3.0 itself:
+201 pass, 2 skip, 0 fail across the five files; on the pinned Bun, 203 pass
+and 0 skip. They are pure unit tests, so the floor job still needs no database
+and no network.
+
+**The floor job earned its place on the first run.** `webauthn-gate-hardening`
+passed the RSA-4096 key generation's 120 s bound as `beforeAll(fn, 120_000)`,
+and Bun accepts a timeout on a lifecycle hook only from 1.4 onwards. On the
+floor that second argument is an error that aborts the whole FILE: 6 tests
+never registered and the leg reported `1 error`. A timeout on a `test()` is
+accepted by both runtimes, so the key is now built on first use and the bound
+sits on the two tests that pay for it. Nothing about the verifier was wrong —
+the test file simply could not run on the floor the repo promises, which is
+exactly the gap this job closes, and no amount of reading would have found it.
+
+The five file names live in the `test:webauthn` script rather than in ci.yml:
+`tests/db-gated-suite-ci-parity.test.ts` requires every root test file named
+in a workflow to be DB-gated, and these five are deliberately the opposite.
+The script globs `tests/webauthn-*.test.ts`, so a new webauthn test file joins
+the floor job automatically.
 
 ## S3 prerequisites carried from the audit
 
