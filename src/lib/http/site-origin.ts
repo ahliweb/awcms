@@ -86,6 +86,32 @@ export function resolveDeclaredBaseUrl(
 }
 
 /**
+ * The operator-declared ORIGIN (`scheme://host[:port]`, no path), for absolute
+ * links placed in email and other out-of-band messages.
+ *
+ * Same source as `resolveDeclaredBaseUrl`, reduced to its origin so a path or
+ * trailing slash in `APP_URL` cannot leak into a link built as
+ * `${origin}/some/path`. An unparseable value degrades to the built-in default
+ * instead of throwing, for the same reason `declaredSiteScheme` never throws.
+ *
+ * Deliberately NOT request-derived: a message that is delivered later must name
+ * the site the operator declared, whatever `Host` or `X-Forwarded-Host` the
+ * triggering request carried.
+ */
+export function resolveDeclaredOrigin(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  try {
+    const origin = new URL(resolveDeclaredBaseUrl(env)).origin;
+    if (origin !== "null") return origin;
+  } catch {
+    // fall through to the default
+  }
+
+  return new URL(DEFAULT_APP_BASE_URL).origin;
+}
+
+/**
  * Read `APP_URL`'s scheme, or `null` when it is unset/unparseable.
  *
  * Never throws: this runs on the request path, and an operator typo in an env

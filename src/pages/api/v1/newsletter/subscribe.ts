@@ -22,13 +22,12 @@ import { isEmailRecipientRingAvailable } from "../../../../modules/email/domain/
 import { newsletterPreflightResponse } from "../../../../modules/newsletter/application/public-newsletter-preflight";
 import { withPublicNewsletterTenant } from "../../../../modules/newsletter/application/public-newsletter-tenant";
 import { subscribe } from "../../../../modules/newsletter/application/subscriber-directory";
-import type { NewsletterOriginDecision } from "../../../../modules/newsletter/domain/newsletter-cors";
 import {
   NEWSLETTER_CONFIRMATION_TEMPLATE_KEY,
-  buildConfirmationUrl
+  buildConfirmationUrl,
+  resolveConfirmationOrigin
 } from "../../../../modules/newsletter/domain/newsletter-mail";
 import { validateSubscriptionRequest } from "../../../../modules/newsletter/domain/subscription-request";
-import { resolveRequestOrigin } from "../../../../lib/http/site-origin";
 
 /**
  * `POST /api/v1/newsletter/subscribe` (Issue #598, ADR-0103) — anonymous.
@@ -102,45 +101,7 @@ const CONFIRMATION_COOLDOWN_SEC = parsePositiveIntSetting(
 const NEUTRAL_MESSAGE =
   "If that address can be subscribed, a confirmation email is on its way.";
 
-/**
- * Which origin the confirmation link points at (ADR-0118).
- *
- * For a GRANTED cross-origin request it is the caller's own origin — and it is
- * safe to echo precisely because it is not taken on trust: the request only
- * reached this branch because that hostname resolved a tenant through
- * `awcms_tenant_domains`. An unverified `Origin` here would be a way to have
- * this deployment email a stranger a valid token pointing at a site the sender
- * chose.
- *
- * For everything else it stays what it was: the origin this request arrived on.
- *
- * ## What this does NOT fix, and it is worth naming
- *
- * `NEWSLETTER_CONFIRM_PATH` is `/newsletter/confirm`, and this repo serves no
- * such page — `src/pages/newsletter/` does not exist. A same-origin
- * subscription therefore still emails a link to a 404 here, exactly as it did
- * before this change. That is not an oversight of this change: the family's
- * public surface belongs to `awcms-astro` (ADR-0070), which serves both pages
- * and posts the token back here. A deployment with no site in front of it has
- * nowhere for a reader to confirm, and adding public reader pages to this repo
- * to paper over that would contradict the decision that put them there.
- */
-function confirmationOrigin(
-  decision: NewsletterOriginDecision,
-  url: URL,
-  request: Request
-): string {
-  return decision.kind === "granted"
-    ? decision.origin
-    : resolveRequestOrigin(url, request);
-}
-
-export const POST: APIRoute = async ({
-  request,
-  url,
-  clientAddress,
-  locals
-}) => {
+export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
   const clientIp = resolveClientIp(request, clientAddress);
   const rateLimit = await checkSharedRateLimit(
     `newsletter:subscribe:${clientIp}`,
@@ -252,7 +213,7 @@ export const POST: APIRoute = async ({
         validation.value.email,
         {
           confirmUrl: buildConfirmationUrl(
-            confirmationOrigin(decision, url, request),
+            resolveConfirmationOrigin(decision),
             outcome.confirmationToken
           ),
           siteName: tenant.tenantName
