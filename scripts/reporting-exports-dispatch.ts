@@ -44,15 +44,17 @@ async function main() {
 
           console.log(
             `reporting:exports:dispatch complete — tenants=${result.tenantsChecked} ` +
-              `attempted=${result.exportsAttempted} failed=${result.exportsFailed}`
+              `attempted=${result.exportsAttempted} failed=${result.exportsFailed} ` +
+              `tenantsFailed=${result.tenantsFailed}`
           );
 
           return {
-            status: result.exportsFailed > 0 ? "partial" : "success",
+            status: result.status,
             itemCounts: {
               tenantsChecked: result.tenantsChecked,
               exportsAttempted: result.exportsAttempted,
-              exportsFailed: result.exportsFailed
+              exportsFailed: result.exportsFailed,
+              tenantsFailed: result.tenantsFailed
             }
           };
         }

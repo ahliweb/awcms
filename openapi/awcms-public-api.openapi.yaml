@@ -1764,7 +1764,7 @@ paths:
                 displayName:
                   type: string
                   maxLength: 120
-                  description: Lets the invitee correct the name the inviter typed for them. Omitted, the inviter's version stands.
+                  description: "Lets the invitee correct the name the inviter typed for them. Omitted, the inviter's version stands. Issue #1922 — held to the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
                 turnstileToken:
                   type: string
                 challengeId:
@@ -2980,6 +2980,7 @@ paths:
                 publicBylineName:
                   description: |-
                     ADR-0109 — OPTIONAL, and the three states are distinct: ABSENT leaves the byline unchanged, `null` (or an empty string) clears it, a string sets it. Absence cannot mean "clear" — a PATCH that saved only a display name would delete the byline every time.
+                    Issue #1922 — the byline is PUBLIC, so bidirectional override and other invisible characters are removed from what is stored, a value made only of them is refused, and a value shaped like an email address (`name@domain.tld`, including fullwidth lookalikes of `@` and the ideographic full stop as the domain dot) is refused with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). A handle such as `@budi` is allowed. Every control character (C0, DEL and C1) is refused, and so is a value with no visible character left after the invisible ones are removed (only joiners, variation selectors, combining marks, U+2800 or Hangul fillers).
                     There is no administrative sibling for this field on purpose: an editor who could set somebody else's byline could publish an article under a colleague's name.
                   type: string
                   nullable: true
@@ -3042,6 +3043,7 @@ paths:
                 displayName:
                   type: string
                   maxLength: 120
+                  description: "Issue #1922 — held to the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
                 loginIdentifier:
                   type: string
                   maxLength: 320
@@ -13752,6 +13754,293 @@ paths:
                   enum:
                     - active
                     - archived
+  /api/v1/crm-leads/intake:
+    post:
+      operationId: intakeCrmLeadByMachineCredential
+      tags:
+        - CRM Leads
+      summary: Lead intake by an integration (machine credential, no person)
+      description: "Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The source kind is `api`, fixed by the route (the body names none, nor a channel account or a legal basis: the source key belongs to the recording SERVICE ACCOUNT, so one integration cannot collide with another's event ids or with staff, and the legal basis is `not_stated`), `source.externalEventId` is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate: true}` and writes nothing) and no owner can be named (a person assigns afterwards). Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the credential must be a WRITE credential (ADR-0092: it names the `create` action, a CIDR allow-list that contains the caller's address, and a lifetime of at most 30 days) whose allow-list names this key, issued for a service account that holds it. Its own idempotency scope: the same `Idempotency-Key` replays the stored `{id, duplicate}`, a different body with it is `409 IDEMPOTENCY_CONFLICT`. The answer never carries a display name or a contact point (the key `leads.create` is not a right to read). Per-credential budget of 120 requests a minute, counted before any other work (a replay and a refusal spend it): `429 RATE_LIMITED` with `Retry-After`. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Business scope (ADR-0181) - the service account may be confined to a brand or an office: the pipeline's scope must then be covered, and a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the service account may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` with no lead data and no id. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: "A replayed source key: the existing lead's id only."
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - id
+                      - duplicate
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      duplicate:
+                        type: boolean
+                        enum:
+                          - true
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  duplicate: true
+                meta: {}
+        "201":
+          description: The new lead's id only.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - id
+                      - duplicate
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      duplicate:
+                        type: boolean
+                        enum:
+                          - false
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  duplicate: false
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`, `SOURCE_EVENT_ALREADY_RECORDED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`PIPELINE_NOT_FOUND` (unknown, uncovered or tenant-wide for a confined service account: one answer)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: The credential's request budget is spent (`RATE_LIMITED`).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmMachineIntakeRequest"
+  /api/v1/crm-leads/intake-rules:
+    get:
+      operationId: listCrmIntakeRules
+      tags:
+        - CRM Leads
+      summary: The tenant's website-form intake rules
+      description: "Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - items
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                      sourceKind: website_form
+                      sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                      pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                      kinds:
+                        - lead
+                      legalBasis: legitimate_interest
+                      enabled: false
+                      version: 1
+                      createdAt: 2026-12-09T03:00:00.000Z
+                      updatedAt: 2026-12-09T03:00:00.000Z
+                meta: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    put:
+      operationId: upsertCrmIntakeRule
+      tags:
+        - CRM Leads
+      summary: Create or change the intake rule of one website source
+      description: "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The changed rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  sourceKind: website_form
+                  sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                  pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  kinds:
+                    - lead
+                  legalBasis: legitimate_interest
+                  enabled: true
+                  version: 2
+                  createdAt: 2026-12-09T03:00:00.000Z
+                  updatedAt: 2026-12-09T04:00:00.000Z
+                meta: {}
+        "201":
+          description: The new rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  sourceKind: website_form
+                  sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                  pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  kinds:
+                    - lead
+                  legalBasis: legitimate_interest
+                  enabled: false
+                  version: 1
+                  createdAt: 2026-12-09T03:00:00.000Z
+                  updatedAt: 2026-12-09T03:00:00.000Z
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`PIPELINE_NOT_FOUND`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmUpsertIntakeRuleRequest"
   /api/v1/crm-leads/leads:
     get:
       operationId: listCrmLeads
@@ -13848,8 +14137,8 @@ paths:
       operationId: createCrmLead
       tags:
         - CRM Leads
-      summary: Lead intake (manual, import, api)
-      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
+      summary: Lead intake by a person (manual, import)
+      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -30291,6 +30580,8 @@ paths:
                     - organization
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1922 — the shared display-name rule: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). The stored value is the normalised form."
                 legalName:
                   type: string
                   nullable: true
@@ -30374,6 +30665,8 @@ paths:
               properties:
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1922 — the shared display-name rule: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). The stored value is the normalised form."
                 legalName:
                   type: string
                   nullable: true
@@ -44991,6 +45284,7 @@ components:
         displayName:
           type: string
           maxLength: 120
+          description: "Issue #1922 — the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
         roleIds:
           type: array
           maxItems: 20
@@ -46073,6 +46367,60 @@ components:
         expectedVersion:
           type: integer
           minimum: 1
+    CrmIntakeRule:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sourceKind
+        - sourceRef
+        - pipelineId
+        - kinds
+        - legalBasis
+        - enabled
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceKind:
+          type: string
+          enum:
+            - website_form
+        sourceRef:
+          type: string
+          format: uuid
+          description: The `website_engagement` source id (an opaque reference, not a foreign key).
+        pipelineId:
+          type: string
+          format: uuid
+        kinds:
+          type: array
+          items:
+            type: string
+            enum:
+              - lead
+              - contact
+        legalBasis:
+          type: string
+          enum:
+            - consent
+            - contract_steps
+            - legitimate_interest
+            - not_stated
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     CrmLead:
       type: object
       properties:
@@ -46463,6 +46811,58 @@ components:
           type: boolean
         changed:
           type: boolean
+    CrmMachineIntakeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - pipelineId
+        - source
+      properties:
+        pipelineId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 120
+        contactPoints:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/CrmContactPointInput"
+        source:
+          $ref: "#/components/schemas/CrmMachineSourceInput"
+    CrmMachineSourceInput:
+      type: object
+      additionalProperties: false
+      required:
+        - externalEventId
+      description: "The source of a machine intake. There is no `kind`: the route fixes it to `api`."
+      properties:
+        externalEventId:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+          description: "Required: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). Unique per recording SERVICE ACCOUNT (the route files the source under it: the body names no channel account), so one integration cannot collide with another's ids. The legal basis of the touch is always `not_stated`."
+        campaignRef:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,64}$
+        utmSource:
+          type: string
+          pattern: ^[A-Za-z0-9._~+-]{1,100}$
+        utmMedium:
+          type: string
+          pattern: ^[A-Za-z0-9._~+-]{1,100}$
+        utmCampaign:
+          type: string
+          pattern: ^[A-Za-z0-9._~+-]{1,100}$
+        landingPath:
+          type: string
+          maxLength: 200
+        referrerHost:
+          type: string
+          maxLength: 253
+        occurredAt:
+          type: string
+          format: date-time
     CrmMerge:
       type: object
       properties:
@@ -46748,11 +47148,11 @@ components:
           enum:
             - manual
             - import
-            - api
+          description: "`api` is not accepted here: it is the kind of the machine intake only (`POST /intake`), whose source key belongs to the recording service account."
         externalEventId:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
-          description: "Required for import and api: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events)."
+          description: "Required for import: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events)."
         channelAccountId:
           type: string
           format: uuid
@@ -46928,6 +47328,50 @@ components:
           items:
             type: string
             format: uuid
+    CrmUpsertIntakeRuleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - sourceKind
+        - sourceRef
+        - pipelineId
+        - kinds
+        - legalBasis
+      properties:
+        sourceKind:
+          type: string
+          enum:
+            - website_form
+        sourceRef:
+          type: string
+          format: uuid
+        pipelineId:
+          type: string
+          format: uuid
+        kinds:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: string
+            enum:
+              - lead
+              - contact
+        legalBasis:
+          type: string
+          enum:
+            - consent
+            - contract_steps
+            - legitimate_interest
+            - not_stated
+        enabled:
+          type: boolean
+          default: false
+          description: A rule is OFF unless this is `true`; an enabled rule must state a legal basis other than `not_stated`.
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: Required to change an existing rule, refused for a new one.
     DataLifecycleCreatedCredential:
       type: object
       required:

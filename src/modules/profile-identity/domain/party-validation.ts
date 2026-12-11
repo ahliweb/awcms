@@ -1,3 +1,5 @@
+import { normalizeOwnDisplayName } from "../../_shared/display-name-normalizer";
+
 export type ValidationError = { field: string; message: string };
 
 export type ValidationResult<T> =
@@ -47,15 +49,18 @@ export function validateCreatePartyInput(
     });
   }
 
-  if (
-    typeof record.displayName !== "string" ||
-    record.displayName.trim().length === 0
-  ) {
-    errors.push({ field: "displayName", message: "displayName is required." });
-  } else if (record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH) {
+  // Issue #1922: the one shared display-name rule (no control, bidi or other
+  // invisible characters, a visible letter or digit, no `@`, at most
+  // MAX_DISPLAY_NAME_LENGTH code points). The refusal never echoes the value.
+  const createDisplayName =
+    typeof record.displayName === "string"
+      ? normalizeOwnDisplayName(record.displayName)
+      : null;
+
+  if (createDisplayName === null) {
     errors.push({
       field: "displayName",
-      message: `displayName must be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+      message: `displayName is required: a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
     });
   }
 
@@ -99,7 +104,7 @@ export function validateCreatePartyInput(
     valid: true,
     value: {
       profileType: record.profileType as PartyType,
-      displayName: (record.displayName as string).trim(),
+      displayName: createDisplayName as string,
       legalName,
       riskLevel
     }
@@ -122,17 +127,18 @@ export function validateUpdatePartyInput(
   const value: UpdatePartyInput = {};
 
   if (record.displayName !== undefined) {
-    if (
-      typeof record.displayName !== "string" ||
-      record.displayName.trim().length === 0 ||
-      record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH
-    ) {
+    const normalized =
+      typeof record.displayName === "string"
+        ? normalizeOwnDisplayName(record.displayName)
+        : null;
+
+    if (normalized === null) {
       errors.push({
         field: "displayName",
-        message: `displayName must be a non-empty string of at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+        message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
       });
     } else {
-      value.displayName = record.displayName.trim();
+      value.displayName = normalized;
     }
   }
 

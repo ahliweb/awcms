@@ -81,14 +81,35 @@ echoed back in every response's `meta` object
 
 ### Standard parameters
 
-| Name                     | Header/query                 | Required | Type   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------ | ---------------------------- | -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CorrelationId`          | `X-Correlation-ID` (header)  | no       | string |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `IdempotencyKey`         | `Idempotency-Key` (header)   | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129).                                                                                                                                                                                                                                                                      |
-| `IdempotencyKeyOptional` | `Idempotency-Key` (header)   | no       | string | Deduplicates a retried HTTP request on an operation that applies the key only in some cases (the operation's description says which; where the key is not applied the header is ignored). Same bound as `IdempotencyKey`: 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs. When the operation needs the key and it is absent the refusal is `400 IDEMPOTENCY_REQUIRED` (ADR-0129 §2). |
-| `SyncNodeId`             | `X-AWCMS-Node-ID` (header)   | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `SyncTimestamp`          | `X-AWCMS-Timestamp` (header) | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `SyncSignature`          | `X-AWCMS-Signature` (header) | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+- **`CorrelationId`**
+  - Header/query: `X-Correlation-ID` (header)
+  - Required: no
+  - Type: string
+- **`IdempotencyKey`**
+  - Header/query: `Idempotency-Key` (header)
+  - Required: yes
+  - Type: string
+  - Description: Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129).
+- **`IdempotencyKeyOptional`**
+  - Header/query: `Idempotency-Key` (header)
+  - Required: no
+  - Type: string
+  - Description: Deduplicates a retried HTTP request on an operation that applies the key only in some cases (the operation's description says which; where the key is not applied the header is ignored). Same bound as `IdempotencyKey`: 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs. When the operation needs the key and it is absent the refusal is `400 IDEMPOTENCY_REQUIRED` (ADR-0129 §2).
+- **`SyncNodeId`**
+  - Header/query: `X-AWCMS-Node-ID` (header)
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`SyncTimestamp`**
+  - Header/query: `X-AWCMS-Timestamp` (header)
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`SyncSignature`**
+  - Header/query: `X-AWCMS-Signature` (header)
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
 
 ### Standard success envelope
 
@@ -640,16 +661,30 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                                                                                          | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Domain verified (status `active`), or replay of a prior identical request.                                                                                                                                                                                                                                                                                                                                                           | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 409    | The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.                                                                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 503    | The DNS lookup could not be completed (SERVICE_UNAVAILABLE). Nothing was written — the domain's status is unchanged.                                                                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Domain verified (status `active`), or replay of a prior identical request.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: The DNS lookup could not be completed (SERVICE_UNAVAILABLE). Nothing was written — the domain's status is unchanged.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ## Identity & Access
 
@@ -2300,13 +2335,29 @@ Keyset-paginated, newest first. The invitee's address is MASKED: these rows are 
 
 **Parameters**
 
-| Name               | In     | Required | Type                                              | Description                                                                                                                                                                                                                                                                                                                        |
-| ------------------ | ------ | -------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `X-Correlation-ID` | header | no       | string                                            |                                                                                                                                                                                                                                                                                                                                    |
-| `status`           | query  | no       | enum(`pending`, `accepted`, `revoked`, `expired`) |                                                                                                                                                                                                                                                                                                                                    |
-| `q`                | query  | no       | string                                            | Case-insensitive substring search over the invitee's display name and the role codes the invitation carries. It never matches the address (the list shows that masked, and searching it would undo the masking). At most 100 characters; `%`, `_` and `\\` match themselves. Longer text, or text containing a NUL byte, is a 400. |
-| `limit`            | query  | no       | integer                                           | Rows per page; defaults to 100.                                                                                                                                                                                                                                                                                                    |
-| `cursor`           | query  | no       | string                                            | An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.                                                                                                                                                                                                          |
+- **`X-Correlation-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+- **`status`**
+  - In: query
+  - Required: no
+  - Type: enum(`pending`, `accepted`, `revoked`, `expired`)
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Case-insensitive substring search over the invitee's display name and the role codes the invitation carries. It never matches the address (the list shows that masked, and searching it would undo the masking). At most 100 characters; `%`, `_` and `\\` match themselves. Longer text, or text containing a NUL byte, is a 400.
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
+  - Description: Rows per page; defaults to 100.
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: An opaque cursor from a previous response's `nextCursor`. A cursor that does not decode is a 400, never a silent restart.
 
 **Responses**
 
@@ -2859,15 +2910,37 @@ Takes away every role the group confers on that person, effective on their next 
 
 **Parameters**
 
-| Name     | In    | Required | Type                                 | Description                                                                                                                                                                                                                                                                                                                                          |
-| -------- | ----- | -------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`      | query | no       | string                               | Matches in exactly two ways: a case-insensitive substring of the profile display name, or the WHOLE login identifier exactly (after trim and lower-casing). Never a substring or prefix of the login identifier. At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
-| `status` | query | no       | enum(`active`, `inactive`)           |                                                                                                                                                                                                                                                                                                                                                      |
-| `role`   | query | no       | string                               | Only users holding this active role code.                                                                                                                                                                                                                                                                                                            |
-| `sort`   | query | no       | enum(`identifier`, `status`, `name`) |                                                                                                                                                                                                                                                                                                                                                      |
-| `dir`    | query | no       | enum(`asc`, `desc`)                  |                                                                                                                                                                                                                                                                                                                                                      |
-| `cursor` | query | no       | string                               | An opaque cursor from a previous response's `nextCursor` or `prevCursor`, valid for the same `sort`, `dir` and filters. It carries only an anchor user id. A cursor that does not decode is a 400, never a silent restart from the first page.                                                                                                       |
-| `limit`  | query | no       | integer                              |                                                                                                                                                                                                                                                                                                                                                      |
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Matches in exactly two ways: a case-insensitive substring of the profile display name, or the WHOLE login identifier exactly (after trim and lower-casing). Never a substring or prefix of the login identifier. At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400.
+- **`status`**
+  - In: query
+  - Required: no
+  - Type: enum(`active`, `inactive`)
+- **`role`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Only users holding this active role code.
+- **`sort`**
+  - In: query
+  - Required: no
+  - Type: enum(`identifier`, `status`, `name`)
+- **`dir`**
+  - In: query
+  - Required: no
+  - Type: enum(`asc`, `desc`)
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: An opaque cursor from a previous response's `nextCursor` or `prevCursor`, valid for the same `sort`, `dir` and filters. It carries only an anchor user id. A cursor that does not decode is a 400, never a silent restart from the first page.
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
 
 **Responses**
 
@@ -4284,16 +4357,30 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Recipients enqueued.                                                                                                                                                                                                                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request.                                                                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 422    | SENDER_UNAVAILABLE - the sender is unknown, another tenant's, not verified, disabled, out of scope, or not one the caller may use (one answer for all). TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`); security mail is sent only by the system, never as an announcement. | [`ApiError`](#standard-error-envelope) |
-| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Recipients enqueued.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Idempotency-Key reused with a different request.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: SENDER_UNAVAILABLE - the sender is unknown, another tenant's, not verified, disabled, out of scope, or not one the caller may use (one answer for all). TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`); security mail is sent only by the system, never as an announcement.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/email/announcements/preview` — Dry-run announcement targeting — recipient count + synthetic sample only.
 
@@ -4793,16 +4880,30 @@ Issue #1627. Adds an address to the tenant's test-recipient list. Only a hash an
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The address was already listed; nothing changed.                                                                                                                                                                                                                                                                           | object                                 |
-| 201    | The address was added.                                                                                                                                                                                                                                                                                                     | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or LIST_FULL.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 413    | Body too large.                                                                                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The address was already listed; nothing changed.
+  - Schema: object
+- **201**
+  - Description: The address was added.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: IDEMPOTENCY_CONFLICT or LIST_FULL.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **413**
+  - Description: Body too large.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `DELETE /api/v1/email/test-recipients/{id}` — Stop allowing an address to receive a test email (high-risk, audited).
 
@@ -5689,13 +5790,21 @@ Gated by media_library.enforcement.enable. High-risk, requires Idempotency-Key. 
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                                                                           | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Enforcement is active for this tenant.                                                                                                                                                                                                                                                                                                                                                                                | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 409    | Either the deployment's media storage is not ready, so enforcement cannot be enabled (`MANAGED_MEDIA_NOT_READY`) — `error.details.reasons` says which check failed; a 409 rather than a 400 on purpose (the request is well-formed and the caller is authorized; it is the deployment, not the request body, that must change) — or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Enforcement is active for this tenant.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Either the deployment's media storage is not ready, so enforcement cannot be enabled (`MANAGED_MEDIA_NOT_READY`) — `error.details.reasons` says which check failed; a 409 rather than a 400 on purpose (the request is well-formed and the caller is authorized; it is the deployment, not the request body, that must change) — or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/media/news-images/upload-sessions` — Create a direct-to-R2 presigned upload session for a news image
 
@@ -5767,17 +5876,33 @@ Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifi
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Object verified — media object status is now `verified` (or an idempotent replay).                                                                                                                                                                                                                                                                         | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Upload session is not `pending_upload`, has expired (`UPLOAD_SESSION_EXPIRED`), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 422    | Uploaded object failed content verification (`UPLOAD_VERIFICATION_FAILED`). `error.details.reason` is one of `object_not_found`, `size_exceeded`, `mime_not_recognized`, `mime_not_allowed`, `mime_mismatch`, `svg_unsafe_content`, `checksum_mismatch`.                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 502    | Unable to verify the uploaded object right now (R2 provider error/circuit breaker open) — retry shortly.                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 503    | The session is `private` and this deployment's private bucket is not available (`MEDIA_PRIVATE_UNAVAILABLE`), or the row was recorded against a bucket other than the configured private one. The session stays `pending_upload`, so finalize can be retried once the operator has fixed it; a private object is never verified through the public bucket. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Object verified — media object status is now `verified` (or an idempotent replay).
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Upload session is not `pending_upload`, has expired (`UPLOAD_SESSION_EXPIRED`), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: Uploaded object failed content verification (`UPLOAD_VERIFICATION_FAILED`). `error.details.reason` is one of `object_not_found`, `size_exceeded`, `mime_not_recognized`, `mime_not_allowed`, `mime_mismatch`, `svg_unsafe_content`, `checksum_mismatch`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **502**
+  - Description: Unable to verify the uploaded object right now (R2 provider error/circuit breaker open) — retry shortly.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: The session is `private` and this deployment's private bucket is not available (`MEDIA_PRIVATE_UNAVAILABLE`), or the row was recorded against a bucket other than the configured private one. The session stays `pending_upload`, so finalize can be retried once the operator has fixed it; a private object is never verified through the public bucket.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `GET /api/v1/media/objects` — Batch-resolve media object ids to their public reference.
 
@@ -6749,20 +6874,43 @@ Ordering defaults to `updated_at DESC` — right for an admin table, and unsound
 
 **Parameters**
 
-| Name     | In    | Required | Type                                                          | Description                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------- | ----- | -------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status` | query | no       | enum(`draft`, `review`, `scheduled`, `published`, `archived`) |                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `locale` | query | no       | string                                                        | Exact match on the post's stored locale. Absent means every locale, which is the right default for an admin table but wasteful for a single-language build feed — that is what this parameter exists for. Not shape-validated beyond non-empty and a 35-character bound, because the write path accepts any non-empty string and a stricter read filter would make a stored locale unreachable. An empty value is a 400, never treated as absent. |
-| `limit`  | query | no       | integer                                                       |                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `order`  | query | no       | enum(`created_at`, `updated_at`)                              | Sort key. `created_at` selects the STABLE, cursor-capable traversal; `updated_at` (default) is the admin ordering and rejects `cursor`.                                                                                                                                                                                                                                                                                                           |
-| `cursor` | query | no       | string                                                        | Opaque keyset cursor from a previous response's `nextCursor`. Requires `order=created_at`. A malformed value is a 400, never treated as "no cursor".                                                                                                                                                                                                                                                                                              |
-| `view`   | query | no       | enum(`summary`, `full`)                                       | Response projection. `summary` (default) returns `BlogPostSummary`; `full` returns `BlogPost` — every column the detail endpoint returns, `termIds` and `institutionIds` included.                                                                                                                                                                                                                                                                |
+- **`status`**
+  - In: query
+  - Required: no
+  - Type: enum(`draft`, `review`, `scheduled`, `published`, `archived`)
+- **`locale`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Exact match on the post's stored locale. Absent means every locale, which is the right default for an admin table but wasteful for a single-language build feed — that is what this parameter exists for. Not shape-validated beyond non-empty and a 35-character bound, because the write path accepts any non-empty string and a stricter read filter would make a stored locale unreachable. An empty value is a 400, never treated as absent.
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
+- **`order`**
+  - In: query
+  - Required: no
+  - Type: enum(`created_at`, `updated_at`)
+  - Description: Sort key. `created_at` selects the STABLE, cursor-capable traversal; `updated_at` (default) is the admin ordering and rejects `cursor`.
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Opaque keyset cursor from a previous response's `nextCursor`. Requires `order=created_at`. A malformed value is a 400, never treated as "no cursor".
+- **`view`**
+  - In: query
+  - Required: no
+  - Type: enum(`summary`, `full`)
+  - Description: Response projection. `summary` (default) returns `BlogPostSummary`; `full` returns `BlogPost` — every column the detail endpoint returns, `termIds` and `institutionIds` included.
 
 Those two were originally left out because fetching them per post would have been one extra query each. A page fetches them for the whole page in one query instead, so the cost is three round trips per page rather than one per post — and without them no consumer could build a category or tag archive at all, which is the state Issue #597 item 1 describes.
 
 `full` requires `order=created_at`: a full traversal is only sound over the immutable ordering, and the ordering is demanded rather than silently substituted. An unrecognised value is a 400, never a silent fallback to `summary`.
-|
-| `X-Correlation-ID` | header | no | string | |
+
+- **`X-Correlation-ID`**
+  - In: header
+  - Required: no
+  - Type: string
 
 **Responses**
 
@@ -8419,14 +8567,24 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFE
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                         | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Decision recorded (and, when approved, the erasure executed), or replay of a prior identical request.                                                                                                                                                                                                                                                               | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Decision recorded (and, when approved, the erasure executed), or replay of a prior identical request.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/data-lifecycle/subject-requests/erase` — Request erasure of a data subject (maker half)
 
@@ -9134,16 +9292,46 @@ PUBLIC, unauthenticated cross-content search. The tenant is resolved from the re
 
 **Parameters**
 
-| Name          | In    | Required | Type   | Description                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------- | ----- | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`           | query | no       | string | Raw search text. Trimmed, whitespace-collapsed, and bounded before use.                                                                                                                                                                                                                                                                                                                                                                 |
-| `type`        | query | no       | string | Restrict results to one resource type. Honored only when the tenant's `enabledResourceTypes` admits it; otherwise silently ignored.                                                                                                                                                                                                                                                                                                     |
-| `channel`     | query | no       | string | Term filter (Issue #633). One query parameter per facet name declared by the search-source registry — `channel`, `topic`, `institution`, `region` today. Filters are ANDed with each other and with `type`. The value is a slug or code (never a label), bounded to 200 characters. An unknown facet name is IGNORED rather than rejected, so the tracking parameters that ride along on a shared link do not turn a search into a 400. |
-| `topic`       | query | no       | string | See `channel`.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `institution` | query | no       | string | See `channel`.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `region`      | query | no       | string | See `channel`. The value is a dotted `idn_admin_regions` code (`62`, `62.71`, `62.71.01`), because that is what an article stores.                                                                                                                                                                                                                                                                                                      |
-| `locale`      | query | no       | string | BCP-47-ish content locale. Malformed values fall back to the tenant default.                                                                                                                                                                                                                                                                                                                                                            |
-| `cursor`      | query | no       | string | Opaque keyset cursor from a previous response's `nextCursor`.                                                                                                                                                                                                                                                                                                                                                                           |
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Raw search text. Trimmed, whitespace-collapsed, and bounded before use.
+- **`type`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Restrict results to one resource type. Honored only when the tenant's `enabledResourceTypes` admits it; otherwise silently ignored.
+- **`channel`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Term filter (Issue #633). One query parameter per facet name declared by the search-source registry — `channel`, `topic`, `institution`, `region` today. Filters are ANDed with each other and with `type`. The value is a slug or code (never a label), bounded to 200 characters. An unknown facet name is IGNORED rather than rejected, so the tracking parameters that ride along on a shared link do not turn a search into a 400.
+- **`topic`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: See `channel`.
+- **`institution`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: See `channel`.
+- **`region`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: See `channel`. The value is a dotted `idn_admin_regions` code (`62`, `62.71`, `62.71.01`), because that is what an article stores.
+- **`locale`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: BCP-47-ish content locale. Malformed values fall back to the tenant default.
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Opaque keyset cursor from a previous response's `nextCursor`.
 
 **Responses**
 
@@ -10138,14 +10326,24 @@ Takes the browser's own PushSubscription.toJSON() shape plus a transport discrim
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                         | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The registered device.                                                                                                                                                                                                                                                                                              | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 422    | Malformed registration — unknown transport, a non-https endpoint, an endpoint pointing at a literal private address, or key material that is not the RFC 8291 size.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 503    | Code PUSH_MISCONFIGURED. A web_push registration needs the PUSH_AUTH_SECRET_ENCRYPTION_KEYS key ring (the RFC 8291 auth secret is stored encrypted, never in the clear) and the deployment has none usable. Fail closed: nothing is stored. The GET capability reports webPush.enabled=false in the same situation. | [`ApiError`](#standard-error-envelope) |
+- **201**
+  - Description: The registered device.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: Malformed registration — unknown transport, a non-https endpoint, an endpoint pointing at a literal private address, or key material that is not the RFC 8291 size.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: Code PUSH_MISCONFIGURED. A web_push registration needs the PUSH_AUTH_SECRET_ENCRYPTION_KEYS key ring (the RFC 8291 auth secret is stored encrypted, never in the clear) and the deployment has none usable. Fail closed: nothing is stored. The GET capability reports webPush.enabled=false in the same situation.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `DELETE /api/v1/push/subscriptions/{id}` — Retire one of the caller's own push devices.
 
@@ -10588,9 +10786,11 @@ Gated by omes_control.servers.read, which only admits the viewer to the workspac
 
 **Parameters**
 
-| Name    | In    | Required | Type   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------- | ----- | -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `as_of` | query | no       | string | ahliweb/omes#266. A UTC instant (2026-10-02T08:00:00Z). Absent = the live scene. Present = the HISTORICAL scene that instant's retained evidence proves (mode "historical", with evidence_gaps): each event-backed object is in the state of its latest evidence at or before as_of (evidence is read from the 24 hours before as_of for Hermes and health, and newest-first for backups, jobs and approvals), an object with no such evidence is absent, and current-only objects (servers, deployments, architecture, repository progress, AI privacy) are shown with freshness "unknown" and are never back-dated. Must not be in the future nor older than the retention horizon (the longest data-lifecycle retention of the replay sources, 90 days). It is the ONLY query parameter accepted; any other is a 400 VALIDATION_ERROR. |
+- **`as_of`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: ahliweb/omes#266. A UTC instant (2026-10-02T08:00:00Z). Absent = the live scene. Present = the HISTORICAL scene that instant's retained evidence proves (mode "historical", with evidence_gaps): each event-backed object is in the state of its latest evidence at or before as_of (evidence is read from the 24 hours before as_of for Hermes and health, and newest-first for backups, jobs and approvals), an object with no such evidence is absent, and current-only objects (servers, deployments, architecture, repository progress, AI privacy) are shown with freshness "unknown" and are never back-dated. Must not be in the future nor older than the retention horizon (the longest data-lifecycle retention of the replay sources, 90 days). It is the ONLY query parameter accepted; any other is a 400 VALIDATION_ERROR.
 
 **Responses**
 
@@ -10885,15 +11085,27 @@ The request signature scheme the redeeming worker is pinned to (ADR-0177 option 
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Challenge issued.                                                                                                                                                                                                                                                                                                               | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | Server is not eligible for a new challenge (SERVER_NOT_ELIGIBLE) — it is not `offline`, or it already has an `enrolled` worker (revoke that enrollment first); every reason answers with one identical body, so the state is not disclosed — or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many enrollment-challenge requests (RATE_LIMITED).                                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+- **201**
+  - Description: Challenge issued.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Server is not eligible for a new challenge (SERVER_NOT_ELIGIBLE) — it is not `offline`, or it already has an `enrolled` worker (revoke that enrollment first); every reason answers with one identical body, so the state is not disclosed — or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: Too many enrollment-challenge requests (RATE_LIMITED).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/omes/servers/{id}/enrollment-challenges/{workerId}/revoke` — Revoke a pending or enrolled worker credential
 
@@ -15622,15 +15834,27 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The registered account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 422    | The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant). | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+- **201**
+  - Description: The registered account.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `GET /api/v1/channel-accounts/accounts/{id}` — One account.
 
@@ -16314,11 +16538,19 @@ Requires `website_engagement.sources.manage` and a signed-in person. Rename, pau
 
 **Parameters**
 
-| Name               | In     | Required | Type          | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------ | ------ | -------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `Idempotency-Key`  | header | no       | string        | Deduplicates a retried HTTP request on an operation that applies the key only in some cases (the operation's description says which; where the key is not applied the header is ignored). Same bound as `IdempotencyKey`: 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs. When the operation needs the key and it is absent the refusal is `400 IDEMPOTENCY_REQUIRED` (ADR-0129 §2). |
-| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+- **`X-Correlation-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+- **`Idempotency-Key`**
+  - In: header
+  - Required: no
+  - Type: string
+  - Description: Deduplicates a retried HTTP request on an operation that applies the key only in some cases (the operation's description says which; where the key is not applied the header is ignored). Same bound as `IdempotencyKey`: 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs. When the operation needs the key and it is absent the refusal is `400 IDEMPOTENCY_REQUIRED` (ADR-0129 §2).
+- **`id`**
+  - In: path
+  - Required: yes
+  - Type: string (uuid)
 
 **Request body** (required): [`WebsiteEngagementUpdateSource`](#schema-websiteengagementupdatesource)
 
@@ -17571,6 +17803,87 @@ Issue #1679. Only the label and the status change: the key, type, enum values an
 | 409    | Conflict: `VERSION_CONFLICT`.                                               | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/crm-leads/intake` — Lead intake by an integration (machine credential, no person)
+
+- **operationId**: `intakeCrmLeadByMachineCredential`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1685. The ONE `crm_leads` write a machine credential may reach; every other mutation answers it `403 INTERACTIVE_SESSION_REQUIRED`, and a signed-in person is refused HERE (`403 MACHINE_CREDENTIAL_REQUIRED`: a person uses `POST /leads`). The source kind is `api`, fixed by the route (the body names none, nor a channel account or a legal basis: the source key belongs to the recording SERVICE ACCOUNT, so one integration cannot collide with another's event ids or with staff, and the legal basis is `not_stated`), `source.externalEventId` is required (the replay key: a replayed delivery answers `200` with ONLY `{id, duplicate: true}` and writes nothing) and no owner can be named (a person assigns afterwards). Creates no profile, no consent and no customer. Requires `crm_leads.leads.create`: the credential must be a WRITE credential (ADR-0092: it names the `create` action, a CIDR allow-list that contains the caller's address, and a lifetime of at most 30 days) whose allow-list names this key, issued for a service account that holds it. Its own idempotency scope: the same `Idempotency-Key` replays the stored `{id, duplicate}`, a different body with it is `409 IDEMPOTENCY_CONFLICT`. The answer never carries a display name or a contact point (the key `leads.create` is not a right to read). Per-credential budget of 120 requests a minute, counted before any other work (a replay and a refusal spend it): `429 RATE_LIMITED` with `Retry-After`. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Business scope (ADR-0181) - the service account may be confined to a brand or an office: the pipeline's scope must then be covered, and a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the service account may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` with no lead data and no id. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmMachineIntakeRequest`](#schema-crmmachineintakerequest)
+
+**Responses**
+
+| Status | Description                                                                                                          | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A replayed source key: the existing lead's id only.                                                                  | object                                 |
+| 201    | The new lead's id only.                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`, `SOURCE_EVENT_ALREADY_RECORDED`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND` (unknown, uncovered or tenant-wide for a confined service account: one answer).                 | [`ApiError`](#standard-error-envelope) |
+| 429    | The credential's request budget is spent (`RATE_LIMITED`).                                                           | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/crm-leads/intake-rules` — The tenant's website-form intake rules
+
+- **operationId**: `listCrmIntakeRules`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The rules.                                                                  | object                                 |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/crm-leads/intake-rules` — Create or change the intake rule of one website source
+
+- **operationId**: `upsertCrmIntakeRule`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmUpsertIntakeRuleRequest`](#schema-crmupsertintakerulerequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The changed rule.                                                           | object                                 |
+| 201    | The new rule.                                                               | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | `VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`.            | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND`.                                                       | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
@@ -17602,12 +17915,12 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
-### `POST /api/v1/crm-leads/leads` — Lead intake (manual, import, api)
+### `POST /api/v1/crm-leads/leads` — Lead intake by a person (manual, import)
 
 - **operationId**: `createCrmLead`
 - **Security**: bearerAuth + tenantHeader
 
-Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` and `api` sources must carry `externalEventId`. `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee).
+Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee).
 
 **Parameters**
 
@@ -19592,25 +19905,79 @@ Shared shape for POST /api/v1/blog/pages and PATCH /api/v1/blog/pages/{id} (all 
 
 Shared shape for POST /api/v1/blog/posts (all fields required) and PATCH /api/v1/blog/posts/{id} (all fields optional, only present fields change).
 
-| Field                          | Type                                           | Required | Nullable | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------ | ---------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`                        | string                                         | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `slug`                         | string                                         | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `excerpt`                      | string                                         | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `contentJson`                  | [`BlogContentJson`](#schema-blogcontentjson)   | no       | no       | ADR-0100 — the non-body ENVELOPE, optional on write. Its blocks key is overwritten with the derived projection; other keys (notably awcmsAstro) are preserved.                                                                                                                                                                                                                                                                                                                                                                            |
-| `bodyPortableText`             | [`PortableTextBody`](#schema-portabletextbody) | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `locale`                       | string                                         | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `visibility`                   | enum(`public`, `private`, `unlisted`)          | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `featuredMediaId`              | string (uuid)                                  | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `seoImageMediaId`              | string (uuid)                                  | no       | yes      | Explicit "use this image for social/SEO preview" override — takes priority over featuredMediaId.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `seoTitle`                     | string                                         | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `metaDescription`              | string                                         | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `canonicalUrl`                 | string                                         | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `termIds`                      | array of string (uuid)                         | no       | no       |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `institutionIds`               | array of string (uuid)                         | no       | no       | Issue #595 — the fourth classification dimension (sql/131). Institution is a TABLE rather than a taxonomy type because it carries a branch, a region code and its own landing SEO, but on this payload it is the same shape as `termIds`. Full-replace semantics: absent leaves the assignments alone, `[]` removes them.                                                                                                                                                                                                                 |
-| `translationGroupId`           | string (uuid)                                  | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `autoInternalTagLinksDisabled` | boolean                                        | no       | no       | Per-post opt-out of automatic internal tag linking.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `regionCode`                   | string                                         | no       | yes      | Issue #1312 — the region dimension of sql/131 (awcms_blog_posts.region_code). A dotted idn_admin_regions code (62, 62.71, 62.71.01, 62.71.01.2001), the same shape as BlogInstitution.regionCode. A plain column, not a relation like termIds/institutionIds — no existence check against another table, because the column is deliberately not a foreign key (the region dataset is versioned; the code is the only identifier stable across generations). null clears it on update; absent on update leaves the stored value unchanged. |
+- **`title`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`slug`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`excerpt`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`contentJson`**
+  - Type: [`BlogContentJson`](#schema-blogcontentjson)
+  - Required: no
+  - Nullable: no
+  - Description: ADR-0100 — the non-body ENVELOPE, optional on write. Its blocks key is overwritten with the derived projection; other keys (notably awcmsAstro) are preserved.
+- **`bodyPortableText`**
+  - Type: [`PortableTextBody`](#schema-portabletextbody)
+  - Required: no
+  - Nullable: no
+- **`locale`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`visibility`**
+  - Type: enum(`public`, `private`, `unlisted`)
+  - Required: no
+  - Nullable: no
+- **`featuredMediaId`**
+  - Type: string (uuid)
+  - Required: no
+  - Nullable: yes
+- **`seoImageMediaId`**
+  - Type: string (uuid)
+  - Required: no
+  - Nullable: yes
+  - Description: Explicit "use this image for social/SEO preview" override — takes priority over featuredMediaId.
+- **`seoTitle`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`metaDescription`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`canonicalUrl`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`termIds`**
+  - Type: array of string (uuid)
+  - Required: no
+  - Nullable: no
+- **`institutionIds`**
+  - Type: array of string (uuid)
+  - Required: no
+  - Nullable: no
+  - Description: Issue #595 — the fourth classification dimension (sql/131). Institution is a TABLE rather than a taxonomy type because it carries a branch, a region code and its own landing SEO, but on this payload it is the same shape as `termIds`. Full-replace semantics: absent leaves the assignments alone, `[]` removes them.
+- **`translationGroupId`**
+  - Type: string (uuid)
+  - Required: no
+  - Nullable: yes
+- **`autoInternalTagLinksDisabled`**
+  - Type: boolean
+  - Required: no
+  - Nullable: no
+  - Description: Per-post opt-out of automatic internal tag linking.
+- **`regionCode`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: Issue #1312 — the region dimension of sql/131 (awcms_blog_posts.region_code). A dotted idn_admin_regions code (62, 62.71, 62.71.01, 62.71.01.2001), the same shape as BlogInstitution.regionCode. A plain column, not a relation like termIds/institutionIds — no existence check against another table, because the column is deliberately not a foreign key (the region dataset is versioned; the code is the only identifier stable across generations). null clears it on update; absent on update leaves the stored value unchanged.
 
 **Example**
 
@@ -20262,12 +20629,12 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateInvitationInput
 
-| Field                   | Type                   | Required | Nullable | Description                                                                                                                                |
-| ----------------------- | ---------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `loginIdentifier`       | string                 | yes      | no       | An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.                                  |
-| `displayName`           | string                 | yes      | no       |                                                                                                                                            |
-| `roleIds`               | array of string (uuid) | no       | no       | Absent or empty admits the person without granting anything. A non-empty list additionally requires identity_access.access_control.assign. |
-| `skipEmailConfirmation` | boolean                | no       | no       | PLATFORM-scoped unless the address already holds an active identity in this tenant. Only the literal `true` opts in.                       |
+| Field                   | Type                   | Required | Nullable | Description                                                                                                                                                                                                                         |
+| ----------------------- | ---------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loginIdentifier`       | string                 | yes      | no       | An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.                                                                                                                           |
+| `displayName`           | string                 | yes      | no       | Issue #1922 — the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value. |
+| `roleIds`               | array of string (uuid) | no       | no       | Absent or empty admits the person without granting anything. A non-empty list additionally requires identity_access.access_control.assign.                                                                                          |
+| `skipEmailConfirmation` | boolean                | no       | no       | PLATFORM-scoped unless the address already holds an active identity in this tenant. Only the literal `true` opts in.                                                                                                                |
 
 **Example**
 
@@ -20282,14 +20649,34 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateNewsMediaUploadSessionRequest
 
-| Field              | Type                      | Required | Nullable | Description                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------ | ------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mimeType`         | string                    | yes      | no       | Must be one of the deployment's configured NEWS_MEDIA_R2_ALLOWED_MIME_TYPES (default: image/jpeg, image/png, image/webp, image/gif — image/svg+xml is never allowed by default).                                                                                                                                                                                                                                                                 |
-| `visibility`       | enum(`public`, `private`) | no       | no       | ADR-0186. The class the new object is created in, once; it cannot change afterwards (a trigger refuses it). Absent or null is `public`. `private` objects live in the separate private bucket, have no `public_url`, are never a public reference and are served only by a presigned GET minted under media_library.media.download. Any other value (including a differently-cased `Private`) is a 400, never coerced.                           |
-| `byteSize`         | integer                   | yes      | no       | Claimed size in bytes of the file that will actually be uploaded (for the admin uploader, the browser-compressed file when compression ran, never the original). Shape-only check against NEWS_MEDIA_R2_MAX_UPLOAD_BYTES, whose default is 2 MiB (2097152); a larger claim is refused with 400 VALIDATION_ERROR. The real size is re-checked from R2 itself at finalize time, so a client that skips compression is simply refused over the cap. |
-| `originalFilename` | string                    | no       | yes      | Stored as display-only metadata — never part of the server-generated object key.                                                                                                                                                                                                                                                                                                                                                                 |
-| `altText`          | string                    | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `caption`          | string                    | no       | yes      |                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+- **`mimeType`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Must be one of the deployment's configured NEWS_MEDIA_R2_ALLOWED_MIME_TYPES (default: image/jpeg, image/png, image/webp, image/gif — image/svg+xml is never allowed by default).
+- **`visibility`**
+  - Type: enum(`public`, `private`)
+  - Required: no
+  - Nullable: no
+  - Description: ADR-0186. The class the new object is created in, once; it cannot change afterwards (a trigger refuses it). Absent or null is `public`. `private` objects live in the separate private bucket, have no `public_url`, are never a public reference and are served only by a presigned GET minted under media_library.media.download. Any other value (including a differently-cased `Private`) is a 400, never coerced.
+- **`byteSize`**
+  - Type: integer
+  - Required: yes
+  - Nullable: no
+  - Description: Claimed size in bytes of the file that will actually be uploaded (for the admin uploader, the browser-compressed file when compression ran, never the original). Shape-only check against NEWS_MEDIA_R2_MAX_UPLOAD_BYTES, whose default is 2 MiB (2097152); a larger claim is refused with 400 VALIDATION_ERROR. The real size is re-checked from R2 itself at finalize time, so a client that skips compression is simply refused over the cap.
+- **`originalFilename`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: Stored as display-only metadata — never part of the server-generated object key.
+- **`altText`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+- **`caption`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
 
 **Example**
 
@@ -20844,6 +21231,94 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmMachineIntakeRequest
+
+| Field           | Type                                                            | Required | Nullable | Description |
+| --------------- | --------------------------------------------------------------- | -------- | -------- | ----------- |
+| `pipelineId`    | string (uuid)                                                   | yes      | no       |             |
+| `displayName`   | string                                                          | no       | no       |             |
+| `contactPoints` | array of [`CrmContactPointInput`](#schema-crmcontactpointinput) | no       | no       |             |
+| `source`        | [`CrmMachineSourceInput`](#schema-crmmachinesourceinput)        | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "pipelineId": "00000000-0000-0000-0000-000000000000",
+  "displayName": "string",
+  "contactPoints": [
+    {
+      "kind": "email",
+      "platform": "string",
+      "value": "string"
+    }
+  ],
+  "source": {
+    "externalEventId": "string",
+    "campaignRef": "string",
+    "utmSource": "string",
+    "utmMedium": "string",
+    "utmCampaign": "string",
+    "landingPath": "string",
+    "referrerHost": "string",
+    "occurredAt": "2026-01-01T00:00:00.000Z"
+  }
+}
+```
+
+### Schema: CrmMachineSourceInput
+
+The source of a machine intake. There is no `kind`: the route fixes it to `api`.
+
+- **`externalEventId`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Required: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). Unique per recording SERVICE ACCOUNT (the route files the source under it: the body names no channel account), so one integration cannot collide with another's ids. The legal basis of the touch is always `not_stated`.
+- **`campaignRef`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`utmSource`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`utmMedium`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`utmCampaign`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`landingPath`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`referrerHost`**
+  - Type: string
+  - Required: no
+  - Nullable: no
+- **`occurredAt`**
+  - Type: string (date-time)
+  - Required: no
+  - Nullable: no
+
+**Example**
+
+```json
+{
+  "externalEventId": "string",
+  "campaignRef": "string",
+  "utmSource": "string",
+  "utmMedium": "string",
+  "utmCampaign": "string",
+  "landingPath": "string",
+  "referrerHost": "string",
+  "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
 ### Schema: CrmMergeRequest
 
 | Field             | Type          | Required | Nullable | Description |
@@ -21012,19 +21487,19 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmSourceInput
 
-| Field              | Type                                                                   | Required | Nullable | Description                                                                                                                                                                                      |
-| ------------------ | ---------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `kind`             | enum(`manual`, `import`, `api`)                                        | yes      | no       |                                                                                                                                                                                                  |
-| `externalEventId`  | string                                                                 | no       | no       | Required for import and api: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). |
-| `channelAccountId` | string (uuid)                                                          | no       | no       |                                                                                                                                                                                                  |
-| `campaignRef`      | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `utmSource`        | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `utmMedium`        | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `utmCampaign`      | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `landingPath`      | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `referrerHost`     | string                                                                 | no       | no       |                                                                                                                                                                                                  |
-| `legalBasis`       | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | no       | no       | Recorded, never decided, never a consent grant.                                                                                                                                                  |
-| `occurredAt`       | string (date-time)                                                     | no       | no       |                                                                                                                                                                                                  |
+| Field              | Type                                                                   | Required | Nullable | Description                                                                                                                                                                              |
+| ------------------ | ---------------------------------------------------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`             | enum(`manual`, `import`)                                               | yes      | no       | `api` is not accepted here: it is the kind of the machine intake only (`POST /intake`), whose source key belongs to the recording service account.                                       |
+| `externalEventId`  | string                                                                 | no       | no       | Required for import: the intake replay key. An OPAQUE id of the source event: never an email, a phone, a name or any other personal value (it is stored in clear and appears in events). |
+| `channelAccountId` | string (uuid)                                                          | no       | no       |                                                                                                                                                                                          |
+| `campaignRef`      | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `utmSource`        | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `utmMedium`        | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `utmCampaign`      | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `landingPath`      | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `referrerHost`     | string                                                                 | no       | no       |                                                                                                                                                                                          |
+| `legalBasis`       | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | no       | no       | Recorded, never decided, never a consent grant.                                                                                                                                          |
+| `occurredAt`       | string (date-time)                                                     | no       | no       |                                                                                                                                                                                          |
 
 **Example**
 
@@ -21139,6 +21614,32 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
     }
   ],
   "revokeContactPointIds": ["00000000-0000-0000-0000-000000000000"]
+}
+```
+
+### Schema: CrmUpsertIntakeRuleRequest
+
+| Field             | Type                                                                   | Required | Nullable | Description                                                                                            |
+| ----------------- | ---------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `sourceKind`      | enum(`website_form`)                                                   | yes      | no       |                                                                                                        |
+| `sourceRef`       | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `pipelineId`      | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `kinds`           | array of enum(`lead`, `contact`)                                       | yes      | no       |                                                                                                        |
+| `legalBasis`      | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | yes      | no       |                                                                                                        |
+| `enabled`         | boolean                                                                | no       | no       | A rule is OFF unless this is `true`; an enabled rule must state a legal basis other than `not_stated`. |
+| `expectedVersion` | integer                                                                | no       | no       | Required to change an existing rule, refused for a new one.                                            |
+
+**Example**
+
+```json
+{
+  "sourceKind": "website_form",
+  "sourceRef": "00000000-0000-0000-0000-000000000000",
+  "pipelineId": "00000000-0000-0000-0000-000000000000",
+  "kinds": ["lead"],
+  "legalBasis": "consent",
+  "enabled": false,
+  "expectedVersion": 1
 }
 ```
 
@@ -22325,20 +22826,42 @@ _No properties declared._
 
 ### Schema: IssueMachineCredentialRequest
 
-| Field                   | Type                              | Required | Nullable | Description                                                                                                                                                                        |
-| ----------------------- | --------------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                  | string                            | yes      | no       | Operator-facing label, e.g. "awcms-astro build feed".                                                                                                                              |
-| `tenantUserId`          | string (uuid)                     | yes      | no       | An existing tenant user in THIS tenant (the service account).                                                                                                                      |
-| `allowedPermissionKeys` | array of string                   | yes      | no       | Permission keys (`module.activity.action`) this credential may use. Required and non-empty — an empty list means "can do nothing", never "unrestricted".                           |
-| `allowedWriteActions`   | array of enum(`create`, `update`) | no       | no       | ADR-0092. OPTIONAL — omitting it (or sending an empty array) issues the read-only credential of ADR-0049, which is what every caller written before this class got and still gets. |
+- **`name`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Operator-facing label, e.g. "awcms-astro build feed".
+- **`tenantUserId`**
+  - Type: string (uuid)
+  - Required: yes
+  - Nullable: no
+  - Description: An existing tenant user in THIS tenant (the service account).
+- **`allowedPermissionKeys`**
+  - Type: array of string
+  - Required: yes
+  - Nullable: no
+  - Description: Permission keys (`module.activity.action`) this credential may use. Required and non-empty — an empty list means "can do nothing", never "unrestricted".
+- **`allowedWriteActions`**
+  - Type: array of enum(`create`, `update`)
+  - Required: no
+  - Nullable: no
+  - Description: ADR-0092. OPTIONAL — omitting it (or sending an empty array) issues the read-only credential of ADR-0049, which is what every caller written before this class got and still gets.
 
 Naming any action switches the guard to `identity_access.machine_credentials_write.create` and makes `allowedIpCidrs` mandatory. `read` is REJECTED here rather than accepted as a no-op: every credential may already read whatever its `allowedPermissionKeys` name, and accepting it would suggest otherwise.
-|
-| `allowedIpCidrs` | array of string | no | no | ADR-0092. IPv4/IPv6 literals or CIDR blocks. Required and non-empty when `allowedWriteActions` is non-empty, and REJECTED when it is empty — a read-only credential is not restricted by this list, so accepting one would describe a binding that is not enforced.
+
+- **`allowedIpCidrs`**
+  - Type: array of string
+  - Required: no
+  - Nullable: no
+  - Description: ADR-0092. IPv4/IPv6 literals or CIDR blocks. Required and non-empty when `allowedWriteActions` is non-empty, and REJECTED when it is empty — a read-only credential is not restricted by this list, so accepting one would describe a binding that is not enforced.
 
 Unparseable entries are refused at issuance. At request time an unreadable entry matches nothing, so the failure would otherwise be a credential that reads as bound and can never authenticate.
-|
-| `expiresAt` | string (date-time) | yes | no | Required, in the future, at most 365 days away — or at most 30 days when `allowedWriteActions` is non-empty. There is no perpetual credential. |
+
+- **`expiresAt`**
+  - Type: string (date-time)
+  - Required: yes
+  - Nullable: no
+  - Description: Required, in the future, at most 365 days away — or at most 30 days when `allowedWriteActions` is non-empty. There is no perpetual credential.
 
 **Example**
 
