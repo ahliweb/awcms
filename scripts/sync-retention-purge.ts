@@ -91,17 +91,15 @@ import {
 export async function assertSyncRetentionWorkerRole(
   sql: Bun.SQL
 ): Promise<void> {
-  try {
-    await assertConnectedAsDedicatedRole(
-      sql,
-      "awcms_worker",
-      "sync:retention:purge"
-    );
-  } catch (error) {
+  await assertConnectedAsDedicatedRole(
+    sql,
+    "awcms_worker",
+    "sync:retention:purge"
+  ).catch((error: unknown) => {
     throw new Error(
-      `${error instanceof Error ? error.message : "role check failed"} Set WORKER_DATABASE_URL to the awcms_worker login (sql/022, sql/990): without it the client falls back to DATABASE_URL, which has no DELETE on the sync tables, or bypasses the retention floor.`
+      `${safeErrorDetail(error)} Set WORKER_DATABASE_URL to the awcms_worker login (sql/022, sql/990): without it the client falls back to DATABASE_URL, which has no DELETE on the sync tables, or bypasses the retention floor.`
     );
-  }
+  });
 }
 
 /** Every tenant, whatever its status. See the header: no `status` predicate on purpose. */
@@ -255,14 +253,9 @@ async function main() {
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
   try {
-    try {
-      await assertSyncRetentionWorkerRole(sql);
-    } catch (error) {
-      console.error(safeErrorDetail(error));
-      process.exitCode = 1;
-
-      return;
-    }
+    // Refuses to start as anything but awcms_worker. The rejection reaches the
+    // entry point below, which prints it (roles only) and exits non-zero.
+    await assertSyncRetentionWorkerRole(sql);
 
     const result = await runJob(
       {
@@ -330,5 +323,8 @@ async function main() {
 }
 
 if (import.meta.main) {
-  await main();
+  await main().catch((error: unknown) => {
+    console.error(safeErrorDetail(error));
+    process.exitCode = 1;
+  });
 }
