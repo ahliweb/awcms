@@ -5,7 +5,7 @@ description: Audit keamanan berbasis standar (OWASP Top 10, OWASP ASVS, ISO/IEC 
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:c6460b396b7a80a8ecbd5d49a2ba14bc10664ca3160af6856e1c087d5be5a3fb -->
+<!-- i18n-source-hash: sha256:55665b7a2e2235e321f0312f834e51ca687e09d3f7713b251b0d84cc13533665 -->
 
 > **BACA DULU — peta kontrol ↔ standar ada di
 > [`docs/awcms/standar-performa-dan-keamanan.md`](../../../docs/awcms/standar-performa-dan-keamanan.md).**
@@ -126,6 +126,24 @@ Yang paling sering salah dinilai saat audit ulang:
 ## ISO/IEC 27001:2022 Annex A (kontrol yang relevan ke kode)
 
 A.5.15 access control · A.5.17 authentication info · A.8.2 privileged access (DB role least-privilege) · A.8.5 secure authentication · A.8.12 data leakage prevention (masking/redaction) · A.8.15 logging · A.8.16 monitoring (log terstruktur + extension point `setLogSink`/`setAuditExportHook` sejak Issue #447 — titik pemasangan SIEM eksternal, BUKAN implementasi SIEM nyata, itu tetap di luar cakupan base generik ini, lihat `awcms-observability`) · A.8.24 cryptography · A.8.28 secure coding (guardrail doc 10) · A.8.31 separation of environments. Sisanya (kebijakan, personel, fisik) di luar cakupan kode base.
+
+## Aturan hardening yang dapat diperiksa (dari tinjauan 2026-12-11)
+
+Sumber: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). Hasil perintah adalah bahan tinjauan, bukan kegagalan otomatis; ID adalah isu publik terlacak di laporan itu.
+
+**Database dan job**
+
+- [ ] Advisory lock tingkat sesi (`pg_try_advisory_lock`, `pg_advisory_lock`) tidak dipakai di jalur yang dapat melewati PgBouncer transaction mode; pakai `pg_advisory_xact_lock` atau baris lease (B-SEC-01). Tinjau: `rg -n "pg_(try_)?advisory_lock\(" src scripts | rg -v xact` (alat migrasi yang memegang koneksi langsung adalah pengecualian sah). Dokumentasi semantik lock harus sama dengan kode, misalnya `docs/awcms/database-pooling.md`.
+- [ ] Migrasi yang menambah peran login juga menyetel `idle_in_transaction_session_timeout` dan `transaction_timeout`, dan peran aplikasi utama dipin di `security:readiness` (B-SEC-05). Tinjau: `rg -n "idle_in_transaction_session_timeout" sql`.
+- [ ] Setiap tabel tanpa RLS punya REVOKE eksplisit dari `awcms_app` dan GRANT tersempit (tingkat kolom atau aksi); pengecualian terdaftar cocok dengan `bun run db:expected-privileges:check` (F-SEC-02).
+
+**Rantai pasok dan container**
+
+- [ ] Setiap `actions/checkout` menyetel `persist-credentials: false` kecuali job yang melakukan push (F-SEC-07). Tinjau: `rg -n "persist-credentials" .github/workflows` terhadap `rg -c "actions/checkout" .github/workflows`.
+- [ ] Setiap `docker run` di `ops` dan `deploy` membawa `--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only` bila job mengizinkan, serta batas memori, CPU, dan PID (F-SEC-03). Tinjau: `rg -n "docker run" ops deploy | rg -v "cap-drop"`.
+- [ ] Image di tahap pembawa rahasia dan image pihak ketiga dipin digest, dan image dasar tidak di-upgrade dengan `apt-get upgrade` saat build (F-SEC-08). Tinjau: `rg -n "^FROM|image:" Dockerfile.production deploy infra .github/workflows | rg -v "@sha256"`.
+- [ ] Setelah menaikkan patch framework, `bun.lock` tidak menyisakan salinan kedua paket pada versi yang dicakup advisory terbit (F-SEC-04). Tinjau: `rg -n "internal-helpers" bun.lock`, dan bandingkan setiap paket yang muncul dengan lebih dari satu versi.
+- [ ] Cadangan produksi harus terenkripsi; skrip menolak mode polos saat `APP_ENV=production` (F-SEC-05).
 
 ## Cara kerja
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](absorb-awcms-micro-roadmap.md)
 
-<!-- i18n-source-hash: sha256:20b7111e60b51376ba266476dcf62933f7284ed5fb0aa886ffdb421ce636aaa9 -->
+<!-- i18n-source-hash: sha256:bdd5cbc9b02a5ab86f1196987d1fa9bacbb14916f74a61a4c7fd56177b597728 -->
 
 # Roadmap Penyerapan awcms-micro → awcms
 
@@ -80,12 +80,20 @@ menyerialkan urutan commit. Kerjakan berurut per baris.
 
 ### Gelombang 0 — infra fondasi (membuka jalan sisanya)
 
-| Item                                                    | Sumber micro                                                     | Catatan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pustaka `src/components/ui/` + paritas design-token     | `src/components/ui/`, `src/styles/tokens.css`                    | **Rekonsiliasi** dengan overhaul admin awcms yang sudah ada (PR #215: `admin.css`/`admin-screens.css`) — jangan timpa. Komponen: DataTable, FilterBar, FormField, Pagination, StatusBadge, StateNotice, ConfirmDialog, ActionBanner + primitives wizard.                                                                                                                                                                                                                                                                              |
-| Seam kontribusi pada `ModuleDescriptor`                 | `_shared/module-contract.ts`                                     | Tambah field descriptor `seo_facts`, `searchSources`, `commentableResources`, `newsletterContentSources` **bila belum ada** di `src/modules/_shared/module-contract.ts`. Dikonsumsi Gelombang 1.                                                                                                                                                                                                                                                                                                                                      |
-| `media-library` (**wave INVERSI**, bukan Wave-0 aditif) | `src/modules/media-library/`, sql media-library micro            | ✅ **selesai** ([ADR-0036](../adr/0036-media-library-module-admission-ownership-inversion.md)). Bukan port aditif: **inversi kepemilikan ADR-0026** — registry R2 + presign/finalize/cancel + MIME sniffing + job `news-media:reconcile` **DIEKSTRAK keluar dari `news_portal`** ke `media_library`; port `news_media` dipensiunkan → `media_library`; migrasi permission destruktif `052`, tenant-state `053`, enforcement `054` (+ endpoint `POST /api/v1/media/enforcement`). Step 5b/5c/5d (`/admin/media`, srcset, PDF) ditunda. |
-| `tenant-domain`                                         | `src/modules/tenant-domain/`, sql tenant-domain micro (ADR-0010) | Routing host→tenant; **buka rute publik `/news/**` host-resolved + custom domain** (prioritas tinggi, sudah ditandai di PROJECT_STATE). Adopsi [ADR-0010](../adr/0010-public-host-tenant-routing.md) yang sudah ada di awcms.                                                                                                                                                                                                                                                                                                         |
+_Kolom:_ Item — Sumber micro — Catatan
+
+- **Pustaka `src/components/ui/` + paritas design-token**
+  - Sumber micro: `src/components/ui/`, `src/styles/tokens.css`
+  - Catatan: **Rekonsiliasi** dengan overhaul admin awcms yang sudah ada (PR #215: `admin.css`/`admin-screens.css`) — jangan timpa. Komponen: DataTable, FilterBar, FormField, Pagination, StatusBadge, StateNotice, ConfirmDialog, ActionBanner + primitives wizard.
+- **Seam kontribusi pada `ModuleDescriptor`**
+  - Sumber micro: `_shared/module-contract.ts`
+  - Catatan: Tambah field descriptor `seo_facts`, `searchSources`, `commentableResources`, `newsletterContentSources` **bila belum ada** di `src/modules/_shared/module-contract.ts`. Dikonsumsi Gelombang 1.
+- **`media-library` (**wave INVERSI**, bukan Wave-0 aditif)**
+  - Sumber micro: `src/modules/media-library/`, sql media-library micro
+  - Catatan: ✅ **selesai** ([ADR-0036](../adr/0036-media-library-module-admission-ownership-inversion.md)). Bukan port aditif: **inversi kepemilikan ADR-0026** — registry R2 + presign/finalize/cancel + MIME sniffing + job `news-media:reconcile` **DIEKSTRAK keluar dari `news_portal`** ke `media_library`; port `news_media` dipensiunkan → `media_library`; migrasi permission destruktif `052`, tenant-state `053`, enforcement `054` (+ endpoint `POST /api/v1/media/enforcement`). Step 5b/5c/5d (`/admin/media`, srcset, PDF) ditunda.
+- **`tenant-domain`**
+  - Sumber micro: `src/modules/tenant-domain/`, sql tenant-domain micro (ADR-0010)
+  - Catatan: Routing host→tenant; **buka rute publik `/news/**` host-resolved + custom domain** (prioritas tinggi, sudah ditandai di PROJECT_STATE). Adopsi [ADR-0010](../adr/0010-public-host-tenant-routing.md) yang sudah ada di awcms.
 
 ### Gelombang 1 — klaster website/konten (mengandalkan seam Gelombang 0; blog/news sudah ada)
 

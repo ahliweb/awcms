@@ -643,3 +643,83 @@ describe("email dispatcher — follow-up hardening (Issue #1159)", () => {
     }
   });
 });
+
+describe("email dispatcher lease re-claim counts as an attempt (Issue #1985)", () => {
+  const CAPPED_ENV = {
+    ...ENV,
+    EMAIL_SEND_MAX_RETRIES: "3"
+  } as unknown as NodeJS.ProcessEnv;
+
+  test("the claim increments retry_count only when the row was `sending` (lease expired)", async () => {
+    const { sql, queries } = createFakeSql([]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider([])
+    });
+
+    expect(claimQueryOf(queries).text).toContain(
+      "retry_count = t.retry_count + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END"
+    );
+  });
+
+  test("a re-claimed row whose counter reached the cap FAILS with LEASE_EXPIRED_RETRY_CAP and is never sent", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ reclaimed: true, retry_count: 3 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(0);
+    expect(result).toMatchObject({ claimed: 1, failed: 1, sent: 0 });
+    expect(updateOf(queries, "failed").values).toContainEqual(
+      expect.stringContaining("LEASE_EXPIRED_RETRY_CAP")
+    );
+
+    const ledger = queries.find((q) =>
+      q.text.includes("INSERT INTO awcms_email_delivery_attempts")
+    );
+
+    // The attempt number follows the (already incremented) counter, so it is
+    // distinct from every earlier attempt of the same message.
+    expect(ledger!.values).toContain(4);
+  });
+
+  test("a re-claimed row below the cap is still sent (and counted uncertain)", async () => {
+    const sent: string[] = [];
+    const { sql } = createFakeSql([
+      messageRow({ reclaimed: true, retry_count: 2 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(result).toMatchObject({ sent: 1, failed: 0, uncertain: 1 });
+  });
+
+  test("a legitimate row (lease not expired, claimed once) at the same counter is unaffected", async () => {
+    const sent: string[] = [];
+    const { sql } = createFakeSql([
+      messageRow({ reclaimed: false, retry_count: 3 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(result).toMatchObject({ sent: 1, failed: 0 });
+  });
+});

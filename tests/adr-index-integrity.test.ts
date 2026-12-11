@@ -13,7 +13,10 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const ADR_DIR = join(import.meta.dir, "..", "docs", "adr");
-const ROW = /^\| \[(\d{4})\]\(([^)]+)\)/;
+// A row is either a table row (`| [0001](...) | ...`) or, in the part of the
+// index whose cells outgrew a table (Issue #1711: a cell over 300 characters makes
+// prettier pad every row of its column), a list item (`- **[0001](...)**`).
+const ROW = /^(?:\| |- \*\*)\[(\d{4})\]\(([^)]+)\)/;
 
 type IndexRow = { number: string; target: string; line: number };
 
