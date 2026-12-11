@@ -288,9 +288,15 @@ describe("the wiring in the chokepoint", () => {
     // A parameter that defaults to "session" when omitted is the defect: the
     // three analytics callers omit it.
     expect(field).not.toMatch(/options\??:\s*\{\s*viaMachineCredential/);
-    // And the producer stamps it on the context it returns.
+    // And the producer stamps it on the context it returns. The stamp may sit
+    // beside other credential facts (Issue #1685 adds `machineCredentialId` for
+    // callers that audit WHICH credential acted), so the pattern pins the
+    // spread-then-`viaMachineCredential: true` shape, not the whole literal.
+    // What may follow the stamp is plain fields only: a second spread after it
+    // (`...extra`) or a second `viaMachineCredential` key would override the
+    // stamp, so the remainder of the literal refuses both.
     expect(source).toMatch(
-      /context: machine \? \{ \.\.\.context, viaMachineCredential: true \} : context/
+      /context: machine\s*\?\s*\{\s*\.\.\.context,\s*viaMachineCredential: true(?:,(?:(?!\.\.\.|viaMachineCredential)[^}])*)?\s*\}\s*: context/
     );
   });
 

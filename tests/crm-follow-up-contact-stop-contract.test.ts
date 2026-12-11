@@ -136,12 +136,16 @@ describe("the port: neutral ground, counts only", () => {
     expect(crmFollowUpModule.capabilities?.provides).toContain(
       "crm_follow_up_stop"
     );
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.0.0");
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.1.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.1.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.2.0");
   });
 
-  test("slice S1 admits reply_received only (the consent kinds are S3, with the CHECK)", () => {
-    expect([...CONTACT_STOP_KINDS]).toEqual(["reply_received"]);
+  test("the port admits the reply kind (S1) and the two consent kinds (S3, with the sql/971 CHECK)", () => {
+    expect([...CONTACT_STOP_KINDS]).toEqual([
+      "reply_received",
+      "consent_withdrawn",
+      "sender_blocked"
+    ]);
     expect([...STOP_SOURCES]).toEqual(["lead_event", "staff", "inbound_event"]);
   });
 

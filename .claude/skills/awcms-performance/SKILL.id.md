@@ -5,7 +5,7 @@ description: Audit dan tingkatkan performa aplikasi & database AWCMS. Gunakan sa
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:ea553c6c2f3b78abf8b442106c6c685403c5eb1b945a5670ec2dfad7b242ce18 -->
+<!-- i18n-source-hash: sha256:50ff01537220531747ea197b350beb0a6b8a629fabcc18a1a5527849fd43f233 -->
 
 > **PERINGATAN — sebagian perintah di halaman ini BELUM ADA, dan §Performance
 > suite di bawah MEMBANTAH peringatan ini.**
@@ -98,6 +98,42 @@ Sumber kebenaran: **`docs/awcms/16_backend_data_access_integration.md`** (lapisa
 - [ ] **PgBouncer** — bila `DATABASE_PGBOUNCER=true`, prepared statement dinonaktifkan (mode transaction). Pastikan `DATABASE_POOL_MAX` selaras dengan limit pool server.
 - [ ] **SSR reuse** — halaman admin fetch via fungsi application-layer di dalam satu `withTenant`, bukan round-trip HTTP ke API sendiri (pola `*-directory.ts`/`*-report.ts`).
 - [ ] **Locking** — `FOR UPDATE` hanya pada baris yang benar-benar dimutasi bersama (mis. stok); hindari lock rentang lebar.
+
+## Aturan performa yang dapat diperiksa (dari tinjauan 2026-12-11)
+
+Sumber: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). Hasil perintah adalah bahan tinjauan, bukan kegagalan otomatis; ID adalah isu publik terlacak di laporan itu.
+
+**Jalur request**
+
+- [ ] Hashing dan verifikasi kata sandi tetap di luar `withTenant` dan `sql.begin` (A-PERF-01). Tinjau: `rg -n -B12 "verifyPassword|hashPassword|verifyPasswordOrDummy" src/pages src/modules | rg "withTenant|sql.begin"`; beri argon2 semaphore terbatas sendiri dan batasi konkurensi hashing (F-PERF-03).
+- [ ] Layar admin punya anggaran `can()` per halaman; probe kapabilitas UI sebaiknya tidak masing-masing menulis baris decision-log atau membaca ulang ketersediaan modul (A-PERF-04). Hitung: `rg -c "can\(" src/pages/admin`.
+- [ ] Middleware pada tampilan publik tidak membuka transaksi per request tanpa cache negatif untuk host-ke-tenant dan "tenant punya aturan redirect" (A-PERF-02, C-PERF-05); URL 404 acak tidak boleh memakan query lebih dari jumlah tetap.
+- [ ] Jangan menumpuk dua transaksi yang mengulang resolusi sesi dan izin yang sama dalam satu render (A-PERF-03).
+- [ ] Tidak ada `await` query di dalam loop pada rute publik (C-PERF-03). Tinjau: `rg -n "for \(const .* of .*\) \{" -A6 src/pages | rg "await .*(resolve|fetch|list)"`.
+- [ ] Ekspresi mahal (`ts_headline`, `to_tsvector`) dihitung setelah id dipilih, bukan di kolom subquery sebelum `LIMIT`; PR yang mengubah query full-text menyertakan `EXPLAIN (ANALYZE, BUFFERS)` pada fixture sekitar 50.000 dokumen (C-PERF-02).
+
+**Database dan job**
+
+- [ ] Daftar atau pencarian baru yang memakai `ILIKE '%...%'` menyebut indeks trigram atau rentang waktu wajib, dan tabel bervolume tinggi (audit, event domain) menyetel `statement_timeout` lokal (B-PERF-01). Tinjau: `rg -n "ILIKE \$\{pattern\}" src`.
+- [ ] Circuit breaker database hanya menghitung error kelas infrastruktur; kelas error baru di jalur `withTenant` diklasifikasikan eksplisit (B-PERF-02).
+- [ ] Job terjadwal yang mengulang tenant mengisolasi kegagalan per tenant (`iterateTenantsInBatches` di `src/lib/jobs/batching.ts`) dan menghindari transaksi per-tenant-per-consumer untuk tenant tanpa pekerjaan (B-PERF-03, B-PERF-05). Tinjau: `rg -n "for \(const tenant of tenants\)" src scripts`.
+- [ ] Artefak hasil (ekspor, laporan) punya job purge atau retensi (B-PERF-04); select head-of-line outbox dan eskalasi punya predikat terbatas dan terindeks (B-PERF-06, B-PERF-07).
+- [ ] Endpoint kelas `reporting` atau yang mengagregasi lintas riwayat punya batas rentang atau kursor; pemindaian penuh tenant hanya sebagai job dengan hasil tersimpan (E-PERF-01); agregat bucket tertutup di-cache dengan kunci versi sumber (E-PERF-02). Tinjau: `rg -n "NOT bounded|unbounded" src/modules`.
+- [ ] Filter opsional berbentuk `(:flag OR kolom = :nilai)` dan kunci scope hasil konkatenasi diberi `EXPLAIN` pada data realistis sebelum merge (D-PERF-02); kebijakan RLS membandingkan `current_setting(...)` dan `(SELECT current_setting(...))` dengan `EXPLAIN (ANALYZE, BUFFERS)` sebelum salah satunya dijadikan standar (F-PERF-02).
+- [ ] Setiap target cron punya `timeout` keras dan meninggalkan jejak saat dilewati kuncinya, dengan metrik umur-sukses terakhir per job (F-PERF-01).
+
+**Cache tepi**
+
+- [ ] Daftar cookie yang melewati cache tepi eksplisit; setiap cookie baru berprefiks `awcms_` dinilai dampaknya terhadap rasio hit (C-PERF-04).
+
+## Uji beban efemeral (baca sebelum mengutip angka kapasitas)
+
+Harness-nya adalah `bun run loadtest:env:up`, `bun run loadtest:run`, `bun run loadtest:merge`, dan `bun run loadtest:env:down`, dijelaskan di [`docs/awcms/load-testing.md`](../../../docs/awcms/load-testing.md). Repositori **tidak mencatat baseline yang diterima**; run di host bersama atau kecil hanya indikatif.
+
+- Prasyarat: Docker **dengan plugin compose** (dokumen menyebutnya). Bila plugin tidak ada, `loadtest:env:up` gagal; berhenti dan laporkan, atau, dengan persetujuan pemilik, bangun lingkungan yang sama manual dengan `docker` biasa dan tulis penyimpangannya (termasuk bahwa pengaman basis data efemeral milik harness terlewati) di samping hasilnya. Setelahnya hapus container beserta volume, jaringan, image, dan direktori kredensial.
+- Jalankan dengan cache tepi mati untuk mengukur kasus terburuk origin; jangan menyebut hasil lulus atau gagal terhadap ADR-0161 tanpa cache tepi dan rasio hit.
+- Baca 5xx bersama log aplikasi: pada run 2026-12-11, 5xx di 1200 rps disertai `database.pool.rejected` kelas `interactive` (8 aktif, antrean 32) saat CPU belum jenuh (G-PERF-01); itu inferensi dari satu run, jadi ulangi dengan kelas atau pool lebih besar sebelum mengubah batas.
+- Sebutkan pemakaian host bersama, penempatan generator, dan jumlah run (N) di setiap tabel.
 
 ## Verifikasi
 

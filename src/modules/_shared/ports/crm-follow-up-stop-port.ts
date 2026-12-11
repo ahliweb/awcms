@@ -37,13 +37,18 @@
  * beyond the stop's audit: it is for system code running under the tenant
  * context (a descriptor-declared consumer). It is NOT an HTTP surface.
  *
- * ## Slice S1
+ * ## Kinds
  *
- * Only `reply_received` is admitted. The consent kinds arrive in slice S3,
- * together with the widening of the database CHECK.
+ * `reply_received` (slice S1, fed by the inbox's `contact_replied` event) and,
+ * since slice S3 (port version 1.1.0, with the widening of the database CHECK,
+ * `sql/971`), `consent_withdrawn` (an `opt_out` of ANY purpose, owner decision 2)
+ * and `sender_blocked` (an `opt_out` by a block or a provider refusal). The
+ * consent kinds are fed by a sweep of the event log inside `crm_follow_up`'s own
+ * dispatch pass, not by an event subscription (see the constants file).
  */
 
-export type CrmFollowUpContactStopKind = "reply_received";
+export type CrmFollowUpContactStopKind =
+  "reply_received" | "consent_withdrawn" | "sender_blocked";
 
 export type CrmFollowUpContactStopRequest = {
   /** The channel account the contact wrote to (opaque uuid). */
@@ -55,14 +60,14 @@ export type CrmFollowUpContactStopRequest = {
   sourceEventId: string;
   /** Its `event_sequence`, as a positive decimal string. */
   sourceSequence: string;
-  /** When the contact wrote (the producer's server receipt time). */
+  /** When the contact wrote or withdrew (the producer's server receipt time). */
   occurredAt: Date;
 };
 
 /**
  * Counts only. `leads` = leads actively linked to the contact; `stopped` = stops
  * newly recorded; `replayed` = stops that already existed for this source event;
- * `ignored` = replies ordered before the lead's cadence began (nothing written).
+ * `ignored` = signals ordered before the lead's cadence began (nothing written).
  * `leads` equals `stopped + replayed + ignored`. A failure is not a count: it is
  * thrown, so the caller's transaction retries.
  */
