@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 389   |
+| Migrations                          | 395   |
 | `awcms_*` tables                    | 295   |
 | Tables with `FORCE` RLS             | 273   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1196  |
+| Test files                          | 1197  |
 | Route files                         | 741   |
 | ADR                                 | 382   |
 
@@ -426,34 +426,40 @@
 | 359 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
 | 360 | `sql/790_awcms_crm_lead_notes.sql`                                     |
 | 361 | `sql/791_awcms_crm_lead_notes_permissions.sql`                         |
-| 362 | `sql/800_awcms_crm_milestones.sql`                                     |
-| 363 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
-| 364 | `sql/810_awcms_crm_extensions.sql`                                     |
-| 365 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
-| 366 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
-| 367 | `sql/821_awcms_crm_milestones_evidence_erasure.sql`                    |
-| 368 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
-| 369 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
-| 370 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
-| 371 | `sql/840_awcms_email_provider_events_keyed_recipient_hash.sql`         |
-| 372 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
-| 373 | `sql/870_awcms_media_registry_retention.sql`                           |
-| 374 | `sql/880_awcms_account_deactivation_clock.sql`                         |
-| 375 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
-| 376 | `sql/890_awcms_news_media_objects_visibility.sql`                      |
-| 377 | `sql/891_awcms_media_library_media_download_permission.sql`            |
-| 378 | `sql/892_awcms_media_visibility_set_once.sql`                          |
-| 379 | `sql/893_awcms_social_source_media_state_private.sql`                  |
-| 380 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
-| 381 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
-| 382 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
-| 383 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 384 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 385 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 386 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 387 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 388 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 389 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 362 | `sql/792_awcms_workflow_purge_roles.sql`                               |
+| 363 | `sql/793_awcms_workflow_purge_delete_exemptions.sql`                   |
+| 364 | `sql/794_awcms_workflow_purge_floors.sql`                              |
+| 365 | `sql/795_awcms_workflow_purge_functions.sql`                           |
+| 366 | `sql/796_awcms_workflow_referencer_fks_no_action.sql`                  |
+| 367 | `sql/797_awcms_workflow_referencer_fks_validate.sql`                   |
+| 368 | `sql/800_awcms_crm_milestones.sql`                                     |
+| 369 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
+| 370 | `sql/810_awcms_crm_extensions.sql`                                     |
+| 371 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
+| 372 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
+| 373 | `sql/821_awcms_crm_milestones_evidence_erasure.sql`                    |
+| 374 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
+| 375 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 376 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 377 | `sql/840_awcms_email_provider_events_keyed_recipient_hash.sql`         |
+| 378 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
+| 379 | `sql/870_awcms_media_registry_retention.sql`                           |
+| 380 | `sql/880_awcms_account_deactivation_clock.sql`                         |
+| 381 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
+| 382 | `sql/890_awcms_news_media_objects_visibility.sql`                      |
+| 383 | `sql/891_awcms_media_library_media_download_permission.sql`            |
+| 384 | `sql/892_awcms_media_visibility_set_once.sql`                          |
+| 385 | `sql/893_awcms_social_source_media_state_private.sql`                  |
+| 386 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
+| 387 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
+| 388 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
+| 389 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 390 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 391 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 392 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 393 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 394 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 395 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -761,7 +767,7 @@
 | ------------- | ---------- |
 | `(root)`      | 842        |
 | `e2e`         | 35         |
-| `integration` | 317        |
+| `integration` | 318        |
 | `unit`        | 2          |
 
 ### Routes

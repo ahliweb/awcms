@@ -246,15 +246,22 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_tenants",
       "awcms_data_lifecycle_legal_holds",
       "awcms_workflow_definitions",
-      "awcms_workflow_instances"
+      "awcms_workflow_instances",
+      "awcms_workflow_tasks",
+      "awcms_workflow_task_assignments",
+      "awcms_workflow_decisions",
+      "awcms_workflow_join_arrivals",
+      "awcms_omes_operation_requests"
     ],
-    "`probeWorkflowRetentionExpand` (Issue #1818, ADR-0185) seeds a " +
+    "`probeWorkflowRetentionExpand` and `probeWorkflowPurge` (Issue #1818, ADR-0185) seed a " +
       "throwaway tenant, an active definition and instances finished at " +
       "chosen ages inside ONE transaction that it ALWAYS rolls back (it " +
       "throws a sentinel), and proves the completion clock and the " +
       "eligibility function behave as sql/755 and sql/759 require. Nothing " +
       "it writes is ever committed, so it is a behavioural probe, not a " +
-      "second writer of these tables."
+      "second writer of these tables. (The pinned bodies of the definer " +
+      "functions in the same file also spell INSERT INTO and DELETE FROM as " +
+      "string literals compared with pg_proc.prosrc; they write nothing.)"
   ),
   ...toolingProbe(
     SECURITY_READINESS,

@@ -93,11 +93,17 @@ import {
 import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
 import {
   WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+  WORKFLOW_PURGE_EXEMPTION_TRIGGERS,
+  WORKFLOW_PURGE_FLOOR_POLICIES,
+  WORKFLOW_PURGE_FUNCTIONS,
+  WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
   WORKFLOW_RETENTION_FUNCTIONS,
   WORKFLOW_RETENTION_TRIGGER_SETS,
   WORKFLOW_TOMBSTONE_TRIGGERS,
   pinPlainFunction,
+  pinWorkflowPurgeRoles,
   pinWorkflowRetentionExpand,
+  probeWorkflowPurge,
   probeWorkflowRetentionExpand
 } from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
@@ -1489,7 +1495,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     PROFILE_ANONYMIZER_COLUMN_GRANTS,
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
-    CRM_LEAD_RETAINER_COLUMN_GRANTS
+    CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    WORKFLOW_PURGE_OWNER_COLUMN_GRANTS
   ];
 }
 
@@ -9068,6 +9075,13 @@ export type PinnedDefinerFunction = {
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
   returns?: "text" | "integer" | "boolean" | "set";
+  /**
+   * The one `SET search_path` the function carries (default `public, pg_temp`,
+   * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
+   * trigger functions (sql/296); a SECURITY DEFINER function must keep the
+   * default, which is what the X3 check of the schema-create readiness demands.
+   */
+  searchPath?: string;
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -9586,11 +9600,10 @@ export async function pinDefinerFunction(
         : `does not return one ${wantReturns}`
     );
   }
-  if (
-    row.config.length !== 1 ||
-    row.config[0] !== "search_path=public, pg_temp"
-  ) {
-    differences.push(`search_path is not exactly "public, pg_temp"`);
+  const wantPath = pin.searchPath ?? "public, pg_temp";
+
+  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
+    differences.push(`search_path is not exactly "${wantPath}"`);
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 
@@ -11778,6 +11791,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // status columns and the health row, nothing else.
   "awcms_social_credential_report",
   "awcms_telegram_bootstrap",
+  // sql/792 (Issue #1818, ADR-0185 S2): owns the workflow purge's two definer
+  // functions and is the ONE role the delete exemptions and RESTRICTIVE floors
+  // name; column SELECT on the tree and its referencers, DELETE on the five
+  // tables of the tree, column INSERT of the tombstone, never an UPDATE.
+  "awcms_workflow_purge_owner",
   // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
   // report; column privileges on the account status columns and the health
   // row, nothing else.
@@ -15107,7 +15125,7 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
  */
 export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResult> {
   const name =
-    "Workflow retention vocabulary: clock, floors, tombstone and eligibility pinned, behaviour probed";
+    "Workflow retention: clock, floors, tombstone, eligibility, purge roles and functions pinned, behaviour probed";
   const severity: CheckSeverity = "critical";
 
   try {
@@ -15124,9 +15142,24 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
       if (finding) findings.push(finding);
     }
 
+    for (const pin of WORKFLOW_PURGE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_PURGE_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowPurgeRoles(sql)));
+
     for (const pin of [
       WORKFLOW_COMPLETED_CLOCK_TRIGGER,
-      ...WORKFLOW_TOMBSTONE_TRIGGERS
+      ...WORKFLOW_TOMBSTONE_TRIGGERS,
+      ...WORKFLOW_PURGE_EXEMPTION_TRIGGERS
     ]) {
       const finding = await pinTriggerFunction(sql, pin);
 
@@ -15142,15 +15175,16 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
     findings.push(...(await pinWorkflowRetentionExpand(sql)));
 
     const probe = await probeWorkflowRetentionExpand(sql);
+    const purgeProbe = await probeWorkflowPurge(sql);
 
-    findings.push(...probe.findings);
+    findings.push(...probe.findings, ...purgeProbe.findings);
 
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
-          evidence: `The two eligibility functions, the completion clock and tombstone triggers, the trigger sets, the four floors, the tombstone privileges, the clock CHECK and the purge scan index match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/755-sql/759 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
