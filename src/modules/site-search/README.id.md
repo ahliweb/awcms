@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:29cd980401f49d38ebd08ad57141ed7989c5b02a09212a16234cf2a5b27d54a4 -->
+<!-- i18n-source-hash: sha256:428341a2c4f425c10cee2ed1d501e3d79da59de23533a451eb368f77d5364ff7 -->
 
 # site_search
 
@@ -46,7 +46,7 @@ Modul konten mendeklarasikan `SearchSourceDescriptor` **data-murni** di `module.
 - **Isolasi tenant + locale** — RLS FORCE + predikat `tenant_id`/`locale` eksplisit; `buildSearchCacheKey` menolak kunci tanpa tenant/locale/query-hash (pertahanan cache-poisoning / lintas-tenant).
 - **Injeksi SQL** — query ditokenisasi menjadi huruf/angka Unicode dan selalu menjadi SATU parameter terikat ke dalam `to_tsquery('simple', $1)` (tak ada karakter operator yang lolos tokenisasi, jadi injeksi SQL maupun injeksi operator tsquery mustahil); identifier deskriptor divalidasi sebelum diinterpolasi.
 - **XSS** — snippet dibangun oleh `ts_headline` dengan sentinel non-HTML, di-escape di `renderSafeSnippet`, lalu sentinelnya menjadi `<mark>` — markup yang berasal dari konten tidak akan pernah bisa selamat.
-- **Penyalahgunaan anonim** — batas laju per-IP, batas panjang query, batas jumlah hasil.
+- **Penyalahgunaan anonim** — batas laju per-IP (endpoint JSON dan halaman `/search` serta `/blog/{tenantCode}/search` yang dirender server, masing-masing dengan bucket sendiri), batas panjang query, batas jumlah hasil.
 - **Keamanan URL publik** — `:tenantCode`/`:slug`/`:id` di-`encodeURIComponent` saat pengindeksan, sehingga tidak ada nilai sumber yang bisa menyuntikkan segmen path atau sebuah scheme.
 
 ## Adaptasi port AWCMS (vs. awcms-micro)

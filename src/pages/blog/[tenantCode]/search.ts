@@ -11,6 +11,7 @@ import {
   readDatabaseBusyRetryAfter
 } from "../../../lib/html/error-responses";
 import { log } from "../../../lib/logging/logger";
+import { guardPublicSearchPage } from "../../../lib/security/public-search-guard";
 import { searchPublicBlogContent } from "../../../modules/blog-content/application/blog-search";
 import { isLegacyTenantRouteEnabled } from "../../../modules/blog-content/application/public-route-settings";
 import { composeAdSlots } from "../../../modules/blog-content/application/ad-slot-composition";
@@ -20,6 +21,7 @@ import {
   renderPublicPageShell
 } from "../../../modules/blog-content/domain/public-page-rendering";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
+import { normalizeSearchQuery } from "../../../modules/site-search/domain/search-query";
 import { publishEdgeCacheTenant } from "../../../lib/edge-cache/publish-tenant";
 
 /**
@@ -31,12 +33,24 @@ import { publishEdgeCacheTenant } from "../../../lib/edge-cache/publish-tenant";
  * a browsable public page, not a JSON API. Issue #564: 404s (same generic
  * shape) when `legacyTenantRouteEnabled` is `false`.
  */
-export const GET: APIRoute = async ({ locals, params, url }) => {
+export const GET: APIRoute = async ({
+  locals,
+  params,
+  url,
+  request,
+  clientAddress
+}) => {
   const tenantCode = params.tenantCode;
 
   if (!tenantCode) {
     return notFoundHtmlResponse();
   }
+
+  // Per-source ceiling first: this page is `no-store`, so every request runs a
+  // full-text query over posts and pages unless it is refused here.
+  const refused = await guardPublicSearchPage(request, clientAddress);
+
+  if (refused) return refused;
 
   try {
     const sql = getDatabaseClient();
@@ -46,7 +60,14 @@ export const GET: APIRoute = async ({ locals, params, url }) => {
       return notFoundHtmlResponse();
     }
 
-    const query = url.searchParams.get("q")?.trim() ?? "";
+    // The same bound as the site-search page: control characters stripped,
+    // whitespace collapsed, and a term over the cap is refused rather than
+    // handed to the full-text parser. A one-character floor keeps the page's
+    // existing behaviour for short terms.
+    const normalizedQuery = normalizeSearchQuery(url.searchParams.get("q"), 1);
+    const queryTooLong =
+      !normalizedQuery.ok && normalizedQuery.reason === "too_long";
+    const query = normalizedQuery.ok ? normalizedQuery.value : "";
     const cursorParam = url.searchParams.get("cursor");
     const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : null;
 
@@ -95,7 +116,9 @@ export const GET: APIRoute = async ({ locals, params, url }) => {
 </form>
 <div class="posts">${
         query.length === 0
-          ? "<p>Enter a search term above.</p>"
+          ? queryTooLong
+            ? "<p>The search term is too long.</p>"
+            : "<p>Enter a search term above.</p>"
           : renderPostSummaryListHtmlAtBasePath(
               postsBasePath,
               result.items,
