@@ -43,8 +43,16 @@ const dir = join(import.meta.dir, "fixtures", "webauthn");
 const load = (name: string) =>
   JSON.parse(readFileSync(join(dir, name), "utf8"));
 
+// The floor job (`bun-version: "1.3.0"` in ci.yml) DOES run this file, by the
+// owner's decision on item 8 of Issue #1608. These two tests pin the runtime
+// to the PINNED Bun, so they cannot hold there and only there: the floor job
+// sets AWCMS_BUN_FLOOR=1 and they skip. Everything else in this file — the
+// algorithm availability above all — runs on both runtimes, which is the whole
+// point of running it on the floor.
+const onBunFloor = process.env.AWCMS_BUN_FLOOR === "1";
+
 describe("G1: algorithm availability on the CI-pinned Bun", () => {
-  test("Bun version matches the CI pin", () => {
+  test.skipIf(onBunFloor)("Bun version matches the CI pin", () => {
     const ci = readFileSync(
       join(import.meta.dir, "..", ".github", "workflows", "ci.yml"),
       "utf8"
@@ -54,20 +62,23 @@ describe("G1: algorithm availability on the CI-pinned Bun", () => {
   });
 
   // #1405 G7 LOW-2: the production image is the runtime that serves passkeys;
-  // it must run the Bun the vectors were measured on. (The `bun-version:
-  // "1.3.0"` floor job in ci.yml does not run these tests and is a separate,
-  // recorded open decision, see docs/awcms/passkey-s1-gate-evidence.md.)
-  test("Bun version matches the production image (Dockerfile.production)", () => {
-    const dockerfile = readFileSync(
-      join(import.meta.dir, "..", "Dockerfile.production"),
-      "utf8"
-    );
-    const tags = [...dockerfile.matchAll(/^FROM\s+oven\/bun:([\d.]+)\b/gm)].map(
-      (m) => m[1]
-    );
-    expect(tags.length).toBeGreaterThan(0);
-    for (const tag of tags) expect(tag).toBe(Bun.version);
-  });
+  // it must run the Bun the vectors were measured on. Skipped on the floor job
+  // for the same reason as the test above: there Bun is deliberately NOT the
+  // pinned one. See docs/awcms/passkey-s1-gate-evidence.md.
+  test.skipIf(onBunFloor)(
+    "Bun version matches the production image (Dockerfile.production)",
+    () => {
+      const dockerfile = readFileSync(
+        join(import.meta.dir, "..", "Dockerfile.production"),
+        "utf8"
+      );
+      const tags = [
+        ...dockerfile.matchAll(/^FROM\s+oven\/bun:([\d.]+)\b/gm)
+      ].map((m) => m[1]);
+      expect(tags.length).toBeGreaterThan(0);
+      for (const tag of tags) expect(tag).toBe(Bun.version);
+    }
+  );
 
   test("P-256 (ES256), Ed25519 (EdDSA) and RSA PKCS#1 v1.5/SHA-256 (RS256) all verify", () => {
     expect([...supportedCoseAlgorithms()].sort((a, b) => a - b)).toEqual([

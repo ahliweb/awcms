@@ -264,6 +264,58 @@ const TEXT_SECRET_PATTERNS: ReadonlyArray<{
     pattern: /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^:@/\s]+:[^/\s]+@/g,
     replacement: "$1[REDACTED]@"
   },
+  // Issue #1974: personal data in free text (an error message that
+  // interpolated a row or a request value). Object redaction already hides the
+  // keys `email`, `phone`, `nik`, `npwp` and `ip`; these are the free-text
+  // twins. They run AFTER the connection-string pattern above so a DSN keeps
+  // its own replacement. Over-redaction is the safe direction here.
+  {
+    pattern:
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g,
+    replacement: "[REDACTED_EMAIL]"
+  },
+  {
+    // NPWP, formatted `NN.NNN.NNN.N-NNN.NNN` (the old 15-digit form).
+    pattern:
+      /(?<![0-9A-Za-z])\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3}(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_NPWP]"
+  },
+  {
+    // NIK (16 digits); the 16-digit NPWP is the NIK. Not inside a longer
+    // alphanumeric run (a hash or an id).
+    pattern: /(?<![0-9A-Za-z])\d{16}(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_NIK]"
+  },
+  {
+    // The unformatted 15-digit NPWP.
+    pattern: /(?<![0-9A-Za-z])\d{15}(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_NPWP]"
+  },
+  {
+    // Indonesian mobile numbers (`08..`, `628..`, `+628..`), with optional
+    // spaces or hyphens between groups.
+    pattern:
+      /(?<![0-9A-Za-z])(?:\+62|62|0)[\s-]?8\d{1,3}(?:[\s-]?\d{2,5}){2,3}(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_PHONE]"
+  },
+  {
+    // Landline numbers, only in the separated form (`021-555-1234`).
+    pattern:
+      /(?<![0-9A-Za-z])(?:\+62[\s-]?|0)\d{2,3}[\s-]\d{3,4}[\s-]\d{3,5}(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_PHONE]"
+  },
+  {
+    pattern:
+      /(?<![0-9A-Za-z.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![0-9A-Za-z])/g,
+    replacement: "[REDACTED_IP]"
+  },
+  {
+    // Full-form IPv6 only (eight groups); the compressed form is too easily
+    // confused with ordinary `a::b` text.
+    pattern:
+      /(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Za-z:])/g,
+    replacement: "[REDACTED_IP]"
+  },
   {
     pattern:
       /\b(password|passwordHash|token|accessToken|refreshToken|apiKey|secret|credential|authorization)\b(\s*[:=]\s*)(?!(?:Bearer|Basic)\b)("[^"]*"|'[^']*'|\S+)/gi,
@@ -288,4 +340,35 @@ export function redactSecretsInText(text: string): string {
   }
 
   return output;
+}
+
+/** Longest error text a persisted column keeps (Issue #1974). */
+export const PERSISTED_ERROR_TEXT_MAX_LENGTH = 500;
+
+/**
+ * An absolute filesystem path (POSIX or Windows, `file://` too) inside text:
+ * preceded by start, whitespace, a quote or a bracket, so the path of a URL
+ * (`https://host/a/b`) is left alone, and needing one more separator, so a
+ * lone `/` or a fraction such as `1/2` stays.
+ */
+const ABSOLUTE_PATH_IN_TEXT =
+  /(?<=^|[\s'"`(\[=])(?:file:\/\/\/?|[A-Za-z]:\\|\/)[^\s'"`<>)\]]*[\\/][^\s'"`<>)\]]*/g;
+
+/**
+ * Error text that is safe to STORE in a column an admin reads (Issue #1974):
+ * secrets and personal data redacted (`redactSecretsInText`), absolute
+ * filesystem paths replaced with `<path>` (they reveal the server layout), and
+ * the result cut to {@link PERSISTED_ERROR_TEXT_MAX_LENGTH}. Takes the raw
+ * `message` of an error, or the value itself when it is not an `Error`.
+ */
+export function toPersistedErrorText(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const redacted = redactSecretsInText(raw).replace(
+    ABSOLUTE_PATH_IN_TEXT,
+    "<path>"
+  );
+
+  return redacted.length > PERSISTED_ERROR_TEXT_MAX_LENGTH
+    ? `${redacted.slice(0, PERSISTED_ERROR_TEXT_MAX_LENGTH)}...`
+    : redacted;
 }
