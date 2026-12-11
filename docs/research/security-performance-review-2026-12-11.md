@@ -9,6 +9,7 @@
 - Changeset: initial research report from the 2026-12-11 security and performance review, with skill rules derived from it (docs and skills only; no changeset needed).
 - Status: research report; not an ADR, not a Gate 9 or Gate 15 decision. Findings are point-in-time observations, each tracked by its own issue.
 - Evidence snapshot: `main` at `b7d78913` (2026-12-11). Line references in tracked issues are at that commit.
+- Tracker: epic [#2008](https://github.com/ahliweb/awcms/issues/2008) with one sub-issue per public finding.
 
 ## 1. Scope and method
 
@@ -95,89 +96,89 @@ Totals by severity: 11 medium, 31 low, 9 info.
 
 ### Group A: identity and access core
 
-| ID        | Title                                                                                                             | Severity | Confidence                                      | Issue         |
-| --------- | ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ------------- |
-| A-SEC-06  | Non-UUID tenant header raises an unhandled exception (500) in middleware and public auth routes                   | low      | confirmed in code/measurement; impact to verify | {{A-SEC-06}}  |
-| A-SEC-07  | Client-supplied `X-Correlation-ID` is accepted unvalidated, echoed back and stored in audit rows                  | low      | confirmed                                       | {{A-SEC-07}}  |
-| A-SEC-08  | MFA recovery codes carry 40 bits and are hashed with unsalted SHA-256                                             | low      | confirmed                                       | {{A-SEC-08}}  |
-| A-SEC-09  | Password policy is minimum length 8 only: no blocklist, no maximum length                                         | low      | confirmed                                       | {{A-SEC-09}}  |
-| A-PERF-01 | Argon2id (64 MiB) runs inside a DB transaction that holds an `interactive` pool slot                              | medium   | confirmed in code/measurement; impact to verify | {{A-PERF-01}} |
-| A-PERF-02 | Every non-static public GET runs 4-6 queries and a transaction before render, uncached                            | medium   | suspected; needs verification                   | {{A-PERF-02}} |
-| A-PERF-03 | `/admin/*` render opens two sequential transactions that repeat session, role and permission resolution           | low      | confirmed in code/measurement; impact to verify | {{A-PERF-03}} |
-| A-PERF-04 | `can()` on admin screens runs the full chain per probe, with one decision-log row and one availability query each | medium   | confirmed in code/measurement; impact to verify | {{A-PERF-04}} |
+| ID        | Title                                                                                                             | Severity | Confidence                                      | Issue                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
+| A-SEC-06  | Non-UUID tenant header raises an unhandled exception (500) in middleware and public auth routes                   | low      | confirmed in code/measurement; impact to verify | [#1958](https://github.com/ahliweb/awcms/issues/1958) |
+| A-SEC-07  | Client-supplied `X-Correlation-ID` is accepted unvalidated, echoed back and stored in audit rows                  | low      | confirmed                                       | [#1959](https://github.com/ahliweb/awcms/issues/1959) |
+| A-SEC-08  | MFA recovery codes carry 40 bits and are hashed with unsalted SHA-256                                             | low      | confirmed                                       | [#1960](https://github.com/ahliweb/awcms/issues/1960) |
+| A-SEC-09  | Password policy is minimum length 8 only: no blocklist, no maximum length                                         | low      | confirmed                                       | [#1961](https://github.com/ahliweb/awcms/issues/1961) |
+| A-PERF-01 | Argon2id (64 MiB) runs inside a DB transaction that holds an `interactive` pool slot                              | medium   | confirmed in code/measurement; impact to verify | [#1962](https://github.com/ahliweb/awcms/issues/1962) |
+| A-PERF-02 | Every non-static public GET runs 4-6 queries and a transaction before render, uncached                            | medium   | suspected; needs verification                   | [#1963](https://github.com/ahliweb/awcms/issues/1963) |
+| A-PERF-03 | `/admin/*` render opens two sequential transactions that repeat session, role and permission resolution           | low      | confirmed in code/measurement; impact to verify | [#1964](https://github.com/ahliweb/awcms/issues/1964) |
+| A-PERF-04 | `can()` on admin screens runs the full chain per probe, with one decision-log row and one availability query each | medium   | confirmed in code/measurement; impact to verify | [#1965](https://github.com/ahliweb/awcms/issues/1965) |
 
 ### Group B: runtime, data and platform
 
-| ID        | Title                                                                                                                                 | Severity | Confidence                                      | Issue         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ------------- |
-| B-PERF-01 | `q` search (`ILIKE '%...%'` over 5 columns) on audit and domain-event lists scans tenant history up to the timeout                    | medium   | suspected; needs verification                   | {{B-PERF-01}} |
-| B-PERF-02 | DB circuit breaker counts query timeouts, deadlocks, lock timeouts and handler errors as database-health failures                     | medium   | confirmed in code/measurement; impact to verify | {{B-PERF-02}} |
-| B-SEC-01  | Session-level advisory lock in `runJob` does not hold under PgBouncer transaction mode, though that profile is documented for workers | medium   | confirmed in code/measurement; impact to verify | {{B-SEC-01}}  |
-| B-SEC-03  | Free-text redaction masks secrets only; email, phone, national ID, tax ID and IP in error messages are stored and printed             | low      | confirmed in code/measurement; impact to verify | {{B-SEC-03}}  |
-| B-SEC-05  | Roles `awcms_app` and `awcms_worker` set neither `idle_in_transaction_session_timeout` nor `transaction_timeout`                      | low      | confirmed in code/measurement; impact to verify | {{B-SEC-05}}  |
-| B-PERF-03 | Domain-event dispatcher runs O(tenant x consumer) transactions per tick, including tenants with no work                               | medium   | suspected; needs verification                   | {{B-PERF-03}} |
-| B-PERF-04 | Report export artefacts and `export_runs` rows are never purged                                                                       | low      | confirmed                                       | {{B-PERF-04}} |
-| B-PERF-05 | One database error in a scheduled export halts the whole run for every tenant                                                         | low      | confirmed                                       | {{B-PERF-05}} |
-| B-PERF-06 | Head-of-line outbox query scans all pending deliveries per consumer on every pass                                                     | low      | suspected; needs verification                   | {{B-PERF-06}} |
-| B-PERF-07 | Overdue workflow tasks without escalation config are re-selected every pass and can hold the batch                                    | low      | suspected; needs verification                   | {{B-PERF-07}} |
-| B-SEC-06  | Outbox ordering per `order_key` assumes commit order equals sequence order                                                            | info     | suspected; needs verification                   | {{B-SEC-06}}  |
+| ID        | Title                                                                                                                                 | Severity | Confidence                                      | Issue                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
+| B-PERF-01 | `q` search (`ILIKE '%...%'` over 5 columns) on audit and domain-event lists scans tenant history up to the timeout                    | medium   | suspected; needs verification                   | [#1966](https://github.com/ahliweb/awcms/issues/1966) |
+| B-PERF-02 | DB circuit breaker counts query timeouts, deadlocks, lock timeouts and handler errors as database-health failures                     | medium   | confirmed in code/measurement; impact to verify | [#1967](https://github.com/ahliweb/awcms/issues/1967) |
+| B-SEC-01  | Session-level advisory lock in `runJob` does not hold under PgBouncer transaction mode, though that profile is documented for workers | medium   | confirmed in code/measurement; impact to verify | [#1973](https://github.com/ahliweb/awcms/issues/1973) |
+| B-SEC-03  | Free-text redaction masks secrets only; email, phone, national ID, tax ID and IP in error messages are stored and printed             | low      | confirmed in code/measurement; impact to verify | [#1974](https://github.com/ahliweb/awcms/issues/1974) |
+| B-SEC-05  | Roles `awcms_app` and `awcms_worker` set neither `idle_in_transaction_session_timeout` nor `transaction_timeout`                      | low      | confirmed in code/measurement; impact to verify | [#1975](https://github.com/ahliweb/awcms/issues/1975) |
+| B-PERF-03 | Domain-event dispatcher runs O(tenant x consumer) transactions per tick, including tenants with no work                               | medium   | suspected; needs verification                   | [#1968](https://github.com/ahliweb/awcms/issues/1968) |
+| B-PERF-04 | Report export artefacts and `export_runs` rows are never purged                                                                       | low      | confirmed                                       | [#1969](https://github.com/ahliweb/awcms/issues/1969) |
+| B-PERF-05 | One database error in a scheduled export halts the whole run for every tenant                                                         | low      | confirmed                                       | [#1970](https://github.com/ahliweb/awcms/issues/1970) |
+| B-PERF-06 | Head-of-line outbox query scans all pending deliveries per consumer on every pass                                                     | low      | suspected; needs verification                   | [#1971](https://github.com/ahliweb/awcms/issues/1971) |
+| B-PERF-07 | Overdue workflow tasks without escalation config are re-selected every pass and can hold the batch                                    | low      | suspected; needs verification                   | [#1972](https://github.com/ahliweb/awcms/issues/1972) |
+| B-SEC-06  | Outbox ordering per `order_key` assumes commit order equals sequence order                                                            | info     | suspected; needs verification                   | [#1976](https://github.com/ahliweb/awcms/issues/1976) |
 
 ### Group C: content and public surface
 
-| ID        | Title                                                                                                                     | Severity | Confidence                                      | Issue         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ------------- |
-| C-SEC-02  | Portable Text renderer does not check the `href` scheme at render time (docs claim two layers)                            | low      | confirmed                                       | {{C-SEC-02}}  |
-| C-SEC-03  | Public comment parameters are not shape-validated; a Postgres 22P02 error surfaces as 500                                 | low      | suspected; needs verification                   | {{C-SEC-03}}  |
-| C-SEC-04  | Analytics query-string sanitiser is a denylist and does not bound cardinality                                             | low      | confirmed in code/measurement; impact to verify | {{C-SEC-04}}  |
-| C-PERF-02 | `ts_headline` is computed before `LIMIT` and facets rescan the result set                                                 | medium   | suspected; needs verification                   | {{C-PERF-02}} |
-| C-PERF-03 | Per-tenant blog feed does N+1 (up to 50 media queries) per request                                                        | low      | confirmed                                       | {{C-PERF-03}} |
-| C-PERF-04 | `awcms_` cookie prefix covers non-identity cookies, so returning visitors may bypass the edge cache                       | low      | suspected; needs verification                   | {{C-PERF-04}} |
-| C-PERF-05 | Redirect resolution in middleware adds 4+ queries and a tenant transaction to each public view when the edge cache is off | info     | confirmed in code/measurement; impact to verify | {{C-PERF-05}} |
-| C-INFO-02 | `tokens.css` sends a public `s-maxage` for any `tenantCode`                                                               | info     | confirmed                                       | {{C-INFO-02}} |
+| ID        | Title                                                                                                                     | Severity | Confidence                                      | Issue                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
+| C-SEC-02  | Portable Text renderer does not check the `href` scheme at render time (docs claim two layers)                            | low      | confirmed                                       | [#1977](https://github.com/ahliweb/awcms/issues/1977) |
+| C-SEC-03  | Public comment parameters are not shape-validated; a Postgres 22P02 error surfaces as 500                                 | low      | suspected; needs verification                   | [#1978](https://github.com/ahliweb/awcms/issues/1978) |
+| C-SEC-04  | Analytics query-string sanitiser is a denylist and does not bound cardinality                                             | low      | confirmed in code/measurement; impact to verify | [#1979](https://github.com/ahliweb/awcms/issues/1979) |
+| C-PERF-02 | `ts_headline` is computed before `LIMIT` and facets rescan the result set                                                 | medium   | suspected; needs verification                   | [#1980](https://github.com/ahliweb/awcms/issues/1980) |
+| C-PERF-03 | Per-tenant blog feed does N+1 (up to 50 media queries) per request                                                        | low      | confirmed                                       | [#1981](https://github.com/ahliweb/awcms/issues/1981) |
+| C-PERF-04 | `awcms_` cookie prefix covers non-identity cookies, so returning visitors may bypass the edge cache                       | low      | suspected; needs verification                   | [#1982](https://github.com/ahliweb/awcms/issues/1982) |
+| C-PERF-05 | Redirect resolution in middleware adds 4+ queries and a tenant transaction to each public view when the edge cache is off | info     | confirmed in code/measurement; impact to verify | [#1983](https://github.com/ahliweb/awcms/issues/1983) |
+| C-INFO-02 | `tokens.css` sends a public `s-maxage` for any `tenantCode`                                                               | info     | confirmed                                       | [#1984](https://github.com/ahliweb/awcms/issues/1984) |
 
 ### Group D: messaging and external integrations
 
-| ID        | Title                                                                                                                 | Severity | Confidence                                      | Issue         |
-| --------- | --------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ------------- |
-| D-SEC-01  | Mailketing v1 adapter uses raw `fetch` (no SSRF guard, no response size cap, no abort)                                | low      | confirmed                                       | {{D-SEC-01}}  |
-| D-SEC-03  | Rate limiter fails open when Redis is down on public webhooks                                                         | info     | confirmed                                       | {{D-SEC-03}}  |
-| D-PERF-01 | Re-claiming an expired lease on email and push does not increment `retry_count` (a poison message can loop unbounded) | medium   | confirmed in code/measurement; impact to verify | {{D-PERF-01}} |
-| D-PERF-02 | Optional filters of the form `(:flag OR col = :value)` and concatenated scope keys on the inbox conversation list     | low      | suspected; needs verification                   | {{D-PERF-02}} |
+| ID        | Title                                                                                                                 | Severity | Confidence                                      | Issue                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
+| D-SEC-01  | Mailketing v1 adapter uses raw `fetch` (no SSRF guard, no response size cap, no abort)                                | low      | confirmed                                       | [#1987](https://github.com/ahliweb/awcms/issues/1987) |
+| D-SEC-03  | Rate limiter fails open when Redis is down on public webhooks                                                         | info     | confirmed                                       | [#1988](https://github.com/ahliweb/awcms/issues/1988) |
+| D-PERF-01 | Re-claiming an expired lease on email and push does not increment `retry_count` (a poison message can loop unbounded) | medium   | confirmed in code/measurement; impact to verify | [#1985](https://github.com/ahliweb/awcms/issues/1985) |
+| D-PERF-02 | Optional filters of the form `(:flag OR col = :value)` and concatenated scope keys on the inbox conversation list     | low      | suspected; needs verification                   | [#1986](https://github.com/ahliweb/awcms/issues/1986) |
 
 ### Group E: business modules
 
-| ID        | Title                                                                                                                               | Severity | Confidence                                      | Issue         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ------------- |
-| E-PERF-01 | Procurement reconciliation scans all tenant documents without a bound (only the output is capped)                                   | medium   | confirmed in code/measurement; impact to verify | {{E-PERF-01}} |
-| E-PERF-02 | Workforce metrics per office are aggregated synchronously on the request path, uncached                                             | low      | suspected; needs verification                   | {{E-PERF-02}} |
-| E-PERF-03 | Follow-up escalation dispatch queries per task and re-reads rule definitions                                                        | low      | confirmed                                       | {{E-PERF-03}} |
-| E-SEC-01  | `leads/lookup` contact search has no per-principal rate limit                                                                       | low      | suspected; needs verification                   | {{E-SEC-01}}  |
-| E-SEC-02  | No per-principal rate limit on authenticated write and expensive endpoints in the business modules (except availability and intake) | low      | suspected; needs verification                   | {{E-SEC-02}}  |
-| E-SEC-03  | Procurement approval facts use `Number(total)` (float64) for money                                                                  | info     | confirmed                                       | {{E-SEC-03}}  |
-| E-SEC-04  | `void` transition on commission accruals is not separated by duty (documented, deliberate)                                          | info     | confirmed                                       | {{E-SEC-04}}  |
+| ID        | Title                                                                                                                               | Severity | Confidence                                      | Issue                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
+| E-PERF-01 | Procurement reconciliation scans all tenant documents without a bound (only the output is capped)                                   | medium   | confirmed in code/measurement; impact to verify | [#1989](https://github.com/ahliweb/awcms/issues/1989) |
+| E-PERF-02 | Workforce metrics per office are aggregated synchronously on the request path, uncached                                             | low      | suspected; needs verification                   | [#1990](https://github.com/ahliweb/awcms/issues/1990) |
+| E-PERF-03 | Follow-up escalation dispatch queries per task and re-reads rule definitions                                                        | low      | confirmed                                       | [#1991](https://github.com/ahliweb/awcms/issues/1991) |
+| E-SEC-01  | `leads/lookup` contact search has no per-principal rate limit                                                                       | low      | suspected; needs verification                   | [#1992](https://github.com/ahliweb/awcms/issues/1992) |
+| E-SEC-02  | No per-principal rate limit on authenticated write and expensive endpoints in the business modules (except availability and intake) | low      | suspected; needs verification                   | [#1993](https://github.com/ahliweb/awcms/issues/1993) |
+| E-SEC-03  | Procurement approval facts use `Number(total)` (float64) for money                                                                  | info     | confirmed                                       | [#1994](https://github.com/ahliweb/awcms/issues/1994) |
+| E-SEC-04  | `void` transition on commission accruals is not separated by duty (documented, deliberate)                                          | info     | confirmed                                       | [#1995](https://github.com/ahliweb/awcms/issues/1995) |
 
 ### Group F: libraries, supply chain, database and infrastructure
 
-| ID        | Title                                                                                                                                                       | Severity | Confidence                    | Issue         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------- | ------------- |
-| F-SEC-02  | `awcms_app` holds UPDATE on all columns of `awcms_tenants`, which has no RLS                                                                                | low      | confirmed                     | {{F-SEC-02}}  |
-| F-SEC-03  | Job containers are not hardened like the app container and use a full Debian image holding all dependencies                                                 | low      | confirmed                     | {{F-SEC-03}}  |
-| F-SEC-04  | Stale nested `@astrojs/internal-helpers@0.13.2` (version covered by a published advisory) remains in `bun.lock`; not reachable in the current configuration | info     | confirmed                     | {{F-SEC-04}}  |
-| F-SEC-05  | Database backups are unencrypted by default, with no production guard                                                                                       | low      | suspected; needs verification | {{F-SEC-05}}  |
-| F-SEC-07  | Checkout in release and CI workflows does not set `persist-credentials: false`                                                                              | low      | confirmed                     | {{F-SEC-07}}  |
-| F-SEC-08  | Build/jobs base images and third-party images are pinned by tag, not digest; `apt-get upgrade` makes builds non-reproducible                                | low      | confirmed                     | {{F-SEC-08}}  |
-| F-PERF-01 | Cron jobs have no execution time limit, and `flock -n` makes a stuck job stop silently                                                                      | low      | suspected; needs verification | {{F-PERF-01}} |
-| F-PERF-02 | RLS policies call `current_setting(...)` without a `(SELECT ...)` wrapper                                                                                   | info     | suspected; needs verification | {{F-PERF-02}} |
-| F-PERF-03 | Bun's default password hashing has no concurrency bound                                                                                                     | info     | suspected; needs verification | {{F-PERF-03}} |
+| ID        | Title                                                                                                                                                       | Severity | Confidence                    | Issue                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------- | ----------------------------------------------------- |
+| F-SEC-02  | `awcms_app` holds UPDATE on all columns of `awcms_tenants`, which has no RLS                                                                                | low      | confirmed                     | [#1996](https://github.com/ahliweb/awcms/issues/1996) |
+| F-SEC-03  | Job containers are not hardened like the app container and use a full Debian image holding all dependencies                                                 | low      | confirmed                     | [#1997](https://github.com/ahliweb/awcms/issues/1997) |
+| F-SEC-04  | Stale nested `@astrojs/internal-helpers@0.13.2` (version covered by a published advisory) remains in `bun.lock`; not reachable in the current configuration | info     | confirmed                     | [#1998](https://github.com/ahliweb/awcms/issues/1998) |
+| F-SEC-05  | Database backups are unencrypted by default, with no production guard                                                                                       | low      | suspected; needs verification | [#1999](https://github.com/ahliweb/awcms/issues/1999) |
+| F-SEC-07  | Checkout in release and CI workflows does not set `persist-credentials: false`                                                                              | low      | confirmed                     | [#2000](https://github.com/ahliweb/awcms/issues/2000) |
+| F-SEC-08  | Build/jobs base images and third-party images are pinned by tag, not digest; `apt-get upgrade` makes builds non-reproducible                                | low      | confirmed                     | [#2001](https://github.com/ahliweb/awcms/issues/2001) |
+| F-PERF-01 | Cron jobs have no execution time limit, and `flock -n` makes a stuck job stop silently                                                                      | low      | suspected; needs verification | [#2002](https://github.com/ahliweb/awcms/issues/2002) |
+| F-PERF-02 | RLS policies call `current_setting(...)` without a `(SELECT ...)` wrapper                                                                                   | info     | suspected; needs verification | [#2003](https://github.com/ahliweb/awcms/issues/2003) |
+| F-PERF-03 | Bun's default password hashing has no concurrency bound                                                                                                     | info     | suspected; needs verification | [#2004](https://github.com/ahliweb/awcms/issues/2004) |
 
 ### Group G: ephemeral load test
 
 | ID        | Title                                                                                                                        | Severity | Confidence                                      | Issue                                                 |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------- | ----------------------------------------------------- |
-| G-PERF-01 | Origin capacity without cache is bounded by the `interactive` DB pool class (8 active, queue 32), not by CPU                 | medium   | confirmed in code/measurement; impact to verify | {{G-PERF-01}}                                         |
-| G-PERF-02 | Load shedding at saturation fails fast without a latency collapse (positive); explicit `Retry-After`/503 semantics suggested | low      | confirmed in code/measurement; impact to verify | {{G-PERF-02}}                                         |
+| G-PERF-01 | Origin capacity without cache is bounded by the `interactive` DB pool class (8 active, queue 32), not by CPU                 | medium   | confirmed in code/measurement; impact to verify | [#2005](https://github.com/ahliweb/awcms/issues/2005) |
+| G-PERF-02 | Load shedding at saturation fails fast without a latency collapse (positive); explicit `Retry-After`/503 semantics suggested | low      | confirmed in code/measurement; impact to verify | [#2006](https://github.com/ahliweb/awcms/issues/2006) |
 | G-PERF-03 | Public pages cost 2 requests per view because of the locale 307 redirect (already tracked)                                   | low      | confirmed                                       | [#1632](https://github.com/ahliweb/awcms/issues/1632) |
-| G-PERF-04 | Admin read path loads the DB harder than the app (DB 52-67% CPU vs app 22-25% at 200 rps)                                    | low      | confirmed in code/measurement; impact to verify | {{G-PERF-04}}                                         |
+| G-PERF-04 | Admin read path loads the DB harder than the app (DB 52-67% CPU vs app 22-25% at 200 rps)                                    | low      | confirmed in code/measurement; impact to verify | [#2007](https://github.com/ahliweb/awcms/issues/2007) |
 
 ## 5. Privately reported findings
 
@@ -196,7 +197,7 @@ Evidence that existing controls hold up (selected; not exhaustive):
 - Webhooks and egress: signature checks over raw bytes with timing-safe compares; tenant derived from the stored token, not the payload; provider calls go through the SSRF-safe fetch with credential-header stripping across origins.
 - Data handling: outbox claims with `FOR UPDATE SKIP LOCKED`, lease, backoff and dead-letter; purge jobs batched; money kept as bigint, rational or `numeric`; sensitive reads audited and small groups suppressed in HR metrics.
 - Supply chain and CI: all workflow `uses:` pinned to commit SHAs with least-privilege permissions and no `pull_request_target`; layered security leg; distroless runtime image pinned by digest and run as non-root; dependency lifecycle scripts do not run by default.
-- Operations: encrypted, HMAC-manifested backups with verification; Redis ACL by key prefix; PgBouncer hardened; job secrets as 0600 files, never on the command line.
+- Operations: encrypted, HMAC-manifested backups with verification when the age recipients and HMAC key are configured (the plain-dump default is tracked by F-SEC-05); Redis ACL by key prefix; PgBouncer hardened; job secrets as 0600 files, never on the command line.
 
 ## 7. Stale documentation found
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](security-performance-review-2026-12-11.md)
 
-<!-- i18n-source-hash: sha256:42022505d2dd107b9ed4edd75b262bbc33c3fa1dee0bdae34281e7962ad83a04 -->
+<!-- i18n-source-hash: sha256:10922a17830dc914809c359ca38c8af1dd4f47d3a50e2d12b84e7925a7d74cb2 -->
 
 # Tinjauan keamanan dan performa — laporan riset per waktu tertentu
 
@@ -11,6 +11,7 @@
 - Changeset: laporan riset awal dari tinjauan keamanan dan performa 2026-12-11, beserta aturan skill turunannya (hanya dokumen dan skill; tanpa changeset).
 - Status: laporan riset; bukan ADR, bukan keputusan Gate 9 atau Gate 15. Temuan adalah pengamatan per waktu tertentu, masing-masing dilacak oleh isunya sendiri.
 - Snapshot bukti: `main` pada `b7d78913` (2026-12-11). Rujukan baris di isu terlacak berada pada commit itu.
+- Pelacak: epik [#2008](https://github.com/ahliweb/awcms/issues/2008) dengan satu sub-isu per temuan publik.
 
 ## 1. Ruang lingkup dan metode
 
@@ -97,89 +98,89 @@ Total menurut keparahan: 11 sedang, 31 rendah, 9 info.
 
 ### Grup A: inti identitas dan akses
 
-| ID        | Judul                                                                                                                       | Keparahan | Keyakinan                                                 | Issue         |
-| --------- | --------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ------------- |
-| A-SEC-06  | Header tenant bukan UUID memicu exception tak tertangani (500) di middleware dan rute auth publik                           | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{A-SEC-06}}  |
-| A-SEC-07  | `X-Correlation-ID` dari klien diterima tanpa validasi, dipantulkan, dan disimpan di baris audit                             | rendah    | terkonfirmasi                                             | {{A-SEC-07}}  |
-| A-SEC-08  | Recovery code MFA hanya 40 bit dan di-hash dengan SHA-256 tanpa garam                                                       | rendah    | terkonfirmasi                                             | {{A-SEC-08}}  |
-| A-SEC-09  | Kebijakan kata sandi hanya panjang minimal 8: tanpa daftar blokir, tanpa batas panjang                                      | rendah    | terkonfirmasi                                             | {{A-SEC-09}}  |
-| A-PERF-01 | Argon2id (64 MiB) berjalan di dalam transaksi DB yang memegang slot pool `interactive`                                      | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{A-PERF-01}} |
-| A-PERF-02 | Setiap GET publik non-statis menjalankan 4-6 query dan satu transaksi sebelum render, tanpa cache                           | sedang    | dugaan; perlu verifikasi                                  | {{A-PERF-02}} |
-| A-PERF-03 | Render `/admin/*` membuka dua transaksi berurutan yang mengulang resolusi sesi, peran, dan izin                             | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{A-PERF-03}} |
-| A-PERF-04 | `can()` di layar admin menjalankan rantai penuh per probe, dengan satu baris decision-log dan satu query ketersediaan modul | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{A-PERF-04}} |
+| ID        | Judul                                                                                                                       | Keparahan | Keyakinan                                                 | Issue                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| A-SEC-06  | Header tenant bukan UUID memicu exception tak tertangani (500) di middleware dan rute auth publik                           | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1958](https://github.com/ahliweb/awcms/issues/1958) |
+| A-SEC-07  | `X-Correlation-ID` dari klien diterima tanpa validasi, dipantulkan, dan disimpan di baris audit                             | rendah    | terkonfirmasi                                             | [#1959](https://github.com/ahliweb/awcms/issues/1959) |
+| A-SEC-08  | Recovery code MFA hanya 40 bit dan di-hash dengan SHA-256 tanpa garam                                                       | rendah    | terkonfirmasi                                             | [#1960](https://github.com/ahliweb/awcms/issues/1960) |
+| A-SEC-09  | Kebijakan kata sandi hanya panjang minimal 8: tanpa daftar blokir, tanpa batas panjang                                      | rendah    | terkonfirmasi                                             | [#1961](https://github.com/ahliweb/awcms/issues/1961) |
+| A-PERF-01 | Argon2id (64 MiB) berjalan di dalam transaksi DB yang memegang slot pool `interactive`                                      | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1962](https://github.com/ahliweb/awcms/issues/1962) |
+| A-PERF-02 | Setiap GET publik non-statis menjalankan 4-6 query dan satu transaksi sebelum render, tanpa cache                           | sedang    | dugaan; perlu verifikasi                                  | [#1963](https://github.com/ahliweb/awcms/issues/1963) |
+| A-PERF-03 | Render `/admin/*` membuka dua transaksi berurutan yang mengulang resolusi sesi, peran, dan izin                             | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1964](https://github.com/ahliweb/awcms/issues/1964) |
+| A-PERF-04 | `can()` di layar admin menjalankan rantai penuh per probe, dengan satu baris decision-log dan satu query ketersediaan modul | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1965](https://github.com/ahliweb/awcms/issues/1965) |
 
 ### Grup B: runtime, data, dan platform
 
-| ID        | Judul                                                                                                                                  | Keparahan | Keyakinan                                                 | Issue         |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ------------- |
-| B-PERF-01 | Pencarian `q` (`ILIKE '%...%'` pada 5 kolom) di daftar audit dan event domain memindai riwayat tenant sampai timeout                   | sedang    | dugaan; perlu verifikasi                                  | {{B-PERF-01}} |
-| B-PERF-02 | Circuit breaker DB menghitung timeout query, deadlock, lock timeout, dan error handler sebagai kegagalan kesehatan DB                  | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{B-PERF-02}} |
-| B-SEC-01  | Advisory lock tingkat sesi di `runJob` tidak berfungsi di PgBouncer transaction mode, padahal profil itu didokumentasikan untuk worker | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{B-SEC-01}}  |
-| B-SEC-03  | Redaksi teks bebas hanya menutup rahasia; email, telepon, NIK, NPWP, dan IP dalam pesan error disimpan dan dicetak                     | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{B-SEC-03}}  |
-| B-SEC-05  | Peran `awcms_app` dan `awcms_worker` tidak menyetel `idle_in_transaction_session_timeout` maupun `transaction_timeout`                 | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{B-SEC-05}}  |
-| B-PERF-03 | Dispatcher event domain menjalankan O(tenant x consumer) transaksi per tick, termasuk tenant tanpa pekerjaan                           | sedang    | dugaan; perlu verifikasi                                  | {{B-PERF-03}} |
-| B-PERF-04 | Artefak ekspor laporan dan baris `export_runs` tidak pernah dipurge                                                                    | rendah    | terkonfirmasi                                             | {{B-PERF-04}} |
-| B-PERF-05 | Satu error database pada ekspor terjadwal menghentikan seluruh run untuk semua tenant                                                  | rendah    | terkonfirmasi                                             | {{B-PERF-05}} |
-| B-PERF-06 | Query head-of-line outbox memindai semua delivery pending per consumer di setiap pass                                                  | rendah    | dugaan; perlu verifikasi                                  | {{B-PERF-06}} |
-| B-PERF-07 | Tugas workflow jatuh tempo tanpa konfigurasi eskalasi dipilih ulang setiap pass dan dapat menahan batch                                | rendah    | dugaan; perlu verifikasi                                  | {{B-PERF-07}} |
-| B-SEC-06  | Urutan outbox per `order_key` mengasumsikan urutan commit sama dengan urutan sequence                                                  | info      | dugaan; perlu verifikasi                                  | {{B-SEC-06}}  |
+| ID        | Judul                                                                                                                                  | Keparahan | Keyakinan                                                 | Issue                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| B-PERF-01 | Pencarian `q` (`ILIKE '%...%'` pada 5 kolom) di daftar audit dan event domain memindai riwayat tenant sampai timeout                   | sedang    | dugaan; perlu verifikasi                                  | [#1966](https://github.com/ahliweb/awcms/issues/1966) |
+| B-PERF-02 | Circuit breaker DB menghitung timeout query, deadlock, lock timeout, dan error handler sebagai kegagalan kesehatan DB                  | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1967](https://github.com/ahliweb/awcms/issues/1967) |
+| B-SEC-01  | Advisory lock tingkat sesi di `runJob` tidak berfungsi di PgBouncer transaction mode, padahal profil itu didokumentasikan untuk worker | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1973](https://github.com/ahliweb/awcms/issues/1973) |
+| B-SEC-03  | Redaksi teks bebas hanya menutup rahasia; email, telepon, NIK, NPWP, dan IP dalam pesan error disimpan dan dicetak                     | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1974](https://github.com/ahliweb/awcms/issues/1974) |
+| B-SEC-05  | Peran `awcms_app` dan `awcms_worker` tidak menyetel `idle_in_transaction_session_timeout` maupun `transaction_timeout`                 | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1975](https://github.com/ahliweb/awcms/issues/1975) |
+| B-PERF-03 | Dispatcher event domain menjalankan O(tenant x consumer) transaksi per tick, termasuk tenant tanpa pekerjaan                           | sedang    | dugaan; perlu verifikasi                                  | [#1968](https://github.com/ahliweb/awcms/issues/1968) |
+| B-PERF-04 | Artefak ekspor laporan dan baris `export_runs` tidak pernah dipurge                                                                    | rendah    | terkonfirmasi                                             | [#1969](https://github.com/ahliweb/awcms/issues/1969) |
+| B-PERF-05 | Satu error database pada ekspor terjadwal menghentikan seluruh run untuk semua tenant                                                  | rendah    | terkonfirmasi                                             | [#1970](https://github.com/ahliweb/awcms/issues/1970) |
+| B-PERF-06 | Query head-of-line outbox memindai semua delivery pending per consumer di setiap pass                                                  | rendah    | dugaan; perlu verifikasi                                  | [#1971](https://github.com/ahliweb/awcms/issues/1971) |
+| B-PERF-07 | Tugas workflow jatuh tempo tanpa konfigurasi eskalasi dipilih ulang setiap pass dan dapat menahan batch                                | rendah    | dugaan; perlu verifikasi                                  | [#1972](https://github.com/ahliweb/awcms/issues/1972) |
+| B-SEC-06  | Urutan outbox per `order_key` mengasumsikan urutan commit sama dengan urutan sequence                                                  | info      | dugaan; perlu verifikasi                                  | [#1976](https://github.com/ahliweb/awcms/issues/1976) |
 
 ### Grup C: konten dan permukaan publik
 
-| ID        | Judul                                                                                                                      | Keparahan | Keyakinan                                                 | Issue         |
-| --------- | -------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ------------- |
-| C-SEC-02  | Renderer Portable Text tidak memeriksa skema `href` saat render (dokumen menyatakan dua lapis)                             | rendah    | terkonfirmasi                                             | {{C-SEC-02}}  |
-| C-SEC-03  | Parameter publik komentar tidak divalidasi bentuknya; galat 22P02 Postgres menjadi 500                                     | rendah    | dugaan; perlu verifikasi                                  | {{C-SEC-03}}  |
-| C-SEC-04  | Sanitasi query string analitik berupa denylist dan tidak membatasi kardinalitas                                            | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{C-SEC-04}}  |
-| C-PERF-02 | `ts_headline` dihitung sebelum `LIMIT` dan facet memindai ulang himpunan hasil                                             | sedang    | dugaan; perlu verifikasi                                  | {{C-PERF-02}} |
-| C-PERF-03 | Feed blog per tenant melakukan N+1 (hingga 50 query media) per permintaan                                                  | rendah    | terkonfirmasi                                             | {{C-PERF-03}} |
-| C-PERF-04 | Prefiks cookie `awcms_` memuat cookie non-identitas sehingga pengunjung kembali dapat melewati cache tepi                  | rendah    | dugaan; perlu verifikasi                                  | {{C-PERF-04}} |
-| C-PERF-05 | Resolusi redirect di middleware menambah 4+ query dan satu transaksi tenant ke setiap tampilan publik saat cache tepi mati | info      | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{C-PERF-05}} |
-| C-INFO-02 | `tokens.css` mengirim `s-maxage` publik untuk `tenantCode` sembarang                                                       | info      | terkonfirmasi                                             | {{C-INFO-02}} |
+| ID        | Judul                                                                                                                      | Keparahan | Keyakinan                                                 | Issue                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| C-SEC-02  | Renderer Portable Text tidak memeriksa skema `href` saat render (dokumen menyatakan dua lapis)                             | rendah    | terkonfirmasi                                             | [#1977](https://github.com/ahliweb/awcms/issues/1977) |
+| C-SEC-03  | Parameter publik komentar tidak divalidasi bentuknya; galat 22P02 Postgres menjadi 500                                     | rendah    | dugaan; perlu verifikasi                                  | [#1978](https://github.com/ahliweb/awcms/issues/1978) |
+| C-SEC-04  | Sanitasi query string analitik berupa denylist dan tidak membatasi kardinalitas                                            | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1979](https://github.com/ahliweb/awcms/issues/1979) |
+| C-PERF-02 | `ts_headline` dihitung sebelum `LIMIT` dan facet memindai ulang himpunan hasil                                             | sedang    | dugaan; perlu verifikasi                                  | [#1980](https://github.com/ahliweb/awcms/issues/1980) |
+| C-PERF-03 | Feed blog per tenant melakukan N+1 (hingga 50 query media) per permintaan                                                  | rendah    | terkonfirmasi                                             | [#1981](https://github.com/ahliweb/awcms/issues/1981) |
+| C-PERF-04 | Prefiks cookie `awcms_` memuat cookie non-identitas sehingga pengunjung kembali dapat melewati cache tepi                  | rendah    | dugaan; perlu verifikasi                                  | [#1982](https://github.com/ahliweb/awcms/issues/1982) |
+| C-PERF-05 | Resolusi redirect di middleware menambah 4+ query dan satu transaksi tenant ke setiap tampilan publik saat cache tepi mati | info      | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1983](https://github.com/ahliweb/awcms/issues/1983) |
+| C-INFO-02 | `tokens.css` mengirim `s-maxage` publik untuk `tenantCode` sembarang                                                       | info      | terkonfirmasi                                             | [#1984](https://github.com/ahliweb/awcms/issues/1984) |
 
 ### Grup D: pesan dan integrasi eksternal
 
-| ID        | Judul                                                                                                                   | Keparahan | Keyakinan                                                 | Issue         |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ------------- |
-| D-SEC-01  | Adapter Mailketing v1 memakai `fetch` langsung (tanpa guard SSRF, tanpa batas ukuran respons, tanpa abort)              | rendah    | terkonfirmasi                                             | {{D-SEC-01}}  |
-| D-SEC-03  | Pembatas laju gagal-terbuka saat Redis mati pada webhook publik                                                         | info      | terkonfirmasi                                             | {{D-SEC-03}}  |
-| D-PERF-01 | Re-claim lease kedaluwarsa pada email dan push tidak menaikkan `retry_count` (pesan beracun dapat berulang tanpa batas) | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{D-PERF-01}} |
-| D-PERF-02 | Filter opsional berbentuk `(:flag OR kolom = :nilai)` dan kunci scope hasil konkatenasi pada daftar percakapan inbox    | rendah    | dugaan; perlu verifikasi                                  | {{D-PERF-02}} |
+| ID        | Judul                                                                                                                   | Keparahan | Keyakinan                                                 | Issue                                                 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| D-SEC-01  | Adapter Mailketing v1 memakai `fetch` langsung (tanpa guard SSRF, tanpa batas ukuran respons, tanpa abort)              | rendah    | terkonfirmasi                                             | [#1987](https://github.com/ahliweb/awcms/issues/1987) |
+| D-SEC-03  | Pembatas laju gagal-terbuka saat Redis mati pada webhook publik                                                         | info      | terkonfirmasi                                             | [#1988](https://github.com/ahliweb/awcms/issues/1988) |
+| D-PERF-01 | Re-claim lease kedaluwarsa pada email dan push tidak menaikkan `retry_count` (pesan beracun dapat berulang tanpa batas) | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1985](https://github.com/ahliweb/awcms/issues/1985) |
+| D-PERF-02 | Filter opsional berbentuk `(:flag OR kolom = :nilai)` dan kunci scope hasil konkatenasi pada daftar percakapan inbox    | rendah    | dugaan; perlu verifikasi                                  | [#1986](https://github.com/ahliweb/awcms/issues/1986) |
 
 ### Grup E: modul bisnis
 
-| ID        | Judul                                                                                                                             | Keparahan | Keyakinan                                                 | Issue         |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ------------- |
-| E-PERF-01 | Rekonsiliasi pengadaan memindai seluruh dokumen tenant tanpa batas (hanya output yang dibatasi)                                   | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{E-PERF-01}} |
-| E-PERF-02 | Agregat metrik tenaga kerja per kantor dihitung sinkron di jalur request, tanpa cache                                             | rendah    | dugaan; perlu verifikasi                                  | {{E-PERF-02}} |
-| E-PERF-03 | Dispatch eskalasi follow-up melakukan query per tugas dan membaca ulang definisi aturan                                           | rendah    | terkonfirmasi                                             | {{E-PERF-03}} |
-| E-SEC-01  | Pencarian kontak `leads/lookup` tanpa batas laju per principal                                                                    | rendah    | dugaan; perlu verifikasi                                  | {{E-SEC-01}}  |
-| E-SEC-02  | Tidak ada batas laju per principal pada endpoint tulis dan mahal terautentikasi di modul bisnis (kecuali availability dan intake) | rendah    | dugaan; perlu verifikasi                                  | {{E-SEC-02}}  |
-| E-SEC-03  | Fakta persetujuan pengadaan memakai `Number(total)` (float64) untuk nilai uang                                                    | info      | terkonfirmasi                                             | {{E-SEC-03}}  |
-| E-SEC-04  | Transisi `void` pada akrual komisi tidak dipisah tugas (terdokumentasi, disengaja)                                                | info      | terkonfirmasi                                             | {{E-SEC-04}}  |
+| ID        | Judul                                                                                                                             | Keparahan | Keyakinan                                                 | Issue                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| E-PERF-01 | Rekonsiliasi pengadaan memindai seluruh dokumen tenant tanpa batas (hanya output yang dibatasi)                                   | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#1989](https://github.com/ahliweb/awcms/issues/1989) |
+| E-PERF-02 | Agregat metrik tenaga kerja per kantor dihitung sinkron di jalur request, tanpa cache                                             | rendah    | dugaan; perlu verifikasi                                  | [#1990](https://github.com/ahliweb/awcms/issues/1990) |
+| E-PERF-03 | Dispatch eskalasi follow-up melakukan query per tugas dan membaca ulang definisi aturan                                           | rendah    | terkonfirmasi                                             | [#1991](https://github.com/ahliweb/awcms/issues/1991) |
+| E-SEC-01  | Pencarian kontak `leads/lookup` tanpa batas laju per principal                                                                    | rendah    | dugaan; perlu verifikasi                                  | [#1992](https://github.com/ahliweb/awcms/issues/1992) |
+| E-SEC-02  | Tidak ada batas laju per principal pada endpoint tulis dan mahal terautentikasi di modul bisnis (kecuali availability dan intake) | rendah    | dugaan; perlu verifikasi                                  | [#1993](https://github.com/ahliweb/awcms/issues/1993) |
+| E-SEC-03  | Fakta persetujuan pengadaan memakai `Number(total)` (float64) untuk nilai uang                                                    | info      | terkonfirmasi                                             | [#1994](https://github.com/ahliweb/awcms/issues/1994) |
+| E-SEC-04  | Transisi `void` pada akrual komisi tidak dipisah tugas (terdokumentasi, disengaja)                                                | info      | terkonfirmasi                                             | [#1995](https://github.com/ahliweb/awcms/issues/1995) |
 
 ### Grup F: library, rantai pasok, basis data, dan infrastruktur
 
-| ID        | Judul                                                                                                                                                           | Keparahan | Keyakinan                | Issue         |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------ | ------------- |
-| F-SEC-02  | `awcms_app` memegang UPDATE seluruh kolom pada `awcms_tenants` yang tanpa RLS                                                                                   | rendah    | terkonfirmasi            | {{F-SEC-02}}  |
-| F-SEC-03  | Container job tidak dikeraskan seperti container aplikasi dan memakai image Debian penuh berisi seluruh dependensi                                              | rendah    | terkonfirmasi            | {{F-SEC-03}}  |
-| F-SEC-04  | Salinan bertingkat `@astrojs/internal-helpers@0.13.2` (versi yang dicakup advisory terbit) tertinggal di `bun.lock`; tidak terjangkau pada konfigurasi saat ini | info      | terkonfirmasi            | {{F-SEC-04}}  |
-| F-SEC-05  | Cadangan basis data default tidak terenkripsi, tanpa penjaga produksi                                                                                           | rendah    | dugaan; perlu verifikasi | {{F-SEC-05}}  |
-| F-SEC-07  | Checkout pada workflow rilis dan CI tidak memakai `persist-credentials: false`                                                                                  | rendah    | terkonfirmasi            | {{F-SEC-07}}  |
-| F-SEC-08  | Image dasar build/jobs dan image pihak ketiga dipin tag, bukan digest; `apt-get upgrade` membuat build tidak reprodusibel                                       | rendah    | terkonfirmasi            | {{F-SEC-08}}  |
-| F-PERF-01 | Job cron tanpa batas waktu eksekusi, dan `flock -n` membuat job yang macet berhenti diam-diam                                                                   | rendah    | dugaan; perlu verifikasi | {{F-PERF-01}} |
-| F-PERF-02 | Kebijakan RLS memanggil `current_setting(...)` tanpa pembungkus `(SELECT ...)`                                                                                  | info      | dugaan; perlu verifikasi | {{F-PERF-02}} |
-| F-PERF-03 | Hash kata sandi bawaan Bun tanpa batas konkurensi                                                                                                               | info      | dugaan; perlu verifikasi | {{F-PERF-03}} |
+| ID        | Judul                                                                                                                                                           | Keparahan | Keyakinan                | Issue                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------ | ----------------------------------------------------- |
+| F-SEC-02  | `awcms_app` memegang UPDATE seluruh kolom pada `awcms_tenants` yang tanpa RLS                                                                                   | rendah    | terkonfirmasi            | [#1996](https://github.com/ahliweb/awcms/issues/1996) |
+| F-SEC-03  | Container job tidak dikeraskan seperti container aplikasi dan memakai image Debian penuh berisi seluruh dependensi                                              | rendah    | terkonfirmasi            | [#1997](https://github.com/ahliweb/awcms/issues/1997) |
+| F-SEC-04  | Salinan bertingkat `@astrojs/internal-helpers@0.13.2` (versi yang dicakup advisory terbit) tertinggal di `bun.lock`; tidak terjangkau pada konfigurasi saat ini | info      | terkonfirmasi            | [#1998](https://github.com/ahliweb/awcms/issues/1998) |
+| F-SEC-05  | Cadangan basis data default tidak terenkripsi, tanpa penjaga produksi                                                                                           | rendah    | dugaan; perlu verifikasi | [#1999](https://github.com/ahliweb/awcms/issues/1999) |
+| F-SEC-07  | Checkout pada workflow rilis dan CI tidak memakai `persist-credentials: false`                                                                                  | rendah    | terkonfirmasi            | [#2000](https://github.com/ahliweb/awcms/issues/2000) |
+| F-SEC-08  | Image dasar build/jobs dan image pihak ketiga dipin tag, bukan digest; `apt-get upgrade` membuat build tidak reprodusibel                                       | rendah    | terkonfirmasi            | [#2001](https://github.com/ahliweb/awcms/issues/2001) |
+| F-PERF-01 | Job cron tanpa batas waktu eksekusi, dan `flock -n` membuat job yang macet berhenti diam-diam                                                                   | rendah    | dugaan; perlu verifikasi | [#2002](https://github.com/ahliweb/awcms/issues/2002) |
+| F-PERF-02 | Kebijakan RLS memanggil `current_setting(...)` tanpa pembungkus `(SELECT ...)`                                                                                  | info      | dugaan; perlu verifikasi | [#2003](https://github.com/ahliweb/awcms/issues/2003) |
+| F-PERF-03 | Hash kata sandi bawaan Bun tanpa batas konkurensi                                                                                                               | info      | dugaan; perlu verifikasi | [#2004](https://github.com/ahliweb/awcms/issues/2004) |
 
 ### Grup G: uji beban efemeral
 
 | ID        | Judul                                                                                                                  | Keparahan | Keyakinan                                                 | Issue                                                 |
 | --------- | ---------------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| G-PERF-01 | Kapasitas origin tanpa cache dibatasi kelas pool DB `interactive` (8 aktif, antrean 32), bukan CPU                     | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{G-PERF-01}}                                         |
-| G-PERF-02 | Pelepasan beban saat jenuh gagal cepat tanpa kolaps latensi (positif); semantik `Retry-After`/503 eksplisit disarankan | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{G-PERF-02}}                                         |
+| G-PERF-01 | Kapasitas origin tanpa cache dibatasi kelas pool DB `interactive` (8 aktif, antrean 32), bukan CPU                     | sedang    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#2005](https://github.com/ahliweb/awcms/issues/2005) |
+| G-PERF-02 | Pelepasan beban saat jenuh gagal cepat tanpa kolaps latensi (positif); semantik `Retry-After`/503 eksplisit disarankan | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#2006](https://github.com/ahliweb/awcms/issues/2006) |
 | G-PERF-03 | Halaman publik butuh 2 request per view karena redirect locale 307 (sudah dilacak)                                     | rendah    | terkonfirmasi                                             | [#1632](https://github.com/ahliweb/awcms/issues/1632) |
-| G-PERF-04 | Jalur baca admin menekan DB lebih berat daripada app (CPU DB 52-67% vs app 22-25% pada 200 rps)                        | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | {{G-PERF-04}}                                         |
+| G-PERF-04 | Jalur baca admin menekan DB lebih berat daripada app (CPU DB 52-67% vs app 22-25% pada 200 rps)                        | rendah    | terkonfirmasi di kode/pengukuran; dampak perlu verifikasi | [#2007](https://github.com/ahliweb/awcms/issues/2007) |
 
 ## 5. Temuan yang dilaporkan privat
 
@@ -198,7 +199,7 @@ Bukti bahwa kontrol yang ada bertahan (terpilih; tidak lengkap):
 - Webhook dan egress: pemeriksaan tanda tangan atas byte mentah dengan perbandingan waktu-konstan; tenant diturunkan dari token tersimpan, bukan payload; panggilan provider lewat fetch aman-SSRF dengan pembuangan header kredensial lintas origin.
 - Penanganan data: klaim outbox dengan `FOR UPDATE SKIP LOCKED`, lease, backoff, dan dead-letter; job purge berbatch; uang disimpan sebagai bigint, rasional, atau `numeric`; bacaan sensitif diaudit dan kelompok kecil disupresi pada metrik HR.
 - Rantai pasok dan CI: semua `uses:` workflow dipin ke SHA commit dengan izin minimum dan tanpa `pull_request_target`; leg keamanan berlapis; image runtime distroless dipin digest dan berjalan non-root; skrip lifecycle dependensi tidak berjalan secara bawaan.
-- Operasi: cadangan terenkripsi bermanifes HMAC dengan verifikasi; ACL Redis per prefiks kunci; PgBouncer dikeraskan; rahasia job sebagai berkas 0600, tidak pernah di baris perintah.
+- Operasi: cadangan terenkripsi bermanifes HMAC dengan verifikasi bila penerima age dan kunci HMAC diatur (bawaan dump polos dilacak F-SEC-05); ACL Redis per prefiks kunci; PgBouncer dikeraskan; rahasia job sebagai berkas 0600, tidak pernah di baris perintah.
 
 ## 7. Dokumen basi yang ditemukan
 
