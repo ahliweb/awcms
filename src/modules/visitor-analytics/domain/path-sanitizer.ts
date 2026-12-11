@@ -12,26 +12,28 @@
  */
 
 /**
- * Matched case-insensitively against query parameter names. `mfaChallengeToken`
- * is included verbatim (its lowercase form is what's actually compared).
+ * The ONLY query parameter names that may reach `path_sanitized`, compared
+ * case-insensitively. Everything else is dropped (allow-list, not deny-list):
+ * a deny-list cannot name the sealed parameters of every auth page or a
+ * visitor's search text (`?q=...`, which can be personal data), whereas an
+ * allow-list fails closed for any parameter added later.
  */
-const SENSITIVE_QUERY_PARAM_NAMES = new Set([
-  "token",
-  "code",
-  "password",
-  "secret",
-  "email",
-  "phone",
-  "authorization",
-  "access_token",
-  "refresh_token",
-  "reset_token",
-  "mfachallengetoken"
+const ALLOWED_QUERY_PARAM_NAMES = new Set([
+  "page",
+  "lang",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content"
 ]);
 
+/** Longest value kept for an allowed parameter; longer values are dropped. */
+const MAX_ALLOWED_QUERY_VALUE_LENGTH = 100;
+
 /**
- * Strips every sensitive query parameter and returns `pathname` (+ remaining
- * safe query string, if any). Never throws.
+ * Keeps only allow-listed query parameters (see `ALLOWED_QUERY_PARAM_NAMES`) and
+ * returns `pathname` (+ the remaining query string, if any). Never throws.
  *
  * Fail SAFE, not fail open: a `rawPath` that `URL` cannot parse degrades to
  * its path portion only (query string dropped entirely), never to the raw,
@@ -49,15 +51,52 @@ export function sanitizePath(rawPath: string): string {
     return rawPath.split("?")[0] ?? rawPath;
   }
 
-  for (const key of [...url.searchParams.keys()]) {
-    if (SENSITIVE_QUERY_PARAM_NAMES.has(key.toLowerCase())) {
-      url.searchParams.delete(key);
+  const kept = new URLSearchParams();
+
+  for (const [key, value] of url.searchParams) {
+    if (
+      ALLOWED_QUERY_PARAM_NAMES.has(key.toLowerCase()) &&
+      value.length <= MAX_ALLOWED_QUERY_VALUE_LENGTH
+    ) {
+      kept.append(key, value);
     }
   }
 
-  const query = url.searchParams.toString();
+  const query = kept.toString();
 
   return query ? `${url.pathname}?${query}` : url.pathname;
+}
+
+/**
+ * First path segment (after an optional locale prefix such as `/id` or
+ * `/pt-BR`) of the authentication pages. Their URLs carry sealed tokens and
+ * their visits are not content pageviews, so they are never tracked.
+ */
+const AUTH_PATH_SEGMENTS = new Set([
+  "login",
+  "register",
+  "forgot-password",
+  "reset-password",
+  "accept-invitation"
+]);
+
+const LOCALE_SEGMENT = /^[a-z]{2}(-[a-z]{2,4})?$/i;
+
+function isAuthenticationPath(segments: string[]): boolean {
+  const first = segments[0]?.toLowerCase();
+
+  if (first && AUTH_PATH_SEGMENTS.has(first)) {
+    return true;
+  }
+
+  const second = segments[1]?.toLowerCase();
+
+  return (
+    first !== undefined &&
+    LOCALE_SEGMENT.test(first) &&
+    second !== undefined &&
+    AUTH_PATH_SEGMENTS.has(second)
+  );
 }
 
 const STATIC_ASSET_EXTENSIONS = new Set([
@@ -93,7 +132,7 @@ function fileExtension(pathname: string): string | null {
 
 /**
  * `false` for static assets, internal framework/build paths, health
- * endpoints, and OpenAPI/AsyncAPI spec files — none of these represent a
+ * endpoints, authentication pages, and OpenAPI/AsyncAPI spec files — none of these represent a
  * human/bot visiting a page, so the collector must skip writing a
  * `visit_events` row for them. `pathname` should already be the sanitized
  * form from `sanitizePath` (or any plain path) — this function never
@@ -127,6 +166,10 @@ export function isTrackablePath(pathname: string): boolean {
   }
 
   const segments = normalized.split("/").filter(Boolean);
+  if (isAuthenticationPath(segments)) {
+    return false;
+  }
+
   if (
     segments.some((segment) => SKIPPED_PATH_SEGMENTS.has(segment.toLowerCase()))
   ) {

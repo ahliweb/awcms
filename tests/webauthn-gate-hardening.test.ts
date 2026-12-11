@@ -385,6 +385,10 @@ describe("G4: size caps are exact at the boundary", () => {
   test("userHandle: 64 bytes pass the cap, 65 are refused as malformed", () => {
     const key = testKey(-7);
     const id = sha256("cred:-7");
+    // The EXPECTED handle is the principal's own (1-64 bytes, checked as the
+    // caller's contract); the cap under test is the one on the handle in the
+    // RESPONSE, so the expected handle stays at the 64-byte maximum.
+    const expected = new Uint8Array(64).fill(0x44);
     for (const [size, want] of [
       [64, "ok"],
       [65, "malformed"]
@@ -393,7 +397,7 @@ describe("G4: size caps are exact at the boundary", () => {
       const a = makeAssertion({ key, userHandle: b64u(handle) });
       const result = verifyAssertion(
         a.response,
-        expectFor(id, { userHandle: handle }),
+        expectFor(id, { userHandle: expected }),
         storedFor(key, id)
       );
       expect(reason(result)).toBe(want);
