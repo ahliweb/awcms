@@ -23,7 +23,7 @@
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
-import { withTimeout } from "../../../lib/integration/timeout";
+import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
 import type {
   EmailDeliveryResult,
   EmailHealthCheckResult,
@@ -35,12 +35,60 @@ const PROVIDER_KEY = "email-mailketing";
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 const DEFAULT_BASE_URL = "https://api.mailketing.co.id";
+/** A send answer is a few hundred bytes of JSON; anything near this is not one. */
+const MAX_RESPONSE_BYTES = 64 * 1024;
+
+/**
+ * The one outbound HTTP seam of the v1 adapter. A test drives the adapter
+ * through it without network access and without defeating the guard.
+ */
+export type MailketingV1HttpClient = (
+  url: string,
+  request: { body: string; timeoutMs: number }
+) => Promise<{ status: number; body: string }>;
+
+/**
+ * Every v1 request goes through `ssrfSafeFetch`: the destination is a
+ * deployment-configured URL, the request body carries the API token, and the
+ * worker holds a database connection. Redirects are refused rather than
+ * followed (a 307/308 would resend the token to another host), the response is
+ * capped, and `timeoutMs` is a total budget that aborts the connection, which
+ * the former `Promise.race` timeout did not.
+ */
+export function createSsrfGuardedMailketingV1Client(
+  env: NodeJS.ProcessEnv = process.env
+): MailketingV1HttpClient {
+  return async (url, request) => {
+    const result = await ssrfSafeFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: request.body,
+      timeoutMs: request.timeoutMs,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      maxRedirects: 0,
+      env
+    });
+
+    if (!result.ok) {
+      throw new Error(`Mailketing request refused: ${result.reason}`);
+    }
+
+    return {
+      status: result.response.status,
+      body: await result.response.text().catch(() => "")
+    };
+  };
+}
 
 export type MailketingProviderConfig = {
   apiToken: string;
   /** Override for tests/dev only — a local fake HTTP server standing in for Mailketing. Always from configuration, never request input (SSRF-safe, same convention as `object-storage-uploader.ts`'s R2 endpoint). */
   baseUrl?: string;
   timeoutMs?: number;
+  /** Outbound HTTP seam. Default: the SSRF-guarded client (see `createSsrfGuardedMailketingV1Client`). */
+  http?: MailketingV1HttpClient;
+  /** Environment the default client's guard reads (`AUTH_SSO_ALLOW_INSECURE_HOSTS`). Default `process.env`. */
+  env?: NodeJS.ProcessEnv;
 };
 
 type MailketingSendResponse = {
@@ -85,24 +133,19 @@ export function createMailketingEmailProvider(
   const baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const breaker = getProviderCircuitBreaker(PROVIDER_KEY);
+  const http = config.http ?? createSsrfGuardedMailketingV1Client(config.env);
 
   async function callSend(
     formData: URLSearchParams
-  ): Promise<{ response: Response; rawBody: string }> {
-    const response = await withTimeout(
-      fetch(`${baseUrl}/api/v1/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: formData.toString()
-      }),
-      timeoutMs,
-      "mailketing send"
-    );
-    const rawBody = await response.text().catch(() => "");
+  ): Promise<{ response: { ok: boolean; status: number }; rawBody: string }> {
+    const { status, body: rawBody } = await http(`${baseUrl}/api/v1/send`, {
+      body: formData.toString(),
+      timeoutMs
+    });
 
-    recordProviderHttpStatusClass(PROVIDER_KEY, response.status);
+    recordProviderHttpStatusClass(PROVIDER_KEY, status);
 
-    return { response, rawBody };
+    return { response: { ok: status >= 200 && status < 300, status }, rawBody };
   }
 
   return {

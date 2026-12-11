@@ -109,27 +109,18 @@ const EMAIL: EmailMessage = {
   textBody: "Body"
 };
 
-describe("Mailketing v1 (global fetch)", () => {
-  const realFetch = globalThis.fetch;
-
-  afterEach(() => {
-    globalThis.fetch = realFetch;
-  });
-
-  describeSite("email-mailketing", "email-mailketing", async (status) => {
-    globalThis.fetch = (async () => {
+describeSite("Mailketing v1 (http seam)", "email-mailketing", async (status) =>
+  createMailketingEmailProvider({
+    apiToken: "token",
+    baseUrl: "http://mailketing.invalid",
+    timeoutMs: 1_000,
+    http: async () => {
       if (status === "network") throw new Error("down");
 
-      return new Response(JSON.stringify({ status: "success" }), { status });
-    }) as unknown as typeof fetch;
-
-    return createMailketingEmailProvider({
-      apiToken: "token",
-      baseUrl: "http://mailketing.invalid",
-      timeoutMs: 1_000
-    }).send(EMAIL);
-  });
-});
+      return { status, body: JSON.stringify({ status: "success" }) };
+    }
+  }).send(EMAIL)
+);
 
 describeSite("Mailketing v2 (transport seam)", "email-mailketing", (status) =>
   createMailketingV2Provider({

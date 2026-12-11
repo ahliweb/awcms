@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c545d4a587131dfa869c0cd606779746be3b3c474723e241659c0b3d693bde2e -->
+<!-- i18n-source-hash: sha256:565569e4ef60a6d35df3c8c851100f169d032472a603fc6d39ff000ca3172da9 -->
 
 # Email
 
@@ -57,8 +57,13 @@ per pesan.
   dikirim ke provider). Satu kiriman = satu penerima — karena itu satu baris
   `awcms_email_messages` per penerima. Kegagalan HTTP/jaringan/timeout/5xx
   bersifat `retryable: true`; penolakan bisnis `status:"failed"` bersifat
-  `retryable: false`. Timeout + circuit breaker per provider
-  (`getProviderCircuitBreaker("email-mailketing")`).
+  `retryable: false`. Circuit breaker per provider
+  (`getProviderCircuitBreaker("email-mailketing")`). Egress lewat
+  `ssrfSafeFetch` (Issue #1987) dengan `maxRedirects: 0` (badan form membawa
+  token), batas respons 64 KiB, dan timeout total yang membatalkan koneksi;
+  `EMAIL_MAILKETING_API_BASE_URL` privat atau loopback ditolak.
+  `tests/outbound-fetch-gate.test.ts` gagal bila ada `fetch(` telanjang baru di
+  `src/modules/**` dan `scripts/**`.
 - `infrastructure/mailketing-v2-provider.ts` — adapter Mailketing REST API
   **v2** **opsional** (Issue #1159, ADR-0151 §1), dipilih hanya oleh
   `EMAIL_MAILKETING_API_VERSION=v2`. `POST /api/v2/send` berformat JSON; token
