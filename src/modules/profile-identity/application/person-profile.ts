@@ -191,3 +191,25 @@ export async function neutraliseLoginIdentifierDisplayNames(
 
   return rows.map((row) => row.id);
 }
+
+/**
+ * The caller's own display name, read through the identity like the write above
+ * (Issue #1908: a save that changes only the byline still answers with the name).
+ */
+export async function readOwnDisplayName(
+  tx: Bun.SQL,
+  tenantId: string,
+  identityId: string
+): Promise<{ id: string; displayName: string } | null> {
+  const rows = (await tx`
+    SELECT p.id, p.display_name
+    FROM awcms_profiles p
+    JOIN awcms_identities i
+      ON i.tenant_id = p.tenant_id AND i.profile_id = p.id
+    WHERE i.tenant_id = ${tenantId} AND i.id = ${identityId}
+  `) as Array<{ id: string; display_name: string }>;
+
+  const row = rows[0];
+
+  return row ? { id: row.id, displayName: row.display_name } : null;
+}

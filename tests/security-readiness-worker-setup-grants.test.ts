@@ -394,6 +394,11 @@ describeOrSkip(
       }
     });
 
+    // Eight full readiness passes, two per trigger family, and each pass
+    // grows with every pinned set the repo adds. It measured 3.8 s on a
+    // 4-vCPU machine against a local database, which left no headroom under
+    // the 5 s default and timed out on a shared runner (Issue #2015). The
+    // bound is explicit so the next pinned family does not fail it again.
     test("sql/340 (Issue #1142): disabling OR dropping either risk-acknowledgement trigger FAILS, and putting it back passes", async () => {
       const admin = new Bun.SQL(DATABASE_URL!, { max: 1 });
       try {
@@ -448,7 +453,7 @@ describeOrSkip(
       } finally {
         await admin.close({ timeout: 1 });
       }
-    });
+    }, 30_000);
 
     test("a pinned COLUMN the role does not hold FAILS", async () => {
       if (!(await awcmsWorkerExists())) {

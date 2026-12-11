@@ -190,12 +190,24 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // consumer: the customer authority is downstream. First assigned number.
     // 1.1.0 (Issue #1485 O2, ADR-0187): ADDS `listLeadIdsLinkedToContact`
     // (read-only, ids only); consumed by `crm_follow_up`'s contact-stop adapter.
-    crm_lead: "1.1.0",
+    // 1.2.0 (Issue #1485 O2, ADR-0187 slice S3) ADDS `listActiveContactLinks`
+    // (one read-only keyset page of the active links), so the consent sweep of
+    // `crm_follow_up` reads no lead table itself.
+    crm_lead: "1.2.0",
     // crm_follow_up_stop is provided by `crm_follow_up` (Issue #1485 O2,
     // ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a producer
     // that knows a channel account and an opaque contact tells follow-up the
     // contact replied. The first producer is the omnichannel inbox, through an
     // EVENT (it is a System module, ADR-0013), so no module consumes it
-    // directly yet. First assigned number.
-    crm_follow_up_stop: "1.0.0"
+    // directly yet. First assigned number. 1.1.0 (Issue #1485 O2, ADR-0187
+    // slice S3) ADDS the request kinds `consent_withdrawn` and `sender_blocked`
+    // (additive: a caller that sends `reply_received` is unchanged).
+    crm_follow_up_stop: "1.1.0",
+    // consent_state is provided by `telegram_engagement` (Issue #1485 O2, ADR-0187
+    // slice S3, audit of #1904 MEDIUM-A), port `_shared/ports/consent-state-port.ts`:
+    // the CURRENT opt-out state of a contact, read from the consent ledger (never
+    // the event log). Consumed by `crm_follow_up`'s hold and stop predicate, in SQL
+    // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
+    // number.
+    consent_state: "1.0.0"
   });

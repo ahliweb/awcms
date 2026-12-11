@@ -366,7 +366,7 @@ async function releaseHolds(tenant: string): Promise<void> {
   await getAdminSql()`
     UPDATE awcms_data_lifecycle_legal_holds
     SET status = 'released', released_at = now(), released_by = requested_by,
-        release_reason = 'done' WHERE tenant_id = ${tenant}
+        release_reason = 'done' WHERE tenant_id = ${tenant} AND status = 'active'
   `;
 }
 

@@ -278,6 +278,21 @@ and no address. Re-running is a no-op. A tenant that fails is reported with the
 error class and its PostgreSQL SQLSTATE (never a message) and the command exits
 non-zero, while the other tenants are still processed.
 
+### Delegated-access profiles (Issue #1908)
+
+Redeeming a delegated-access code used to name the new membership's profile
+after the partner's email as well. The redemption now stores the neutral
+placeholder `SSO user`, and the same command repairs the rows written before:
+`--source sso-jit | delegated | all` (default `all`) picks the creation path
+(`bun run identity-access:sso-jit-display-name:backfill --source delegated`).
+A delegated profile is selected by its membership (`principal_kind = 'delegated'`,
+a value only the redemption path writes) instead of an SSO link; every other
+rule above applies unchanged (live person profile, name equals the login
+identifier, never edited, no invitation or registration trace). The grant row is
+not required, because the data-lifecycle purge ages it out. Each rewrite writes
+the value-free audit event `delegated_profile.display_name_neutralised`, and the
+dry-run report splits the count by source.
+
 ## Local development brought in line with production (2026-07-26)
 
 Before this, dev was not a small version of production but a **silently different

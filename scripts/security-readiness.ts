@@ -66,6 +66,7 @@ import {
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
+import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
   MEDIA_VISIBILITY_CHECKS,
   pinMediaVisibilityGuards,
@@ -80,6 +81,8 @@ import {
   pinChannelAccountsClaimGuards,
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
+import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
+import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
@@ -88,6 +91,21 @@ import {
   probeAbacPolicyVersionBump
 } from "./lib/abac-policy-version-readiness";
 import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
+import {
+  WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+  WORKFLOW_PURGE_EXEMPTION_TRIGGERS,
+  WORKFLOW_PURGE_FLOOR_POLICIES,
+  WORKFLOW_PURGE_FUNCTIONS,
+  WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
+  WORKFLOW_RETENTION_FUNCTIONS,
+  WORKFLOW_RETENTION_TRIGGER_SETS,
+  WORKFLOW_TOMBSTONE_TRIGGERS,
+  pinPlainFunction,
+  pinWorkflowPurgeRoles,
+  pinWorkflowRetentionExpand,
+  probeWorkflowPurge,
+  probeWorkflowRetentionExpand
+} from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
 import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
 import {
@@ -100,6 +118,7 @@ import {
   SOCIAL_DISPATCH_PROVIDERS,
   ADMITTED_EXTERNAL_POST_ID_PATTERN,
   ADMITTED_EXTERNAL_POST_URL_PREFIX,
+  ADMITTED_INSTAGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_ID_PATTERN,
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
@@ -673,6 +692,14 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // never deleted, so 91k rows are never one wrong query away.
   awcms_idn_region_datasets: ["INSERT", "DELETE"],
   awcms_idn_admin_regions: ["INSERT", "UPDATE", "DELETE"],
+  // Workflow retention floors (ADR-0185, Issue #1818, sql/756) — the months an
+  // approval is kept after it completed, per governed resource type. Global
+  // because a floor is a policy of the platform, not tenant data, and written
+  // ONLY by migrations: a request path that could write a floor could shorten
+  // the retention of the evidence its own employment or tax obligations rest on.
+  // `awcms_app` holds NO privilege on it at all (sql/756 revokes SELECT too);
+  // the eligibility function reads it as the purge owner role (S2).
+  awcms_workflow_resource_retention: ["INSERT", "UPDATE", "DELETE"],
   // Entitlement catalogue (ADR-0084, sql/109) — the operator's plan catalogue.
   // Global because a plan is not tenant-owned data: `pro` means the same thing
   // to every customer, exactly as `province "Aceh"` does above.
@@ -817,6 +844,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // legitimate DELETE and it belongs to `awcms_worker` (`WORKER_ROLE_GRANTS`).
   // `sql/019` granted all four verbs schema-wide, so only the REVOKE achieves it.
   awcms_audit_events: ["SELECT", "INSERT"],
+  // Issue #1918 / `sql/710`. NOT retired -- the legal-hold register every purge
+  // and anonymisation path consults. The application INSERTs a hold and releases
+  // it (an UPDATE) and does nothing else, so DELETE is removed: a hold is
+  // released, never erased, and a role that could erase one could make the data
+  // it freezes purgeable. The triggers of `LEGAL_HOLD_GUARD_TRIGGERS` are the
+  // second layer (they bind every role): no DELETE, born active, UPDATE only
+  // to release.
+  awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -1052,6 +1087,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_workflow_tasks: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_task_assignments: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_join_arrivals: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #1818 / ADR-0185 / `sql/757`. The tombstone of a purged instance:
+  // `awcms_app` may READ its own tenant's rows (FORCE RLS) and write NONE; the
+  // one writer is the purge definer function (S2), under its own owner role. A
+  // trigger refuses UPDATE and DELETE for every role as the second layer.
+  awcms_workflow_purge_tombstones: ["SELECT"],
   // #978 / `sql/224`. NOT retired — one counter row per (tenant, actor, module,
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
@@ -1456,6 +1496,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS
   ];
@@ -3169,14 +3210,15 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
   {
     // The #1145 credential-path review, MEDIUM-1 + L3 (sql/427): only what the
     // credential adapter decrypts. An `active` grant, a `connected` account, a
-    // granted publish capability, of Facebook; and (sql/570, Issue #1157) the
+    // granted publish capability, of Facebook (and, sql/775, Issue #1147, of
+    // Instagram); and (sql/570, Issue #1157) the
     // BOT token of a connected Telegram bot that authorises a live channel.
     table: "awcms_channel_secrets",
     policy: "awcms_channel_secrets_social_dispatch_publish",
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = 'facebook'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
@@ -3241,7 +3283,7 @@ export const SOCIAL_DISPATCH_WRITE_POLICIES: readonly PinnedPolicy[] = [
     command: "w",
     expression:
       "(status = ANY (ARRAY['queued'::text, 'retry_wait'::text, 'publishing'::text]))",
-    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
+    withCheck: `((status = ANY (ARRAY['queued'::text, 'publishing'::text, 'retry_wait'::text, 'published'::text, 'failed'::text, 'needs_reconciliation'::text])) AND ((last_error IS NULL) OR (last_error = ANY (${ALLOWED_PHRASES_ARRAY}))) AND ((failure_code IS NULL) OR (failure_code = ANY (${FAILURE_CODES_ARRAY}))) AND ((external_post_id IS NULL) OR ((provider = 'facebook'::text) AND (external_post_id ~ '${ADMITTED_EXTERNAL_POST_ID_PATTERN}'::text)) OR ((provider = 'instagram'::text) AND (external_post_id ~ '${ADMITTED_INSTAGRAM_POST_ID_PATTERN}'::text)) OR ((provider = 'telegram'::text) AND (external_post_id ~ '${ADMITTED_TELEGRAM_POST_ID_PATTERN}'::text))) AND ((external_post_url IS NULL) OR ((provider = 'facebook'::text) AND (external_post_url = ('${ADMITTED_EXTERNAL_POST_URL_PREFIX}'::text || external_post_id))) OR ((provider = 'telegram'::text) AND (external_post_url ~ '${ADMITTED_TELEGRAM_POST_URL_PATTERN}'::text) AND ("right"(external_post_url, (length(external_post_id) + 1)) = ('/'::text || external_post_id)))))`
   },
   {
     // L1 (sql/427): the attempt ledger's free text is a fixed phrase.
@@ -3577,6 +3619,45 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
     events: "update",
     searchPath: "pg_catalog, pg_temp",
     body: "BEGIN IF NEW.signature_scheme IS DISTINCT FROM OLD.signature_scheme THEN RAISE EXCEPTION 'awcms_omes_enrollments.signature_scheme is immutable once the enrollment row exists' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
+ * sql/710 (Issue #1918): the legal-hold register is a state machine. A hold is
+ * born `active` with the release columns empty and the clock stamped by the
+ * database (INSERT guard), is released (and then final) and never edited, so
+ * `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be
+ * moved to make the data it freezes purgeable, and `released_at` is the
+ * database clock whatever the writer sent (UPDATE guard), and is never deleted
+ * (DELETE guard). All three bind every role, the owner and a superuser included;
+ * the `awcms_app` DELETE privilege is the matrix. Each is pinned exactly (the
+ * one event, enabled, SECURITY INVOKER, search_path `pg_catalog, pg_temp`, this
+ * body).
+ */
+export const LEGAL_HOLD_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_guard",
+    fn: "awcms_data_lifecycle_legal_hold_guard",
+    events: "update",
+    searchPath: "pg_catalog, pg_temp",
+    body: "DECLARE release_stamp text[] := ARRAY[ 'status', 'released_by', 'released_at', 'release_reason', 'updated_at']; BEGIN IF OLD.status = 'released' THEN RAISE EXCEPTION 'awcms_data_lifecycle: a released legal hold is final and cannot be changed (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF NEW.status = 'released' THEN IF NEW.released_by IS NULL OR NEW.release_reason IS NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold needs released_by and release_reason (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF (to_jsonb(NEW) - release_stamp) IS DISTINCT FROM (to_jsonb(OLD) - release_stamp) THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold may change only its release stamp (hold %)', OLD.id USING ERRCODE = '55000'; END IF; NEW.released_at := clock_timestamp(); RETURN NEW; END IF; IF NEW.status <> 'active' OR (to_jsonb(NEW) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at'::text) THEN RAISE EXCEPTION 'awcms_data_lifecycle: an active legal hold keeps its scope and clock; it can only be released (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_insert_guard",
+    fn: "awcms_data_lifecycle_legal_hold_insert_guard",
+    events: "insert",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN IF NEW.status <> 'active' OR NEW.released_by IS NOT NULL OR NEW.released_at IS NOT NULL OR NEW.release_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is created active with no release stamp' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); NEW.updated_at := NEW.created_at; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_no_delete",
+    fn: "awcms_data_lifecycle_legal_hold_no_delete",
+    events: "delete",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is released, never deleted (hold %)', OLD.id USING ERRCODE = '55000'; END;"
   }
 ];
 
@@ -4185,6 +4266,14 @@ export type PinnedTriggerSet = {
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    table: "awcms_data_lifecycle_legal_holds",
+    triggers: [
+      "awcms_data_lifecycle_legal_hold_guard",
+      "awcms_data_lifecycle_legal_hold_insert_guard",
+      "awcms_data_lifecycle_legal_hold_no_delete"
+    ]
+  },
+  {
     table: "awcms_email_test_recipients",
     triggers: [
       "awcms_email_test_recipients_delete_floor",
@@ -4345,6 +4434,9 @@ export async function probeSocialDispatchSecretVisibility(
 
   let visible: string[] = [];
   let expected = "";
+  // sql/775 (Issue #1147): the access token of a live, publish-granted
+  // Instagram professional account is the third secret the role may see.
+  let expectedInstagram = "";
   // sql/570 (Issue #1157): the bot token of a connected bot that authorises a
   // live Telegram channel is the second secret the role may see.
   let expectedBot = "";
@@ -4465,10 +4557,64 @@ export async function probeSocialDispatchSecretVisibility(
         grantState: "expired"
       });
       await account({
+        provider: "threads",
+        kind: "profile",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "youtube",
+        kind: "channel",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+
+      // sql/775 (Issue #1147): Instagram is admitted exactly as Facebook is.
+      // One live shape is visible; each negative differs from it in one
+      // condition the policy decides (capability, status, grant state, purpose).
+      expectedInstagram = await account({
         provider: "instagram",
         kind: "professional_account",
         status: "connected",
         purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "denied"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "revoked",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "degraded",
+        purpose: "provider_access_token",
+        capability: "granted"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_access_token",
+        capability: "granted",
+        grantState: "expired"
+      });
+      await account({
+        provider: "instagram",
+        kind: "professional_account",
+        status: "connected",
+        purpose: "provider_refresh_token",
         capability: "granted"
       });
 
@@ -4657,13 +4803,14 @@ export async function probeSocialDispatchSecretVisibility(
   }
 
   if (
-    visible.length !== 2 ||
+    visible.length !== 3 ||
     !visible.includes(expected) ||
+    !visible.includes(expectedInstagram) ||
     !visible.includes(expectedBot)
   ) {
     return {
       ran: true,
-      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly two were expected: the one live, publish-granted Facebook access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
+      finding: `awcms_social_dispatch saw ${visible.length} secret(s) where exactly three were expected: the one live, publish-granted Facebook access token, the one live, publish-granted Instagram access token and the bot token of a connected, publish-authorised Telegram bot that authorises a live channel (the row policies admit WhatsApp, refresh, unreferenced, denied, revoked, degraded, expired-grant, unauthorised-bot or unadmitted-provider secrets, or hide the legitimate one)`
     };
   }
 
@@ -7223,7 +7370,13 @@ export async function probeRetainedProfileAnonymization(
       }
 
       await tx.unsafe("RESET ROLE");
-      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      // A hold is released, never deleted (sql/710 refuses a DELETE for every role).
+      await tx`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_by = ${staff[0]!.id},
+            released_at = now(), release_reason = 'probe hold released', updated_at = now()
+        WHERE tenant_id = ${tenant} AND status = 'active'
+      `;
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
       // 4. The positive control, then idempotence.
@@ -8630,6 +8783,253 @@ export async function probeSocialDispatchWriteBoundary(
 }
 
 // ---------------------------------------------------------------------------
+// sql/775 (Issue #1147): the Instagram half of the dispatcher's write bounds.
+// The pins above fix the policies' words; this probe runs the statements as the
+// role, in a rolled-back transaction, so a policy that reads right but admits
+// the wrong value (a Facebook-shaped id or a URL for an Instagram job, a token
+// shaped like a code) is a finding too.
+// ---------------------------------------------------------------------------
+
+export async function probeSocialDispatchInstagramBoundary(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
+    FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) {
+    return skipProbe("probeSocialDispatchInstagramBoundary", { ran: false });
+  }
+
+  const failures: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      let seq = 0;
+      const account = async (provider: string, kind: string, status: string) =>
+        (
+          (await tx`
+            INSERT INTO awcms_channel_accounts
+              (tenant_id, provider, account_kind, external_id, display_name,
+               auth_mode, status)
+            VALUES (${tenant}, ${provider}, ${kind}, ${`probe-${(seq += 1)}`},
+                    'probe', 'oauth2', ${status})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      const instagram = await account(
+        "instagram",
+        "professional_account",
+        "connected"
+      );
+      const revoked = await account(
+        "instagram",
+        "professional_account",
+        "revoked"
+      );
+      const facebook = await account("facebook", "page", "connected");
+      // One job per publication: a job is unique per (publication, account).
+      const job = async (key: string): Promise<string> => {
+        const publication = (
+          (await tx`
+            INSERT INTO awcms_social_publications
+              (tenant_id, source_kind, trigger_event, state, title, caption,
+               content_hash, approval_required)
+            VALUES (${tenant}, 'manual', 'manual_editor_action', 'ready',
+                    'probe', 'probe', ${key.repeat(64)}, false)
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+
+        return (
+          (await tx`
+            INSERT INTO awcms_social_publish_jobs
+              (tenant_id, publication_id, channel_account_id, provider,
+               account_kind, variant, idempotency_key)
+            VALUES (${tenant}, ${publication}, ${instagram}, 'instagram',
+                    'professional_account', 'text', ${key.repeat(64)})
+            RETURNING id
+          `) as { id: string }[]
+        )[0]!.id;
+      };
+      const jobs = [await job("a"), await job("b"), await job("c")];
+
+      await tx.unsafe(`SET LOCAL ROLE ${SOCIAL_DISPATCH_ROLE}`);
+
+      const attempt = async (
+        statement: () => Promise<unknown[]>
+      ): Promise<number> => {
+        try {
+          return await tx.savepoint(async () => {
+            const result = (await statement()) as unknown[] & {
+              count?: number;
+            };
+
+            return result.count ?? result.length;
+          });
+        } catch {
+          return -1;
+        }
+      };
+      const refused = (what: string, got: number) => {
+        if (got > 0) failures.push(`${what} was allowed`);
+      };
+      const publish = (id: string, postId: string, url: string | null) =>
+        attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET status = 'published', published_at = now(),
+                external_post_id = ${postId}, external_post_url = ${url}
+            WHERE tenant_id = ${tenant} AND id = ${id} RETURNING id
+          `
+        );
+
+      // Claim first, as the dispatcher does: a queued job cannot become
+      // published at all, so every refusal below would be vacuous without it.
+      const claimed = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET status = 'publishing', dedupe_key_supported = true
+          WHERE tenant_id = ${tenant} AND id = ${jobs[0]!} RETURNING id
+        `
+      );
+
+      if (claimed !== 1) {
+        failures.push(
+          `claiming a queued Instagram job was refused (changed ${claimed}, expected 1)`
+        );
+      }
+
+      refused(
+        "a Facebook-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "111_222", null)
+      );
+      refused(
+        "a token-shaped post id on an Instagram job",
+        await publish(jobs[0]!, "IGAAabcDEF123xyzMixedCase", null)
+      );
+      refused(
+        "a post URL on an Instagram job",
+        await publish(
+          jobs[0]!,
+          "17900000000000003",
+          "https://www.instagram.com/p/abc/"
+        )
+      );
+      refused(
+        "a free code as an Instagram failure_code",
+        await attempt(
+          () => tx`
+            UPDATE awcms_social_publish_jobs
+            SET failure_code = 'IGAAABCDEF0123456789'
+            WHERE tenant_id = ${tenant} AND id = ${jobs[1]!} RETURNING id
+          `
+        )
+      );
+
+      const stored = await publish(jobs[0]!, "17900000000000003", null);
+
+      if (stored !== 1) {
+        failures.push(
+          `storing the admitted Instagram media id was refused (changed ${stored}, expected 1)`
+        );
+      }
+
+      const coded = await attempt(
+        () => tx`
+          UPDATE awcms_social_publish_jobs
+          SET failure_code = 'IG_MEDIA_REJECTED'
+          WHERE tenant_id = ${tenant} AND id = ${jobs[2]!} RETURNING id
+        `
+      );
+
+      if (coded !== 1) {
+        failures.push(
+          `writing a declared Instagram failure code was refused (changed ${coded}, expected 1)`
+        );
+      }
+
+      const report = async (accountId: string): Promise<string> => {
+        try {
+          return await tx.savepoint(async () => {
+            const rows = (await tx`
+              SELECT awcms_social_report_credential_rejected(
+                ${tenant}::uuid, ${accountId}::uuid
+              ) AS code
+            `) as { code: string }[];
+
+            return rows[0]?.code ?? "none";
+          });
+        } catch {
+          return "refused";
+        }
+      };
+      const answers: [string, string, string][] = [
+        ["a live Instagram account", await report(instagram), "DEGRADED"],
+        ["the same account again", await report(instagram), "UNCHANGED"],
+        ["a revoked Instagram account", await report(revoked), "UNCHANGED"]
+      ];
+
+      for (const [what, got, want] of answers) {
+        if (got !== want) {
+          failures.push(
+            `reporting ${what} credential rejected answered ${got}, expected ${want}`
+          );
+        }
+      }
+
+      await tx.unsafe("RESET ROLE");
+
+      const after = (await tx`
+        SELECT id, status FROM awcms_channel_accounts
+        WHERE tenant_id = ${tenant}
+      `) as { id: string; status: string }[];
+      const status = (id: string) => after.find((row) => row.id === id)?.status;
+
+      if (status(instagram) !== "degraded") {
+        failures.push(
+          "the report did not degrade a connected Instagram account"
+        );
+      }
+      if (status(revoked) !== "revoked") {
+        failures.push("the report moved a revoked Instagram account");
+      }
+      if (status(facebook) !== "connected") {
+        failures.push("the Instagram report touched a Facebook account");
+      }
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the awcms_social_dispatch Instagram write-boundary probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (failures.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_social_dispatch Instagram write boundary (sql/775) does not hold: ${failures.join("; ")}`
+    };
+  }
+
+  return { ran: true };
+}
+
+// ---------------------------------------------------------------------------
 // sql/386 (Issue #1145, residual L8 of ADR-0157): the social dispatcher's
 // source re-check. Two SECURITY DEFINER functions answer one closed code per
 // (tenant, id); the dispatcher's role holds EXECUTE and no read of either table.
@@ -8689,6 +9089,13 @@ export type PinnedDefinerFunction = {
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
   returns?: "text" | "integer" | "boolean" | "set" | "trigger";
+  /**
+   * The one `SET search_path` the function carries (default `public, pg_temp`,
+   * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
+   * trigger functions (sql/296); a SECURITY DEFINER function must keep the
+   * default, which is what the X3 check of the schema-create readiness demands.
+   */
+  searchPath?: string;
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -8790,12 +9197,13 @@ export const SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS
 export const SOCIAL_DISPATCH_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
-      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel.
+      // sql/570 (Issue #1157) widens the sql/426 body to a Telegram channel;
+      // sql/775 (Issue #1147) to an Instagram professional account.
       signature: "awcms_social_report_credential_rejected(uuid,uuid)",
       owner: SOCIAL_CREDENTIAL_REPORT_ROLE,
       executors: [SOCIAL_DISPATCH_ROLE],
       volatility: "v",
-      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
+      body: "DECLARE v_status text; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_social_report_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT a.status INTO v_status FROM awcms_channel_accounts AS a WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'instagram' AND a.account_kind = 'professional_account') OR (a.provider = 'telegram' AND a.account_kind = 'channel') ) AND a.deleted_at IS NULL FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_A_PUBLISHER'; END IF; INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) VALUES (p_tenant_id, p_account_id, 'failing', 'PUBLISH_CREDENTIAL_REJECTED', now()) ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); IF v_status IS DISTINCT FROM 'connected' THEN RETURN 'UNCHANGED'; END IF; UPDATE awcms_channel_accounts SET status = 'degraded', status_reason = 'PUBLISH_CREDENTIAL_REJECTED', updated_at = now(), version = version + 1 WHERE tenant_id = p_tenant_id AND id = p_account_id AND status = 'connected' AND deleted_at IS NULL; RETURN 'DEGRADED'; END;"
     },
     {
       // sql/570 (Issue #1157, ADR-0152 E3): the Telegram channel rights
@@ -9206,11 +9614,10 @@ export async function pinDefinerFunction(
         : `does not return one ${wantReturns}`
     );
   }
-  if (
-    row.config.length !== 1 ||
-    row.config[0] !== "search_path=public, pg_temp"
-  ) {
-    differences.push(`search_path is not exactly "public, pg_temp"`);
+  const wantPath = pin.searchPath ?? "public, pg_temp";
+
+  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
+    differences.push(`search_path is not exactly "${wantPath}"`);
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 
@@ -10263,6 +10670,11 @@ export async function checkWorkerSetupRoleGrants(
       const writeProbe = await probeSocialDispatchWriteBoundary(sql);
 
       if (writeProbe.finding) findings.push(writeProbe.finding);
+
+      // sql/775 (Issue #1147): the Instagram values the same bounds admit.
+      const instagramProbe = await probeSocialDispatchInstagramBoundary(sql);
+
+      if (instagramProbe.finding) findings.push(instagramProbe.finding);
 
       // sql/570 (Issue #1157): the Telegram channel rights verdict function.
       const channelProbe = await probeSocialTelegramChannelCheck(sql);
@@ -11341,6 +11753,14 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // follow-up row with its lead's pipeline; column SELECT of three columns of
   // `awcms_crm_leads`, nothing else.
   "awcms_crm_follow_up_stamper",
+  // sql/768 (Issue #1877, ADR-0183): owns the dispatcher's `scope_lost` re-check;
+  // column SELECT on the pipeline catalogue (scope), the office tree and the
+  // business-scope assignments, a boolean out, never a write.
+  "awcms_crm_follow_up_scope_reader",
+  // sql/972 (Issue #1485, ADR-0187 slice S3): owns the consent-state read
+  // (capability consent_state); column SELECT of five consent-ledger columns and
+  // three contact columns, a boolean out, never a write.
+  "awcms_telegram_consent_state_reader",
   // sql/981 (Issue #1682): owns the autonomous retention sweep of leads; column
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
@@ -11394,6 +11814,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // status columns and the health row, nothing else.
   "awcms_social_credential_report",
   "awcms_telegram_bootstrap",
+  // sql/792 (Issue #1818, ADR-0185 S2): owns the workflow purge's two definer
+  // functions and is the ONE role the delete exemptions and RESTRICTIVE floors
+  // name; column SELECT on the tree and its referencers, DELETE on the five
+  // tables of the tree, column INSERT of the tombstone, never an UPDATE.
+  "awcms_workflow_purge_owner",
   // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
   // report; column privileges on the account status columns and the health
   // row, nothing else.
@@ -14788,6 +15213,90 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
+ * workflow retention purge, as a check of its OWN. Nothing is deleted by this
+ * slice, so what is pinned is what a later purge stands on: the completion clock
+ * no writer can set, the floor table no application role can touch, the
+ * append-only tombstone, and the two read-only functions that state when an
+ * instance may go. Pins are exact (bodies, trigger shapes, the EXACT trigger
+ * sets, the floors, the CHECK and the index) and the behaviour is PROBED in a
+ * rolled-back transaction with a positive control.
+ */
+export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResult> {
+  const name =
+    "Workflow retention: clock, floors, tombstone, eligibility, purge roles and functions pinned, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of WORKFLOW_RETENTION_FUNCTIONS) {
+      const finding = await pinPlainFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_PURGE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_PURGE_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowPurgeRoles(sql)));
+
+    for (const pin of [
+      WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+      ...WORKFLOW_TOMBSTONE_TRIGGERS,
+      ...WORKFLOW_PURGE_EXEMPTION_TRIGGERS
+    ]) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_RETENTION_TRIGGER_SETS) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowRetentionExpand(sql)));
+
+    const probe = await probeWorkflowRetentionExpand(sql);
+    const purgeProbe = await probeWorkflowPurge(sql);
+
+    findings.push(...probe.findings, ...purgeProbe.findings);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the workflow retention vocabulary: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * Issue #1644 / sql/485 — the "end all my sessions in every tenant" function
  * writes into every tenant the caller belongs to. Its body (by hash), who may
  * execute it, and exactly what its owner role may touch are pinned in
@@ -15146,6 +15655,139 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
       severity,
       status: "fail",
       evidence: `Could not verify the follow-up pipeline stamp: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
+ * trigger equals its reviewed definition and is the table's only trigger, and a
+ * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
+ * born released, moving the scope or the clock of an active hold, reviving or
+ * rewriting a released hold) and stamps (the release and creation times) and what it allows (the release, the one thing the
+ * application does). The `awcms_app` privilege matrix is `checkRuntimeRoleGrants`
+ * over `RETIRED_TENANT_TABLE_PRIVILEGES`.
+ */
+export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
+  const name = "Legal holds cannot be deleted or rewritten by the runtime role";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of LEGAL_HOLD_GUARD_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS.filter(
+      (set) => set.table === "awcms_data_lifecycle_legal_holds"
+    )) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    const probe = await probeLegalHoldIntegrity(sql);
+
+    if (probe !== null) findings.push(...probe);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The three legal-hold triggers (BEFORE INSERT, UPDATE and DELETE; SECURITY INVOKER, search_path pg_catalog, pg_temp) equal their reviewed bodies and are the table's only triggers${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot assume awcms_app), so only the exact pins stood" : ", and a rolled-back probe as awcms_app confirmed they refuse DELETE (for every role), a hold born released, moving the scope or clock of an active hold, and reviving or rewriting a released hold, stamp the release and creation times from the database clock, and allow the release"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the legal-hold integrity guard: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The follow-up scope reader (sql/768, Issue #1877, ADR-0183 section 2): its
+ * definer owner, search path, volatility, EXECUTE list and exact column grants
+ * equal their reviewed definitions, and its behaviour (probed in a transaction
+ * that is always rolled back) still answers the coverage questions as the
+ * hierarchy adapter does.
+ */
+export async function checkCrmFollowUpScopeReader(): Promise<SecurityCheckResult> {
+  const name =
+    "The follow-up scope reader is a narrow definer read and still answers as the hierarchy does";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinCrmFollowUpScopeReader(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_crm_follow_up_recipient_coverage() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the follow-up scope reader: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The consent-state reader (sql/972, Issue #1485, ADR-0187 slice S3): its
+ * definer owner, search path, volatility, EXECUTE list and exact column grants
+ * equal their reviewed definitions, and its answers (read from the consent
+ * ledger, latest row of each purpose, any purpose) hold when probed in a
+ * transaction that is always rolled back.
+ */
+export async function checkTelegramConsentStateReader(): Promise<SecurityCheckResult> {
+  const name =
+    "The consent-state reader is a narrow definer read of the consent ledger";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinTelegramConsentStateReader(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_telegram_engagement_contact_opted_out() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_telegram_consent_state_reader, executable only by its owner, awcms_app and awcms_worker, which holds a column SELECT of exactly the read columns of the consent ledger and the contacts and nothing else; its answers (no row, opted in, opted out, any purpose, latest row decides, another account, malformed reference, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the consent-state reader: ${errorMessage(error)}`
     };
   }
 }
@@ -15749,6 +16391,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkWorkflowRetentionExpand(),
     await checkCrmLeadWebsiteIntake(),
     await checkEmailTestRecipientsGrants(),
     await checkEmailTestRecipientsRetention(),
@@ -15758,6 +16401,9 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkLegalHoldIntegrity(),
+    await checkCrmFollowUpScopeReader(),
+    await checkTelegramConsentStateReader(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),

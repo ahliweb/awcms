@@ -1764,7 +1764,7 @@ paths:
                 displayName:
                   type: string
                   maxLength: 120
-                  description: Lets the invitee correct the name the inviter typed for them. Omitted, the inviter's version stands.
+                  description: "Lets the invitee correct the name the inviter typed for them. Omitted, the inviter's version stands. Issue #1922 — held to the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
                 turnstileToken:
                   type: string
                 challengeId:
@@ -2971,16 +2971,16 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - displayName
               properties:
                 displayName:
+                  description: "Issue #1908 — OPTIONAL: absent leaves the name unchanged (at least one of `displayName` and `publicBylineName` must be sent, otherwise `400`). When present it is refused with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed) unless it is a visible name: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` or a Unicode lookalike of it is rejected. The length ceiling counts code points. The stored value is the normalised form."
                   type: string
                   minLength: 1
                   maxLength: 200
                 publicBylineName:
                   description: |-
                     ADR-0109 — OPTIONAL, and the three states are distinct: ABSENT leaves the byline unchanged, `null` (or an empty string) clears it, a string sets it. Absence cannot mean "clear" — a PATCH that saved only a display name would delete the byline every time.
+                    Issue #1922 — the byline is PUBLIC, so bidirectional override and other invisible characters are removed from what is stored, a value made only of them is refused, and a value shaped like an email address (`name@domain.tld`, including fullwidth lookalikes of `@` and the ideographic full stop as the domain dot) is refused with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). A handle such as `@budi` is allowed. Every control character (C0, DEL and C1) is refused, and so is a value with no visible character left after the invisible ones are removed (only joiners, variation selectors, combining marks, U+2800 or Hangul fillers).
                     There is no administrative sibling for this field on purpose: an editor who could set somebody else's byline could publish an article under a colleague's name.
                   type: string
                   nullable: true
@@ -3043,6 +3043,7 @@ paths:
                 displayName:
                   type: string
                   maxLength: 120
+                  description: "Issue #1922 — held to the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
                 loginIdentifier:
                   type: string
                   maxLength: 320
@@ -30579,6 +30580,8 @@ paths:
                     - organization
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1922 — the shared display-name rule: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). The stored value is the normalised form."
                 legalName:
                   type: string
                   nullable: true
@@ -30662,6 +30665,8 @@ paths:
               properties:
                 displayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1922 — the shared display-name rule: control, bidirectional and other invisible characters are removed, at least one letter or digit must remain, and a value containing `@` or a Unicode lookalike of it is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). The stored value is the normalised form."
                 legalName:
                   type: string
                   nullable: true
@@ -45279,6 +45284,7 @@ components:
         displayName:
           type: string
           maxLength: 120
+          description: "Issue #1922 — the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
         roleIds:
           type: array
           maxItems: 20

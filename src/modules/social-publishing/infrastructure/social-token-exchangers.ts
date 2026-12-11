@@ -23,7 +23,12 @@ import {
   type ChannelTokenExchanger
 } from "../../channel-accounts/domain/channel-token-exchange";
 import type { SocialPublishHttp } from "../domain/social-publish-adapter";
+import { isExplicitlyNonProduction } from "../domain/social-publishing-constants";
 import { createFacebookTokenExchanger } from "./facebook-token-exchange";
+import {
+  createInstagramTokenExchanger,
+  isSocialTokenInstagramEnabled
+} from "./instagram-token-exchange";
 
 export function isSocialTokenFacebookExchangeEnabled(
   env: NodeJS.ProcessEnv = process.env
@@ -34,15 +39,12 @@ export function isSocialTokenFacebookExchangeEnabled(
 /**
  * Security audit L5 of PR #1638: the Q10 gate fails closed. Only an
  * EXPLICIT non-production `APP_ENV` (`development` or `test`) lets a connector
- * be composed; unset, blank or any other value counts as production.
+ * be composed; unset, blank or any other value counts as production. The one
+ * definition lives in the domain constants (the Instagram publish switch reads
+ * it too) and is re-exported here for the callers that always imported it from
+ * this file.
  */
-export function isExplicitlyNonProduction(
-  env: NodeJS.ProcessEnv = process.env
-): boolean {
-  const appEnv = env.APP_ENV?.trim();
-
-  return appEnv === "development" || appEnv === "test";
-}
+export { isExplicitlyNonProduction, isSocialTokenInstagramEnabled };
 
 export type ComposedExchangers = {
   exchangers: ChannelTokenExchanger[];
@@ -54,7 +56,9 @@ export function composeTokenExchangers(
   http: SocialPublishHttp,
   env: NodeJS.ProcessEnv = process.env,
   /** Tests only: another Facebook connector, to prove a bad vocabulary is refused. */
-  createFacebook: typeof createFacebookTokenExchanger = createFacebookTokenExchanger
+  createFacebook: typeof createFacebookTokenExchanger = createFacebookTokenExchanger,
+  /** Tests only: another Instagram connector, to prove a bad vocabulary is refused. */
+  createInstagram: typeof createInstagramTokenExchanger = createInstagramTokenExchanger
 ): ComposedExchangers {
   const composed: ComposedExchangers = { exchangers: [], refused: [] };
 
@@ -78,6 +82,34 @@ export function composeTokenExchangers(
       const problem = exchangeFailureCodesProblem(exchanger.failureCodes);
 
       if (problem) composed.refused.push(`facebook: ${problem}`);
+      else composed.exchangers.push(exchanger);
+    }
+  }
+
+  // Issue #1147: Instagram Professional (Instagram Login). Its own switch, its
+  // own app id and its own app secret: the Instagram app of the Meta dashboard
+  // has an Instagram App ID and Secret that are NOT the Meta app's. The secret
+  // name keeps the `SOCIAL_META_APP_SECRET` prefix on purpose: every placement
+  // guard (config:validate for the web environment, the dispatcher's start-up
+  // refusal, the minting-authority sweep) matches that prefix, so this secret is
+  // refused wherever the Facebook one is, without a second list to forget.
+  if (isSocialTokenInstagramEnabled(env)) {
+    const appId = env.SOCIAL_INSTAGRAM_APP_ID?.trim() ?? "";
+    const appSecret = env.SOCIAL_META_APP_SECRET_INSTAGRAM?.trim() ?? "";
+
+    if (!isExplicitlyNonProduction(env)) {
+      composed.refused.push(
+        "instagram: not production-ready (ADR-0174 Q10: Meta app review and business verification come first); refused unless APP_ENV is explicitly development or test"
+      );
+    } else if (!/^[0-9]{1,32}$/.test(appId) || appSecret === "") {
+      composed.refused.push(
+        "instagram: SOCIAL_INSTAGRAM_APP_ID (numeric) and SOCIAL_META_APP_SECRET_INSTAGRAM are required"
+      );
+    } else {
+      const exchanger = createInstagram({ appId, appSecret, http });
+      const problem = exchangeFailureCodesProblem(exchanger.failureCodes);
+
+      if (problem) composed.refused.push(`instagram: ${problem}`);
       else composed.exchangers.push(exchanger);
     }
   }
