@@ -428,9 +428,11 @@ suite("crm_leads staff notes (Issue #1677)", () => {
     test("a lead that is not open takes no note (merged, soft-deleted); an unknown lead is a 404", async () => {
       const lead = await newLead("Deleted lead");
 
-      await admin()`
-        UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${lead.id}
-      `;
+      // The deferred consistency guard runs under RLS (sql/721): set the tenant.
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${world.tenantId}, true)`;
+        await tx`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${lead.id}`;
+      });
 
       const refused = await create(world.wide.token, lead.id, { body: "x" });
 

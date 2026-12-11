@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2e3a68f5b743ee40bee60cb838ef3fc397663ff223f738fc8f87162e0869ec33 -->
+<!-- i18n-source-hash: sha256:baa95c4ed02114ef46f703a15a330f24c243773ea7b8c458e2042eaa068dd32c -->
 
 # comments
 
@@ -109,6 +109,19 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
   menambahkan event moderasi `anonymize`, dan menghapus langganan balasan yang
   belum dikonfirmasi. Melewati tenant mana pun yang berada di bawah legal hold
   aktif pada `comments.comments`.
+
+## Retensi laporan penyalahgunaan (sudah diputuskan, belum ditegakkan)
+
+`awcms_comments_reports` mengikuti kelas **telemetri** (keputusan pemilik
+2026-12-09, Isu #1690, epik #1397): `reporter_ip_hash` dianonimkan setelah 90
+hari dan barisnya dihapus 13 bulan setelah laporan diselesaikan. Laporan yang
+masih terbuka tidak pernah dimakan umur. **Tidak satu pun dari ini berjalan
+hari ini**: tidak ada kode yang menghapus atau menganonimkan baris laporan,
+`awcms_worker` tidak punya grant atas tabelnya, dan tabel tidak punya cap waktu
+penyelesaian untuk dihitung. Karena itu tabel tetap di ledger warisan
+(`TABLES_PREDATING_THE_RULE`) tanpa deskriptor `dataLifecycle` sampai Isu #1933
+membangun jalurnya. `reporter_email_hash` selalu `NULL` (rute laporan mengirim
+`null`) dan dijadwalkan dihapus oleh ADR-0179.
 
 ## Konfigurasi
 
