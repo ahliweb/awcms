@@ -202,7 +202,10 @@ export). `application/export-generation.ts` writes a CSV/JSON snapshot
 `infrastructure/local-export-adapter.ts`, SHA-256 checksummed, CSV
 formula-injection neutralized) OUTSIDE any DB transaction, then records
 one `awcms_reporting_export_runs` manifest row (checksum, row
-count, expiry). `bun run reporting:exports:dispatch` reuses the exact
+count, expiry). A failed run stores a redacted, path-free, bounded
+`error_message` (`toPersistedErrorText`, Issue #1974: secrets, e-mail, phone,
+NIK, NPWP and IP replaced, absolute paths shown as `<path>`); the same applies
+to the projection rebuild and incremental failure columns. `bun run reporting:exports:dispatch` reuses the exact
 same generation function for every enabled, due
 `awcms_reporting_scheduled_exports` config. Download
 (`GET /api/v1/reports/exports/runs/{id}/download`) re-checks RBAC/ABAC
