@@ -525,6 +525,18 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "second writer of media objects."
   ),
   ...toolingProbe(
+    "scripts/lib/legal-hold-integrity-probe.ts",
+    ["awcms_tenants", "awcms_data_lifecycle_legal_holds"],
+    "`scripts/lib/legal-hold-integrity-probe.ts` (used by `security:readiness`, " +
+      "Issue #1918, sql/710) seeds a throwaway tenant, assumes `awcms_app` and " +
+      "attempts the legal-hold writes the privilege matrix and the state-machine " +
+      "trigger must refuse (a DELETE, moving the scope or clock of an active " +
+      "hold, a forged release time, reviving a released hold) and the ones they " +
+      "must allow, in a transaction it ALWAYS rolls back. Nothing is ever " +
+      "committed: a behavioural probe, not a second writer of legal holds or " +
+      "tenants."
+  ),
+  ...toolingProbe(
     "scripts/lib/restore-drill.ts",
     ["awcms_booking_resources", "awcms_hr_attendance_events"],
     "`scripts/lib/restore-drill.ts` `runBehaviourProbes` (Issue #968, the " +
@@ -545,6 +557,20 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "tenant's version on every write kind. Nothing is ever committed: a " +
       "behavioural probe of a trigger, not a second writer of ABAC policies or " +
       "tenants."
+  ),
+  ...toolingProbe(
+    "scripts/lib/telegram-consent-state-reader-guards.ts",
+    [
+      "awcms_tenants",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_consents"
+    ],
+    "`scripts/lib/telegram-consent-state-reader-guards.ts` " +
+      "`probeConsentStateBehaviour` (used by `security:readiness`, Issue #1485, " +
+      "sql/972) seeds one throwaway tenant, contacts and consent-ledger rows INSIDE " +
+      "a transaction it ALWAYS rolls back, then asks the consent-state reader its " +
+      "questions. Nothing is ever committed: a behavioural probe of a function, " +
+      "not a second writer of these tables."
   ),
   ...toolingProbe(
     "scripts/lib/crm-follow-up-scope-reader-guards.ts",

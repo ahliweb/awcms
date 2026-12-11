@@ -25,6 +25,7 @@ import {
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
   GUARDED_TABLE_TRIGGER_SETS,
+  LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
@@ -51,7 +52,8 @@ const FAMILIES: Record<string, readonly PinnedTrigger[]> = {
   "email worker guard": EMAIL_WORKER_GUARD_TRIGGERS,
   "whatsapp meta audit": WHATSAPP_META_AUDIT_TRIGGERS,
   "social terminal stamp": SOCIAL_TERMINAL_STAMP_TRIGGERS,
-  "social dispatch": SOCIAL_DISPATCH_TRIGGERS
+  "social dispatch": SOCIAL_DISPATCH_TRIGGERS,
+  "legal hold guard": LEGAL_HOLD_GUARD_TRIGGERS
 };
 
 /** Every family `checkWorkerSetupRoleGrants` feeds to `pinTriggerFunction`. */

@@ -334,6 +334,66 @@ const UUID_SHAPE =
  * the spelling instead; the unique live-contact index still bounds the work to
  * the (tenant, channel account) prefix.
  */
+export const MAX_ACTIVE_LINK_PAGE = 500;
+
+/**
+ * One keyset page of the ACTIVE links (`CrmLeadPort.listActiveContactLinks`):
+ * the same "active" as {@link listLeadIdsLinkedToContact}, in the same place.
+ * The key `(channel_account_id, contact_ref)` is unique among live rows
+ * (`awcms_contact_link_evidence_live_contact_key`), so the page is stable and
+ * the index serves the order.
+ */
+export async function listActiveContactLinks(
+  tx: Sql,
+  tenantId: string,
+  after: { channelAccountId: string; contactRef: string } | null,
+  limit: number
+): Promise<{
+  links: { leadId: string; channelAccountId: string; contactRef: string }[];
+  next: { channelAccountId: string; contactRef: string } | null;
+}> {
+  const size = Math.max(1, Math.min(limit, MAX_ACTIVE_LINK_PAGE));
+  const rows = (await tx`
+    SELECT e.lead_id, e.channel_account_id::text AS channel_account_id,
+           e.contact_ref
+    FROM awcms_contact_link_evidence e
+    JOIN awcms_crm_leads l
+      ON l.tenant_id = e.tenant_id AND l.id = e.lead_id
+    WHERE e.tenant_id = ${tenantId}
+      AND e.revoked_at IS NULL
+      AND e.erased_at IS NULL
+      AND e.contact_ref IS NOT NULL
+      AND l.status = 'open'
+      AND l.deleted_at IS NULL
+      AND (${after?.channelAccountId ?? null}::uuid IS NULL
+           OR (e.channel_account_id, e.contact_ref) >
+              (${after?.channelAccountId ?? null}::uuid, ${after?.contactRef ?? null}::text))
+    ORDER BY e.channel_account_id, e.contact_ref
+    LIMIT ${size + 1}
+  `) as {
+    lead_id: string;
+    channel_account_id: string;
+    contact_ref: string;
+  }[];
+  const page = rows.slice(0, size);
+  const last = page[page.length - 1];
+
+  return {
+    links: page.map((row) => ({
+      leadId: row.lead_id,
+      channelAccountId: row.channel_account_id,
+      contactRef: row.contact_ref
+    })),
+    next:
+      rows.length > size && last
+        ? {
+            channelAccountId: last.channel_account_id,
+            contactRef: last.contact_ref
+          }
+        : null
+  };
+}
+
 export async function listLeadIdsLinkedToContact(
   tx: Sql,
   tenantId: string,

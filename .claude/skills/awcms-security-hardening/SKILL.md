@@ -125,6 +125,24 @@ What is most often misjudged during a re-audit:
 
 A.5.15 access control · A.5.17 authentication info · A.8.2 privileged access (least-privilege DB role) · A.8.5 secure authentication · A.8.12 data leakage prevention (masking/redaction) · A.8.15 logging · A.8.16 monitoring (structured logs + the `setLogSink`/`setAuditExportHook` extension points since Issue #447 — an attachment point for an external SIEM, NOT a real SIEM implementation, which remains outside the scope of this generic base, see `awcms-observability`) · A.8.24 cryptography · A.8.28 secure coding (doc 10 guardrails) · A.8.31 separation of environments. The rest (policy, personnel, physical) is outside the scope of the base code.
 
+## Checkable hardening rules (from the 2026-12-11 review)
+
+Source: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). A command hit is something to review, not an automatic failure; IDs are the tracked public issues of that report.
+
+**Database and jobs**
+
+- [ ] Session-level advisory locks (`pg_try_advisory_lock`, `pg_advisory_lock`) are not used on any path that can go through PgBouncer transaction mode; use `pg_advisory_xact_lock` or a lease row (B-SEC-01). Review: `rg -n "pg_(try_)?advisory_lock\(" src scripts | rg -v xact` (migration tooling that holds a direct connection is the legitimate exception). Documentation about lock semantics must match the code, for example `docs/awcms/database-pooling.md`.
+- [ ] A migration that adds a login role also sets `idle_in_transaction_session_timeout` and `transaction_timeout`, and the main application roles are pinned in `security:readiness` (B-SEC-05). Review: `rg -n "idle_in_transaction_session_timeout" sql`.
+- [ ] Every table without RLS has an explicit REVOKE from `awcms_app` and the narrowest GRANT (column or action level); the registered exceptions match `bun run db:expected-privileges:check` (F-SEC-02).
+
+**Supply chain and containers**
+
+- [ ] Every `actions/checkout` sets `persist-credentials: false` unless the job pushes (F-SEC-07). Review: `rg -n "persist-credentials" .github/workflows` against `rg -c "actions/checkout" .github/workflows`.
+- [ ] Every `docker run` in `ops` and `deploy` carries `--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only` where the job allows it, and memory, CPU and PID limits (F-SEC-03). Review: `rg -n "docker run" ops deploy | rg -v "cap-drop"`.
+- [ ] Images used in secret-bearing stages and third-party images are pinned by digest, and base images are not upgraded with `apt-get upgrade` at build time (F-SEC-08). Review: `rg -n "^FROM|image:" Dockerfile.production deploy infra .github/workflows | rg -v "@sha256"`.
+- [ ] After a framework patch bump, `bun.lock` holds no second copy of a package at a version covered by a published advisory (F-SEC-04). Review: `rg -n "internal-helpers" bun.lock`, and compare every package listed with more than one version.
+- [ ] Production backups must be encrypted; the script refuses plain mode when `APP_ENV=production` (F-SEC-05).
+
 ## How to work
 
 1. Map every item to real evidence in the repo (DB queries, domain function calls, file greps) — **not** assumptions; the same pattern as `scripts/security-readiness.ts`.
