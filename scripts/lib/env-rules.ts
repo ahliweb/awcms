@@ -52,6 +52,8 @@ export const RULES: readonly Rule[] = [
 
   { name: "DATABASE_URL", required: true, type: "url-postgres" },
   { name: "DATABASE_POOL_MAX", required: false, type: "int", min: 1 },
+  // Set by ops/run-job.sh for job containers only (Issue #1733); floor 2.
+  { name: "AWCMS_JOB_POOL_MAX", required: false, type: "int", min: 2 },
   {
     name: "DATABASE_STATEMENT_TIMEOUT_MS",
     required: false,
