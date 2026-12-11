@@ -337,7 +337,11 @@ describe("refund callers pass the CHARGE instant (#1540)", () => {
       )) {
         seen += 1;
 
-        if (!/[cC]hargedAt\s*\)?\s*$/.test(match[1]!.trim())) {
+        // The charge instant is the third argument; an optional fourth `*_DEPS`
+        // constant (e.g. `onBackendError: "local"`) may follow it.
+        if (
+          !/[cC]hargedAt\s*(,\s*[A-Z_]+_DEPS\s*)?\)?\s*$/.test(match[1]!.trim())
+        ) {
           offenders.push(`${entry}: ${match[0].replace(/\s+/g, " ")}`);
         }
       }
