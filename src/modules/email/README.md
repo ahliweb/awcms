@@ -51,8 +51,13 @@ re-claim can never abort the pass. Templates are looked up once per distinct
   (`EMAIL_MAILKETING_ACCOUNT_ID` is an operator label, never sent to the
   provider). One send = one recipient — hence one `awcms_email_messages` row
   per recipient. HTTP/network/timeout/5xx failures are `retryable: true`; a
-  `status:"failed"` business rejection is `retryable: false`. Timeout +
-  per-provider circuit breaker (`getProviderCircuitBreaker("email-mailketing")`).
+  `status:"failed"` business rejection is `retryable: false`. Per-provider
+  circuit breaker (`getProviderCircuitBreaker("email-mailketing")`). Egress goes
+  through `ssrfSafeFetch` (Issue #1987) with `maxRedirects: 0` (the form body
+  carries the token), a 64 KiB response cap and a total timeout that aborts the
+  connection; a private or loopback `EMAIL_MAILKETING_API_BASE_URL` is refused.
+  `tests/outbound-fetch-gate.test.ts` fails on a new bare `fetch(` under
+  `src/modules/**` and `scripts/**`.
 - `infrastructure/mailketing-v2-provider.ts` — **optional** Mailketing REST
   API **v2** adapter (Issue #1159, ADR-0151 §1), selected only by
   `EMAIL_MAILKETING_API_VERSION=v2`. `POST /api/v2/send` as JSON; the token is

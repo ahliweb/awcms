@@ -117,6 +117,7 @@ export function resolveEmailProvider(
   return createMailketingEmailProvider({
     apiToken,
     baseUrl,
-    timeoutMs: resolveEmailSendTimeoutMs(env)
+    timeoutMs: resolveEmailSendTimeoutMs(env),
+    env
   });
 }
