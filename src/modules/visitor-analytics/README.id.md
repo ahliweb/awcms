@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d62d0bef8196b1b58ece2dc2a0f9274e93e7acb446b0774839aba616a3674eb8 -->
+<!-- i18n-source-hash: sha256:0c3d8aec0b1cd07ec59f9dc75537f173468f440d06b9fae5463a4a391c5b82ad -->
 
 # visitor_analytics
 
@@ -155,6 +155,11 @@ tenant), jadi `429` tidak membocorkan apa pun tentang keberadaan tenant; `path`
 yang melebihi `MAX_PATH_LENGTH` (2048) ditolak sebelum penyimpanan. Dapat disetel
 lewat `VISITOR_ANALYTICS_COLLECT_RATE_LIMIT_MAX` /
 `_WINDOW_SEC` (default 120 req / 60 s per IP).
+
+**Pengikatan origin opsional.** `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true`
+(bawaan `false`) mencatat beacon lintas-origin hanya bila `Origin`-nya adalah
+domain aktif tenant yang disebut `tenantCode`; selain itu menjawab `202` tanpa
+mencatat. Lihat `docs/awcms/visitor-analytics.id.md`.
 
 ## API (terautentikasi, digerbangi ABAC)
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](visitor-analytics.md)
 
-<!-- i18n-source-hash: sha256:cee6afd40f9048e75f8dad579d4db55b7f474ec8037e1e15359434b81c3021e8 -->
+<!-- i18n-source-hash: sha256:88de7bb712f2a7714d73cfae5af30e1d0877c1ffaa5bfc107b7834bd151d281f -->
 
 # Visitor Analytics — panduan operasional dan kepatuhan
 
@@ -222,6 +222,25 @@ dibutuhkan (mis. investigasi keamanan jangka pendek, debugging abuse):
   `user_agent_parsed` hasil parse yang tersimpan). Tetap divalidasi
   (`checkVisitorAnalyticsRawUserAgentRetentionReady`, warning) untuk
   kesiapan retensi hari flag ini benar-benar diwire ke kolom nyata.
+
+### Beacon lintas-origin: pengikatan origin (opsional)
+
+Secara bawaan beacon mencatat kunjungan untuk tenant aktif mana pun yang
+disebut `tenantCode` publik di body. `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true`
+(bawaan `false`) mengikat itu ke asal beacon: beacon lintas-origin dicatat hanya
+bila `Origin`-nya menunjuk, lewat baris `awcms_tenant_domains` yang aktif, ke
+tenant yang sama dengan yang disebut body. Beacon lintas-origin yang `Origin`-nya
+bukan domain tenant aktif, atau milik tenant lain, dijawab `202` dan tidak
+dicatat (tanpa baris, tanpa cookie pengunjung), seperti beacon untuk tenant yang
+tidak dikenal. Nyalakan hanya bila setiap situs yang mengirim beacon dilayani
+dari domain yang terdaftar untuk tenantnya.
+
+Pengikatan berlaku untuk request yang membawa `Origin` peramban. Request tanpa
+`Origin` (halaman same-origin, atau pemanggil non-peramban) mengikuti jalur yang
+tidak berubah, dan `Origin` yang bukan origin `http(s)` polos (origin opaque
+`null`) tidak dapat menunjuk ke tenant dan ditolak. Ini pemeriksaan konsistensi
+untuk lalu lintas peramban, bukan autentikasi pemanggil non-peramban; batas laju
+per IP tetap menjadi pembatas untuk mereka.
 
 ## Retensi data (per tabel/kolom)
 

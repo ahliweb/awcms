@@ -37,6 +37,14 @@ export type VisitorAnalyticsSettings = {
   geoEnabled: boolean;
   trustProxy: boolean;
   trustCloudflare: boolean;
+  /**
+   * `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING`. When on, a cross-origin beacon is
+   * recorded only if its `Origin` is an active domain of the tenant named by the
+   * body's `tenantCode` (see `beaconOriginBindingAllows` in `beacon-cors.ts`).
+   * Off by default: a deployment whose pages are served from a domain that is not
+   * registered for the tenant keeps recording as before.
+   */
+  beaconOriginBinding: boolean;
   onlineWindowSeconds: number;
   eventRetentionDays: number;
   rawDetailRetentionDays: number;
@@ -74,6 +82,7 @@ export const VISITOR_ANALYTICS_SETTINGS_DEFAULTS: VisitorAnalyticsSettings = {
   geoEnabled: false,
   trustProxy: false,
   trustCloudflare: false,
+  beaconOriginBinding: false,
   onlineWindowSeconds: 300,
   eventRetentionDays: 90,
   rawDetailRetentionDays: 30,
@@ -161,6 +170,10 @@ export function resolveVisitorAnalyticsSettings(
     trustCloudflare: parseBoolean(
       env.VISITOR_ANALYTICS_TRUST_CLOUDFLARE,
       VISITOR_ANALYTICS_SETTINGS_DEFAULTS.trustCloudflare
+    ),
+    beaconOriginBinding: parseBoolean(
+      env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING,
+      VISITOR_ANALYTICS_SETTINGS_DEFAULTS.beaconOriginBinding
     ),
     onlineWindowSeconds:
       parsePositiveInt(env.VISITOR_ANALYTICS_ONLINE_WINDOW_SECONDS) ??

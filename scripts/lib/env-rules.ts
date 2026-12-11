@@ -862,6 +862,11 @@ export const RULES: readonly Rule[] = [
   { name: "VISITOR_ANALYTICS_TRUST_PROXY", required: false, type: "bool" },
   { name: "VISITOR_ANALYTICS_TRUST_CLOUDFLARE", required: false, type: "bool" },
   {
+    name: "VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING",
+    required: false,
+    type: "bool"
+  },
+  {
     name: "VISITOR_ANALYTICS_ONLINE_WINDOW_SECONDS",
     required: false,
     type: "int",
