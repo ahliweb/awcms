@@ -10,6 +10,10 @@ import {
   type PageDirection,
   type SequenceCursor
 } from "../../_shared/keyset-search";
+import {
+  assertSearchWindow,
+  withSearchStatementTimeout
+} from "../../_shared/search-window";
 import { redactEventPayloadForResponse } from "../domain/payload-redaction";
 
 /**
@@ -95,6 +99,15 @@ export type ListDomainEventsOptions = {
    * the response itself masks (owner decision, 9 December 2026).
    */
   q?: string | null;
+  /**
+   * Issue #1966 — inclusive lower and upper bound on `recorded_at`. A search (`q`)
+   * REQUIRES `recordedFrom` (`SearchWindowRequiredError` otherwise): the text match
+   * cannot use an index, so it reads every row of the window and the window is the
+   * only bound on that reading (`_shared/search-window.ts`). Without `q` both are
+   * plain optional filters.
+   */
+  recordedFrom?: Date | null;
+  recordedTo?: Date | null;
   limit?: number;
   /** Issue #1727 — position (an `event_sequence`) and direction of travel. */
   cursor?: SequenceCursor | null;
@@ -134,8 +147,13 @@ export async function listDomainEventsPage(
   const pattern = containsPattern(options.q ?? null);
   const going = options.cursor?.direction === "before";
   const cursorSequence = options.cursor ? options.cursor.sequence : null;
+  const recordedFrom = options.recordedFrom ?? null;
+  const recordedTo = options.recordedTo ?? null;
 
-  const fetched = (await tx`
+  assertSearchWindow(pattern !== null, recordedFrom);
+
+  const runPage = async () =>
+    (await tx`
     SELECT id, event_sequence, event_type, event_version, aggregate_type, aggregate_id,
       aggregate_version, order_key, correlation_id, causation_id, producer_module, schema_ref,
       payload, occurred_at, recorded_at
@@ -144,6 +162,8 @@ export async function listDomainEventsPage(
       AND (${eventType}::text IS NULL OR event_type = ${eventType})
       AND (${aggregateType}::text IS NULL OR aggregate_type = ${aggregateType})
       AND (${aggregateId}::uuid IS NULL OR aggregate_id = ${aggregateId})
+      AND (${recordedFrom}::timestamptz IS NULL OR recorded_at >= ${recordedFrom}::timestamptz)
+      AND (${recordedTo}::timestamptz IS NULL OR recorded_at <= ${recordedTo}::timestamptz)
       AND (
         ${pattern}::text IS NULL
         OR event_type ILIKE ${pattern} ESCAPE '\\'
@@ -158,6 +178,12 @@ export async function listDomainEventsPage(
     ORDER BY event_sequence ${tx.unsafe(going ? "ASC" : "DESC")}
     LIMIT ${limit + 1}
   `) as DomainEventRow[];
+
+  // A search is bounded by its window AND by a short statement budget (Issue #1966).
+  const fetched =
+    pattern === null
+      ? await runPage()
+      : await withSearchStatementTimeout(tx, runPage);
 
   const hasMore = fetched.length > limit;
   const kept = hasMore ? fetched.slice(0, limit) : fetched;

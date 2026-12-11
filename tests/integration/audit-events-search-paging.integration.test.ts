@@ -37,6 +37,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { countQueries } from "./query-budget";
+import {
+  SearchWindowRequiredError,
+  withSearchStatementTimeout
+} from "../../src/modules/_shared/search-window";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   decodeDirectionalCursor,
@@ -75,9 +79,15 @@ async function seedEvent(input: {
   `;
 }
 
+/** Issue #1966: a search needs a lower time bound; the seeded rows are all later than this. */
+const SEARCH_FROM = new Date("2000-01-01T00:00:00Z");
+
 function page(options: ListAuditEventsOptions) {
   return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-    listAuditEventsPage(tx, TENANT, options)
+    listAuditEventsPage(tx, TENANT, {
+      ...(options.q ? { createdFrom: SEARCH_FROM } : {}),
+      ...options
+    })
   );
 }
 
@@ -298,13 +308,118 @@ suite("audit trail search and keyset paging (Issue #1727)", () => {
         countQueries(tx, (counting) =>
           listAuditEventsPage(counting as unknown as Bun.SQL, TENANT, {
             limit: 5000,
-            q: "row"
+            q: "row",
+            createdFrom: SEARCH_FROM
           })
         )
     );
 
     expect(result.items).toHaveLength(100);
     expect(result.nextCursor).not.toBeNull();
+    // The page itself is one statement; a SEARCH adds two around it that bound its
+    // statement time and put the previous value back (Issue #1966). Neither grows
+    // with the rows, which is what this budget guards.
+    expect(queries).toBe(3);
+  });
+
+  test("a list without a search is one statement and leaves statement_timeout alone", async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await seedEvent({
+        message: `row-${i}`,
+        createdAt: `2026-01-01 00:00:00.${String(i).padStart(6, "0")}+00`
+      });
+    }
+
+    const { queries } = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      countQueries(tx, (counting) =>
+        listAuditEventsPage(counting as unknown as Bun.SQL, TENANT, {
+          limit: 5
+        })
+      )
+    );
+
     expect(queries).toBe(1);
+  });
+
+  describe("the time window of a search (Issue #1966)", () => {
+    test("a search without a lower time bound is refused before any query", async () => {
+      await seedEvent({
+        message: "needle",
+        createdAt: "2026-07-01 00:00:00+00"
+      });
+
+      await expect(
+        withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+          listAuditEventsPage(tx, TENANT, { q: "needle" })
+        )
+      ).rejects.toBeInstanceOf(SearchWindowRequiredError);
+    });
+
+    test("only rows inside [createdFrom, createdTo] are searched, and the window also filters a list without q", async () => {
+      await seedEvent({
+        message: "needle old",
+        createdAt: "2026-06-01 00:00:00+00"
+      });
+      await seedEvent({
+        message: "needle middle",
+        createdAt: "2026-07-01 00:00:00+00"
+      });
+      await seedEvent({
+        message: "needle new",
+        createdAt: "2026-08-01 00:00:00+00"
+      });
+
+      const messages = async (options: ListAuditEventsOptions) =>
+        (await page({ limit: 50, ...options })).items.map(
+          (item) => item.message
+        );
+
+      expect(
+        await messages({
+          q: "needle",
+          createdFrom: new Date("2026-06-15T00:00:00Z")
+        })
+      ).toEqual(["needle new", "needle middle"]);
+      expect(
+        await messages({
+          q: "needle",
+          createdFrom: new Date("2026-06-15T00:00:00Z"),
+          createdTo: new Date("2026-07-15T00:00:00Z")
+        })
+      ).toEqual(["needle middle"]);
+      // The bounds are inclusive.
+      expect(
+        await messages({
+          q: "needle",
+          createdFrom: new Date("2026-07-01T00:00:00Z"),
+          createdTo: new Date("2026-07-01T00:00:00Z")
+        })
+      ).toEqual(["needle middle"]);
+      expect(
+        await messages({ createdTo: new Date("2026-06-15T00:00:00Z") })
+      ).toEqual(["needle old"]);
+    });
+
+    test("a search runs under the short statement budget and the previous value is put back", async () => {
+      const seen = await withTenantOrThrow(
+        getRuntimeSql(),
+        TENANT,
+        async (tx) => {
+          const read = async () =>
+            (
+              (await tx`SELECT current_setting('statement_timeout') AS value`) as {
+                value: string;
+              }[]
+            )[0]!.value;
+          const before = await read();
+          const inside = await withSearchStatementTimeout(tx, read);
+
+          return { before, inside, after: await read() };
+        }
+      );
+
+      expect(seen.inside).toBe("3s");
+      expect(seen.after).toBe(seen.before);
+    });
   });
 });

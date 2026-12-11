@@ -63,6 +63,10 @@ import AdminLayout from "../../layouts/AdminLayout.astro";
 import "../../styles/admin-screens.css";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import DataEmptyState from "../../components/admin/DataEmptyState.astro";
+import {
+  SEARCH_DEFAULT_WINDOW_DAYS,
+  defaultSearchWindowStart
+} from "../../modules/_shared/search-window";
 import DataListToolbar from "../../components/admin/DataListToolbar.astro";
 import KeysetPager from "../../components/admin/KeysetPager.astro";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -205,6 +209,11 @@ const screen = await loadAdminScreen({
             eventType: eventTypeFilter || undefined,
             aggregateType: aggregateTypeFilter || undefined,
             q: searchTerm,
+            // Issue #1966 — an event search reads every row of its window: the
+            // screen has no date input, so it searches the last
+            // SEARCH_DEFAULT_WINDOW_DAYS days and says so below the toolbar.
+            recordedFrom:
+              searchTerm === null ? null : defaultSearchWindowStart(),
             cursor: eventsCursor,
             limit: query.limit
           })
@@ -533,6 +542,14 @@ const deliveryColumns = canReplay ? 7 : 6;
       chipsLabel={t("Active filters")}
       removeLabel={(label) => t("Remove filter: {label}", { label })}
     />
+  )}
+
+  {canReadEvents && !loadError && searchTerm !== null && (
+    <p class="cell-muted" id="domain-events-search-window">
+      {t("Event search covers the last {days} days.", {
+        days: SEARCH_DEFAULT_WINDOW_DAYS
+      })}
+    </p>
   )}
 
   {canReadDeliveries && !loadError && (

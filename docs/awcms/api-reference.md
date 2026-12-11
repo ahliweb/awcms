@@ -3240,13 +3240,38 @@ Cross-module audit trail (awcms_audit_events) and its read API.
 
 **Parameters**
 
-| Name           | In    | Required | Type                                | Description                                                                                                                                                                                                                                                        |
-| -------------- | ----- | -------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `resourceType` | query | no       | string                              |                                                                                                                                                                                                                                                                    |
-| `limit`        | query | no       | integer                             |                                                                                                                                                                                                                                                                    |
-| `q`            | query | no       | string                              | Case-insensitive substring search over `action`, `moduleKey`, `resourceType`, `resourceId` and `message` (never `attributes`). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
-| `severity`     | query | no       | enum(`info`, `warning`, `critical`) |                                                                                                                                                                                                                                                                    |
-| `cursor`       | query | no       | string                              | An opaque cursor from a previous response's `nextCursor` (older events) or `prevCursor` (newer events). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                       |
+- **`resourceType`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Case-insensitive substring search over `action`, `moduleKey`, `resourceType`, `resourceId` and `message` (never `attributes`). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. A `q` REQUIRES `from`: the text match cannot use an index, so it reads every row in its time range, and a request that does not state where the range starts is a 400.
+- **`from`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive lower bound on `createdAt`: an ISO 8601 date, or a date-time with a time zone. Required when `q` is given; otherwise an optional filter. A value that is not a date, or is after `to`, is a 400.
+- **`to`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive upper bound on `createdAt`, in the same format as `from`. Optional.
+- **`severity`**
+  - In: query
+  - Required: no
+  - Type: enum(`info`, `warning`, `critical`)
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: An opaque cursor from a previous response's `nextCursor` (older events) or `prevCursor` (newer events). A cursor that does not decode is a 400, never a silent restart from the newest page.
 
 **Responses**
 
@@ -5462,14 +5487,42 @@ Transactional, versioned domain-event outbox and dispatcher admin API — read-o
 
 **Parameters**
 
-| Name           | In    | Required | Type                                                   | Description                                                                                                                                                                                                                                        |
-| -------------- | ----- | -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status`       | query | no       | enum(`pending`, `delivered`, `dead_letter`, `skipped`) |                                                                                                                                                                                                                                                    |
-| `consumerName` | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
-| `eventType`    | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
-| `q`            | query | no       | string                                                 | Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
-| `cursor`       | query | no       | string                                                 | An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                     |
-| `limit`        | query | no       | integer                                                |                                                                                                                                                                                                                                                    |
+- **`status`**
+  - In: query
+  - Required: no
+  - Type: enum(`pending`, `delivered`, `dead_letter`, `skipped`)
+- **`consumerName`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`eventType`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. A `q` REQUIRES `from`: the text match cannot use an index, so it reads every row in its time range, and a request that does not state where the range starts is a 400.
+- **`from`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive lower bound on `recordedAt`: an ISO 8601 date, or a date-time with a time zone. Required when `q` is given; otherwise an optional filter. A value that is not a date, or is after `to`, is a 400.
+- **`to`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive upper bound on `recordedAt`, in the same format as `from`. Optional.
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
 
 **Responses**
 
