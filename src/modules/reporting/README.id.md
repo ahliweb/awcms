@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:57c9c6a06fe98168cf30f0b1e236361ae08c0f74207fb1f9a0729d3cb861bceb -->
+<!-- i18n-source-hash: sha256:d743d33d482a9fc9187098e9553fd8eaf5364fd8b63259c15e76e391b17c1da8 -->
 
 # Management Reporting
 
@@ -206,7 +206,7 @@ export). `application/export-generation.ts` writes a CSV/JSON snapshot
 `infrastructure/local-export-adapter.ts`, SHA-256 checksummed, CSV
 formula-injection neutralized) OUTSIDE any DB transaction, then records
 one `awcms_reporting_export_runs` manifest row (checksum, row
-count, expiry). `bun run reporting:exports:dispatch` reuses the exact
+count, expiry). Run yang gagal menyimpan `error_message` yang sudah disamarkan, tanpa path, dan dibatasi panjangnya (`toPersistedErrorText`, Issue #1974: rahasia, email, telepon, NIK, NPWP, dan IP diganti, path absolut tampil sebagai `<path>`); hal yang sama berlaku untuk kolom kegagalan rebuild dan incremental proyeksi. `bun run reporting:exports:dispatch` mengisolasi tiap tenant (Issue #1970): tenant yang pencarian atau ekspornya melempar error dicatat hanya kelas error-nya dan run berlanjut, berakhir `partial` (exit non-nol) dengan `tenantsFailed` di telemetri. It reuses the exact
 same generation function for every enabled, due
 `awcms_reporting_scheduled_exports` config. Download
 (`GET /api/v1/reports/exports/runs/{id}/download`) re-checks RBAC/ABAC

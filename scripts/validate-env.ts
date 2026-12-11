@@ -27,6 +27,7 @@ import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/vis
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
+import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
@@ -905,6 +906,23 @@ export function privateMediaConfigProblems(env: EnvBag): string[] {
   return evaluatePrivateMediaReadiness(env as NodeJS.ProcessEnv).detail;
 }
 
+/**
+ * Passkey relying-party check (ADR-0168 S3 prerequisite, #1608): with
+ * `AUTH_PASSKEY_ENABLED=true`, the RP ID is the exact `APP_URL` host (Q2, no
+ * override) and every allowed origin (`APP_URL`'s origin plus the
+ * comma-separated `AUTH_PASSKEY_EXTRA_ORIGINS`) must be that host or a
+ * dot-boundary subdomain of it. The derivation lives in
+ * `resolvePasskeyRpConfig`, the same function S3 uses at runtime. Silent when
+ * passkeys are off.
+ */
+export function passkeyRpConfigProblemsFromEnv(env: EnvBag): string[] {
+  if (env.AUTH_PASSKEY_ENABLED !== "true") return [];
+
+  const resolved = resolvePasskeyRpConfig(env);
+
+  return resolved.ok ? [] : resolved.problems;
+}
+
 export function validateEnv(
   env: EnvBag,
   /** Injected only by tests; production reads the node's own vCPU count. */
@@ -1479,6 +1497,8 @@ export function validateEnv(
       );
     }
   }
+
+  problems.push(...passkeyRpConfigProblemsFromEnv(env));
 
   // MFA: enabling TOTP enrollment REQUIRES a real 32-byte AES-256 key (no
   // default key exists by design — a DB backup alone must not yield secrets).

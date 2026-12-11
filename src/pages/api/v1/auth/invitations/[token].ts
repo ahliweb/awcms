@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { normalizeTenantId } from "../../../../../lib/database/tenant-context";
 
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import {
@@ -44,7 +45,7 @@ const GENERIC_INVALID_MESSAGE =
   "This invitation link is invalid or has expired.";
 
 export const GET: APIRoute = async ({ request, params, clientAddress }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
   }

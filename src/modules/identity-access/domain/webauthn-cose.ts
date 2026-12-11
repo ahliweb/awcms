@@ -96,6 +96,23 @@ function isSmallOrderEd25519(x: Uint8Array): boolean {
 }
 
 /**
+ * True for an error the runtime raises BECAUSE the key material is invalid:
+ * Bun reports `ERR_CRYPTO_INVALID_JWK` (measured on Bun 1.4.3 for an EC point
+ * off the curve, a coordinate at or above the field prime, bad base64url, a
+ * wrong-length key), and an OpenSSL key-parsing failure carries an
+ * `ERR_OSSL_*` code. A missing property (`ERR_INVALID_ARG_TYPE`) or any other
+ * error is a defect on our side, not a refusal of the key.
+ */
+function isRuntimeKeyRefusal(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+
+  return (
+    code === "ERR_CRYPTO_INVALID_JWK" ||
+    (typeof code === "string" && code.startsWith("ERR_OSSL_"))
+  );
+}
+
+/**
  * Parses a COSE_Key — either raw bytes holding exactly one CBOR map, or a map
  * already decoded from authenticator data — and imports it. `alg` decides the
  * key type; a key whose `kty`/`crv` disagrees with its `alg` is refused, as is
@@ -138,10 +155,16 @@ export function parseCoseKey(input: Uint8Array | CborValue): CosePublicKey {
       return { alg, key: createPublicKey({ key: jwk, format: "jwk" }) };
     }
   } catch (error) {
-    // Our own shape refusals keep their message (tests tell them apart); the
-    // runtime's (an EC point that is not on the curve, for one) become one.
+    // Our own shape refusals keep their message (tests tell them apart). The
+    // runtime refusing KEY MATERIAL (an EC point that is not on the curve, a
+    // malformed JWK) is a property of the key, so it becomes a CoseError too.
+    // Anything else, a TypeError from our own code or a runtime that fails
+    // for a reason that is not the key, is NOT a verdict on the key: it
+    // propagates as it is, and the verifier reports it as `internal` instead
+    // of blaming the client (#1608).
     if (error instanceof CoseError) throw error;
-    fail("key refused by the runtime");
+    if (isRuntimeKeyRefusal(error)) fail("key refused by the runtime");
+    throw error;
   }
   return fail("unsupported algorithm");
 }

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c545d4a587131dfa869c0cd606779746be3b3c474723e241659c0b3d693bde2e -->
+<!-- i18n-source-hash: sha256:bf9abb55fbb862052e37c027fe563f66bf72d126b4e0e1ebf7e8c11827fbc3b1 -->
 
 # Email
 
@@ -44,8 +44,12 @@ baris semacam itu jadi limbo permanen: setiap finalisasi digerbangi
 diterima adalah satu kemungkinan pengiriman ganda ketika crash mendarat di
 antara "provider menerima" dan FINALISASI; ledger percobaan bersifat idempoten
 per `(message_id, attempt_no)`, jadi klaim ulang tidak pernah bisa menggugurkan
-pass. Template dicari sekali per `template_key` berbeda per pass, bukan sekali
-per pesan.
+pass. Klaim ulang lease kedaluwarsa juga dihitung sebagai percobaan gagal
+(Issue #1985): klaim menaikkan `retry_count`, dan baris yang diklaim ulang
+dengan penghitung sudah mencapai `EMAIL_SEND_MAX_RETRIES` digagalkan dengan
+`LEASE_EXPIRED_RETRY_CAP` tanpa dikirim, sehingga pesan yang terus mematikan
+worker tidak membuat dispatcher crash-loop. Template dicari sekali per
+`template_key` berbeda per pass, bukan sekali per pesan.
 
 ### Adapter
 
