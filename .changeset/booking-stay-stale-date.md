@@ -14,3 +14,9 @@ both constraints on any day it runs.
 
 No production code changes. The file's other nights stay in a fixed 2031, because
 the DST assertions name real 2031 dates; a comment now records that this expires.
+
+The same shard also timed out on the `security:readiness` test that disables and
+drops each risk-acknowledgement trigger. It runs eight full readiness passes, and
+each pass grows with every pinned set the repo adds; it measured 3.8 s against a
+local database, which left no headroom under Bun's 5 s default. It now declares
+30 s, so the next pinned family does not fail it again.
