@@ -80,7 +80,7 @@ export const tenantDomainModule = defineModule({
       command: "bun run tenant-domain:dns:sync",
       schedule: {
         mode: "cron",
-        expression: "*/15 * * * *",
+        expression: "9-59/15 * * * *",
         backlog: "bounded"
       },
       purpose:
