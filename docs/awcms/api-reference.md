@@ -18452,6 +18452,7 @@ An EXACT keyed-hash match inside this tenant. A POST so the value never sits in 
 | 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | The caller's lookup budget is spent (`RATE_LIMITED`, 60 per minute per authenticated principal).      | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/merge` — Merge two leads after human review
