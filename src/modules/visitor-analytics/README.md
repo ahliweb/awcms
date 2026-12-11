@@ -151,6 +151,11 @@ tenant existence; a `path` over `MAX_PATH_LENGTH` (2048) is rejected before
 storage. Tunable via `VISITOR_ANALYTICS_COLLECT_RATE_LIMIT_MAX` /
 `_WINDOW_SEC` (defaults 120 req / 60 s per IP).
 
+**Optional origin binding.** `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true`
+(default `false`) records a cross-origin beacon only when its `Origin` is an
+active domain of the tenant named by `tenantCode`; otherwise it answers `202`
+without recording. See `docs/awcms/visitor-analytics.md`.
+
 ## API (authenticated, ABAC-guarded)
 
 All under `/api/v1/analytics`, gated at the identity-access chokepoint

@@ -9,6 +9,10 @@
  * not an active tenant domain, and refusing one that is — are both invisible to
  * a mock that returns whatever the test told it to.
  *
+ * The origin binding (`VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING`, off by default)
+ * is the opt-in that turns the independence in assertion 4 into a check: see the
+ * last describe block. With it unset, assertions 1-4 above are unchanged.
+ *
  * The four things asserted here, in the order they matter:
  *
  *   1. an `Origin` that IS an active tenant domain gets the grant;
@@ -263,5 +267,100 @@ suite("analytics beacon cross-origin policy (integration)", () => {
     `) as { tenant_id: string }[];
 
     expect(rows).toHaveLength(1);
+  });
+
+  describe("with VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true", () => {
+    let previousBinding: string | undefined;
+
+    beforeEach(() => {
+      previousBinding = process.env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING;
+      process.env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING = "true";
+    });
+
+    afterEach(() => {
+      if (previousBinding === undefined) {
+        delete process.env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING;
+      } else {
+        process.env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING = previousBinding;
+      }
+    });
+
+    async function post(headers: Record<string, string>, tenantCode: string) {
+      return invoke(collectPOST, {
+        method: "POST",
+        path: COLLECT_PATH,
+        headers: { "content-type": "application/json", ...headers },
+        body: { tenantCode, path: "/berita/contoh" }
+      });
+    }
+
+    async function sessionTenants(): Promise<string[]> {
+      const rows = (await getHandlerAdminSql()`
+        SELECT tenant_id FROM awcms_visitor_sessions
+      `) as { tenant_id: string }[];
+
+      return rows.map((row) => row.tenant_id);
+    }
+
+    test("an Origin that belongs to the tenant the body names is recorded", async () => {
+      if (!handlerReady) {
+        return;
+      }
+
+      const { status, response } = await post(
+        { origin: `https://${ACTIVE_HOST}` },
+        "beacon-a"
+      );
+
+      expect(status).toBe(202);
+      expect(response.headers.get("access-control-allow-origin")).toBe(
+        `https://${ACTIVE_HOST}`
+      );
+      expect(await sessionTenants()).toEqual([TENANT_A]);
+    });
+
+    test("an Origin that belongs to a different tenant is answered 202 and not recorded", async () => {
+      if (!handlerReady) {
+        return;
+      }
+
+      const { status } = await post(
+        { origin: `https://${ACTIVE_HOST}` },
+        "beacon-b"
+      );
+
+      expect(status).toBe(202);
+      expect(await sessionTenants()).toEqual([]);
+    });
+
+    test("an Origin that is not an active tenant domain is answered 202 and not recorded", async () => {
+      if (!handlerReady) {
+        return;
+      }
+
+      for (const origin of [
+        "https://nobody.example.test",
+        `https://${PENDING_HOST}`,
+        "null"
+      ]) {
+        const { status, response } = await post({ origin }, "beacon-a");
+
+        expect(status).toBe(202);
+        expect(response.headers.get("access-control-allow-origin")).toBeNull();
+      }
+
+      expect(await sessionTenants()).toEqual([]);
+    });
+
+    test("a request with no Origin takes the unchanged path and is recorded", async () => {
+      if (!handlerReady) {
+        return;
+      }
+
+      const { status } = await post({}, "beacon-b");
+
+      expect(status).toBe(202);
+      expect(await sessionTenants()).toEqual([TENANT_B]);
+    });
   });
 });

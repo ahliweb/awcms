@@ -7967,7 +7967,7 @@ Privacy-first human visitor statistics for admin and public routes (visitor_anal
 - **operationId**: `analyticsCollect`
 - **Security**: none (public endpoint)
 
-PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth.
+PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). With the optional `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true` (default off), a cross-origin beacon is recorded only when its `Origin` is an active domain of the tenant named by `tenantCode`; otherwise it is answered 202 and not recorded. Requires no auth.
 
 **Parameters**
 
