@@ -206,6 +206,24 @@ export const MACHINE_INTAKE_SOURCE_KIND = "api" as const;
 export type IntakeSourceKind =
   HttpIntakeSourceKind | typeof MACHINE_INTAKE_SOURCE_KIND;
 
+/**
+ * The website-form intake (Issue #1674, ADR-0153 section 4, ADR-0155). The
+ * event is produced by `website_engagement`; `crm_leads` names it as a LITERAL
+ * (the module reads another module's event, never its code).
+ */
+export const WEBSITE_ENGAGEMENT_PRODUCER_MODULE = "website_engagement";
+export const WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE =
+  "awcms.website_engagement.submission.received";
+
+/**
+ * The submission kinds a tenant rule may turn into a lead. `interaction` is
+ * deliberately absent: it carries no contact detail and no consent, so a lead
+ * made from one would have nobody to follow up (ADR-0153 section 4 lets only the
+ * rule decide, and no rule may name it).
+ */
+export const WEBSITE_FORM_LEAD_KINDS = ["lead", "contact"] as const;
+export type WebsiteFormLeadKind = (typeof WEBSITE_FORM_LEAD_KINDS)[number];
+
 /** Recorded, never decided (ADR-0153 section 7, O5). Never a consent grant. */
 export const LEGAL_BASES = [
   "consent",

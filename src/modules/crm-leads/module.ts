@@ -123,6 +123,21 @@ export const crmLeadsModule = defineModule({
   capabilities: {
     provides: ["crm_lead"]
   },
+  domainEventConsumers: [
+    {
+      name: "crm_leads.website_form_intake",
+      description:
+        "crm_leads consumer — awcms.website_engagement.submission.received (Issue #1674, ADR-0153 section 4, ADR-0155): turns a website submission into a lead ONLY under the tenant's enabled intake rule for that source (disabled by default; an enabled rule states a legal basis and names the kinds, `lead` and `contact`; `interaction` never). The dispatcher role holds no privilege on the lead tables, so the lead (no name, no contact point, no owner, source touch website_form filed under the website source with the submission id as its key, the rule's legal basis) is written by the SECURITY DEFINER function awcms_crm_lead_website_intake (sql/720, owner awcms_crm_lead_intaker), which also verifies the submission exists for the tenant, source and kind and is not withdrawn; the consumer writes the lead.created event and the audit row in the same transaction. An event that is not the registered type, version, producer or shape is refused and logged, never retried; a skip writes nothing. The payload is ids and attribution only: no name, no address, no message.",
+      eventTypes: ["awcms.website_engagement.submission.received"],
+      eventVersions: ["1.0"],
+      handle: async (tx, event, ctx) => {
+        const { handleWebsiteSubmissionReceived } =
+          await import("./application/website-form-intake-consumer");
+
+        await handleWebsiteSubmissionReceived(tx, ctx.tenantId, event);
+      }
+    }
+  ],
   permissions: [
     {
       activityCode: LEADS_ACTIVITY_CODE,
@@ -280,6 +295,12 @@ export const crmLeadsModule = defineModule({
   // by `security:readiness`.
   expectedPrivileges: [
     {
+      // sql/720: a rule is switched off, never deleted.
+      table: "awcms_crm_lead_intake_rules",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: CRM_LEADS_PRIVILEGE_REASON
+    },
+    {
       table: "awcms_crm_leads_settings",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: CRM_LEADS_PRIVILEGE_REASON
@@ -374,6 +395,11 @@ export const crmLeadsModule = defineModule({
   exemptions: {
     boundedByDesign: [
       {
+        table: "awcms_crm_lead_intake_rules",
+        reason:
+          "Issue #1674 / ADR-0153 section 4. AUTHORED by a tenant-wide holder of `pipelines.configure`, unique per (tenant, source kind, source) and switched off, never deleted: the ceiling is the number of website sources of a tenant (itself bounded by `website_engagement`). No request path or job inserts one. It states the controller's choices (which pipeline, which kinds, which legal basis) and holds no personal data."
+      },
+      {
         table: "awcms_crm_leads_settings",
         reason:
           "ADR-0153 / Issue #1166. One row per tenant (primary key tenant_id), written only by a holder of `pipelines.configure`: the ceiling is the number of tenants. It holds a switch and a window length."
@@ -438,6 +464,13 @@ export const crmLeadsModule = defineModule({
     ]
   },
   subjectData: [
+    stamps({
+      key: "intake_rules",
+      tableName: "awcms_crm_lead_intake_rules",
+      columns: ["created_by", "updated_by"],
+      rationale:
+        "The website-form intake rules (Issue #1674). The only person-shaped columns are the stamps of the administrators who created and last changed a rule; a rule holds no prospect data."
+    }),
     stamps({
       key: "settings",
       tableName: "awcms_crm_leads_settings",

@@ -280,7 +280,7 @@ export const socialPublishingModule = defineModule({
       command: "bun run social-publishing:dispatch",
       schedule: {
         mode: "cron",
-        expression: "*/2 * * * *",
+        expression: "1-59/2 * * * *",
         backlog: "bounded"
       },
       purpose:
