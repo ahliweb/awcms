@@ -230,7 +230,12 @@ async function newFixture(
   };
 }
 
-/** Nights far enough ahead that "today" in any zone is before them. */
+/**
+ * Nights far enough ahead that "today" in any zone is before them. The year
+ * is fixed, not relative, because the DST assertions further down name real
+ * 2031 dates (2031-03-30 is Berlin's 23-hour day). It therefore expires: move
+ * this file to a later year, DST dates included, well before 2031.
+ */
 const D = (day: number, month = 6, year = 2031): string =>
   `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
@@ -1347,18 +1352,28 @@ suite("booking stays and blocked nights (Issue #940, ADR-0135)", () => {
     test("availability still says BLOCKED, not NO_UNIT_AVAILABLE, once a block owns allocation rows", async () => {
       const fixture = await newFixture(TENANT_A);
 
-      // Inside the default one-year horizon, so BEYOND_HORIZON is not in play.
-      const soon = (day: number) => D(day, 12, 2026);
+      // Relative to today on purpose. These nights must be in the future in
+      // every zone AND inside the default one-year horizon, so BEYOND_HORIZON
+      // is not in play; a hard-coded month satisfies both only until it
+      // arrives, and this test did go red when it did (2026-12-10 was a
+      // future night when it was written and a past one on 2026-12-11, which
+      // answered STAY_DATES_INVALID instead of BLOCKED).
+      const night = (daysAhead: number): string =>
+        new Date(Date.now() + daysAhead * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+      const checkIn = night(30);
+      const checkOut = night(32);
 
-      await placedBlock(TENANT_A, blockOf(fixture, soon(10), soon(12)));
+      await placedBlock(TENANT_A, blockOf(fixture, checkIn, checkOut));
 
       const answer = await tenantTx(TENANT_A, (tx) =>
         answerAvailability(tx, TENANT_A, {
           mode: "stay",
           resourceId: fixture.resourceId,
           offeringId: fixture.offeringId,
-          checkInDate: soon(10),
-          checkOutDate: soon(12),
+          checkInDate: checkIn,
+          checkOutDate: checkOut,
           quantity: 1
         } as Parameters<typeof answerAvailability>[2])
       );
