@@ -64,11 +64,24 @@ function isPostgresClientInputError(error: unknown): boolean {
 }
 
 export function assertUuid(value: string): string {
+  // The offending value is client-controlled in public routes: it must never
+  // reach an error message or a log line.
   if (!UUID_PATTERN.test(value)) {
-    throw new Error(`Expected a UUID, received: ${value}`);
+    throw new Error("Expected a UUID.");
   }
 
   return value;
+}
+
+/**
+ * Returns `value` when it is a UUID and `null` otherwise. Public routes read
+ * the tenant from client-controlled input (header, cookie, query) and use this
+ * to answer `400 TENANT_REQUIRED` instead of letting `withTenant` throw.
+ */
+export function normalizeTenantId(
+  value: string | null | undefined
+): string | null {
+  return typeof value === "string" && UUID_PATTERN.test(value) ? value : null;
 }
 
 export type WithTenantOptions = {

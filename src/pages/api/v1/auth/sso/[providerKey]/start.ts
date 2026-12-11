@@ -2,7 +2,10 @@ import type { APIRoute } from "astro";
 
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../../../lib/database/tenant-context";
 import { TENANT_COOKIE_NAME } from "../../../../../../lib/auth/ssr-session";
 import { resolveClientIp } from "../../../../../../lib/security/rate-limit";
 import { checkAuthRateLimit } from "../../../../../../lib/security/auth-rate-limit";
@@ -62,11 +65,12 @@ export const GET: APIRoute = async ({
     return fail(400, "VALIDATION_ERROR", "providerKey is required.");
   }
 
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    url.searchParams.get("tenantId") ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      url.searchParams.get("tenantId") ??
+      null
+  );
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
