@@ -21,7 +21,8 @@ import { completeTenantSsoCallback } from "../../../../../../modules/identity-ac
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../../lib/security/rate-limit";
 
 /**
@@ -81,7 +82,7 @@ export const GET: APIRoute = async ({
   // provider round trip plus a database read. Bounded by source, generously:
   // a real user completes this once.
   const rate = await checkSharedRateLimit(
-    `sso-callback:${resolveClientIp(request, clientAddress)}`,
+    `sso-callback:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
     { maxAttempts: 30, windowMs: 60_000 }
   );
 

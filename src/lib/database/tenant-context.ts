@@ -63,6 +63,53 @@ function isPostgresClientInputError(error: unknown): boolean {
   );
 }
 
+/** SQLSTATE values (exact or class prefix) that reflect a database/infra
+ * health problem and are therefore the ONLY failures counted by the circuit
+ * breaker (Issue #1967): `08` connection exception, `53` insufficient
+ * resources, `57P01`-`57P03` (admin shutdown, crash shutdown, cannot connect
+ * now) and `58` system error. Deliberately NOT counted: `57014`
+ * (statement_timeout / query cancel — a slow query of one tenant), `40*`
+ * (serialization failure, deadlock) and `55P03` (lock_not_available) — those
+ * are load/contention outcomes of one tenant's work, not database health. */
+const POSTGRES_INFRA_SQLSTATE_PREFIXES = [
+  "08",
+  "53",
+  "57P01",
+  "57P02",
+  "57P03",
+  "58"
+];
+
+/** Bun-raised (no SQLSTATE) connection-level error codes, e.g.
+ * `ERR_POSTGRES_CONNECTION_CLOSED`, `ERR_POSTGRES_CONNECTION_TIMEOUT`. */
+const BUN_POSTGRES_INFRA_CODE_PATTERN =
+  /^ERR_POSTGRES_(CONNECTION|IDLE_TIMEOUT|LIFETIME_TIMEOUT|TLS|AUTHENTICATION|UNSUPPORTED_AUTH)/;
+
+/**
+ * Whether a failure of the gated transaction says something about DATABASE
+ * HEALTH (and so may count against the shared, per-process, cross-tenant
+ * circuit breaker). Only a `Bun.SQL.PostgresError` can: the driver raises its
+ * own connection failures as `PostgresError` too, while any other error
+ * (`TypeError`, a domain error, `DatabaseBusyError`, ...) can only have been
+ * thrown by the handler `fn` running inside the transaction and says nothing
+ * about the database.
+ */
+function isPostgresInfrastructureError(error: unknown): boolean {
+  if (!(error instanceof Bun.SQL.PostgresError)) {
+    return false;
+  }
+
+  const sqlstate = error.errno ? String(error.errno) : "";
+
+  if (sqlstate) {
+    return POSTGRES_INFRA_SQLSTATE_PREFIXES.some((prefix) =>
+      sqlstate.startsWith(prefix)
+    );
+  }
+
+  return BUN_POSTGRES_INFRA_CODE_PATTERN.test(String(error.code ?? ""));
+}
+
 export function assertUuid(value: string): string {
   if (!UUID_PATTERN.test(value)) {
     throw new Error(`Expected a UUID, received: ${value}`);
@@ -305,8 +352,22 @@ async function runGatedTransaction<T>(
         tenantId: safeTenantId ?? undefined,
         sqlstate: (error as InstanceType<typeof Bun.SQL.PostgresError>).errno
       });
-    } else {
+    } else if (isPostgresInfrastructureError(error)) {
       breaker.recordFailure(new Date());
+    } else {
+      // Issue #1967: a query timeout (57014), deadlock/serialization (40*),
+      // lock timeout (55P03) or an exception thrown by the handler is the
+      // load or bug of one tenant's work, not database ill health. Counting it
+      // would let five such failures return 503 DATABASE_BUSY to every tenant
+      // on this instance. No verdict: the `finally` hands a probe back.
+      log("info", "database.non_infrastructure_error_excluded", {
+        moduleKey: "database-connectivity",
+        tenantId: safeTenantId ?? undefined,
+        errorKind:
+          error instanceof Bun.SQL.PostgresError ? "postgres" : "handler",
+        sqlstate:
+          error instanceof Bun.SQL.PostgresError ? error.errno : undefined
+      });
     }
 
     throw error;

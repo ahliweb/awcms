@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:13a53e3c97fffe67d03ba08f2aa88cada0677e835406ba58b96954300715433c -->
+<!-- i18n-source-hash: sha256:b15c41044553738ff372ce120cf0892421ff03499d8211178b13e4e2eb5cfac6 -->
 
 # `crm_follow_up`
 
@@ -120,3 +120,4 @@ Keputusan pemilik 2 (8 Desember 2026): `opt_out` untuk **purpose APA PUN** (supp
 
 - Baris yang sudah tertutup atau selesai saat `sql/466` berjalan dicap `terminal_at = now()` oleh backfill konservatifnya (FORCE RLS dilepas untuk satu pernyataan itu, dua guard update sql/369 dimatikan lalu langsung dinyalakan): baris itu baru dapat dihapus satu jendela penuh SETELAH migrasi, berapa pun usia aslinya, dan tidak pernah sebelumnya. Tanpa backfill, notifikasi selesai yang sudah ada akan tetap ber-cap NULL dan memblokir tugas induknya selamanya.
 - Stop karena penarikan consent dan pemblokiran pengirim aktif sejak irisan S3 (bagian di atas); consent website dan kanal selain Telegram, serta anggaran terukur-plan untuk sapuan consent, masih tersisa.
+- **Catatan desain untuk purge ledger consent Telegram di masa depan (Issue #1931 butir 3).** Hold membaca ledger dan menganggap "tanpa baris" sebagai "tidak opt-out". Purge yang menghapus baris ledger karena itu diam-diam mengangkat opt-out: lead bertautan aktif dapat memulai cadence lagi setelah purge. Aturan retensi apa pun untuk `awcms_telegram_engagement_consents` WAJIB mempertahankan status opt-out terakhir per (kontak, purpose) (atau tombstone yang membawanya) selama ada bukti tautan aktif untuk kontak itu. Purge semacam itu belum ada; ini batasan bagi ADR-nya, bukan kode.
