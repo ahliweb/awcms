@@ -11,7 +11,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { guardPublicSearchPage } from "../src/lib/security/public-search-guard";
+import {
+  boundPublicSearchTerm,
+  guardPublicSearchPage,
+  PUBLIC_SEARCH_TERM_MAX_LENGTH
+} from "../src/lib/security/public-search-guard";
+import { MAX_QUERY_LENGTH } from "../src/modules/site-search/domain/search-query";
 import { checkSharedRateLimit } from "../src/lib/security/rate-limit";
 
 function request(): Request {
@@ -140,12 +145,49 @@ describe("every public search route has a limiter", () => {
     }
   });
 
-  test("the blog search page bounds the query with the shared normaliser", () => {
+  test("the blog search page bounds the query with the neutral guard helper, not site_search", () => {
     const source = readFileSync(
       "src/pages/blog/[tenantCode]/search.ts",
       "utf8"
     );
 
-    expect(source).toContain("normalizeSearchQuery(");
+    expect(source).toContain("boundPublicSearchTerm(");
+    expect(source).not.toContain("modules/site-search");
+  });
+});
+
+describe("boundPublicSearchTerm", () => {
+  test("keeps the cap equal to the site-search MAX_QUERY_LENGTH", () => {
+    expect(PUBLIC_SEARCH_TERM_MAX_LENGTH).toBe(MAX_QUERY_LENGTH);
+  });
+
+  test("missing and blank terms are an empty value, not a refusal", () => {
+    expect(boundPublicSearchTerm(null)).toEqual({ ok: true, value: "" });
+    expect(boundPublicSearchTerm("")).toEqual({ ok: true, value: "" });
+    expect(boundPublicSearchTerm("  \t\n ")).toEqual({ ok: true, value: "" });
+  });
+
+  test("control characters and DEL become spaces, whitespace collapses", () => {
+    const raw = `  a${String.fromCharCode(0)}b${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}c   d  `;
+    expect(boundPublicSearchTerm(raw)).toEqual({ ok: true, value: "a b c d" });
+  });
+
+  test("accepts exactly 128 characters and refuses 129", () => {
+    expect(boundPublicSearchTerm("a".repeat(128))).toEqual({
+      ok: true,
+      value: "a".repeat(128)
+    });
+    expect(boundPublicSearchTerm("a".repeat(129))).toEqual({
+      ok: false,
+      reason: "too_long"
+    });
+  });
+
+  test("the cap applies after collapsing whitespace", () => {
+    const spaced = `${"a".repeat(100)}${" ".repeat(50)}${"b".repeat(20)}`;
+    expect(boundPublicSearchTerm(spaced)).toEqual({
+      ok: true,
+      value: `${"a".repeat(100)} ${"b".repeat(20)}`
+    });
   });
 });
