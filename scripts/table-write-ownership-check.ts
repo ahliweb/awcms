@@ -509,6 +509,18 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "second writer of media objects."
   ),
   ...toolingProbe(
+    "scripts/lib/legal-hold-integrity-probe.ts",
+    ["awcms_tenants", "awcms_data_lifecycle_legal_holds"],
+    "`scripts/lib/legal-hold-integrity-probe.ts` (used by `security:readiness`, " +
+      "Issue #1918, sql/710) seeds a throwaway tenant, assumes `awcms_app` and " +
+      "attempts the legal-hold writes the privilege matrix and the state-machine " +
+      "trigger must refuse (a DELETE, moving the scope or clock of an active " +
+      "hold, a forged release time, reviving a released hold) and the ones they " +
+      "must allow, in a transaction it ALWAYS rolls back. Nothing is ever " +
+      "committed: a behavioural probe, not a second writer of legal holds or " +
+      "tenants."
+  ),
+  ...toolingProbe(
     "scripts/lib/restore-drill.ts",
     ["awcms_booking_resources", "awcms_hr_attendance_events"],
     "`scripts/lib/restore-drill.ts` `runBehaviourProbes` (Issue #968, the " +
