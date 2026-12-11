@@ -26,7 +26,9 @@
  *    per-principal by definition.
  * 5. **Identity-bearing cookie** — same reasoning, via cookies. Matched by the
  *    `awcms_` **prefix** rather than an enumerated list, so adding a new
- *    identity cookie tomorrow cannot silently open a hole. (`edge-cache`'s test
+ *    identity cookie tomorrow cannot silently open a hole. Exactly two named
+ *    cookies are excepted (`NON_IDENTITY_COOKIE_NAMES`: the locale and the
+ *    anonymous visitor key). (`edge-cache`'s test
  *    suite asserts the real session/tenant cookie names still match this
  *    prefix — that is the coupling to reality.)
  * 6. **Status** — only statuses whose bodies are safe and stable to reuse.
@@ -54,6 +56,25 @@ import type { SurrogateKeyScope } from "./surrogate-keys";
  * makes the guard robust against future cookies.
  */
 export const IDENTITY_COOKIE_PREFIX = "awcms_";
+
+/**
+ * The only two `awcms_` cookies that carry NO identity and do not change any
+ * cacheable body, so they do not force a cache bypass. Everything else under
+ * the prefix still bypasses (a new cookie stays fail-safe).
+ *
+ * - `awcms_locale`: read only by the locale-selection redirect, which is
+ *   `private, no-store` (ADR-0098 §3); every cacheable public body is keyed by
+ *   its locale-prefixed URL, where the path outranks the cookie.
+ * - `awcms_visitor_key`: an anonymous analytics id read only by the (uncached)
+ *   `/api/v1/analytics/collect` beacon.
+ *
+ * KEEP IN STEP with the `awcms_` rule in `infra/varnish/default.vcl`
+ * (`tests/edge-cache-cookie-allowlist.test.ts` pins both).
+ */
+export const NON_IDENTITY_COOKIE_NAMES: readonly string[] = [
+  "awcms_locale",
+  "awcms_visitor_key"
+];
 
 /** Statuses whose bodies are safe and useful to reuse across visitors. */
 const CACHEABLE_STATUSES = new Set([200, 203, 300, 301, 404, 410]);
@@ -142,7 +163,11 @@ export function hasIdentityCookie(cookieHeader: string | null): boolean {
   return cookieHeader
     .split(";")
     .map((pair) => pair.trim().split("=", 1)[0]?.trim() ?? "")
-    .some((name) => name.startsWith(IDENTITY_COOKIE_PREFIX));
+    .some(
+      (name) =>
+        name.startsWith(IDENTITY_COOKIE_PREFIX) &&
+        !NON_IDENTITY_COOKIE_NAMES.includes(name)
+    );
 }
 
 function declaresUncacheable(cacheControl: string | null): boolean {
