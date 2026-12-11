@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 /**
- * check-agent-doc-tables.mjs — gate: no padded table runs in agent-loaded docs
- * (Issue #1711). Pure logic and the rationale live in
+ * check-agent-doc-tables.mjs — gate: no padded table runs in agent-loaded docs,
+ * and no run of 500+ identical padding characters anywhere in them (Issue #1711). Pure logic and the rationale live in
  * `scripts/lib/agent-doc-table-checks.mjs`. Run: `bun run check:agent-doc-tables`.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve, relative, sep } from "node:path";
 import {
+  checkAgentDocFillerRuns,
   checkAgentDocTables,
   isAgentDocPath
 } from "./lib/agent-doc-table-checks.mjs";
@@ -36,9 +37,10 @@ function agentDocs() {
 }
 
 const files = agentDocs();
-const problems = files.flatMap((f) =>
-  checkAgentDocTables(f, readFileSync(join(ROOT, f), "utf8"))
-);
+const problems = files.flatMap((f) => {
+  const text = readFileSync(join(ROOT, f), "utf8");
+  return [...checkAgentDocTables(f, text), ...checkAgentDocFillerRuns(f, text)];
+});
 for (const p of problems) console.error(`${p.file}:${p.line}: ${p.message}`);
 if (problems.length > 0) {
   console.error(

@@ -57,6 +57,17 @@ export const channelAccountsModule = defineModule({
    * is true, and the screen says so instead of listing nothing.
    */
   status: "active",
+  // Issue #1154: the registration form's related lists (a parent account, an
+  // active provider authorisation, a business scope) in the ONE browser module
+  // of this module's write forms. Estimated, not measured on the built bundle
+  // (an Astro build is over the 60 s local CI limit): the minified module grew
+  // 971 B (11,454 -> 12,425, `bun build --minify`), plus the usual 140 B margin.
+  // CI re-measures; if it differs, adjust this figure to the measured delta.
+  clientAssetAllowance: {
+    appBytes: 1_111,
+    reason:
+      "Registration form related lists: show the parent or authorisation list for the chosen account type and send the business scope (#1154)."
+  },
   description:
     "Provider-neutral, tenant-scoped multi-account registry and credential control plane (Issue #1140, ADR-0148 capability C1): connected external accounts (WhatsApp WABA phone numbers and StarSender devices, Pages, profiles, channels, bots, Mailketing ESP logins and their sender identities) unique per live (provider, external id) ACROSS tenants; a brand is a business scope (no new ABAC attribute); provider connections for OAuth 2.0 (single-use state bound to tenant and person, S256 PKCE where offered, fixed server-side redirect URI, verified callback leaving a durable hand-off, server-side refresh lease with bounded backoff, revocation that erases ciphertext and revokes the bound accounts), API tokens, bot tokens and device keys; per-account capability that is FAIL-CLOSED (a missing row is denied, a granted row needs evidence, and the code mirror of the provider matrix v1, held equal to docs/awcms/omnichannel-foundation.md section 3 by a test, has the last word on every use; LinkedIn member data is barred outright); credentials only as `awcms_channel_secrets` references, AES-256-GCM through the shared field-encryption helper behind a `SecretStorePort`, written through a separately grantable, MFA-gated, step-up, idempotent, warning-audited write-only endpoint and never returned, logged, evented or audited; webhook subscription metadata (a provider with no verifiable authentication is status-class only, by CHECK); health; and per-account assignments additive to RBAC/ABAC. It SENDS NOTHING and calls no provider: adapters, the token exchange and dispatch are later issues (#1141-#1152); the operator screen (accounts, connections, capability evidence, health, disconnect, credential replacement, default sender) is /admin/channel-accounts (#1154). Off by default (CHANNEL_ACCOUNTS_ENABLED) and needs CHANNEL_SECRETS_ENCRYPTION_KEYS to store a credential.",
   dependencies: ["tenant_admin", "identity_access", "logging"],

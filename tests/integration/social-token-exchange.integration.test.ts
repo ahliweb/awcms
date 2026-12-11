@@ -25,6 +25,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -42,6 +43,11 @@ import {
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { createInMemoryMetricsPort } from "../../src/lib/observability/in-memory-metrics-port";
+import {
+  resetMetricsPortForTests,
+  setMetricsPort
+} from "../../src/lib/observability/metrics-port";
 import { assertConnectedAsSocialTokenRole } from "../../src/lib/database/social-token-client";
 import {
   revokeUnclaimedConnection,
@@ -1494,6 +1500,85 @@ AS $function$ BEGIN RETURN NULL; END; $function$;`;
         "leave a token it stored without a connection"
       );
       expect(outcome.restored).toBe("pass");
+    });
+  });
+
+  describe("ADR-0174 S4: exchange outcome metrics", () => {
+    afterEach(() => resetMetricsPortForTests());
+
+    const exchangeCounters = (
+      port: ReturnType<typeof createInMemoryMetricsPort>
+    ) =>
+      Object.fromEntries(
+        Object.entries(port.getSnapshot().counters).filter(([key]) =>
+          key.startsWith("channel_token_exchange_total")
+        )
+      );
+    const series = (provider: string, outcome: string) =>
+      `channel_token_exchange_total{outcome=${outcome},provider=${provider}}`;
+
+    test("an orphan, a refusal and a derivation are each counted once, under the closed provider label only", async () => {
+      const port = createInMemoryMetricsPort();
+
+      setMetricsPort(port);
+
+      // A crashed run's claim: failed as an orphan, never exchanged.
+      const orphan = await seedHandoff(TENANT_A, ACTOR_A);
+
+      await getAdminSql()`DELETE FROM awcms_channel_secrets WHERE id = ${orphan.codeId}`;
+
+      const refused = await seedHandoff(TENANT_A, ACTOR_A, {
+        createdAgo: "2 minutes"
+      });
+      const never = scripted("facebook", () => ({
+        outcome: "failed",
+        code: "FB_CODE_EXCHANGE_REFUSED",
+        unknown: false
+      }));
+
+      await runJob([never]);
+
+      expect(exchangeCounters(port)).toEqual({
+        [series("facebook", "orphan_failed")]: 1,
+        [series("facebook", "failed")]: 1
+      });
+
+      await seedHandoff(TENANT_A, ACTOR_A);
+
+      const graph = fakeFacebookGraph({
+        pages: [
+          { id: "2001", accessToken: "EAApageTOKEN-m1-0000000001" },
+          { id: "2002", accessToken: "EAApageTOKEN-m2-0000000002" }
+        ],
+        permissions: ["pages_manage_posts"]
+      });
+
+      await runJob([
+        createFacebookTokenExchanger({
+          appId: "123456",
+          appSecret: "fixture-app-secret",
+          http: graph.http
+        })
+      ]);
+
+      expect(exchangeCounters(port)).toEqual({
+        [series("facebook", "orphan_failed")]: 1,
+        [series("facebook", "failed")]: 1,
+        [series("facebook", "derived")]: 2
+      });
+
+      // Nothing that identifies a tenant, a connection or a failure code.
+      const everything = JSON.stringify(port.getSnapshot());
+
+      for (const forbidden of [
+        TENANT_A,
+        refused.connectionId,
+        orphan.connectionId,
+        "FB_CODE_EXCHANGE_REFUSED",
+        "EAApageTOKEN"
+      ]) {
+        expect(everything).not.toContain(forbidden);
+      }
     });
   });
 });

@@ -131,6 +131,11 @@
           "optional": false
         },
         {
+          "capability": "consent_state",
+          "providedBy": "telegram_engagement",
+          "optional": true
+        },
+        {
           "capability": "workflow_notification",
           "providedBy": "email",
           "optional": true
@@ -710,7 +715,7 @@
         "domain_event_runtime",
         "channel_accounts"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["consent_state"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 0,

@@ -34,6 +34,7 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, test } from "bun:test";
 
+import { stripComments } from "../scripts/lib/source-text";
 import { listModules } from "../src/modules";
 import { SIDEBAR_LABELS } from "../src/modules/module-management/domain/sidebar-menu";
 
@@ -53,7 +54,11 @@ const FINALIZE_GUARD_SOURCE =
 const CANCEL_ROUTE =
   "src/pages/api/v1/media/news-images/upload-sessions/[id]/cancel.ts";
 
+/** ADR-0186 slice S4 — the Download action's endpoint, which enforces `media.download`. */
+const DOWNLOAD_ROUTE = "src/pages/api/v1/media/objects/[id]/download-url.ts";
+
 const ROUTES = [
+  DOWNLOAD_ROUTE,
   LIST_ROUTE,
   DELETE_ROUTE,
   RESTORE_ROUTE,
@@ -81,7 +86,10 @@ const PAGE_KEYS = [
   "media_library.media.cancel",
   // Issue #794 — split OUT of `update` above, so the rights-verification
   // control can be disabled for a caller the endpoint would 403 for.
-  "media_library.media.adjudicate_rights"
+  "media_library.media.adjudicate_rights",
+  // ADR-0186 slice S4 — the Download action on a private row. Enforced by the
+  // mint endpoint (slice S2); the page only decides whether to OFFER the button.
+  "media_library.media.download"
 ] as const;
 
 /**
@@ -195,7 +203,7 @@ describe("/admin/media permission gates", () => {
 
     // Non-vacuous: an empty `enforced` would make the subset check pass while
     // proving nothing, the shape of gate this repo has been burned by.
-    expect(enforced.size).toBe(9);
+    expect(enforced.size).toBe(10);
 
     expect([...pageKeys].filter((key) => !enforced.has(key))).toEqual([]);
   });
@@ -373,6 +381,163 @@ describe("/admin/media behaviour", () => {
     // succeed, and the caller has an action available.
     expect(page).toContain("MEDIA_OBJECT_REFERENCED");
     expect(page).toContain("Remove that reference first");
+  });
+});
+
+describe("/admin/media private objects (ADR-0186 slice S4)", () => {
+  /** The TEMPLATE only: the frontmatter comment names tags and fields while explaining why they are absent. */
+  async function template(): Promise<string> {
+    const page = await readFile(PAGE, "utf8");
+
+    return page.slice(page.indexOf("\n---\n", 4) + 5);
+  }
+
+  test("every row shows its class as TEXT in its own column, never as colour alone", async () => {
+    const page = await template();
+
+    expect(page).toContain('<th scope="col">{t("Visibility")}</th>');
+    expect(page).toContain("data-visibility={item.visibility}");
+    expect(page).toContain("{visibilityLabel(item.visibility)}");
+    // Stacked-table label for the 360 px layout.
+    expect(page).toContain('data-label={t("Visibility")}');
+    // The two classes are a closed enum rendered through a label map.
+    const source = await readFile(PAGE, "utf8");
+
+    expect(source).toContain("const VISIBILITY_LABEL");
+    expect(source).toContain('private: t("Private")');
+    expect(source).toContain('public: t("Public")');
+  });
+
+  test("no URL, bucket or key-signing material is printed for ANY row, so there is nothing to copy", async () => {
+    const page = await template();
+    const source = await readFile(PAGE, "utf8");
+
+    expect(page).not.toContain("publicUrl");
+    expect(page).not.toContain("item.bucketName");
+    expect(page).not.toMatch(/clipboard|copy-url|copyUrl|data-copy/i);
+    // The only `href`s are this page's own links (rights editor, paging, reset).
+    for (const match of page.matchAll(/href=\{?["`]?([^"`}\s>]+)/g)) {
+      expect(match[1]!.startsWith("http")).toBe(false);
+    }
+    // And the page never builds a URL of a private object itself.
+    expect(source).not.toContain("buildNewsMediaPublicUrl");
+    expect(source).not.toContain("resolveNewsMediaR2PrivateConfig");
+  });
+
+  test("Download is offered only on a LIVE, VERIFIED, PRIVATE row, and only to a media.download holder with a ready private bucket", async () => {
+    const source = await readFile(PAGE, "utf8");
+    const page = await template();
+
+    // Decided by the chokepoint, like every other flag on this screen.
+    expect(source).toMatch(
+      /canDownload: await can\(\{\s*moduleKey: "media_library",\s*activityCode: "media",\s*action: "download"\s*\}\)/
+    );
+    expect(source).toContain(
+      "const showDownload = canDownload && privateAvailable;"
+    );
+    expect(source).toContain("evaluatePrivateMediaReadiness().ready");
+
+    const block = page.slice(page.indexOf("{showDownload &&\n"));
+    const button = block.slice(0, block.indexOf("</button>"));
+
+    expect(button).toContain('item.visibility === "private"');
+    expect(button).toContain('item.status === "verified"');
+    expect(button).toContain("item.deletedAt === null");
+    expect(button).toContain("media-download-btn");
+    // The accessible name starts with the visible word and names the object.
+    expect(button).toContain('t("Download {label}"');
+    expect(button).toContain('{t("Download")}');
+    // The Actions column exists for a caller whose ONLY action is Download.
+    expect(source).toMatch(
+      /canActOnAny =\s*canDelete \|\| canRestore \|\| canPurge \|\| canUpdate \|\| showDownload/
+    );
+  });
+
+  test("the page only offers a button: the mint endpoint, not the page, enforces media.download", async () => {
+    const route = await readFile(DOWNLOAD_ROUTE, "utf8");
+
+    expect(route).toContain('action: "download"');
+    expect(route).toContain("authorize:");
+    // No other route on this screen reads the permission to decide anything.
+    for (const other of [
+      LIST_ROUTE,
+      DELETE_ROUTE,
+      RESTORE_ROUTE,
+      PURGE_ROUTE
+    ]) {
+      expect(await readFile(other, "utf8")).not.toContain('"download"');
+    }
+  });
+
+  test("the download call carries NO Idempotency-Key and the endpoint declares none", async () => {
+    const source = await readFile(PAGE, "utf8");
+    const route = await readFile(DOWNLOAD_ROUTE, "utf8");
+    // Comments explain the omission and name the header; code must not.
+    const client = stripComments(
+      await readFile("src/lib/ui/media-download-client.ts", "utf8")
+    );
+
+    // ADR-0186 section 6: no resource state changes, a replay mints a new link.
+    expect(route).not.toContain("IDEMPOTENCY_REQUIRED");
+    expect(client).not.toMatch(/Idempotency-Key|crypto\.randomUUID/);
+
+    // The handler beside it is not one of the page's three idempotent calls.
+    const handler = source.slice(
+      source.indexOf('onAction(".media-download-btn"'),
+      source.indexOf('onAction(".media-restore-btn"')
+    );
+
+    expect(handler).toContain(
+      "downloadPrivateObject(id, browserDownloadDeps())"
+    );
+    expect(handler).not.toContain("idempotency()");
+  });
+
+  test("the script uses the shared client and never prints, stores or logs the link", async () => {
+    const source = await readFile(PAGE, "utf8");
+    const handler = source.slice(
+      source.indexOf('onAction(".media-download-btn"'),
+      source.indexOf('onAction(".media-restore-btn"')
+    );
+
+    expect(handler.length).toBeGreaterThan(200);
+    expect(handler).not.toMatch(
+      /console\.|localStorage|sessionStorage|\.href\b|innerHTML/
+    );
+    // The outcome is a fixed category, worded from server-translated messages.
+    expect(handler).toContain("downloadMessages[outcome.kind]");
+  });
+
+  test("the upload visibility choice is offered only where private media is ready, defaults to public, and says it is permanent", async () => {
+    const page = await template();
+    const select = page.slice(page.indexOf("{privateAvailable && ("));
+
+    expect(select.slice(0, select.indexOf("</select>"))).toContain(
+      '<option value="public" selected>'
+    );
+    expect(select.slice(0, select.indexOf("</select>"))).toContain(
+      '<option value="private">'
+    );
+    expect(page).toContain("The choice cannot be changed after the upload.");
+
+    const source = await readFile(PAGE, "utf8");
+
+    // Anything but the exact value "private" is public.
+    expect(source).toContain('visibilityInput.value === "private"');
+    expect(source).toContain('? "private"');
+    expect(source).toContain(': "public"');
+    // The 503 answer to a private upload is worded server-side (translated).
+    expect(source).toContain('"MEDIA_PRIVATE_UNAVAILABLE"');
+    expect(source).toContain("data-msg-private-unavailable");
+  });
+
+  test("'not publicly referenceable' uses the one definition, so a private object counts", async () => {
+    const source = await readFile(PAGE, "utf8");
+
+    expect(source).toContain("isNewsMediaObjectSafeForPublicReference(item)");
+    expect(source).not.toContain(
+      'item.status !== "verified" && item.status !== "attached"'
+    );
   });
 });
 

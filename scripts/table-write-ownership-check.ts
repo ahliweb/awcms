@@ -529,6 +529,41 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "tenant's version on every write kind. Nothing is ever committed: a " +
       "behavioural probe of a trigger, not a second writer of ABAC policies or " +
       "tenants."
+  ),
+  ...toolingProbe(
+    "scripts/lib/telegram-consent-state-reader-guards.ts",
+    [
+      "awcms_tenants",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_consents"
+    ],
+    "`scripts/lib/telegram-consent-state-reader-guards.ts` " +
+      "`probeConsentStateBehaviour` (used by `security:readiness`, Issue #1485, " +
+      "sql/972) seeds one throwaway tenant, contacts and consent-ledger rows INSIDE " +
+      "a transaction it ALWAYS rolls back, then asks the consent-state reader its " +
+      "questions. Nothing is ever committed: a behavioural probe of a function, " +
+      "not a second writer of these tables."
+  ),
+  ...toolingProbe(
+    "scripts/lib/crm-follow-up-scope-reader-guards.ts",
+    [
+      "awcms_offices",
+      "awcms_business_scope_assignments",
+      "awcms_role_permissions",
+      "awcms_user_groups",
+      "awcms_user_group_members",
+      "awcms_access_policies",
+      "awcms_roles",
+      "awcms_crm_pipelines",
+      "awcms_tenants"
+    ],
+    "`scripts/lib/crm-follow-up-scope-reader-guards.ts` `probeScopeReaderBehaviour` " +
+      "(used by `security:readiness`, Issue #1877, sql/768) seeds one throwaway " +
+      "tenant, an office tree (with a deleted, an inactive and cyclic offices), " +
+      "scope assignments, roles carrying the key, a group and its members INSIDE a " +
+      "transaction it ALWAYS rolls back, then asks the scope reader's definer " +
+      "function its coverage questions. Nothing is ever committed: a behavioural " +
+      "probe of a function, not a second writer of these tables."
   )
 ];
 
