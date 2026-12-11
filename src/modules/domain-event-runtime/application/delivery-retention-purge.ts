@@ -73,7 +73,13 @@ export function resolveDeliveryRetentionCutoff(
   now: Date,
   retentionDays: number
 ): Date {
-  return new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+  // The clamp lives HERE, in the one function every caller (the purge and the
+  // job's dry-run preview) derives its cutoff from, so no caller can pass a
+  // window under `DELIVERY_MIN_RETENTION_DAYS` and get an earlier cutoff.
+  return new Date(
+    now.getTime() -
+      Math.max(retentionDays, DELIVERY_MIN_RETENTION_DAYS) * 24 * 60 * 60 * 1000
+  );
 }
 
 export type PurgeSettledDeliveriesOptions = {
@@ -97,10 +103,7 @@ export async function purgeSettledDeliveries(
   const batchLimit = options.batchLimit ?? DELIVERY_PURGE_BATCH_LIMIT;
   const cutoff = resolveDeliveryRetentionCutoff(
     now,
-    Math.max(
-      options.retentionDays ?? DELIVERY_DEFAULT_RETENTION_DAYS,
-      DELIVERY_MIN_RETENTION_DAYS
-    )
+    options.retentionDays ?? DELIVERY_DEFAULT_RETENTION_DAYS
   );
 
   return withTenantOrThrow(

@@ -46,13 +46,17 @@ import {
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
-import { purgeSettledDeliveries } from "../../src/modules/domain-event-runtime/application/delivery-retention-purge";
+import {
+  DELIVERY_MIN_RETENTION_DAYS,
+  purgeSettledDeliveries
+} from "../../src/modules/domain-event-runtime/application/delivery-retention-purge";
 import {
   EVENT_RETENTION_FLOOR_DAYS,
   previewSettledDomainEvents,
   purgeSettledDomainEvents
 } from "../../src/modules/domain-event-runtime/application/event-retention-purge";
 import { DOMAIN_EVENTS_LIFECYCLE_KEY } from "../../src/modules/domain-event-runtime/module";
+import { purgeDeliveriesForAllTenants } from "../../scripts/domain-event-deliveries-purge";
 import { purgeEventsForAllTenants } from "../../scripts/domain-event-events-purge";
 import {
   DOMAIN_EVENTS_RETENTION_FLOOR_POLICY,
@@ -337,6 +341,47 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
     expect(await eventExists(seeded.eventId)).toBe(true);
   });
 
+  test("a settled delivery is never purged sooner than 90 days after it settled, whatever window the caller asks for (F1)", async () => {
+    const worker = await requireWorker();
+    const settledYoung = await seedEvent({
+      ageDays: 200,
+      deliveries: [{ status: "delivered", settledDaysAgo: 30 }]
+    });
+    const settledOld = await seedEvent({
+      ageDays: 200,
+      deliveries: [
+        { status: "delivered", settledDaysAgo: DELIVERY_MIN_RETENTION_DAYS + 5 }
+      ]
+    });
+
+    // A caller asking for 7 days (the descriptor's lower bound) must still
+    // get the 90-day floor: the 30-day-old delivery stays, the 95-day-old one
+    // goes.
+    const result = await purgeSettledDeliveries(worker, TENANT_A, noHold, {
+      retentionDays: 7
+    });
+
+    expect(result.purgedRows).toBe(1);
+
+    const remaining = (await getAdminSql()`
+      SELECT id FROM awcms_domain_event_deliveries
+      WHERE id = ANY(${[
+        settledYoung.deliveryIds[0]!,
+        settledOld.deliveryIds[0]!
+      ]}::uuid[])
+    `) as { id: string }[];
+
+    expect(remaining.map((row) => row.id)).toEqual([
+      settledYoung.deliveryIds[0]!
+    ]);
+    // With its delivery still there, the event cannot go either.
+    const events = await purgeSettledDomainEvents(worker, TENANT_A, noHold);
+
+    expect(await eventExists(settledYoung.eventId)).toBe(true);
+    expect(events.purgedRows).toBe(1);
+    expect(await eventExists(settledOld.eventId)).toBe(false);
+  });
+
   test("an event with no delivery row at all is deleted only past the floor", async () => {
     const worker = await requireWorker();
     const old = await seedEvent({ ageDays: EVENT_RETENTION_FLOOR_DAYS + 5 });
@@ -565,6 +610,68 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
       expect(await eventExists(heldEvent.eventId)).toBe(true);
     });
 
+    test("the delivery sweep: a failing tenant is counted, the others still run, in a fixed tenant order (F3)", async () => {
+      const worker = await requireWorker();
+      const ordered = (
+        (await getAdminSql()`SELECT id FROM awcms_tenants ORDER BY id`) as {
+          id: string;
+        }[]
+      ).map((row) => row.id);
+      const first = ordered[0]!;
+      const last = ordered[ordered.length - 1]!;
+
+      expect(first).not.toBe(last);
+
+      // The FIRST tenant fails and the delivery waits in the LAST one, so a
+      // loop with no per-tenant catch would stop before it.
+      const seeded = await seedEvent({
+        tenantId: last,
+        ageDays: 300,
+        deliveries: [{ status: "delivered", settledDaysAgo: 290 }]
+      });
+      const visited: string[] = [];
+      const errors: string[] = [];
+      const original = console.error;
+
+      console.error = (...args: unknown[]) => {
+        errors.push(args.join(" "));
+      };
+
+      let totals: Awaited<ReturnType<typeof purgeDeliveriesForAllTenants>>;
+
+      try {
+        totals = await purgeDeliveriesForAllTenants(worker, "corr", {
+          purge: (client, tenantId) => {
+            visited.push(tenantId);
+
+            if (tenantId === first) return Promise.reject(new Error("boom"));
+
+            return purgeSettledDeliveries(client, tenantId, noHold);
+          }
+        });
+      } finally {
+        console.error = original;
+        process.exitCode = 0;
+      }
+
+      expect(totals.failedTenants).toBe(1);
+      expect(totals.tenants).toBe(ordered.length);
+      expect(totals.rows).toBe(1);
+      // Every tenant, in id order (the failing one is retried only by the
+      // next run, so it appears once).
+      expect([...new Set(visited)]).toEqual(ordered);
+      expect(errors.some((line) => line.includes("tenant pass FAILED"))).toBe(
+        true
+      );
+
+      const left = (await getAdminSql()`
+        SELECT 1 FROM awcms_domain_event_deliveries
+        WHERE id = ${seeded.deliveryIds[0]!}
+      `) as unknown[];
+
+      expect(left).toHaveLength(0);
+    });
+
     test("one failing tenant is counted, the others still run", async () => {
       const worker = await requireWorker();
       const ok = await seedEvent({ tenantId: TENANT_A, ageDays: 200 });
@@ -629,6 +736,10 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
         ageDays: 500,
         deliveries: [{ status: "delivered", settledDaysAgo: 500 }]
       });
+      // Boundary of the age floor (120 days), with NO delivery: 100 days is
+      // under it and must be refused by the trigger alone; 121 is over it.
+      const underFloor = await seedEvent({ ageDays: 100 });
+      const overFloor = await seedEvent({ ageDays: 121 });
 
       await asRoleRolledBack("awcms_worker", TENANT_A, async (tx) => {
         // Only a superuser or the table owner can drop it; do that as the
@@ -639,7 +750,7 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
         );
         await tx.unsafe('SET LOCAL ROLE "awcms_worker"');
 
-        for (const seeded of [young, named]) {
+        for (const seeded of [young, named, underFloor]) {
           let code = "";
 
           await tx
@@ -654,10 +765,20 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
 
           expect(code, seeded.eventId).toBe("23514");
         }
+
+        // Past the floor, with no delivery naming it, the trigger lets it go.
+        const gone = (await tx.unsafe(
+          `DELETE FROM awcms_domain_events WHERE id = '${overFloor.eventId}' RETURNING id`
+        )) as { id: string }[];
+
+        expect(gone.map((row) => row.id)).toEqual([overFloor.eventId]);
       });
 
       expect(await eventExists(young.eventId)).toBe(true);
       expect(await eventExists(named.eventId)).toBe(true);
+      expect(await eventExists(underFloor.eventId)).toBe(true);
+      // The transaction was rolled back: nothing was really deleted.
+      expect(await eventExists(overFloor.eventId)).toBe(true);
     });
 
     test("the policy alone refuses them (trigger dropped inside a rolled-back transaction)", async () => {
@@ -667,6 +788,10 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
         ageDays: 500,
         deliveries: [{ status: "pending" }]
       });
+      // Boundary of the age floor, no delivery: only the 121-day one is
+      // visible to a DELETE once the trigger is out of the way.
+      const underFloor = await seedEvent({ ageDays: 100 });
+      const overFloor = await seedEvent({ ageDays: 121 });
 
       const deleted = await asRoleRolledBack(
         "awcms_worker",
@@ -684,9 +809,10 @@ suite("domain-event outbox retention against PostgreSQL (sql/993)", () => {
         }
       );
 
-      expect(deleted).toEqual([]);
+      expect(deleted.map((row) => row.id)).toEqual([overFloor.eventId]);
       expect(await eventExists(young.eventId)).toBe(true);
       expect(await eventExists(named.eventId)).toBe(true);
+      expect(await eventExists(underFloor.eventId)).toBe(true);
     });
 
     test("awcms_worker cannot UPDATE or TRUNCATE the outbox", async () => {

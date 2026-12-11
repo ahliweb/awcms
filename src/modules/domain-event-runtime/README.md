@@ -203,7 +203,11 @@ fanned out".
 - **Replication (ADR-0077).** `SYNC_REPLICABLE_EVENT_TYPES` is empty today. When
   it is not, an event of a listed type is kept while any active sync node of the
   tenant has not pulled it yet (`last_pull_sequence < event_sequence`); a node
-  that stops pulling pins them until an operator marks it `inactive`.
+  that stops pulling pins them until an operator marks it `inactive`. There is
+  deliberately **no cap** on how long a stalled node can pin events while the
+  list is empty (nothing is pinned today). **A cap must be decided before any
+  event type is added to `SYNC_REPLICABLE_EVENT_TYPES`**; a node re-activated
+  after its events were purged needs a full resync.
 - **What reads the outbox after the window.** Reporting's event-activity rebuild
   and the omnichannel conversation rebuild (window 365 days) read this table
   directly: a rebuild only sees events that still exist (about 120 days), so

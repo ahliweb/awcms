@@ -74,7 +74,10 @@ export async function purgeEventsForAllTenants(
     ((client: Bun.SQL, tenantId: string) =>
       previewSettledDomainEvents(client, tenantId, { replicableEventTypes }));
   // EVERY tenant: a suspended tenant's history ages too (see the header).
-  const tenants = (await sql`SELECT id FROM awcms_tenants`) as TenantRow[];
+  // Ordered, so a tenant that always fails is the same one every day.
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as TenantRow[];
   const totals: EventPurgeRunTotals = {
     tenants: tenants.length,
     rows: 0,

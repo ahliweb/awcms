@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:126ba7f388b3f3bd9b14c90128f2591f7f7973a3ca147c3f25be0ecb4042c66e -->
+<!-- i18n-source-hash: sha256:a336f5881ec22765540f278771441f6109362c12c09ebd924dfb365af738060b -->
 
 # Domain Event Runtime
 
@@ -217,6 +217,10 @@ event tanpa baris delivery sudah final, bukan "belum di-fan-out".
   tidak kosong, event bertipe terdaftar ditahan selama ada node sinkron aktif
   milik tenant yang belum menariknya (`last_pull_sequence < event_sequence`); node
   yang berhenti menarik menahan event itu sampai operator menandainya `inactive`.
+  Sengaja **tidak ada batas** berapa lama node yang macet boleh menahan event
+  selama daftar itu kosong (hari ini tidak ada yang tertahan). **Batas harus
+  diputuskan sebelum tipe event apa pun masuk ke `SYNC_REPLICABLE_EVENT_TYPES`**;
+  node yang diaktifkan kembali setelah event-nya dipurge butuh sinkron penuh.
 - **Yang membaca outbox setelah jendela itu.** Rebuild event-activity milik
   reporting dan rebuild percakapan omnichannel (jendela 365 hari) membaca tabel
   ini langsung: rebuild hanya melihat event yang masih ada (sekitar 120 hari),

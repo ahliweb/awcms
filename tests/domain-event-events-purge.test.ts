@@ -12,7 +12,8 @@ import { purgeEventsForAllTenants } from "../scripts/domain-event-events-purge";
 import { WORKER_ROLE_GRANTS } from "../scripts/security-readiness";
 import {
   DELIVERY_DEFAULT_RETENTION_DAYS,
-  DELIVERY_MIN_RETENTION_DAYS
+  DELIVERY_MIN_RETENTION_DAYS,
+  resolveDeliveryRetentionCutoff
 } from "../src/modules/domain-event-runtime/application/delivery-retention-purge";
 import {
   EVENT_DEFAULT_RETENTION_DAYS,
@@ -26,8 +27,6 @@ import {
 
 const PURGE =
   "src/modules/domain-event-runtime/application/event-retention-purge.ts";
-const DELIVERY_PURGE =
-  "src/modules/domain-event-runtime/application/delivery-retention-purge.ts";
 const JOB = "scripts/domain-event-events-purge.ts";
 const DELIVERY_JOB = "scripts/domain-event-deliveries-purge.ts";
 const MIGRATION = "sql/993_awcms_domain_events_retention_floor.sql";
@@ -52,10 +51,19 @@ describe("the floor is one number, in code and in the database", () => {
   test("the floor equals one delivery-retention window, and the delivery window cannot be shortened below 90 days", () => {
     expect(EVENT_RETENTION_FLOOR_DAYS).toBe(DELIVERY_DEFAULT_RETENTION_DAYS);
     expect(DELIVERY_MIN_RETENTION_DAYS).toBe(90);
-    // The owner's "90 days after the last delivery settled" is true only
-    // because a delivery is never purged sooner than that.
-    expect(code(readFileSync(DELIVERY_PURGE, "utf8"))).toContain(
-      "DELIVERY_MIN_RETENTION_DAYS"
+  });
+
+  test("the delivery cutoff is clamped to 90 days inside resolveDeliveryRetentionCutoff, so no caller can under-clamp it", () => {
+    const now = new Date("2026-12-10T00:00:00Z");
+    const ninety = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+
+    for (const asked of [-5, 0, 1, 7, 89]) {
+      expect(resolveDeliveryRetentionCutoff(now, asked).getTime()).toBe(ninety);
+    }
+
+    expect(resolveDeliveryRetentionCutoff(now, 90).getTime()).toBe(ninety);
+    expect(resolveDeliveryRetentionCutoff(now, 120).getTime()).toBe(
+      now.getTime() - 120 * 24 * 60 * 60 * 1000
     );
   });
 
@@ -105,7 +113,12 @@ describe("the DELETE and its preview", () => {
         /FROM awcms_tenants[\s\S]{0,60}status/
       );
     }
-    expect(code(readFileSync(JOB, "utf8"))).toContain("FROM awcms_tenants`");
+    // Every tenant, in a fixed order, in both jobs.
+    for (const file of [JOB, DELIVERY_JOB]) {
+      expect(code(readFileSync(file, "utf8")), file).toMatch(
+        /FROM awcms_tenants ORDER BY id\s*`/
+      );
+    }
   });
 
   test("the preview repeats every predicate of the delete", () => {
