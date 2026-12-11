@@ -466,6 +466,13 @@ export const RULES: readonly Rule[] = [
     secret: true
   },
   { name: "PUSH_VAPID_SUBJECT", required: false, type: "string" },
+  // Host suffixes ADDED to the built-in Web Push service list (see
+  // `web-push-service-hosts.ts`); a comma-separated list of DNS names.
+  {
+    name: "PUSH_WEB_PUSH_ALLOWED_HOST_SUFFIXES",
+    required: false,
+    type: "string"
+  },
 
   // whatsapp_delivery (ADR-0133, Issue #963). Off by default; off means enqueue
   // answers `refused: DISABLED` and the dispatcher claims nothing. Credentials

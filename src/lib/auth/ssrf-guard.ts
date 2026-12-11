@@ -25,9 +25,9 @@
  *      literal host is validated directly. This closes "issuer_url points at an
  *      internal address" and, by validating BEFORE connecting, the primary DNS
  *      shape of a rebinding attack. (Residual: a name that flips to an internal
- *      IP in the window between this resolve and the socket connect cannot be
- *      closed without a low-level connect-time pin, which Bun's `fetch` does not
- *      expose — documented as an accepted residual in ADR-0028. The real bound
+ *      IP in the window between this resolve and the socket connect is closed
+ *      only for callers that opt in to `pinResolvedAddress` (layer 7); for the
+ *      others it stays an accepted residual, documented in ADR-0028. The real bound
  *      is NOT the positive discovery/JWKS cache TTL (1 hour, and it never fills
  *      on a rebind — a rebound response fails the issuer/shape parse), but the
  *      30-second NEGATIVE-result cache plus the per-`${tenantId}:${providerKey}`
@@ -41,6 +41,11 @@
  *   6. Credential headers (`Authorization`, `Cookie`, `Proxy-Authorization`,
  *      plus any the caller names in `credentialHeaders`) are NOT re-sent to a
  *      different origin on a redirect (Issue #1242) — see `ssrfSafeFetch`.
+ *   7. OPT-IN address pinning (`pinResolvedAddress`): the connection goes to
+ *      the address that layer 3 validated, with the original name kept for the
+ *      `Host` header and for TLS server-name verification, so a second DNS
+ *      answer cannot redirect the connect. Callers that do not set it keep the
+ *      documented residual above.
  */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -88,6 +93,17 @@ export type SsrfFetchOptions = {
    * shortened. Omitted: the defaults only. Issue #1242.
    */
   credentialHeaders?: string[];
+  /**
+   * Connect to the address that was validated instead of letting `fetch`
+   * resolve the name again. The URL host is replaced by that address (IPv4
+   * preferred), `Host` carries the original authority, and TLS verifies the
+   * certificate against the original name (`tls.serverName`). Applies to every
+   * hop. A host that is already an IP literal, or an explicitly allow-listed
+   * insecure host, is fetched as given. Default `false`.
+   */
+  pinResolvedAddress?: boolean;
+  /** DNS resolver override, for tests. Defaults to the system resolver. */
+  resolver?: (host: string) => Promise<string[]>;
 };
 
 const DEFAULT_MAX_REDIRECTS = 3;
@@ -396,7 +412,12 @@ export function isBlockedAddress(ip: string): boolean {
 }
 
 export type UrlValidation =
-  { ok: true } | { ok: false; reason: SsrfDenyReason };
+  | {
+      ok: true;
+      /** The address every resolved record was validated against, set only when the host was a name that DNS resolved. IPv4 first. */
+      resolvedAddress?: string;
+    }
+  | { ok: false; reason: SsrfDenyReason };
 
 /**
  * Validates a single outbound URL: scheme, no embedded credentials, and every
@@ -459,7 +480,42 @@ export async function validateOutboundUrl(
     return { ok: false, reason: "blocked_address" };
   }
 
-  return { ok: true };
+  const resolvedAddress =
+    addresses.find((address) => isIP(address) === 4) ?? addresses[0];
+
+  return { ok: true, resolvedAddress };
+}
+
+/**
+ * The request target for one hop when the connection is pinned to a validated
+ * address: the URL with the address as host, the `Host` header naming the
+ * original authority, and the TLS server name of the original host.
+ */
+function pinnedTarget(
+  rawUrl: string,
+  address: string,
+  headers: Record<string, string> | undefined
+): {
+  url: string;
+  headers: Record<string, string>;
+  serverName: string;
+} {
+  const original = new URL(rawUrl);
+  const pinned = new URL(rawUrl);
+
+  pinned.hostname = isIP(address) === 6 ? `[${address}]` : address;
+
+  const withoutHost = Object.fromEntries(
+    Object.entries(headers ?? {}).filter(
+      ([name]) => name.trim().toLowerCase() !== "host"
+    )
+  );
+
+  return {
+    url: pinned.toString(),
+    headers: { ...withoutHost, Host: original.host },
+    serverName: original.hostname
+  };
 }
 
 async function defaultResolver(host: string): Promise<string[]> {
@@ -578,18 +634,28 @@ export async function ssrfSafeFetch(
 
   try {
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
-      const validation = await validateOutboundUrl(currentUrl, env);
+      const validation = await validateOutboundUrl(
+        currentUrl,
+        env,
+        options.resolver
+      );
 
       if (!validation.ok) {
         return { ok: false, reason: validation.reason };
       }
 
+      const pinned =
+        options.pinResolvedAddress && validation.resolvedAddress
+          ? pinnedTarget(currentUrl, validation.resolvedAddress, currentHeaders)
+          : null;
+
       let response: Response;
 
       try {
-        response = await fetch(currentUrl, {
+        response = await fetch(pinned ? pinned.url : currentUrl, {
           method: currentMethod,
-          headers: currentHeaders,
+          headers: pinned ? pinned.headers : currentHeaders,
+          ...(pinned ? { tls: { serverName: pinned.serverName } } : {}),
           // `fetch` accepts a `Uint8Array` at runtime; the ambient `BodyInit`
           // in this TypeScript lib does not list `ArrayBufferView`, so the cast
           // is a gap in the type, not a widening of what is sent.

@@ -10,8 +10,10 @@
  *
  * ## What is checked here, and what is deliberately NOT
  *
- * Checked: shape, scheme, key sizes, and that the host is not an IP literal.
- * All four are properties of the STRING and stay true forever.
+ * Checked: shape, scheme, key sizes, that the host is not an IP literal, and
+ * that a `web_push` host is one of the known push services
+ * (`web-push-service-hosts.ts`, extendable by the operator). All of these are
+ * properties of the STRING, and the host list is configuration, not DNS.
  *
  * Not checked: whether the endpoint's host resolves to a private address. That
  * one is real — an attacker holding a session could otherwise register an
@@ -24,11 +26,17 @@
  *
  * The IP-literal rejection is the part that IS knowable: `https://10.0.0.5/…`
  * needs no resolver to be recognised, and no push service issues one.
+ *
+ * `env` is read only for the operator's additions to the host list.
  */
 import { isIP } from "node:net";
 
 import { isBlockedAddress } from "../../../lib/auth/ssrf-guard";
 import type { PushTransport } from "./push-provider-contract";
+import {
+  isAllowedWebPushHost,
+  resolveWebPushHostSuffixes
+} from "./web-push-service-hosts";
 
 /**
  * An endpoint is opaque to us, so the bound is about storage rather than
@@ -95,7 +103,8 @@ function hasBlockedLiteralHost(url: URL): boolean {
 }
 
 export function validateSubscriptionInput(
-  body: unknown
+  body: unknown,
+  env: NodeJS.ProcessEnv = process.env
 ): SubscriptionInputValidation {
   const errors: { field: string; message: string }[] = [];
 
@@ -157,6 +166,14 @@ export function validateSubscriptionInput(
         field: "endpoint",
         message:
           "A web_push endpoint may not point at a literal private or reserved address."
+      });
+    } else if (
+      url !== null &&
+      !isAllowedWebPushHost(url.hostname, resolveWebPushHostSuffixes(env))
+    ) {
+      errors.push({
+        field: "endpoint",
+        message: "A web_push endpoint must be on a known push service host."
       });
     }
 

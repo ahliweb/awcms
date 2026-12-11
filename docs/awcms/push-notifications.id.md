@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](push-notifications.md)
 
-<!-- i18n-source-hash: sha256:82b0d648fe31744af9302c81ffd5f9f3d73070cf2558d423a20ee3576e0a2222 -->
+<!-- i18n-source-hash: sha256:f78b607f94443cd600ee8380ddb683a0fe4d113a9c27223ee9a77ece6a33f271 -->
 
 # Notifikasi Push — Rahasia Auth Saat Disimpan dan Runbook Rollout
 
@@ -174,6 +174,27 @@ Yang dilakukan transfer, dalam **transaksi yang sama** dengan pendaftaran:
 
 Rahasia plaintext maupun ciphertext tidak muncul di baris log, baris audit, event,
 atau respons API; pesan kegagalan dispatcher adalah string tetap.
+
+## Host endpoint Web Push
+
+Langganan `web_push` hanya diterima, dan dikirimi, bila endpoint-nya URL `https:`
+pada host layanan push yang dikenal: `fcm.googleapis.com`,
+`android.googleapis.com`, `push.services.mozilla.com`, `notify.windows.com` dan
+`push.apple.com` (masing-masing juga mencakup subdomainnya, pada batas label).
+`PUSH_WEB_PUSH_ALLOWED_HOST_SUFFIXES` (nama DNS dipisah koma) menambah host ke
+daftar itu dan tidak pernah menggantinya; entri yang bukan nama DNS biasa
+diabaikan. Setel pada aplikasi dan pada `push:dispatch`.
+
+- **Pendaftaran** dijawab `422 VALIDATION_FAILED` dengan galat pada field `endpoint`
+  ("must be on a known push service host") untuk host lain.
+- **Pengiriman** menolak endpoint tersimpan di luar daftar sebelum pencarian DNS
+  atau koneksi apa pun (tidak dapat diulang; tidak dihitung pada circuit breaker
+  push), sehingga baris yang didaftarkan sebelum daftar ini ada tidak dikirimi
+  ke host yang tidak terdaftar.
+- **Permintaan keluar** modul push tidak mengikuti pengalihan dan tersambung ke
+  alamat yang sudah divalidasi pelindung SSRF (`pinResolvedAddress`), dengan nama
+  asli tetap dipakai untuk header `Host` dan nama server TLS, sehingga jawaban
+  DNS kedua tidak dapat memindahkan koneksi.
 
 ## Payload Web Push deklaratif dan rollout (Issue #1106)
 
