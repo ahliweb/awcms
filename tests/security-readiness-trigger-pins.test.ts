@@ -22,6 +22,7 @@ import {
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
+  COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
   GUARDED_TABLE_TRIGGER_SETS,
@@ -60,6 +61,7 @@ const FAMILIES: Record<string, readonly PinnedTrigger[]> = {
 const EVERY_FAMILY: Record<string, readonly PinnedTrigger[]> = {
   ...FAMILIES,
   "crm follow-up retention": CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  "comments report retention": COMMENTS_REPORTS_RETENTION_TRIGGERS,
   "omes enrollment scheme": OMES_ENROLLMENT_SCHEME_TRIGGERS,
   "visitor sessions retention": VISITOR_SESSIONS_RETENTION_TRIGGERS,
   "media registry retention": MEDIA_REGISTRY_RETENTION_TRIGGERS,

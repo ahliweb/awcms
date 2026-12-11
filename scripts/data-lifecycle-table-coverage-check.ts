@@ -380,7 +380,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_blog_widgets",
   "awcms_business_scope_assignment_events",
   "awcms_comments_moderation_events",
-  "awcms_comments_reports",
   "awcms_comments_settings",
   "awcms_comments_threads",
   "awcms_data_lifecycle_archive_manifests",
