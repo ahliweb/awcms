@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+feat(crm_leads): the decision core of the `website_form` intake (Issue #1674, partial). `planWebsiteFormLead` is a pure function of a `website_engagement.submission.received` event and the tenant's rule: it refuses an event that is not the registered type, version, producer or shape (`ignored`, `forged`, `malformed`), skips (no lead) a source with no rule, a disabled rule or a kind the rule does not name (`interaction` never creates a lead), and plans the source touch (kind `website_form`, the website source as channel reference, the submission id as the event key, the rule's legal basis, shape-checked attribution), copying no identifier. Tested against the producer's own payload builder. No migration, no route, no consumer yet: the consumer that writes the lead is blocked on an owner decision about the database role that may create a lead from the event dispatcher (`awcms_worker` holds no privilege on `crm_leads` by design); the options and a recommendation are in the module README (en/id). Unchanged: `website_form` and `inbound_message` are still refused over HTTP.
