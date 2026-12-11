@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "c5419117518d4dc460174a87b0bf7b9854d7e722fed59e7e37e6b6c70139fa50",
-  "contentSha256": "ebee7fe1d68fcf67c2a742de28028f380f79d86694e78303a0567fdad8d505a7",
+  "contractSha256": "e38c82f2673c3475ca379200e3c540db282cbdc0515765ae21ae07873a901c57",
+  "contentSha256": "39275b2e11ed730c480bf58298e67f47f6f62cea032282817664ffe39becc5cd",
   "summary": {
-    "operations": 780,
-    "fixtures": 1908,
-    "declared": 58,
-    "generated": 1850,
+    "operations": 781,
+    "fixtures": 1915,
+    "declared": 60,
+    "generated": 1855,
     "skipped": 7
   },
   "sharedResponses": {
@@ -15984,6 +15984,129 @@
           "expectedVersion": 1,
           "label": "example",
           "status": "active"
+        }
+      }
+    },
+    "POST /api/v1/crm-leads/intake": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40",
+              "duplicate": true
+            },
+            "meta": {}
+          }
+        },
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40",
+              "duplicate": false
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "intakeCrmLeadByMachineCredential",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "pipelineId": "00000000-0000-4000-8000-000000000000",
+          "displayName": "example",
+          "contactPoints": [
+            {
+              "kind": "email",
+              "platform": "example",
+              "value": "example"
+            }
+          ],
+          "source": {
+            "externalEventId": "example",
+            "campaignRef": "example",
+            "utmSource": "example",
+            "utmMedium": "example",
+            "utmCampaign": "example",
+            "landingPath": "example",
+            "referrerHost": "example",
+            "occurredAt": "2026-01-01T00:00:00Z"
+          }
         }
       }
     },
