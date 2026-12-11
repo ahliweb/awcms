@@ -1347,18 +1347,23 @@ suite("booking stays and blocked nights (Issue #940, ADR-0135)", () => {
     test("availability still says BLOCKED, not NO_UNIT_AVAILABLE, once a block owns allocation rows", async () => {
       const fixture = await newFixture(TENANT_A);
 
-      // Inside the default one-year horizon, so BEYOND_HORIZON is not in play.
-      const soon = (day: number) => D(day, 12, 2026);
+      // Inside the default one-year horizon, so BEYOND_HORIZON is not in play,
+      // and always in the future: a fixed calendar date expires and turns this
+      // test red on every branch the day after it passes (2026-12-11).
+      const soon = (daysAhead: number) =>
+        new Date(Date.now() + daysAhead * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
 
-      await placedBlock(TENANT_A, blockOf(fixture, soon(10), soon(12)));
+      await placedBlock(TENANT_A, blockOf(fixture, soon(30), soon(32)));
 
       const answer = await tenantTx(TENANT_A, (tx) =>
         answerAvailability(tx, TENANT_A, {
           mode: "stay",
           resourceId: fixture.resourceId,
           offeringId: fixture.offeringId,
-          checkInDate: soon(10),
-          checkOutDate: soon(12),
+          checkInDate: soon(30),
+          checkOutDate: soon(32),
           quantity: 1
         } as Parameters<typeof answerAvailability>[2])
       );
