@@ -565,6 +565,25 @@ jobs:
       - name: Family conformance on minimum Bun
         run: bun run family:conformance:check
 
+      # Item 8 of Issue #1608, owner decision: the passkey/WebAuthn unit tests
+      # run on the DECLARED FLOOR too, not only on the pinned Bun. They are the
+      # one module whose correctness depends on what the runtime's crypto
+      # actually supports (ES256, EdDSA, RS256 and the CBOR shapes), so a floor
+      # that cannot verify a passkey is a floor we do not really support.
+      # AWCMS_BUN_FLOOR=1 skips exactly the two tests that assert Bun is the
+      # PINNED version, which by construction cannot hold here; everything else
+      # must pass unchanged. These are pure unit tests: no database, no network.
+      - name: Passkey and WebAuthn tests on minimum Bun
+        env:
+          AWCMS_BUN_FLOOR: "1"
+        run: |
+          bun test \
+            tests/webauthn-cbor.test.ts \
+            tests/webauthn-vectors.test.ts \
+            tests/webauthn-verifier.test.ts \
+            tests/webauthn-gate-hardening.test.ts \
+            tests/webauthn-s3-prerequisites.test.ts
+
   hygiene:
     name: Repo hygiene (Bun-only + no secrets)
     runs-on: ubuntu-latest

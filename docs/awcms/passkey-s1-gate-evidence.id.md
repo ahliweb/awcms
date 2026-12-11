@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](passkey-s1-gate-evidence.md)
 
-<!-- i18n-source-hash: sha256:e0c2242b3c3e24da1064d24f1cfe8e2f92fd57d631785161f2756b201b1fb768 -->
+<!-- i18n-source-hash: sha256:045d979b38abd9a9a4bf561c38dd9290e4e46d7525fbd168c5f1b1c3fc6f10c8 -->
 
 # Bukti gerbang S1 passkey (G1 sampai G7) — 2 Desember 2026
 
@@ -98,11 +98,24 @@ ini pin, bukan mutasi: ia gagal bila peningkatan runtime kelak mulai menerimanya
 ### LOW-2 pin Bun
 
 `tests/webauthn-vectors.test.ts` kini juga membandingkan `Bun.version` dengan
-setiap `FROM oven/bun:<tag>` di `Dockerfile.production`. **Keputusan terbuka (tidak
-diubah di sini, sesuai lingkup):** job floor `bun-version: "1.3.0"` di
-`.github/workflows/ci.yml` (baris 471) tidak menjalankan tes webauthn, sehingga
-verifier tidak diuji pada floor Bun yang dinyatakan. Putuskan apakah job floor
-harus menjalankannya, atau floor dinaikkan ke Bun yang dipatok untuk modul ini.
+setiap `FROM oven/bun:<tag>` di `Dockerfile.production`.
+
+**Sudah diputuskan (butir 8 #1608): job lantai menjalankannya.** Job lantai
+`bun-version: "1.3.0"` di `.github/workflows/ci.yml` sekarang punya langkah
+"Passkey and WebAuthn tests on minimum Bun" yang menjalankan kelima berkas tes
+webauthn, sehingga verifier memang diuji pada lantai Bun yang kita nyatakan.
+Lantainya **tidak** dinaikkan: modul inilah satu-satunya yang kebenarannya
+bergantung pada apa yang benar-benar didukung kripto runtime, jadi lantai yang
+tidak bisa memverifikasi passkey adalah lantai yang sebenarnya tidak kita
+dukung — dan itu layak dibuktikan di setiap PR, bukan diklaim.
+
+Tepat dua tes tidak mungkin berlaku di sana, karena keduanya menyatakan Bun
+ADALAH versi yang dipatok: "Bun version matches the CI pin" dan "Bun version
+matches the production image (Dockerfile.production)". Job lantai menyetel
+`AWCMS_BUN_FLOOR=1` dan kedua tes itu dilewati (`test.skipIf`); sisanya
+berjalan apa adanya, termasuk ketersediaan algoritma. Terukur dengan flag
+lantai: 201 lulus, 2 dilewati, 0 gagal pada kelima berkas. Semuanya tes unit
+murni, jadi job lantai tetap tidak memerlukan basis data maupun jaringan.
 
 ## Prasyarat S3 dari audit
 

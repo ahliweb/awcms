@@ -96,11 +96,24 @@ pin, not a mutation: it fails if a future runtime upgrade starts accepting them.
 ### LOW-2 Bun pin
 
 `tests/webauthn-vectors.test.ts` now also compares `Bun.version` with every
-`FROM oven/bun:<tag>` in `Dockerfile.production`. **Open decision (not changed
-here, per scope):** the floor job `bun-version: "1.3.0"` in `.github/workflows/ci.yml`
-(line 471) does not run the webauthn tests, so the verifier is not exercised on the
-declared Bun floor. Decide whether the floor job should run them, or whether the
-floor is raised to the pinned Bun for this module.
+`FROM oven/bun:<tag>` in `Dockerfile.production`.
+
+**Decided (item 8 of #1608): the floor job runs them.** The floor job
+`bun-version: "1.3.0"` in `.github/workflows/ci.yml` now has a step
+"Passkey and WebAuthn tests on minimum Bun" that runs all five webauthn test
+files, so the verifier IS exercised on the declared Bun floor. The floor was
+not raised: this is the one module whose correctness depends on what the
+runtime's crypto actually supports, so a floor that cannot verify a passkey is
+a floor the repo does not really support, and that is worth proving on every
+PR rather than asserting.
+
+Exactly two tests cannot hold there, because they assert that Bun IS the
+pinned version: "Bun version matches the CI pin" and "Bun version matches the
+production image (Dockerfile.production)". The floor job sets
+`AWCMS_BUN_FLOOR=1` and those two skip (`test.skipIf`); everything else runs
+unchanged, algorithm availability included. Measured on the floor flag:
+201 pass, 2 skip, 0 fail across the five files. They are pure unit tests, so
+the floor job still needs no database and no network.
 
 ## S3 prerequisites carried from the audit
 
