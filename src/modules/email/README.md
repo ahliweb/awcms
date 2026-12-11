@@ -39,8 +39,12 @@ permanent limbo: every finalize is guarded by `status = 'sending'` and
 `cancelEmailMessage` refuses `sending`. The accepted trade-off is one possible
 duplicate send when the crash lands between "provider accepted" and FINALIZE;
 the attempts ledger is idempotent per `(message_id, attempt_no)`, so a
-re-claim can never abort the pass. Templates are looked up once per distinct
-`template_key` per pass, not once per message.
+re-claim can never abort the pass. A re-claim of an expired lease also counts
+as a failed attempt (Issue #1985): the claim increments `retry_count`, and a
+re-claimed row whose counter has reached `EMAIL_SEND_MAX_RETRIES` is failed
+with `LEASE_EXPIRED_RETRY_CAP` without being sent, so a message that keeps
+killing its worker cannot crash-loop the dispatcher. Templates are looked up
+once per distinct `template_key` per pass, not once per message.
 
 ### Adapters
 
