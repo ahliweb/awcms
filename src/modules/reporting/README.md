@@ -205,7 +205,7 @@ one `awcms_reporting_export_runs` manifest row (checksum, row
 count, expiry). A failed run stores a redacted, path-free, bounded
 `error_message` (`toPersistedErrorText`, Issue #1974: secrets, e-mail, phone,
 NIK, NPWP and IP replaced, absolute paths shown as `<path>`); the same applies
-to the projection rebuild and incremental failure columns. `bun run reporting:exports:dispatch` reuses the exact
+to the projection rebuild and incremental failure columns. `bun run reporting:exports:dispatch` isolates each tenant (Issue #1970): a tenant whose lookup or export throws is recorded by error class only and the run goes on, ending `partial` (non-zero exit) with `tenantsFailed` in the telemetry. It reuses the exact
 same generation function for every enabled, due
 `awcms_reporting_scheduled_exports` config. Download
 (`GET /api/v1/reports/exports/runs/{id}/download`) re-checks RBAC/ABAC
