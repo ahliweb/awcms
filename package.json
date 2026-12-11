@@ -236,6 +236,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
+    "test:webauthn": "bun test tests/webauthn-*.test.ts",
     "test:e2e": "bun --bun playwright test",
     "test:e2e:install": "bun --bun playwright install --with-deps chromium",
     "perf:cwv:lab": "bun --bun playwright test tests/e2e/cwv-lab.e2e.ts",
