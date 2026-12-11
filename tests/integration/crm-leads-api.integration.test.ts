@@ -703,7 +703,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
   test("T-D1: a duplicate source event yields the same lead; an Idempotency-Key replay answers the stored response", async () => {
     await enableTenant();
     const pipeline = await newPipeline();
-    const source = { kind: "api", externalEventId: "hook-123" };
+    const source = { kind: "import", externalEventId: "hook-123" };
     const first = await newLead(pipeline.id, {}, source);
     const second = await newLead(pipeline.id, { displayName: "Other" }, source);
 
@@ -1174,7 +1174,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
       params: { id: lead.id },
       body: {
         source: {
-          kind: "api",
+          kind: "import",
           externalEventId: "later-1",
           utmSource: "newsletter"
         }
@@ -1186,7 +1186,7 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
       method: "POST",
       path: `${BASE}/leads/${lead.id}/touches`,
       params: { id: lead.id },
-      body: { source: { kind: "api", externalEventId: "later-1" } }
+      body: { source: { kind: "import", externalEventId: "later-1" } }
     });
     expect(replay.body.data.duplicate).toBe(true);
 

@@ -1060,12 +1060,16 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
   // erase the window that is coalescing their reads.
   awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"],
-  // #1695 / `sql/991`. NOT retired -- the push endpoint inserts both and the
-  // resolve endpoint updates a conflict. DELETE is revoked: the only legitimate
-  // DELETE is the 90-day retention purge, which belongs to `awcms_worker`
-  // (`WORKER_ROLE_GRANTS`) behind the RESTRICTIVE floors of `sql/990`. Without
-  // the REVOKE the runtime role could erase an open conflict.
-  awcms_sync_inbox: ["SELECT", "INSERT", "UPDATE"],
+  // #1695 / `sql/991` and `sql/997`. NOT retired -- the push endpoint inserts
+  // both and the resolve endpoint updates a conflict. DELETE is revoked on both
+  // (the only legitimate DELETE is the 90-day retention purge, which belongs to
+  // `awcms_worker` (`WORKER_ROLE_GRANTS`) behind the RESTRICTIVE floors of
+  // `sql/990`), and UPDATE is revoked on the inbox (no UPDATE writer exists; the
+  // floor rests on `received_at`). This matrix pins ONLY what is revoked: the
+  // runtime role keeps UPDATE on `awcms_sync_conflicts`, so its status and
+  // `resolved_at` are bound by the guard trigger of `sql/998`
+  // (`SYNC_CONFLICTS_RESOLVE_TRIGGERS`), not by a privilege.
+  awcms_sync_inbox: ["SELECT", "INSERT"],
   awcms_sync_conflicts: ["SELECT", "INSERT", "UPDATE"]
 };
 
@@ -3632,6 +3636,24 @@ export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 ];
 
 /**
+ * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
+ * keeps the runtime role (`awcms_app`, which must keep UPDATE for the resolve
+ * endpoint) from back-dating the clock the 90-day retention of a resolved
+ * conflict rests on: a resolved row is final, and a row becomes resolved only
+ * at the transaction clock. `events: "update"` is EXACT. The body is pinned
+ * exactly so dropping either refusal, or widening the role test, is a finding.
+ */
+export const SYNC_CONFLICTS_RESOLVE_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_sync_conflicts",
+    trigger: "awcms_sync_conflicts_resolve_guard",
+    fn: "awcms_sync_conflicts_resolve_guard",
+    events: "update",
+    body: "BEGIN IF NOT pg_has_role(current_user, 'awcms_app', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF OLD.status = 'resolved' THEN RAISE EXCEPTION 'a resolved sync conflict is final' USING ERRCODE = '23514'; END IF; IF NEW.status = 'resolved' AND NEW.resolved_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'a sync conflict is resolved at the database clock, now' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * The four "Kredensial sementara" tables the worker may purge 30 days after
  * expiry (sql/860, Issue #1833): one RESTRICTIVE `FOR DELETE TO awcms_worker`
  * floor on `expires_at` per table, pinned to its EXACT canonical expression. The
@@ -4317,6 +4339,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_abac_policies_version_bump",
       "awcms_abac_policies_version_bump_truncate"
     ]
+  },
+  {
+    // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
+    table: "awcms_sync_conflicts",
+    triggers: ["awcms_sync_conflicts_resolve_guard"]
   }
 ];
 
@@ -10420,6 +10447,16 @@ export async function checkWorkerSetupRoleGrants(
       // worker, with a mutation of each predicate.
       for (const pin of SYNC_RETENTION_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/998 (audit M-1 of PR #1951): the guard that binds the runtime
+      // role's UPDATE of a conflict's status and clock. Behaviour is proved by
+      // tests/integration/sync-retention.integration.test.ts (both attacks as
+      // `awcms_app`, refused) with a mutation of each refusal.
+      for (const pin of SYNC_CONFLICTS_RESOLVE_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);
       }

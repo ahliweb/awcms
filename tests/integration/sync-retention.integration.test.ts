@@ -16,7 +16,8 @@
  *   - it can read four columns per table and DELETE, nothing else;
  *   - its DELETE is bounded per row by a RESTRICTIVE policy, so even an
  *     unconditional `DELETE FROM ...` removes only rows past the window.
- * `awcms_app` (every request path) still cannot delete.
+ * `awcms_app` (every request path) cannot delete (`sql/991`) and cannot back-date
+ * the clocks the floors rest on (`sql/997`, `sql/998`; audit M-1 of PR #1951).
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -50,7 +51,10 @@ import {
   SYNC_RETENTION_FLOOR_POLICIES,
   pinPolicyExpression
 } from "../../scripts/security-readiness";
-import { runSyncRetentionPurge } from "../../scripts/sync-retention-purge";
+import {
+  assertSyncRetentionWorkerRole,
+  runSyncRetentionPurge
+} from "../../scripts/sync-retention-purge";
 import {
   previewSyncRetention,
   purgeSyncConflicts,
@@ -620,6 +624,254 @@ suite("sync_storage retention (integration, Issue #1695)", () => {
       );
       expect((await ids("awcms_sync_inbox")).size).toBe(1);
       expect((await ids("awcms_sync_conflicts")).size).toBe(1);
+    });
+  });
+
+  describe("awcms_app cannot back-date the clocks the floors rest on (audit M-1 of PR #1951)", () => {
+    const BACKDATE = days(100);
+
+    /** The two UPDATE attacks the audit ran, as the real `awcms_app` login. */
+    test("attack 1: an OPEN conflict cannot be marked resolved with a back-dated stamp", async () => {
+      const open = await seedConflict({
+        status: "open",
+        resolvedAgeHours: null,
+        createdAgeHours: days(1)
+      });
+
+      await expectRefused(
+        withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_conflicts
+                     SET status = 'resolved',
+                         resolved_at = now() - make_interval(hours => ${BACKDATE}::int)
+                     WHERE id = ${open}`
+        ),
+        "the app role back-dating the resolution of an open conflict",
+        "23514"
+      );
+
+      const rows = (await getAdminSql()`
+        SELECT status, resolved_at FROM awcms_sync_conflicts WHERE id = ${open}
+      `) as { status: string; resolved_at: Date | null }[];
+
+      expect(rows[0]).toEqual({ status: "open", resolved_at: null });
+    });
+
+    test("attack 2: a young inbox row cannot have received_at moved into the past (no UPDATE privilege)", async () => {
+      const young = await seedInbox({ ageHours: 1 });
+
+      await expectRefused(
+        withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_inbox
+                     SET received_at = now() - make_interval(hours => ${BACKDATE}::int)
+                     WHERE id = ${young}`
+        ),
+        "the app role back-dating an inbox row",
+        "42501"
+      );
+
+      const rows = (await getAdminSql()`
+        SELECT received_at > now() - interval '1 day' AS young
+        FROM awcms_sync_inbox WHERE id = ${young}
+      `) as { young: boolean }[];
+
+      expect(rows[0]!.young).toBe(true);
+    });
+
+    test("the app role holds no UPDATE on the inbox, at table or column level, and keeps it on conflicts", async () => {
+      const rows = (await getAdminSql()`
+        SELECT has_table_privilege('awcms_app', 'awcms_sync_inbox', 'UPDATE') AS inbox_table,
+               has_any_column_privilege('awcms_app', 'awcms_sync_inbox', 'UPDATE') AS inbox_column,
+               has_table_privilege('awcms_app', 'awcms_sync_conflicts', 'UPDATE') AS conflicts_table
+      `) as {
+        inbox_table: boolean;
+        inbox_column: boolean;
+        conflicts_table: boolean;
+      }[];
+
+      expect(rows[0]).toEqual({
+        inbox_table: false,
+        inbox_column: false,
+        conflicts_table: true
+      });
+    });
+
+    test("a FUTURE resolved_at is refused as well: the stamp is the transaction clock", async () => {
+      const open = await seedConflict({
+        status: "open",
+        resolvedAgeHours: null,
+        createdAgeHours: days(1)
+      });
+
+      await expectRefused(
+        withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_conflicts
+                     SET status = 'resolved', resolved_at = now() + interval '1 day'
+                     WHERE id = ${open}`
+        ),
+        "the app role resolving at a future clock",
+        "23514"
+      );
+      await expectRefused(
+        withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_conflicts
+                     SET status = 'resolved', resolved_at = NULL
+                     WHERE id = ${open}`
+        ),
+        "the app role resolving with no clock",
+        "23514"
+      );
+    });
+
+    test("the legitimate resolution (what the resolve endpoint writes) still succeeds, and stamps the database clock", async () => {
+      const open = await seedConflict({
+        status: "open",
+        resolvedAgeHours: null,
+        createdAgeHours: days(1)
+      });
+
+      await withTenantOrThrow(
+        asApp(),
+        TENANT_A,
+        (tx) => tx`UPDATE awcms_sync_conflicts
+                   SET status = 'resolved', resolution = 'keep_existing',
+                       resolution_note = 'synthetic', resolved_by = ${ACTOR},
+                       resolved_at = now()
+                   WHERE id = ${open}`
+      );
+
+      const rows = (await getAdminSql()`
+        SELECT status, resolved_at > now() - interval '1 minute' AS fresh
+        FROM awcms_sync_conflicts WHERE id = ${open}
+      `) as { status: string; fresh: boolean }[];
+
+      expect(rows[0]).toEqual({ status: "resolved", fresh: true });
+    });
+
+    test("a RESOLVED conflict is final: no UPDATE of any column, no reopening, no moving the clock", async () => {
+      const resolved = await seedConflict({
+        status: "resolved",
+        resolvedAgeHours: days(1)
+      });
+
+      for (const [what, statement] of [
+        [
+          "moving resolved_at back",
+          (tx: Bun.SQL) => tx`UPDATE awcms_sync_conflicts
+              SET resolved_at = now() - make_interval(hours => ${BACKDATE}::int)
+              WHERE id = ${resolved}`
+        ],
+        [
+          "reopening it",
+          (tx: Bun.SQL) => tx`UPDATE awcms_sync_conflicts
+              SET status = 'open', resolved_at = NULL WHERE id = ${resolved}`
+        ],
+        [
+          "re-resolving it at now()",
+          (tx: Bun.SQL) => tx`UPDATE awcms_sync_conflicts
+              SET status = 'resolved', resolved_at = now() WHERE id = ${resolved}`
+        ],
+        [
+          "editing its note",
+          (tx: Bun.SQL) => tx`UPDATE awcms_sync_conflicts
+              SET resolution_note = 'rewritten' WHERE id = ${resolved}`
+        ]
+      ] as const) {
+        await expectRefused(
+          withTenantOrThrow(asApp(), TENANT_A, statement),
+          `the app role ${what}`,
+          "23514"
+        );
+      }
+    });
+
+    workerTest(
+      "after both refused attacks, the nightly worker pass deletes neither row",
+      async () => {
+        const open = await seedConflict({
+          status: "open",
+          resolvedAgeHours: null,
+          createdAgeHours: days(1)
+        });
+        const young = await seedInbox({ ageHours: 1 });
+
+        await withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_conflicts
+                     SET status = 'resolved',
+                         resolved_at = now() - make_interval(hours => ${BACKDATE}::int)
+                     WHERE id = ${open}`
+        ).catch(() => undefined);
+        resetDatabaseCircuitBreakerForTests();
+        await withTenantOrThrow(
+          asApp(),
+          TENANT_A,
+          (tx) => tx`UPDATE awcms_sync_inbox
+                     SET received_at = now() - make_interval(hours => ${BACKDATE}::int)
+                     WHERE id = ${young}`
+        ).catch(() => undefined);
+        resetDatabaseCircuitBreakerForTests();
+
+        await runSyncRetentionPurge(asWorker(), {
+          correlationId: "m1-1695",
+          dryRun: false
+        } as never);
+
+        expect((await ids("awcms_sync_conflicts")).has(open)).toBe(true);
+        expect((await ids("awcms_sync_inbox")).has(young)).toBe(true);
+      }
+    );
+
+    test("the guard does not bind a superuser or the owner (the documented boundary)", async () => {
+      const resolved = await seedConflict({
+        status: "resolved",
+        resolvedAgeHours: days(1)
+      });
+
+      await getAdminSql()`
+        UPDATE awcms_sync_conflicts SET resolution_note = 'repaired by an operator'
+        WHERE id = ${resolved}
+      `;
+
+      const rows = (await getAdminSql()`
+        SELECT resolution_note FROM awcms_sync_conflicts WHERE id = ${resolved}
+      `) as { resolution_note: string }[];
+
+      expect(rows[0]!.resolution_note).toBe("repaired by an operator");
+    });
+  });
+
+  describe("the job refuses to start on any role but awcms_worker (audit L-1 of PR #1951)", () => {
+    workerTest("awcms_worker passes the start-up check", async () => {
+      await assertSyncRetentionWorkerRole(asWorker());
+    });
+
+    test("awcms_app (what the worker client falls back to) is refused, naming roles and the env var only", async () => {
+      const error = (await assertRejected(
+        assertSyncRetentionWorkerRole(asApp()),
+        "the job started as awcms_app"
+      )) as Error;
+
+      expect(error.message).toContain("awcms_worker");
+      expect(error.message).toContain("WORKER_DATABASE_URL");
+      expect(error.message).not.toMatch(/postgres(ql)?:\/\//);
+    });
+
+    test("a superuser or owner connection is refused (the RESTRICTIVE floor would not bind it)", async () => {
+      const error = (await assertRejected(
+        assertSyncRetentionWorkerRole(getAdminSql()),
+        "the job started as a superuser"
+      )) as Error;
+
+      expect(error.message).toContain("awcms_worker");
     });
   });
 

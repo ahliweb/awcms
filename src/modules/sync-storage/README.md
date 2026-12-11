@@ -250,8 +250,40 @@ have a `delegated` `dataLifecycle` descriptor (`sync_storage.sync_inbox`,
   a wrong predicate removes less, never more. `awcms_worker` holds `SELECT` on
   four columns per table (never `payload_json` or `resolution_note`) and
   `DELETE`; it holds no `INSERT` or `UPDATE`, which is what the floors rest on.
-  `awcms_app` holds no `DELETE` on either table. `security:readiness` pins the
-  grants and the two policies.
+  `awcms_app` holds no `DELETE` on either table (`sql/991`).
+  `security:readiness` pins the grants and the two policies.
+- **The runtime role cannot back-date the clocks** (security audit M-1 of
+  PR #1951). Revoking `DELETE` from `awcms_app` alone did not close that: it
+  still held `UPDATE`, so it could set `received_at` or `resolved_at` into the
+  past, or mark an open conflict `resolved` with an old stamp, and the next
+  worker pass would delete the row. Two further controls close it.
+  `sql/997` revokes `UPDATE` on `awcms_sync_inbox` (nothing in `src/` or
+  `scripts/` updates it; push only inserts). `awcms_app` keeps `UPDATE` on
+  `awcms_sync_conflicts` because the resolve endpoint needs it, so `sql/998`
+  adds a `BEFORE UPDATE` guard for the runtime role and its members
+  (superusers and the owner are outside it): a row whose stored status is
+  already `resolved` is not updated again, and a row becomes `resolved` only
+  with `resolved_at = now()`. The resolve endpoint therefore writes the database
+  clock, not the application's. `INSERT` is not guarded: a row the caller
+  creates itself is its own. `security:readiness` pins the body of the guard,
+  the trigger set of the table and the app privilege matrix.
+- **Role requirement.** The job REQUIRES `WORKER_DATABASE_URL` and the
+  `awcms_worker` role (`sql/990`) and refuses to start otherwise, with a
+  message that names roles only. `getWorkerDatabaseClient()` falls back to
+  `DATABASE_URL` (`awcms_app`) when `WORKER_DATABASE_URL` is unset, and after
+  `sql/991` that role has no `DELETE`, so every pass would fail
+  `permission denied`; if the fallback URL were the table owner or a superuser,
+  the RESTRICTIVE floor would not apply at all. The start-up check is the
+  `assertConnectedAsDedicatedRole` of the other dedicated-role jobs: session
+  and current user are `awcms_worker`, neither superuser nor `BYPASSRLS`, a
+  member of no other role.
+- **`resolution_note` also lives in the audit trail** (audit M-2). The resolve
+  endpoint copies the note into the audit event attributes
+  (`{ resolution, note }`) in the same transaction, and `note` is not a
+  redaction key, so that copy of operator-written text outlives the conflict row
+  for the whole audit retention. Deleting the conflict does not delete it. The
+  endpoint is unchanged in this change; the copy is recorded here, in the
+  descriptor rationale and in the PII ledger inventory.
 - **Every tenant.** The job visits every tenant whatever its `status`
   (`active`, `inactive`, `suspended`): the owner's class policy has no
   tenant-status exception, so an inactive or suspended tenant's expired rows

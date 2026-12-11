@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:18efe7b0bf4851f8a621c8fe2528f064a2a165c52490944bc722b5f8d5a01409 -->
+<!-- i18n-source-hash: sha256:f3460214fac1e7b31d6e8e96e3a9e2aaf20249b4e6bc47a27f728b4d73f7e4fd -->
 
 # Sync Storage
 
@@ -264,8 +264,40 @@ punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
   banyak. `awcms_worker` memegang `SELECT` atas empat kolom per tabel (tidak
   pernah `payload_json` atau `resolution_note`) dan `DELETE`; ia tidak memegang
   `INSERT` maupun `UPDATE`, dan itulah dasar batas bawahnya. `awcms_app` tidak
-  memegang `DELETE` pada kedua tabel. `security:readiness` mengunci grant dan
-  kedua kebijakan itu.
+  memegang `DELETE` pada kedua tabel (`sql/991`). `security:readiness`
+  mengunci grant dan kedua kebijakan itu.
+- **Role runtime tidak dapat memundurkan jam** (audit keamanan M-1 PR #1951).
+  Mencabut `DELETE` dari `awcms_app` saja tidak menutup itu: ia masih memegang
+  `UPDATE`, sehingga dapat menyetel `received_at` atau `resolved_at` ke masa
+  lalu, atau menandai konflik open sebagai `resolved` dengan cap lama, dan pass
+  worker berikutnya menghapus barisnya. Dua kontrol tambahan menutupnya.
+  `sql/997` mencabut `UPDATE` pada `awcms_sync_inbox` (tidak ada kode di `src/`
+  atau `scripts/` yang meng-UPDATE-nya; push hanya menyisipkan). `awcms_app`
+  tetap memegang `UPDATE` pada `awcms_sync_conflicts` karena endpoint resolve
+  membutuhkannya, sehingga `sql/998` menambah guard `BEFORE UPDATE` untuk role
+  runtime beserta anggotanya (superuser dan pemilik berada di luarnya): baris
+  yang statusnya tersimpan sudah `resolved` tidak di-UPDATE lagi, dan baris
+  menjadi `resolved` hanya dengan `resolved_at = now()`. Karena itu endpoint
+  resolve menulis jam database, bukan jam aplikasi. `INSERT` tidak dijaga:
+  baris yang dibuat pemanggil sendiri adalah miliknya. `security:readiness`
+  mengunci isi guard, himpunan trigger tabel, dan matriks privilese app.
+- **Persyaratan role.** Job WAJIB memakai `WORKER_DATABASE_URL` dan role
+  `awcms_worker` (`sql/990`) dan menolak start bila tidak, dengan pesan yang
+  hanya menyebut nama role. `getWorkerDatabaseClient()` jatuh ke `DATABASE_URL`
+  (`awcms_app`) bila `WORKER_DATABASE_URL` tidak diatur, dan sesudah `sql/991`
+  role itu tidak punya `DELETE`, sehingga setiap pass gagal `permission denied`;
+  bila URL cadangan itu pemilik tabel atau superuser, batas bawah RESTRICTIVE
+  tidak berlaku sama sekali. Pemeriksaan awalnya adalah
+  `assertConnectedAsDedicatedRole` milik job role-khusus lainnya: session dan
+  current user adalah `awcms_worker`, bukan superuser, bukan `BYPASSRLS`, dan
+  bukan anggota role lain.
+- **`resolution_note` juga tinggal di jejak audit** (audit M-2). Endpoint
+  resolve menyalin catatan itu ke atribut event audit (`{ resolution, note }`)
+  dalam transaksi yang sama, dan `note` bukan kunci redaksi, sehingga salinan
+  teks tulisan operator itu hidup lebih lama dari baris konflik, selama seluruh
+  retensi audit. Menghapus konflik tidak menghapusnya. Endpoint tidak diubah
+  dalam perubahan ini; salinan itu dicatat di sini, di rasional deskriptor, dan
+  di inventaris PII ledger.
 - **Setiap tenant.** Job mengunjungi setiap tenant apa pun `status`-nya
   (`active`, `inactive`, `suspended`): kebijakan kelas pemilik tidak punya
   pengecualian status tenant, sehingga baris kedaluwarsa tenant yang tidak aktif

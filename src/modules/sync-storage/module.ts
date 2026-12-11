@@ -119,7 +119,7 @@ export const syncStorageModule = defineModule({
       recommendedSchedule:
         "Daily, off-peak. Run with --dry-run first to see how many rows are due per tenant.",
       environmentNotes:
-        "Database-only operation, no external network dependency. Runs as awcms_worker, which holds SELECT on four columns per table and DELETE bounded by a RESTRICTIVE per-row floor (sql/990, pinned by security:readiness); it holds no INSERT or UPDATE on either table. A tenant whose purge fails does not stop the tenants after it; the run ends partial with a non-zero exit.",
+        "Database-only operation, no external network dependency. REQUIRES WORKER_DATABASE_URL and the awcms_worker role: the job refuses to start otherwise (without it the worker client falls back to DATABASE_URL, awcms_app, which has no DELETE on these tables after sql/991, and an owner or superuser URL would bypass the retention floor). Runs as awcms_worker, which holds SELECT on four columns per table and DELETE bounded by a RESTRICTIVE per-row floor (sql/990, pinned by security:readiness); it holds no INSERT or UPDATE on either table. A tenant whose purge fails does not stop the tenants after it; the run ends partial with a non-zero exit.",
       safeInOfflineLan: true
     }
   ],
@@ -158,7 +158,7 @@ export const syncStorageModule = defineModule({
       exportable: false,
       erasure: "severed_with_subject_row",
       rationale:
-        "Sync conflicts and how they were settled. `payload_json` is another module's row rather than the resolver's data; the person here is whoever made the call, and that decision must survive as the record of why the two sides diverged. Retention (Issue #1695): a resolved conflict is deleted 90 days after `resolved_at`, an open one never; `payload_json` and `resolution_note` have an unknown PII status and are HELD (no PII-free claim, no per-column anonymisation).",
+        "Sync conflicts and how they were settled. `payload_json` is another module's row rather than the resolver's data; the person here is whoever made the call, and that decision must survive as the record of why the two sides diverged. Retention (Issue #1695): a resolved conflict is deleted 90 days after `resolved_at`, an open one never; `payload_json` and `resolution_note` have an unknown PII status and are HELD (no PII-free claim, no per-column anonymisation). The resolve endpoint also copies `resolution_note` into the audit event attributes (`{ resolution, note }`) in the same transaction, and `note` is not a redaction key, so that copy of operator-written text outlives the conflict row for the whole audit retention (audit M-2 of PR #1951; the endpoint is unchanged in this change).",
       redactedColumns: ["payload_json"]
     },
     {
@@ -362,7 +362,7 @@ export const syncStorageModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Deleted whole 90 days after resolved_at, and ONLY when status = 'resolved': an open conflict is never deleted, at any age (the generic executor would, which is why this is delegated). `payload_json` and `resolution_note` (unknown PII status) are HELD: no PII-free claim and no per-column anonymisation, the row policy still applies."
+          "Deleted whole 90 days after resolved_at, and ONLY when status = 'resolved': an open conflict is never deleted, at any age (the generic executor would, which is why this is delegated). `payload_json` and `resolution_note` (unknown PII status) are HELD: no PII-free claim and no per-column anonymisation, the row policy still applies. The resolve endpoint also copies `resolution_note` into the audit event attributes (`{ resolution, note }`) in the same transaction, and `note` is not a redaction key, so that copy of operator-written text outlives the conflict row for the whole audit retention (audit M-2 of PR #1951; the endpoint is unchanged in this change)."
       },
       legalHold: {
         applicable: true,
@@ -384,7 +384,7 @@ export const syncStorageModule = defineModule({
         purgeFunctionRef:
           "src/modules/sync-storage/application/sync-retention-purge.ts#purgeSyncConflicts",
         description:
-          "Deletes RESOLVED conflicts resolved more than 90 days ago in bounded batches, for every tenant whatever its status (no active-tenant filter); an open conflict is never selected. Skips the table for a tenant when a legal hold covers sync_storage.sync_conflicts or the whole tenant (LegalHoldGuardPort). awcms_worker is additionally bound by sql/990 (column-only SELECT, no INSERT or UPDATE, a RESTRICTIVE DELETE floor on status and resolved_at), pinned by security:readiness."
+          "Deletes RESOLVED conflicts resolved more than 90 days ago in bounded batches, for every tenant whatever its status (no active-tenant filter); an open conflict is never selected. Skips the table for a tenant when a legal hold covers sync_storage.sync_conflicts or the whole tenant (LegalHoldGuardPort). awcms_worker is additionally bound by sql/990 (column-only SELECT, no INSERT or UPDATE, a RESTRICTIVE DELETE floor on status and resolved_at), pinned by security:readiness. The runtime role cannot back-date the clock the floor rests on: sql/997 revokes its UPDATE on the inbox and sql/998 guards its UPDATE of a conflict (a resolved row is final, a row is resolved only at the database clock)."
       }
     }
   ]

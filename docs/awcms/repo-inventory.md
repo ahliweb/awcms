@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 385   |
+| Migrations                          | 387   |
 | `awcms_*` tables                    | 293   |
 | Tables with `FORCE` RLS             | 272   |
 | RLS-free tables (global, by design) | 21    |
-| Test files                          | 1189  |
-| Route files                         | 740   |
+| Test files                          | 1192  |
+| Route files                         | 741   |
 | ADR                                 | 382   |
 
 ### Modules
@@ -450,6 +450,8 @@
 | 383 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
 | 384 | `sql/990_awcms_sync_retention.sql`                                     |
 | 385 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 386 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 387 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
 
 ### Tables & Row-Level Security
 
@@ -753,16 +755,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 838        |
+| `(root)`      | 840        |
 | `e2e`         | 35         |
-| `integration` | 314        |
+| `integration` | 315        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 600   |
+| `/api/v1/**`    | 601   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 

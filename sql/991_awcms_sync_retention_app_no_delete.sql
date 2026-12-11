@@ -27,6 +27,19 @@
 -- the end state in `RETIRED_TENANT_TABLE_PRIVILEGES`: a listed table that
 -- regains DELETE fails as loudly as one that loses SELECT.
 --
+-- ## What this file does NOT close (audit M-1 of PR #1951)
+--
+-- Only DELETE is revoked here. The floors of `sql/990` rest on `received_at`,
+-- `status` and `resolved_at`, and `awcms_app` still held UPDATE on both tables
+-- after this file, so it could back-date a clock and let the next worker pass
+-- delete a row that was not yet due. That path is closed by two further
+-- migrations, not by this one:
+--
+--   sql/997  REVOKE UPDATE ON awcms_sync_inbox FROM awcms_app (no UPDATE writer).
+--   sql/998  a BEFORE UPDATE guard on awcms_sync_conflicts (the resolve
+--            endpoint needs UPDATE): a resolved row is final, and a row becomes
+--            resolved only at the database clock.
+--
 -- A REVOKE only removes a privilege granted BY THE SAME GRANTOR (sql/304), and
 -- `sql/019` granted it as the migration owner, which is who runs this file.
 --

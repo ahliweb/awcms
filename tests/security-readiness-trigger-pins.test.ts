@@ -31,6 +31,7 @@ import {
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
   SOCIAL_TOKEN_INSERT_TRIGGERS,
   SOCIAL_TOKEN_TRIGGERS,
+  SYNC_CONFLICTS_RESOLVE_TRIGGERS,
   TELEGRAM_DISPATCH_TRIGGERS,
   VISITOR_SESSIONS_RETENTION_TRIGGERS,
   WHATSAPP_META_AUDIT_TRIGGERS,
@@ -64,7 +65,8 @@ const EVERY_FAMILY: Record<string, readonly PinnedTrigger[]> = {
   "deactivation clock": DEACTIVATION_CLOCK_TRIGGERS,
   "social token": SOCIAL_TOKEN_TRIGGERS,
   "social token insert": SOCIAL_TOKEN_INSERT_TRIGGERS,
-  "telegram dispatch": TELEGRAM_DISPATCH_TRIGGERS
+  "telegram dispatch": TELEGRAM_DISPATCH_TRIGGERS,
+  "sync conflicts resolve guard": SYNC_CONFLICTS_RESOLVE_TRIGGERS
 };
 
 describeOrSkip("security:readiness trigger pins (Issue #1613)", () => {

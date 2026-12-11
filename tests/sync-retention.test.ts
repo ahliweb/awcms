@@ -18,7 +18,9 @@ import {
 import { stripComments } from "../scripts/lib/source-text";
 import { TABLES_PREDATING_THE_RULE } from "../scripts/data-lifecycle-table-coverage-check";
 import {
+  GUARDED_TABLE_TRIGGER_SETS,
   RETIRED_TENANT_TABLE_PRIVILEGES,
+  SYNC_CONFLICTS_RESOLVE_TRIGGERS,
   SYNC_RETENTION_FLOOR_POLICIES,
   WORKER_COLUMN_GRANTS,
   WORKER_ROLE_GRANTS
@@ -103,22 +105,120 @@ describe("sql/991: the runtime role loses DELETE on both tables", () => {
     readFileSync("sql/991_awcms_sync_retention_app_no_delete.sql", "utf8")
   );
 
-  test("revokes DELETE (and only DELETE) from awcms_app, and the readiness matrix says so", () => {
+  test("revokes DELETE (and only DELETE) from awcms_app; the file does not claim the runtime path is closed", () => {
     expect(sql).toContain("REVOKE DELETE ON awcms_sync_inbox FROM awcms_app;");
     expect(sql).toContain(
       "REVOKE DELETE ON awcms_sync_conflicts FROM awcms_app;"
     );
     expect(sql).not.toMatch(/REVOKE\s+(ALL|SELECT|INSERT|UPDATE)/i);
+
+    const text = readFileSync(
+      "sql/991_awcms_sync_retention_app_no_delete.sql",
+      "utf8"
+    );
+
+    expect(text).toContain("does NOT close");
+    expect(text).toContain("sql/997");
+    expect(text).toContain("sql/998");
+  });
+
+  test("the readiness matrix: the inbox is SELECT, INSERT only; conflicts keep UPDATE (guarded by sql/998)", () => {
     expect(RETIRED_TENANT_TABLE_PRIVILEGES.awcms_sync_inbox).toEqual([
       "SELECT",
-      "INSERT",
-      "UPDATE"
+      "INSERT"
     ]);
     expect(RETIRED_TENANT_TABLE_PRIVILEGES.awcms_sync_conflicts).toEqual([
       "SELECT",
       "INSERT",
       "UPDATE"
     ]);
+  });
+});
+
+describe("sql/997: the runtime role loses UPDATE on the inbox", () => {
+  const sql = code(
+    readFileSync("sql/997_awcms_sync_inbox_app_no_update.sql", "utf8")
+  );
+
+  test("revokes UPDATE (and only UPDATE) on the inbox, and nothing on the conflicts", () => {
+    expect(sql).toContain("REVOKE UPDATE ON awcms_sync_inbox FROM awcms_app;");
+    expect(sql).not.toMatch(/REVOKE\s+(ALL|SELECT|INSERT|DELETE)/i);
+    expect(sql).not.toContain("awcms_sync_conflicts");
+  });
+});
+
+describe("sql/998: the conflicts resolve guard", () => {
+  const sql = code(
+    readFileSync("sql/998_awcms_sync_conflicts_resolve_guard.sql", "utf8")
+  );
+
+  test("an INVOKER function with a pinned search_path, keyed on the runtime role, superuser excluded", () => {
+    expect(sql).toContain("SET search_path = public, pg_temp");
+    expect(sql).not.toMatch(/SECURITY\s+DEFINER/i);
+    expect(sql).toContain("pg_has_role(current_user, 'awcms_app', 'USAGE')");
+    expect(sql).toMatch(/r\.rolname = current_user AND r\.rolsuper/);
+  });
+
+  test("refuses a stored-resolved row and a resolution not stamped now()", () => {
+    expect(sql).toContain("IF OLD.status = 'resolved' THEN");
+    expect(sql).toContain(
+      "IF NEW.status = 'resolved' AND NEW.resolved_at IS DISTINCT FROM now() THEN"
+    );
+    expect(sql).toMatch(/BEFORE UPDATE ON awcms_sync_conflicts\s+FOR EACH ROW/);
+  });
+
+  test("is pinned (body, events, attributes) and registered in the trigger set of the table", () => {
+    const pin = SYNC_CONFLICTS_RESOLVE_TRIGGERS[0]!;
+
+    expect(pin.table).toBe("awcms_sync_conflicts");
+    expect(pin.events).toBe("update");
+    expect(pin.body).toContain("OLD.status = 'resolved'");
+    expect(pin.body).toContain("NEW.resolved_at IS DISTINCT FROM now()");
+    expect(
+      GUARDED_TABLE_TRIGGER_SETS.find(
+        (set) => set.table === "awcms_sync_conflicts"
+      )?.triggers
+    ).toEqual(["awcms_sync_conflicts_resolve_guard"]);
+  });
+
+  test("the resolve endpoint writes the database clock, not the application's", () => {
+    const route = stripComments(
+      readFileSync("src/pages/api/v1/sync/conflicts/[id]/resolve.ts", "utf8")
+    );
+
+    expect(route).toContain("resolved_at = now()");
+    expect(route).not.toMatch(/resolved_at = \$\{/);
+  });
+});
+
+describe("the job's role requirement (audit L-1 of PR #1951)", () => {
+  const job = stripComments(
+    readFileSync("scripts/sync-retention-purge.ts", "utf8")
+  );
+
+  test("main() checks the role before it runs anything, and fails with a non-zero exit", () => {
+    const main = job.slice(job.indexOf("async function main()"));
+
+    expect(main.indexOf("assertSyncRetentionWorkerRole(sql)")).toBeGreaterThan(
+      -1
+    );
+    expect(main.indexOf("assertSyncRetentionWorkerRole(sql)")).toBeLessThan(
+      main.indexOf("runJob(")
+    );
+    expect(main).toContain("process.exitCode = 1");
+    expect(job).toContain('"awcms_worker"');
+  });
+
+  test("the job descriptor and the README state the WORKER_DATABASE_URL requirement", () => {
+    const notes = readFileSync("src/modules/sync-storage/module.ts", "utf8");
+
+    expect(notes).toContain("REQUIRES WORKER_DATABASE_URL");
+    expect(
+      readFileSync("src/modules/sync-storage/README.md", "utf8")
+    ).toContain("`WORKER_DATABASE_URL`");
+    expect(
+      readFileSync("src/modules/sync-storage/README.id.md", "utf8")
+    ).toContain("`WORKER_DATABASE_URL`");
   });
 });
 

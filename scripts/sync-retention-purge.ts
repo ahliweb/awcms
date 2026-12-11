@@ -39,10 +39,23 @@
  *
  * Built on the shared job runner (`src/lib/jobs/job-runner.ts`): advisory lock,
  * timeout, SIGTERM/SIGINT-aware cancellation, JSON telemetry, exit code. Pure
- * PostgreSQL, safe in offline/LAN deployments. Runs as `awcms_worker`
- * (`sql/990`) when `WORKER_DATABASE_URL` is configured.
+ * PostgreSQL, safe in offline/LAN deployments.
+ *
+ * ## The role it needs (audit L-1 of PR #1951)
+ *
+ * It REQUIRES `WORKER_DATABASE_URL` and the `awcms_worker` role (`sql/990`):
+ * `main()` refuses to start otherwise (`assertSyncRetentionWorkerRole`).
+ * `getWorkerDatabaseClient()` falls back to `DATABASE_URL` when
+ * `WORKER_DATABASE_URL` is unset, and that is `awcms_app`, which has no DELETE
+ * on these tables (`sql/991`), so every pass would fail `permission denied`;
+ * and if that URL were the table owner or a superuser the RESTRICTIVE floor of
+ * `sql/990` would not apply at all. Failing at start says so once, in a
+ * sentence, instead of as a `partial` run with a pass failure per tenant.
  */
-import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import {
+  assertConnectedAsDedicatedRole,
+  getWorkerDatabaseClient
+} from "../src/lib/database/client";
 import {
   applyJobExitCode,
   formatJobOutcomeLine,
@@ -59,6 +72,7 @@ import {
   type TenantBatchFailure,
   type TenantRow
 } from "../src/lib/jobs/batching";
+import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import { log } from "../src/lib/logging/logger";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import type { LegalHoldGuardPort } from "../src/modules/_shared/ports/legal-hold-guard-port";
@@ -68,6 +82,27 @@ import {
   purgeSyncConflicts,
   purgeSyncInbox
 } from "../src/modules/sync-storage/application/sync-retention-purge";
+
+/**
+ * Start-up check: this connection must be `awcms_worker` in both senses
+ * (session and current user), neither superuser nor BYPASSRLS, a member of no
+ * other role. Throws a message that names roles only, never a connection string.
+ */
+export async function assertSyncRetentionWorkerRole(
+  sql: Bun.SQL
+): Promise<void> {
+  try {
+    await assertConnectedAsDedicatedRole(
+      sql,
+      "awcms_worker",
+      "sync:retention:purge"
+    );
+  } catch (error) {
+    throw new Error(
+      `${error instanceof Error ? error.message : "role check failed"} Set WORKER_DATABASE_URL to the awcms_worker login (sql/022, sql/990): without it the client falls back to DATABASE_URL, which has no DELETE on the sync tables, or bypasses the retention floor.`
+    );
+  }
+}
 
 /** Every tenant, whatever its status. See the header: no `status` predicate on purpose. */
 export async function fetchAllTenants(sql: Bun.SQL): Promise<TenantRow[]> {
@@ -220,6 +255,15 @@ async function main() {
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
   try {
+    try {
+      await assertSyncRetentionWorkerRole(sql);
+    } catch (error) {
+      console.error(safeErrorDetail(error));
+      process.exitCode = 1;
+
+      return;
+    }
+
     const result = await runJob(
       {
         name: "sync:retention:purge",
