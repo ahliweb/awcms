@@ -89,14 +89,6 @@ export function hasUnquotedMermaidParenthesis(line) {
 }
 
 /**
- * Validasi blok kode berpagar mermaid: setiap blok tertutup, diawali tipe
- * diagram dikenal, dan — untuk `flowchart`/`graph` — tak ada kurung
- * tak-terkutip di posisi teks (lihat `hasUnquotedMermaidParenthesis`).
- * @param {string} file
- * @param {string[]} lines
- * @returns {Problem[]}
- */
-/**
  * Penanda konflik git yang ter-commit ke dokumen (Issue #1956).
  *
  * Markdown adalah satu-satunya kelas berkas di repo ini yang dapat memuat
@@ -156,6 +148,14 @@ export function checkConflictMarkers(file, lines) {
   return problems;
 }
 
+/**
+ * Validasi blok kode berpagar mermaid: setiap blok tertutup, diawali tipe
+ * diagram dikenal, dan — untuk `flowchart`/`graph` — tak ada kurung
+ * tak-terkutip di posisi teks (lihat `hasUnquotedMermaidParenthesis`).
+ * @param {string} file
+ * @param {string[]} lines
+ * @returns {Problem[]}
+ */
 export function checkMermaid(file, lines) {
   /** @type {Problem[]} */
   const problems = [];
