@@ -2,14 +2,6 @@
 
 <!-- i18n-source-hash: sha256:011065648a7e26120d8d24f9225889e1ec4c1999a7677d781464c5b915fb1a34 -->
 
-<<<<<<< ours
-
-||||||| base
-
-=======
-
-> > > > > > > theirs
-
 # AWCMS — Project State & Continuation
 
 > **Untuk apa dokumen ini.** Ringkasan **state proyek yang tahan-lama** + cara
