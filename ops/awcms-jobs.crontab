@@ -74,10 +74,12 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 
 # comments — Bounded, per-tenant retention/anonymization sweep: NULL author
 # identity fields on comments older than the retention cutoff (retaining row +
-# body + append-only moderation history), and delete unconfirmed reply
-# subscriptions past the confirmation window. Skips a tenant whose comment
-# content descriptor is under an active legal hold (legal hold overrides
-# retention).
+# body + append-only moderation history), delete unconfirmed reply
+# subscriptions past the confirmation window, and age abuse reports (anonymise
+# the reporter hash and free text 90 days after the report was created, any
+# status; delete 395 days after it was resolved, an open report is never
+# deleted, Issue #1933). Skips a tenant whose comment content or report
+# descriptor is under an active legal hold (legal hold overrides retention).
 0 4 * * * /usr/bin/flock -n $AWCMS_LOCK/comments-retention.lock $AWCMS_RUN_JOB comments:retention >> $AWCMS_JOB_LOG/comments-retention.log 2>&1
 
 # crm_follow_up — First records the stop of every lead whose actively linked
