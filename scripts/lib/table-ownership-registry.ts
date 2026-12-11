@@ -399,6 +399,10 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_workflow_delegations",
     "awcms_workflow_instances",
     "awcms_workflow_join_arrivals",
+    // written only by the purge definer function of Issue #1818 (ADR-0185, sql/757, owner role from S2); append-only, and only a root key to awcms_tenants, so no composite key is owed
+    "awcms_workflow_purge_tombstones",
+    // global, written only by migrations (sql/756); no application role holds a privilege on it
+    "awcms_workflow_resource_retention",
     "awcms_workflow_task_assignments",
     "awcms_workflow_tasks"
   ],

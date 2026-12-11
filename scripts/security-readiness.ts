@@ -66,6 +66,7 @@ import {
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
+import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
   MEDIA_VISIBILITY_CHECKS,
   pinMediaVisibilityGuards,
@@ -90,6 +91,15 @@ import {
   probeAbacPolicyVersionBump
 } from "./lib/abac-policy-version-readiness";
 import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
+import {
+  WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+  WORKFLOW_RETENTION_FUNCTIONS,
+  WORKFLOW_RETENTION_TRIGGER_SETS,
+  WORKFLOW_TOMBSTONE_TRIGGERS,
+  pinPlainFunction,
+  pinWorkflowRetentionExpand,
+  probeWorkflowRetentionExpand
+} from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
 import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
 import {
@@ -676,6 +686,14 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // never deleted, so 91k rows are never one wrong query away.
   awcms_idn_region_datasets: ["INSERT", "DELETE"],
   awcms_idn_admin_regions: ["INSERT", "UPDATE", "DELETE"],
+  // Workflow retention floors (ADR-0185, Issue #1818, sql/756) — the months an
+  // approval is kept after it completed, per governed resource type. Global
+  // because a floor is a policy of the platform, not tenant data, and written
+  // ONLY by migrations: a request path that could write a floor could shorten
+  // the retention of the evidence its own employment or tax obligations rest on.
+  // `awcms_app` holds NO privilege on it at all (sql/756 revokes SELECT too);
+  // the eligibility function reads it as the purge owner role (S2).
+  awcms_workflow_resource_retention: ["INSERT", "UPDATE", "DELETE"],
   // Entitlement catalogue (ADR-0084, sql/109) — the operator's plan catalogue.
   // Global because a plan is not tenant-owned data: `pro` means the same thing
   // to every customer, exactly as `province "Aceh"` does above.
@@ -820,6 +838,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // legitimate DELETE and it belongs to `awcms_worker` (`WORKER_ROLE_GRANTS`).
   // `sql/019` granted all four verbs schema-wide, so only the REVOKE achieves it.
   awcms_audit_events: ["SELECT", "INSERT"],
+  // Issue #1918 / `sql/710`. NOT retired -- the legal-hold register every purge
+  // and anonymisation path consults. The application INSERTs a hold and releases
+  // it (an UPDATE) and does nothing else, so DELETE is removed: a hold is
+  // released, never erased, and a role that could erase one could make the data
+  // it freezes purgeable. The triggers of `LEGAL_HOLD_GUARD_TRIGGERS` are the
+  // second layer (they bind every role): no DELETE, born active, UPDATE only
+  // to release.
+  awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -1055,6 +1081,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_workflow_tasks: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_task_assignments: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_join_arrivals: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #1818 / ADR-0185 / `sql/757`. The tombstone of a purged instance:
+  // `awcms_app` may READ its own tenant's rows (FORCE RLS) and write NONE; the
+  // one writer is the purge definer function (S2), under its own owner role. A
+  // trigger refuses UPDATE and DELETE for every role as the second layer.
+  awcms_workflow_purge_tombstones: ["SELECT"],
   // #978 / `sql/224`. NOT retired — one counter row per (tenant, actor, module,
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
@@ -3570,6 +3601,45 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/**
+ * sql/710 (Issue #1918): the legal-hold register is a state machine. A hold is
+ * born `active` with the release columns empty and the clock stamped by the
+ * database (INSERT guard), is released (and then final) and never edited, so
+ * `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be
+ * moved to make the data it freezes purgeable, and `released_at` is the
+ * database clock whatever the writer sent (UPDATE guard), and is never deleted
+ * (DELETE guard). All three bind every role, the owner and a superuser included;
+ * the `awcms_app` DELETE privilege is the matrix. Each is pinned exactly (the
+ * one event, enabled, SECURITY INVOKER, search_path `pg_catalog, pg_temp`, this
+ * body).
+ */
+export const LEGAL_HOLD_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_guard",
+    fn: "awcms_data_lifecycle_legal_hold_guard",
+    events: "update",
+    searchPath: "pg_catalog, pg_temp",
+    body: "DECLARE release_stamp text[] := ARRAY[ 'status', 'released_by', 'released_at', 'release_reason', 'updated_at']; BEGIN IF OLD.status = 'released' THEN RAISE EXCEPTION 'awcms_data_lifecycle: a released legal hold is final and cannot be changed (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF NEW.status = 'released' THEN IF NEW.released_by IS NULL OR NEW.release_reason IS NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold needs released_by and release_reason (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF (to_jsonb(NEW) - release_stamp) IS DISTINCT FROM (to_jsonb(OLD) - release_stamp) THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold may change only its release stamp (hold %)', OLD.id USING ERRCODE = '55000'; END IF; NEW.released_at := clock_timestamp(); RETURN NEW; END IF; IF NEW.status <> 'active' OR (to_jsonb(NEW) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at'::text) THEN RAISE EXCEPTION 'awcms_data_lifecycle: an active legal hold keeps its scope and clock; it can only be released (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_insert_guard",
+    fn: "awcms_data_lifecycle_legal_hold_insert_guard",
+    events: "insert",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN IF NEW.status <> 'active' OR NEW.released_by IS NOT NULL OR NEW.released_at IS NOT NULL OR NEW.release_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is created active with no release stamp' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); NEW.updated_at := NEW.created_at; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_no_delete",
+    fn: "awcms_data_lifecycle_legal_hold_no_delete",
+    events: "delete",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is released, never deleted (hold %)', OLD.id USING ERRCODE = '55000'; END;"
+  }
+];
+
 /** sql/610 (Issue #1686): the worker's DELETE of a visitor session, floored at 395 days of inactivity, pinned to its EXACT canonical expression. */
 export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
   [
@@ -4174,6 +4244,14 @@ export type PinnedTriggerSet = {
 };
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    triggers: [
+      "awcms_data_lifecycle_legal_hold_guard",
+      "awcms_data_lifecycle_legal_hold_insert_guard",
+      "awcms_data_lifecycle_legal_hold_no_delete"
+    ]
+  },
   {
     table: "awcms_email_test_recipients",
     triggers: [
@@ -7271,7 +7349,13 @@ export async function probeRetainedProfileAnonymization(
       }
 
       await tx.unsafe("RESET ROLE");
-      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      // A hold is released, never deleted (sql/710 refuses a DELETE for every role).
+      await tx`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_by = ${staff[0]!.id},
+            released_at = now(), release_reason = 'probe hold released', updated_at = now()
+        WHERE tenant_id = ${tenant} AND status = 'active'
+      `;
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
       // 4. The positive control, then idempotence.
@@ -15012,6 +15096,74 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
+ * workflow retention purge, as a check of its OWN. Nothing is deleted by this
+ * slice, so what is pinned is what a later purge stands on: the completion clock
+ * no writer can set, the floor table no application role can touch, the
+ * append-only tombstone, and the two read-only functions that state when an
+ * instance may go. Pins are exact (bodies, trigger shapes, the EXACT trigger
+ * sets, the floors, the CHECK and the index) and the behaviour is PROBED in a
+ * rolled-back transaction with a positive control.
+ */
+export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResult> {
+  const name =
+    "Workflow retention vocabulary: clock, floors, tombstone and eligibility pinned, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of WORKFLOW_RETENTION_FUNCTIONS) {
+      const finding = await pinPlainFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of [
+      WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+      ...WORKFLOW_TOMBSTONE_TRIGGERS
+    ]) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_RETENTION_TRIGGER_SETS) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowRetentionExpand(sql)));
+
+    const probe = await probeWorkflowRetentionExpand(sql);
+
+    findings.push(...probe.findings);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The two eligibility functions, the completion clock and tombstone triggers, the trigger sets, the four floors, the tombstone privileges, the clock CHECK and the purge scan index match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/755-sql/759 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the workflow retention vocabulary: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * Issue #1644 / sql/485 — the "end all my sessions in every tenant" function
  * writes into every tenant the caller belongs to. Its body (by hash), who may
  * execute it, and exactly what its owner role may touch are pinned in
@@ -15370,6 +15522,63 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
       severity,
       status: "fail",
       evidence: `Could not verify the follow-up pipeline stamp: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
+ * trigger equals its reviewed definition and is the table's only trigger, and a
+ * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
+ * born released, moving the scope or the clock of an active hold, reviving or
+ * rewriting a released hold) and stamps (the release and creation times) and what it allows (the release, the one thing the
+ * application does). The `awcms_app` privilege matrix is `checkRuntimeRoleGrants`
+ * over `RETIRED_TENANT_TABLE_PRIVILEGES`.
+ */
+export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
+  const name = "Legal holds cannot be deleted or rewritten by the runtime role";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of LEGAL_HOLD_GUARD_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS.filter(
+      (set) => set.table === "awcms_data_lifecycle_legal_holds"
+    )) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    const probe = await probeLegalHoldIntegrity(sql);
+
+    if (probe !== null) findings.push(...probe);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The three legal-hold triggers (BEFORE INSERT, UPDATE and DELETE; SECURITY INVOKER, search_path pg_catalog, pg_temp) equal their reviewed bodies and are the table's only triggers${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot assume awcms_app), so only the exact pins stood" : ", and a rolled-back probe as awcms_app confirmed they refuse DELETE (for every role), a hold born released, moving the scope or clock of an active hold, and reviving or rewriting a released hold, stamp the release and creation times from the database clock, and allow the release"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the legal-hold integrity guard: ${errorMessage(error)}`
     };
   }
 }
@@ -16049,6 +16258,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkWorkflowRetentionExpand(),
     await checkEmailTestRecipientsGrants(),
     await checkEmailTestRecipientsRetention(),
     await checkPayrollCatalogAuditRole(),
@@ -16057,6 +16267,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),
     await checkDedicatedRoleProbesRan(),
