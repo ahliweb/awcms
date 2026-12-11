@@ -525,23 +525,17 @@ export async function refundSharedRateLimit(
   deps: {
     client?: { send(command: string, args: string[]): Promise<unknown> } | null;
     buildKey?: (raw: string) => string;
+    /**
+     * Must match the `onBackendError` the CHARGE used: with `"local"` a Redis
+     * failure refunds the in-process bucket the charge fell back to.
+     */
+    onBackendError?: "allow" | "local";
   } = {}
 ): Promise<void> {
   const client = deps.client === undefined ? getRedisClient() : deps.client;
 
   if (!client) {
-    const existing = buckets.get(key);
-
-    // `existing.windowStart <= now`: a bucket whose window began AFTER the
-    // charge belongs to a newer window than the one being refunded.
-    if (
-      existing &&
-      existing.windowStart <= now &&
-      now - existing.windowStart < config.windowMs &&
-      existing.count > 0
-    ) {
-      existing.count -= 1;
-    }
+    refundLocalBucket(key, config, now);
 
     return;
   }
@@ -591,6 +585,32 @@ export async function refundSharedRateLimit(
       ).catch(() => undefined);
     }
   } catch {
-    // Fail open, as the check does.
+    // Fail open, as the check does, unless the check counted LOCALLY for this
+    // key (`onBackendError: "local"`): then the unit it charged lives in the
+    // in-process bucket, so hand it back there or a verified request would
+    // keep spending an allowance it was meant to earn back.
+    if (deps.onBackendError === "local") {
+      refundLocalBucket(key, config, now);
+    }
+  }
+}
+
+/** Hands one unit back to the in-process bucket (never below zero, never across windows). */
+function refundLocalBucket(
+  key: string,
+  config: RateLimitConfig,
+  now: number
+): void {
+  const existing = buckets.get(key);
+
+  // `existing.windowStart <= now`: a bucket whose window began AFTER the
+  // charge belongs to a newer window than the one being refunded.
+  if (
+    existing &&
+    existing.windowStart <= now &&
+    now - existing.windowStart < config.windowMs &&
+    existing.count > 0
+  ) {
+    existing.count -= 1;
   }
 }
