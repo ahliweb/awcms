@@ -383,7 +383,9 @@ describe("the route is self-service and leaks no password anywhere", () => {
     // An identifier-keyed bucket would let anyone who can reach the endpoint
     // hold one person's own password change hostage — the same objection
     // already recorded against an identifier-keyed login bucket.
-    expect(source).toContain("auth-password-change:${rateLimitKeyForIp(clientIp)}");
+    expect(source).toContain(
+      "auth-password-change:${rateLimitKeyForIp(clientIp)}"
+    );
     expect(source).toContain("isMachineCredentialToken");
   });
 
