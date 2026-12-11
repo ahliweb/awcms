@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](module-collaboration-guarantees-specification.md)
 
-<!-- i18n-source-hash: sha256:2ef57b6599b2ca53492b3a06c244fcee7202f91fabf1b9dcc2224e3e8e7a94b1 -->
+<!-- i18n-source-hash: sha256:5b027b77d3fd34cb31adaa9893f252cc532b5acac816af69898c8c48c1bf9caf -->
 
 # Jaminan batas transaksi dan event untuk kolaborasi modul — spesifikasi
 
-- Version: 0.1.0
-- Date: 2026-12-01
-- Status: spesifikasi USULAN, sebelum Gerbang 9. Tidak men-supersede ADR mana pun, tidak menyetujui gerbang, dan tidak menerima broker, layanan, atau dependensi. Tidak ada perubahan kode, tes, migrasi, setelan, atau konfigurasi oleh dokumen ini.
+- Version: 0.2.0
+- Date: 2026-12-11
+- Status: spesifikasi USULAN, sebelum Gerbang 9. Tidak men-supersede ADR mana pun, tidak menyetujui gerbang, dan tidak menerima broker, layanan, atau dependensi. Tidak ada perubahan kode, migrasi, setelan, atau konfigurasi oleh dokumen ini; bagian 2a (#1976) menambah tes inventaris statis.
 - Related issue: #1545 (acceptance: skenario sintetis, daftar periksa ADR-0013 bagian 7, tanpa admisi Kafka atau layanan)
 - Builds on: bagian 3 dan bagian 4 dari [`modular-architecture-fitness-research.id.md`](modular-architecture-fitness-research.id.md) (usulan riset, merge di #1546). Desain consumer adalah #918 (tertutup; [ADR-0134](../adr/0134-descriptor-declared-domain-event-consumers.id.md)) dan diverifikasi di sini, tidak diulang. Observabilitas gangguan provider adalah #1412 (terbuka) dan dirujuk, tidak digandakan.
 - Evidence snapshot: `origin/main` pada `f5ccee96` (2026-12-01), hanya pembacaan statis. Tidak ada yang dijalankan terhadap basis data nyata; butir bertanda ASSUMED belum diverifikasi dengan membaca atau menjalankan.
@@ -55,7 +55,7 @@ _Kolom:_ # — Pernyataan — Bukti
   - Pernyataan: Tes runtime yang ada: validasi registry dan deklarasi, aritmetika retry, validasi envelope, predikat purge retensi, paritas registry/AsyncAPI, dan SATU berkas integrasi berisi dua tes (fan-out ke tiga consumer; redelivery yang disimulasikan dengan mengembalikan baris ke `pending`). Menurut daftar berkas dan grep, tak ada tes yang menjalankan rollback producer, crash di tengah handler, urutan pada key sama, dead letter di dalam key, replay ujung ke ujung, dua dispatcher serentak, atau isolasi kegagalan lintas tenant. Tes modul lain yang memanggil `appendDomainEvent` tidak dibaca penuh.
   - Bukti: `tests/integration/domain-event-consumer-registry.integration.test.ts:87-130`; `tests/domain-event-*.test.ts`
 
-Tidak diverifikasi pada snapshot ini (ASSUMED): apakah setiap call site producer menserialkan tulis ke satu agregat (yang menentukan apakah B6 dapat mengurutkan ulang dalam praktik), biaya nyata handler-dalam-transaksi di bawah beban, dan perilaku PostgreSQL di bawah `pg_terminate_backend` pada lapisan pooling kodebase ini.
+Tidak diverifikasi pada snapshot ini (ASSUMED): apakah setiap call site producer menserialkan tulis ke satu agregat (yang menentukan apakah B6 dapat mengurutkan ulang dalam praktik; bagian 2a mencatat titik panggil yang sudah dan belum ditelusuri), biaya nyata handler-dalam-transaksi di bawah beban, dan perilaku PostgreSQL di bawah `pg_terminate_backend` pada lapisan pooling kodebase ini.
 
 ## 2. Apa yang dijanjikan dan apa yang tidak
 
@@ -70,6 +70,45 @@ Dinyatakan setepat mungkin agar tak ada klaim menyeluruh yang bertahan.
 | Panggilan provider                               | Panggilan di luar transaksi apa pun; hasilnya sukses, gagal pasti, atau TAK DIKETAHUI; hasil tak diketahui tidak pernah diulang buta kecuali provider men-dedupe kunci (B11).                                                                         | Bahwa hasil tak diketahui menyelesaikan dirinya; bahwa kebijakannya sama di setiap modul (tidak sama, B11).          |
 | Replay                                           | Dead letter dapat di-replay oleh permintaan yang berwenang, teraudit, dan idempoten, terhadap skema yang kompatibel (B8).                                                                                                                             | Replay delivery yang bukan dead letter; replay melintasi versi consumer yang tak kompatibel.                         |
 | Tenant                                           | Baca dan tulis satu pass berjalan dalam konteks RLS satu tenant (B9).                                                                                                                                                                                 | Bahwa error infrastruktur satu tenant tak dapat menghentikan run untuk tenant lain (B9, temuan F1).                  |
+
+## 2a. Syarat produsen untuk urutan, dan inventaris produsen
+
+Baris urutan pada bagian 2 hanya berlaku dengan syarat pada produsen, karena `event_sequence` diberikan saat INSERT dan baru terlihat saat commit (B6; `sql/009`; `sql/970` dan ADR-0077 menyatakan urutan sisip bukan urutan commit). Dispatcher memilih kepala tiap `order_key` hanya dari baris yang sudah committed, sehingga dua transaksi yang menambah event untuk `order_key` yang sama dapat commit dalam urutan terbalik dari sekuensnya, dan consumer dapat melihat event yang lebih baru lebih dulu.
+
+**Syarat (WAJIB untuk produsen baru dan yang diubah).** Produsen yang dapat menambah lebih dari satu event untuk `order_key` yang sama dari transaksi berbeda WAJIB menserialkan transaksi itu pada agregat sebelum memanggil `appendDomainEvent`, dengan kunci yang dipegang sampai commit. Salah satu berikut memenuhinya:
+
+- `SELECT ... FOR UPDATE` (atau `FOR SHARE` atau `FOR NO KEY UPDATE`) pada baris agregat, atau advisory lock tingkat transaksi dengan kunci agregat (kode `L` bila di berkas yang sama, `C` bila dipegang pemanggil).
+- Penulisan (`INSERT` atau `UPDATE`) ke baris agregat lebih awal dalam transaksi yang sama, karena kunci barisnya dipegang sampai commit (kode `W`).
+- Agregat baru yang semua event-nya ditambahkan dalam transaksi yang membuatnya, atau id agregat acak sekali pakai (kode `N`).
+
+Produsen yang `order_key`-nya tidak pernah dipakai bersama oleh dua transaksi tidak perlu apa-apa lagi. Urutan bukti yang diambil setelah mengunci baris, seperti pada `sql/350`, adalah bentuk sisi consumer dari aturan yang sama.
+
+**Inventaris.** Tabel mendaftar setiap berkas yang memanggil `appendDomainEvent(` di `src/` pada `origin/main` `b7d78913` (2026-12-11), ditemukan dengan `grep -rn "appendDomainEvent(" src`. `Pemanggilan` adalah jumlah titik panggil di berkas. Kode: `L` kunci di berkas yang sama, `C` kunci dipegang pemanggil yang disebut, `W` penulisan agregat sebelum event ditambahkan, `N` agregat baru, `U` belum ditelusuri sampai ke kunci (celah, bukan temuan cacat). Hanya pembacaan statis; tidak ada uji konkurensi yang dijalankan, dan frekuensi pembalikan nyata tidak diukur (komentar di `sql/970` menyebut jendelanya milidetik).
+
+| Berkas produsen                                                              | Pemanggilan | Status  | Bukti atau celah                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------- | ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/modules/procurement/application/procurement-posting.ts`                 | 1           | L       | Agregat dokumen; kunci ada di berkas.                                                                                                                                                                                           |
+| `src/modules/crm-leads/application/lead-events.ts`                           | 1           | C       | Header berkas menyatakan pemanggil memegang baris lead `FOR UPDATE`; tidak ada kunci di berkas.                                                                                                                                 |
+| `src/modules/comments/application/reply-notifications.ts`                    | 1           | W       | `comment-service.ts` menyisipkan komentar dalam transaksi yang sama; `comment-moderation.ts` memperbarui baris komentar sebelum menambah event.                                                                                 |
+| `src/modules/inventory/application/inventory-ledger.ts`                      | 2           | L       | `order_key` adalah saldo, dikunci di berkas.                                                                                                                                                                                    |
+| `src/modules/tax/application/tax-event-publisher.ts`                         | 2           | C, N    | Event versi aturan: `tax-rule-version-directory.ts` mengambil advisory lock per profil (`order_key` `tax.profile:<kode>`). Event snapshot: setiap penjualan atau reversal menyisipkan baris snapshot sendiri (id agregat baru). |
+| `src/modules/workflow-approval/application/workflow-recovery.ts`             | 1           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/workflow-approval/application/workflow-escalation.ts`           | 1           | W       | Baris task diperbarui sebelum event ditambahkan.                                                                                                                                                                                |
+| `src/modules/workflow-approval/application/workflow-delegation-directory.ts` | 2           | W       | Dibuat: baris delegasi disisipkan; dicabut: baris diperbarui (penjaga `status = 'active'`) sebelum event ditambahkan.                                                                                                           |
+| `src/modules/telegram-engagement/application/webhook-ingest.ts`              | 1           | W       | Baris kontak disisipkan atau diperbarui sebelum event ditambahkan.                                                                                                                                                              |
+| `src/modules/telegram-engagement/application/contact-directory.ts`           | 1           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/booking/application/booking-event-emit.ts`                      | 1           | C       | Pemanggil reservasi (`booking-reservation-service.ts`, `booking-hold-expiry.ts`) mengunci reservasi `FOR UPDATE`. `booking-worker-transition.ts` dan `booking-hold-service.ts` belum ditelusuri satu per satu.                  |
+| `src/modules/social-publishing/application/social-publishing-event-emit.ts`  | 4           | C, N, U | Publikasi dibatalkan: pemanggil mengunci publikasi (`publication-directory.ts`); queued: publikasi baru. Job published dan job failed: job diklaim dispatcher, belum ditelusuri.                                                |
+| `src/modules/website-engagement/application/submission-directory.ts`         | 1           | W       | Penarikan adalah `UPDATE ... WHERE status = 'received'` bergaris penjaga sebelum event ditambahkan.                                                                                                                             |
+| `src/modules/whatsapp-delivery/application/whatsapp-event-emit.ts`           | 3           | N, U    | Kegagalan dispatch memakai id agregat acak. Event pesan dan consent: pemanggil (`whatsapp-enqueue.ts`, `whatsapp-dispatch.ts`, `whatsapp-queue-purge.ts`, `whatsapp-consent-directory.ts`) belum ditelusuri satu per satu.      |
+| `src/modules/whatsapp-delivery/application/whatsapp-meta-directory.ts`       | 1           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/website-engagement/application/submission-intake.ts`            | 1           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/omnichannel-inbox/application/contact-replied-emitter.ts`       | 1           | W       | Menurut komentar berkas itu sendiri, proyeksi membuat atau memperbarui percakapan lebih awal dalam transaksi yang sama; tidak ditelusuri independen.                                                                            |
+| `src/modules/hr-commission/application/hr-commission-accrual-ledger.ts`      | 1           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/workflow-approval/application/workflow-instance-decision.ts`    | 2           | L       | Kunci ada di berkas.                                                                                                                                                                                                            |
+| `src/modules/workflow-approval/application/workflow-instance.ts`             | 2           | N       | Baris instance disisipkan dalam transaksi yang sama dengan kedua event.                                                                                                                                                         |
+
+**Tripwire.** `tests/domain-event-producer-ordering-inventory.test.ts` gagal bila sebuah berkas mulai atau berhenti memanggil `appendDomainEvent(`, bila jumlah titik panggil di berkas terdaftar berubah, bila berkas berkode `L` tidak lagi memuat pernyataan kunci, atau bila tabel di atas dan inventaris di tes berbeda. Perubahan inventaris adalah titik tinjauan: penulis menyatakan serialisasi untuk titik panggil baru. Entri `U` adalah butir telusur yang terbuka, dan entri meninggalkan `U` hanya dengan bukti.
 
 ## 3. Skenario sintetis
 
@@ -183,6 +222,10 @@ Ketiga butir terpenuhi sebagai dokumen. Pull request memakai `Refs`, bukan `Clos
 Dokumen ini tidak menambah kode, tes, migrasi, dependensi, setelan, atau konfigurasi, dan tidak menerima broker atau layanan. Ia tidak mengklaim jaminan exactly-once di mana pun. Temuan adalah pembacaan statis, bukan reproduksi; tidak ada yang dijalankan. Ia tidak menyetujui gerbang dan tidak mengklaim kepatuhan. Implementasi mengikuti Gerbang 9, isu atomik, seluruh pemeriksaan repo, tinjauan keamanan untuk permukaan `auth`, `access`, dan `sync` bila tersentuh, dokumentasi Inggris dan Indonesia, dan changeset bila perilaku berubah.
 
 ## Changelog
+
+### 2026-12-11 - v0.2.0
+
+- Bagian 2a (#1976): syarat produsen untuk urutan per key, inventaris titik panggil `appendDomainEvent(` beserta status serialisasinya, dan tes tripwire statis.
 
 ### 2026-12-01 - v0.1.0
 
