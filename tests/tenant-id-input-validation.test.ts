@@ -11,8 +11,15 @@ import { POST as loginPost } from "../src/pages/api/v1/auth/login";
 import { POST as forgotPost } from "../src/pages/api/v1/auth/password/forgot";
 import { POST as registerPost } from "../src/pages/api/v1/auth/register";
 import { POST as logoutPost } from "../src/pages/api/v1/auth/logout";
+import { POST as submitReviewPost } from "../src/pages/api/v1/blog/posts/[id]/submit-review";
+import { POST as syncObjectsPost } from "../src/pages/api/v1/sync/objects/index";
+import { GET as syncObjectsStatusGet } from "../src/pages/api/v1/sync/objects/status";
+import { POST as syncPullPost } from "../src/pages/api/v1/sync/pull";
+import { POST as syncPushPost } from "../src/pages/api/v1/sync/push";
+import { GET as syncStatusGet } from "../src/pages/api/v1/sync/status";
 
 const VALID = "11111111-2222-4333-8444-555555555555";
+const GET_ROUTES = new Set(["me", "sync/status", "sync/objects/status"]);
 const HOSTILE = "abc\nINJECTED-LOG-LINE";
 
 function cookiesOf(values: Record<string, string> = {}): AstroCookies {
@@ -85,24 +92,31 @@ describe("tenant id input validation on public routes", () => {
       ["login", loginPost as never],
       ["password/forgot", forgotPost as never],
       ["register", registerPost as never],
-      ["logout", logoutPost as never]
+      ["logout", logoutPost as never],
+      ["blog/posts/submit-review", submitReviewPost as never],
+      ["sync/push", syncPushPost as never],
+      ["sync/pull", syncPullPost as never],
+      ["sync/status", syncStatusGet as never],
+      ["sync/objects", syncObjectsPost as never],
+      ["sync/objects/status", syncObjectsStatusGet as never]
     ];
 
   for (const [name, handler] of routes) {
     test(`${name} answers 400 TENANT_REQUIRED for a non-UUID tenant header`, async () => {
       const request = new Request("http://localhost/api/v1/auth/x", {
-        method: name === "me" ? "GET" : "POST",
+        method: GET_ROUTES.has(name) ? "GET" : "POST",
         headers: {
           "content-type": "application/json",
           "x-awcms-tenant-id": "abc"
         },
-        body: name === "me" ? undefined : "{}"
+        body: GET_ROUTES.has(name) ? undefined : "{}"
       });
       const response = await handler({
         request,
         cookies: cookiesOf(),
         clientAddress: "127.0.0.1",
         url: new URL(request.url),
+        params: { id: VALID },
         locals: {}
       } as never);
 
