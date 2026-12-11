@@ -91,6 +91,15 @@ import {
   probeAbacPolicyVersionBump
 } from "./lib/abac-policy-version-readiness";
 import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
+import {
+  WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+  WORKFLOW_RETENTION_FUNCTIONS,
+  WORKFLOW_RETENTION_TRIGGER_SETS,
+  WORKFLOW_TOMBSTONE_TRIGGERS,
+  pinPlainFunction,
+  pinWorkflowRetentionExpand,
+  probeWorkflowRetentionExpand
+} from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
 import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
 import {
@@ -677,6 +686,14 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // never deleted, so 91k rows are never one wrong query away.
   awcms_idn_region_datasets: ["INSERT", "DELETE"],
   awcms_idn_admin_regions: ["INSERT", "UPDATE", "DELETE"],
+  // Workflow retention floors (ADR-0185, Issue #1818, sql/756) — the months an
+  // approval is kept after it completed, per governed resource type. Global
+  // because a floor is a policy of the platform, not tenant data, and written
+  // ONLY by migrations: a request path that could write a floor could shorten
+  // the retention of the evidence its own employment or tax obligations rest on.
+  // `awcms_app` holds NO privilege on it at all (sql/756 revokes SELECT too);
+  // the eligibility function reads it as the purge owner role (S2).
+  awcms_workflow_resource_retention: ["INSERT", "UPDATE", "DELETE"],
   // Entitlement catalogue (ADR-0084, sql/109) — the operator's plan catalogue.
   // Global because a plan is not tenant-owned data: `pro` means the same thing
   // to every customer, exactly as `province "Aceh"` does above.
@@ -1064,6 +1081,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_workflow_tasks: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_task_assignments: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_join_arrivals: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #1818 / ADR-0185 / `sql/757`. The tombstone of a purged instance:
+  // `awcms_app` may READ its own tenant's rows (FORCE RLS) and write NONE; the
+  // one writer is the purge definer function (S2), under its own owner role. A
+  // trigger refuses UPDATE and DELETE for every role as the second layer.
+  awcms_workflow_purge_tombstones: ["SELECT"],
   // #978 / `sql/224`. NOT retired — one counter row per (tenant, actor, module,
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
@@ -15074,6 +15096,74 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
+ * workflow retention purge, as a check of its OWN. Nothing is deleted by this
+ * slice, so what is pinned is what a later purge stands on: the completion clock
+ * no writer can set, the floor table no application role can touch, the
+ * append-only tombstone, and the two read-only functions that state when an
+ * instance may go. Pins are exact (bodies, trigger shapes, the EXACT trigger
+ * sets, the floors, the CHECK and the index) and the behaviour is PROBED in a
+ * rolled-back transaction with a positive control.
+ */
+export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResult> {
+  const name =
+    "Workflow retention vocabulary: clock, floors, tombstone and eligibility pinned, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of WORKFLOW_RETENTION_FUNCTIONS) {
+      const finding = await pinPlainFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of [
+      WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+      ...WORKFLOW_TOMBSTONE_TRIGGERS
+    ]) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_RETENTION_TRIGGER_SETS) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowRetentionExpand(sql)));
+
+    const probe = await probeWorkflowRetentionExpand(sql);
+
+    findings.push(...probe.findings);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The two eligibility functions, the completion clock and tombstone triggers, the trigger sets, the four floors, the tombstone privileges, the clock CHECK and the purge scan index match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/755-sql/759 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the workflow retention vocabulary: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * Issue #1644 / sql/485 — the "end all my sessions in every tenant" function
  * writes into every tenant the caller belongs to. Its body (by hash), who may
  * execute it, and exactly what its owner role may touch are pinned in
@@ -16168,6 +16258,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkWorkflowRetentionExpand(),
     await checkEmailTestRecipientsGrants(),
     await checkEmailTestRecipientsRetention(),
     await checkPayrollCatalogAuditRole(),

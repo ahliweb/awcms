@@ -199,6 +199,9 @@ describe("findSharedTableWrites", () => {
       "awcms_crm_pipeline_revisions",
       "awcms_crm_pipeline_stages",
       "awcms_crm_pipelines",
+      // Issue #1818: the rolled-back workflow retention probe.
+      "awcms_workflow_definitions",
+      "awcms_workflow_instances",
       // Issue #1877: the rolled-back follow-up scope-reader probe.
       "awcms_offices",
       "awcms_business_scope_assignments",

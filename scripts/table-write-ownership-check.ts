@@ -241,6 +241,22 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "a second writer of this table."
   ),
   ...toolingProbe(
+    "scripts/lib/workflow-retention-readiness.ts",
+    [
+      "awcms_tenants",
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_workflow_definitions",
+      "awcms_workflow_instances"
+    ],
+    "`probeWorkflowRetentionExpand` (Issue #1818, ADR-0185) seeds a " +
+      "throwaway tenant, an active definition and instances finished at " +
+      "chosen ages inside ONE transaction that it ALWAYS rolls back (it " +
+      "throws a sentinel), and proves the completion clock and the " +
+      "eligibility function behave as sql/755 and sql/759 require. Nothing " +
+      "it writes is ever committed, so it is a behavioural probe, not a " +
+      "second writer of these tables."
+  ),
+  ...toolingProbe(
     SECURITY_READINESS,
     [
       "awcms_sessions",

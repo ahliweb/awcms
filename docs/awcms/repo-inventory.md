@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 384   |
-| `awcms_*` tables                    | 293   |
-| Tables with `FORCE` RLS             | 272   |
-| RLS-free tables (global, by design) | 21    |
-| Test files                          | 1192  |
+| Migrations                          | 389   |
+| `awcms_*` tables                    | 295   |
+| Tables with `FORCE` RLS             | 273   |
+| RLS-free tables (global, by design) | 22    |
+| Test files                          | 1196  |
 | Route files                         | 741   |
 | ADR                                 | 382   |
 
@@ -413,42 +413,47 @@
 | 346 | `sql/735_awcms_email_test_recipients_retention.sql`                    |
 | 347 | `sql/740_awcms_crm_leads_pipeline_scope_immutable.sql`                 |
 | 348 | `sql/750_awcms_crm_follow_up_pipeline_scope.sql`                       |
-| 349 | `sql/768_awcms_crm_follow_up_scope_reader.sql`                         |
-| 350 | `sql/769_awcms_crm_follow_up_notice_permission_missing.sql`            |
-| 351 | `sql/775_awcms_social_dispatch_instagram.sql`                          |
-| 352 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
-| 353 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
-| 354 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
-| 355 | `sql/790_awcms_crm_lead_notes.sql`                                     |
-| 356 | `sql/791_awcms_crm_lead_notes_permissions.sql`                         |
-| 357 | `sql/800_awcms_crm_milestones.sql`                                     |
-| 358 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
-| 359 | `sql/810_awcms_crm_extensions.sql`                                     |
-| 360 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
-| 361 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
-| 362 | `sql/821_awcms_crm_milestones_evidence_erasure.sql`                    |
-| 363 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
-| 364 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
-| 365 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
-| 366 | `sql/840_awcms_email_provider_events_keyed_recipient_hash.sql`         |
-| 367 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
-| 368 | `sql/870_awcms_media_registry_retention.sql`                           |
-| 369 | `sql/880_awcms_account_deactivation_clock.sql`                         |
-| 370 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
-| 371 | `sql/890_awcms_news_media_objects_visibility.sql`                      |
-| 372 | `sql/891_awcms_media_library_media_download_permission.sql`            |
-| 373 | `sql/892_awcms_media_visibility_set_once.sql`                          |
-| 374 | `sql/893_awcms_social_source_media_state_private.sql`                  |
-| 375 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
-| 376 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
-| 377 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
-| 378 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 379 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 380 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 381 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 382 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 383 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 384 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 349 | `sql/755_awcms_workflow_instances_completed_at.sql`                    |
+| 350 | `sql/756_awcms_workflow_resource_retention.sql`                        |
+| 351 | `sql/757_awcms_workflow_purge_tombstones.sql`                          |
+| 352 | `sql/758_awcms_workflow_instance_referencer_indexes.sql`               |
+| 353 | `sql/759_awcms_workflow_instance_purge_eligibility.sql`                |
+| 354 | `sql/768_awcms_crm_follow_up_scope_reader.sql`                         |
+| 355 | `sql/769_awcms_crm_follow_up_notice_permission_missing.sql`            |
+| 356 | `sql/775_awcms_social_dispatch_instagram.sql`                          |
+| 357 | `sql/780_awcms_comments_blog_composite_fk_parent_keys.sql`             |
+| 358 | `sql/781_awcms_comments_blog_composite_fk_keys.sql`                    |
+| 359 | `sql/782_awcms_comments_blog_composite_fk_validate.sql`                |
+| 360 | `sql/790_awcms_crm_lead_notes.sql`                                     |
+| 361 | `sql/791_awcms_crm_lead_notes_permissions.sql`                         |
+| 362 | `sql/800_awcms_crm_milestones.sql`                                     |
+| 363 | `sql/801_awcms_crm_milestones_permissions.sql`                         |
+| 364 | `sql/810_awcms_crm_extensions.sql`                                     |
+| 365 | `sql/811_awcms_crm_extensions_permissions.sql`                         |
+| 366 | `sql/820_awcms_crm_leads_unassigned_index.sql`                         |
+| 367 | `sql/821_awcms_crm_milestones_evidence_erasure.sql`                    |
+| 368 | `sql/822_awcms_crm_extensions_no_text_type.sql`                        |
+| 369 | `sql/830_awcms_social_token_refresh_hardening.sql`                     |
+| 370 | `sql/831_awcms_social_token_audit_state_binding.sql`                   |
+| 371 | `sql/840_awcms_email_provider_events_keyed_recipient_hash.sql`         |
+| 372 | `sql/860_awcms_temporary_credentials_retention.sql`                    |
+| 373 | `sql/870_awcms_media_registry_retention.sql`                           |
+| 374 | `sql/880_awcms_account_deactivation_clock.sql`                         |
+| 375 | `sql/881_awcms_retention_anonymization_proposals.sql`                  |
+| 376 | `sql/890_awcms_news_media_objects_visibility.sql`                      |
+| 377 | `sql/891_awcms_media_library_media_download_permission.sql`            |
+| 378 | `sql/892_awcms_media_visibility_set_once.sql`                          |
+| 379 | `sql/893_awcms_social_source_media_state_private.sql`                  |
+| 380 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
+| 381 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
+| 382 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
+| 383 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 384 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 385 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 386 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 387 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 388 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 389 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
 
 ### Tables & Row-Level Security
 
@@ -745,6 +750,8 @@
 | `awcms_workflow_delegations`                   | `sql/013_awcms_workflow_approval_schema.sql`               | yes | yes   |
 | `awcms_workflow_instances`                     | `sql/013_awcms_workflow_approval_schema.sql`               | yes | yes   |
 | `awcms_workflow_join_arrivals`                 | `sql/013_awcms_workflow_approval_schema.sql`               | yes | yes   |
+| `awcms_workflow_purge_tombstones`              | `sql/757_awcms_workflow_purge_tombstones.sql`              | yes | yes   |
+| `awcms_workflow_resource_retention`            | `sql/756_awcms_workflow_resource_retention.sql`            | no  | no    |
 | `awcms_workflow_task_assignments`              | `sql/013_awcms_workflow_approval_schema.sql`               | yes | yes   |
 | `awcms_workflow_tasks`                         | `sql/013_awcms_workflow_approval_schema.sql`               | yes | yes   |
 
@@ -752,9 +759,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 840        |
+| `(root)`      | 842        |
 | `e2e`         | 35         |
-| `integration` | 315        |
+| `integration` | 317        |
 | `unit`        | 2          |
 
 ### Routes
