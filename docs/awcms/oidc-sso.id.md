@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](oidc-sso.md)
 
-<!-- i18n-source-hash: sha256:1957abe5813e04b34ca79b16c9d449e76c9d5d677716d3547f5308e24cfb8a51 -->
+<!-- i18n-source-hash: sha256:35b1d593738aa228f18a759b790ad515aa9f76cbc62261a81a4f758ea430ae52 -->
 
 # OIDC/SSO tenant-aware, account linking, dan break-glass
 
@@ -21,13 +21,15 @@ Fitur aktif hanya saat `AUTH_SSO_ENABLED=true`. Deployment lokal/offline/LAN yan
 ```
 GET /api/v1/auth/sso/{providerKey}/start            (unauthenticated; AUTH_SSO_ENABLED=true)
   -> resolve tenant (header/cookie/?tenantId), cek tenant aktif + provider enabled
-  -> buat awcms_oidc_auth_requests: state(hash), nonce, code_verifier (PKCE), purpose='login'
+  -> buat awcms_oidc_auth_requests: state(hash berkunci di bawah browser binding), nonce, code_verifier (PKCE), purpose='login'
+  -> set cookie HttpOnly `awcms_sso_binding` (SameSite=Lax, dibatasi ke path callback provider ini, hidup selama request)
   -> discovery (SSRF-guarded) -> 302 ke authorization_endpoint
      (client_id, redirect_uri milik-app, response_type=code, scope, state=tenantId.token,
       nonce, code_challenge S256)
 
 GET /api/v1/auth/sso/{providerKey}/callback         (redirect IdP; unauthenticated)
-  -> parse state -> tenantId + token; resolve provider; consume state (FOR UPDATE + CAS, single-use)
+  -> parse state -> tenantId + token; resolve provider; baca dan hapus cookie binding
+  -> consume state di bawah binding itu (FOR UPDATE + CAS, single-use); tanpa cookie atau cookie peramban lain tidak menemukan request -> 401 SSO_OAUTH_STATE_INVALID
   -> token exchange (SSRF-guarded, PKCE code_verifier + client secret)
   -> verifikasi ID token: alg allow-list {RS256,ES256} + JWKS signature (WebCrypto)
      + issuer + audience + azp + expiry + iat + nonce  (semua fail-closed)
@@ -45,7 +47,7 @@ GET /api/v1/auth/sso/{providerKey}/callback         (redirect IdP; unauthenticat
 ```
 POST /api/v1/auth/sso/{providerKey}/link            (sesi valid + requireStepUp aal2)
   -> buat oidc_auth_request purpose='link', identity_id = identity sesi (server-side)
-  -> balas { authorizationUrl }  (browser navigasi; callback purpose='link' membuat external identity)
+  -> set cookie binding yang sama; balas { authorizationUrl }  (browser navigasi; callback purpose='link' membuat external identity)
 
 POST /api/v1/auth/sso/{providerKey}/unlink          (sesi valid + requireStepUp aal2)
   -> hapus external identity; audit high severity
@@ -112,7 +114,7 @@ _Kolom:_ Ancaman — Mitigasi
 
 - ****SSRF** (issuer/JWKS/token URL dari data tenant):** HTTPS-only; blok private/loopback/link-local/ULA/CGNAT/metadata IPv4+IPv6 (termasuk IPv4-mapped/NAT64); validasi semua hasil DNS sebelum connect; redirect manual + re-validasi; timeout + size cap; breaker per-`${tenant}:${provider}`. Escape hatch loopback hanya via `AUTH_SSO_ALLOW_INSECURE_HOSTS` (ditolak di produksi). **Sisa:** DNS rebinding flip pasca-validasi tak tertutup tanpa pin connect-time (dibatasi BUKAN oleh TTL cache positif 1 jam, melainkan negative-cache 30 detik + circuit breaker per-`${tenant}:${provider}`; residual diterima, ADR-0028).
 - **Token substitution / alg confusion / `none`:** Allow-list algoritma {RS256, ES256} yang cocok dengan tipe key; signature via WebCrypto; issuer/audience/azp/expiry/iat/nonce fail-closed; `sub` immutable (bukan email).
-- **CSRF / replay callback:** `state` bearer di-hash, single-use (FOR UPDATE + CAS), TTL pendek; `nonce` diikat ke ID token; PKCE `code_verifier` single-use server-side.
+- **CSRF / replay callback:** `state` bearer hanya disimpan sebagai hash berkunci di bawah browser binding acak yang tak pernah muncul di URL (cookie HttpOnly milik peramban yang memulai flow), sehingga URL callback yang dibuka di peramban lain tidak menemukan request dan tidak mengonsumsinya; request single-use (FOR UPDATE + CAS) dengan TTL pendek; `nonce` diikat ke ID token; PKCE `code_verifier` single-use server-side.
 - **Open redirect:** `redirect_uri` selalu milik-app (bukan client-supplied); `returnTo` pasca-login disanitasi ke path same-origin (default `/admin`).
 - **Tenant confusion / cross-tenant:** Tenant di-resolve sebelum flow, diikat ke `state`, di-derive ulang di callback; state di-scope `(tenant_id, provider_id, state_hash)`; RLS FORCE + FK komposit terikat-tenant. Substitusi state lintas tenant ditolak (`SSO_OAUTH_STATE_INVALID`).
 - **Account takeover via linking:** Linking eksplisit + sesi authenticated + step-up MFA; tak auto-link email tak terverifikasi; kunci `sub` bukan email. Residual (opt-in): `autoLinkVerifiedEmail`/`jitProvisioningEnabled` mengandalkan klaim `email_verified` IdP — jika dinyalakan terhadap IdP konsumen/domain bersama yang memancarkan `email_verified:true` untuk alamat bertabrakan dengan `login_identifier` lokal, ini jadi primitive takeover. Default OFF; hanya untuk domain milik-penuh + IdP tepercaya (§3). JIT tak pernah menimpa identity existing (tabrakan → not-linked).
