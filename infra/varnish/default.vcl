@@ -117,7 +117,10 @@ sub vcl_recv {
 
     # Any identity-bearing cookie means the response is per-principal. Matches
     # the `awcms_` prefix rule in `cacheability.ts` — keep the two in step.
-    if (req.http.Cookie ~ "(^|;\s*)awcms_") {
+    # `awcms_locale` and `awcms_visitor_key` are the two named exceptions
+    # (`NON_IDENTITY_COOKIE_NAMES`): neither carries identity nor changes a
+    # cacheable body. Any other `awcms_*` cookie still bypasses.
+    if (req.http.Cookie ~ "(^|;\s*)awcms_(?!(locale|visitor_key)\s*=)") {
         return (pass);
     }
 
