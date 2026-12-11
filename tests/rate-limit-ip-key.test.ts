@@ -55,6 +55,19 @@ describe("rateLimitKeyForIp", () => {
     expect(rateLimitKeyForIp("::")).toBe("0000:0000:0000:0000::/64");
   });
 
+  test("a zone id is dropped and a link-local address keys on its /64", () => {
+    expect(rateLimitKeyForIp("fe80::1%eth0")).toBe("fe80:0000:0000:0000::/64");
+    expect(rateLimitKeyForIp("fe80::2%eth1")).toBe("fe80:0000:0000:0000::/64");
+  });
+
+  test("an embedded dotted IPv4 tail is read as the low 32 bits of the same /64", () => {
+    const expected = "2001:0db8:0001:0002::/64";
+
+    expect(rateLimitKeyForIp("2001:db8:1:2::203.0.113.7")).toBe(expected);
+    expect(rateLimitKeyForIp("2001:db8:1:2:0:0:203.0.113.7")).toBe(expected);
+    expect(rateLimitKeyForIp("2001:db8:1:2::cb00:7107")).toBe(expected);
+  });
+
   test("a value that is not an address is returned lower-cased and unchanged", () => {
     expect(rateLimitKeyForIp("unknown")).toBe("unknown");
     expect(rateLimitKeyForIp("UNKNOWN")).toBe("unknown");
@@ -74,7 +87,7 @@ describe("rateLimitKeyForIp", () => {
 });
 
 describe("the auth source ceiling over IPv6", () => {
-  test("rotating addresses inside one /64 does not buy a fresh bucket", async () => {
+  test("addresses in the same /64 share one bucket", async () => {
     const previous = process.env.AUTH_SOURCE_RATE_LIMIT_MAX;
 
     process.env.AUTH_SOURCE_RATE_LIMIT_MAX = "5";
