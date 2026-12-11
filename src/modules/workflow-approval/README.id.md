@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:889648941c723d4f96de540f9cde7eb0c38c3e9af31a04c6091a4e40d3c8fd2b -->
+<!-- i18n-source-hash: sha256:c5a5fe79c5b0105eca925959ef7cf789645624c579aa5a2151953c2b9741cb89 -->
 
 # Workflow Approval
 
@@ -78,7 +78,7 @@ Sebuah delegasi hanya pernah membiarkan penerima delegasi bertindak memakai kedu
 
 ## Eskalasi/timeout (`application/workflow-escalation.ts`, `scripts/workflow-escalations-dispatch.ts`)
 
-Dibangun di atas runner worker bersama (`src/lib/jobs/job-runner.ts`) — batch terbatas, advisory lock, `--dry-run`. **Gerbang idempotensi**: `UPDATE` eskalasi dikondisikan dengan `WHERE status = 'pending' AND escalation_step = <value read this pass>` — balapan yang kalah (jalannya bersamaan, atau lintasan yang diulang) memengaruhi nol baris dan dilewati diam-diam, tidak pernah mengeskalasi ganda. INSERT penugasan target-eskalasi bersifat `ON CONFLICT DO NOTHING` — bila target sudah memegang kursi hidup pada tugas itu (lazimnya: ia juga penerima tugas asli) tak ada yang perlu ditambahkan, dan menambahkan satu akan memberinya suara quorum kedua (lihat §Konkurensi & integritas quorum). Berjalan sebagai role `awcms_worker` dengan privilege terkecil (grant `sql/022`) bila `WORKER_DATABASE_URL` terkonfigurasi, jika tidak memakai fallback `DATABASE_URL` (opt-in).
+Dibangun di atas runner worker bersama (`src/lib/jobs/job-runner.ts`) — batch terbatas, advisory lock, `--dry-run`. **Gerbang idempotensi**: `UPDATE` eskalasi dikondisikan dengan `WHERE status = 'pending' AND escalation_step = <value read this pass>` — balapan yang kalah (jalannya bersamaan, atau lintasan yang diulang) memengaruhi nol baris dan dilewati diam-diam, tidak pernah mengeskalasi ganda. INSERT penugasan target-eskalasi bersifat `ON CONFLICT DO NOTHING` — bila target sudah memegang kursi hidup pada tugas itu (lazimnya: ia juga penerima tugas asli) tak ada yang perlu ditambahkan, dan menambahkan satu akan memberinya suara quorum kedua (lihat §Konkurensi & integritas quorum). Tugas jatuh tempo yang node-nya tidak punya konfigurasi `escalation` (definisi diubah setelah tugas dibuat) dikosongkan `due_at`-nya (Issue #1972), sehingga keluar dari himpunan jatuh tempo dan tidak menahan awal batch `ORDER BY due_at` di depan tugas yang memang bereskalasi. Berjalan sebagai role `awcms_worker` dengan privilege terkecil (grant `sql/022`) bila `WORKER_DATABASE_URL` terkonfigurasi, jika tidak memakai fallback `DATABASE_URL` (opt-in).
 
 ## Pemulihan administratif (`application/workflow-recovery.ts`)
 
