@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](module-collaboration-guarantees-specification.md)
 
-<!-- i18n-source-hash: sha256:2ef57b6599b2ca53492b3a06c244fcee7202f91fabf1b9dcc2224e3e8e7a94b1 -->
+<!-- i18n-source-hash: sha256:f248c22e9bfbcbc442840944ae9943d758635d8145b79a9a439a4d1fbaf1229e -->
 
 # Jaminan batas transaksi dan event untuk kolaborasi modul — spesifikasi
 
@@ -34,7 +34,7 @@ _Kolom:_ # — Pernyataan — Bukti
   - Pernyataan: Efek samping consumer dibungkus registry dalam ledger berkunci `(tenant, nama consumer, id event)`. Kuncinya id event, bukan kunci bisnis. Consumer yang memiliki idempotensinya sendiri harus mendeklarasikan `self_managed` dengan alasan. Sebuah gerbang melarang pemanggilan helper ledger di tempat lain.
   - Bukti: `application/consumer-effect.ts:29-43`; `infrastructure/consumer-registry.ts:48,83`; `scripts/domain-event-consumers-check.ts:1-30`
 - **B6**
-  - Pernyataan: Urutan per `order_key`: kepala adalah delivery PENDING tertua menurut `event_sequence` (`DISTINCT ON (order_key)`), dipilih sebelum filter backoff, sehingga kepala yang sedang backoff hanya menahan key-nya sendiri. `event_sequence` adalah identity yang diberikan saat insert dan baru terlihat saat commit. Baris `dead_letter` atau `skipped` bukan `pending`, jadi bukan kepala.
+  - Pernyataan: Urutan per `order_key`: kepala adalah delivery PENDING tertua menurut `event_sequence`, yaitu delivery pending tanpa delivery pending yang lebih awal untuk `order_key` yang sama (`NOT EXISTS`), dipilih sebelum filter backoff, sehingga kepala yang sedang backoff hanya menahan key-nya sendiri. `event_sequence` adalah identity yang diberikan saat insert dan baru terlihat saat commit. Baris `dead_letter` atau `skipped` bukan `pending`, jadi bukan kepala.
   - Bukti: `dispatch-domain-events.ts:100-125`; `sql/009:21-26`, `:200-203`; [ADR-0077](../adr/0077-one-outbox-sync-pull-reads-domain-events.id.md)
 - **B7**
   - Pernyataan: Input producer tidak punya kunci deduplikasi dari pemanggil. Dua publish atas fakta bisnis yang sama menghasilkan dua event dengan id berbeda.
