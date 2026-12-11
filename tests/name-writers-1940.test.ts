@@ -6,12 +6,13 @@
  * invisible characters are removed, or the value is refused when nothing
  * visible is left. A refusal never repeats the submitted value.
  *
- * Writers covered here: `legalName` of a profile (create and update) and
- * `ownerDisplayName` of the tenant bootstrap. The partner registry is in
- * `identity-access` and is tracked on the issue.
+ * Writers covered here: `legalName` of a profile (create and update),
+ * `ownerDisplayName` of the tenant bootstrap and `displayName` of the partner
+ * registry (`identity-access`).
  */
 import { describe, expect, test } from "bun:test";
 
+import { validateRegisterPartnerInput } from "../src/modules/identity-access/domain/partner-registration";
 import { normalizeNameAllowingAt } from "../src/modules/_shared/display-name-normalizer";
 import {
   validateCreatePartyInput,
@@ -256,5 +257,87 @@ describe("ownerDisplayName of the tenant bootstrap", () => {
       valid: true,
       value: { tenantCode: "acme", ownerLoginIdentifier: "owner@acme.example" }
     });
+  });
+});
+
+describe("displayName of the partner registry", () => {
+  const run = (displayName: unknown) =>
+    validateRegisterPartnerInput({
+      partnerTenantId: "00000000-0000-4000-8000-000000000002",
+      partnerCode: "acme-digital",
+      displayName
+    });
+
+  test("a clean name is stored trimmed", () => {
+    expect(run("  Acme Digital ")).toMatchObject({
+      valid: true,
+      value: { displayName: "Acme Digital" }
+    });
+  });
+
+  test("bidi, invisible and control characters are removed", () => {
+    expect(run(`Acme${RLO} Digital${ZWSP}`)).toMatchObject({
+      valid: true,
+      value: { displayName: "Acme Digital" }
+    });
+    for (const raw of WITH_ARBITRARY_CONTROL) {
+      expect(run(raw)).toMatchObject({
+        valid: true,
+        value: { displayName: "Siti Rahayu" }
+      });
+    }
+  });
+
+  test("nothing visible is refused", () => {
+    for (const bad of NOTHING_VISIBLE) {
+      const result = run(bad);
+
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors.map((e) => e.field)).toEqual(["displayName"]);
+      }
+    }
+  });
+
+  test("an address-shaped value is refused and never echoed", () => {
+    for (const bad of ADDRESS_SHAPED) {
+      const result = run(bad);
+
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors.map((e) => e.field)).toEqual(["displayName"]);
+      }
+      expectNoEcho(result);
+    }
+  });
+
+  test("an @ inside an ordinary name is accepted", () => {
+    expect(run("Kopi @ Corner")).toMatchObject({
+      valid: true,
+      value: { displayName: "Kopi @ Corner" }
+    });
+  });
+
+  test("existing behaviour holds: required, a bound of 160, the other fields", () => {
+    for (const missing of [undefined, null, "", "   ", 42]) {
+      const result = run(missing);
+
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors).toEqual([
+          { field: "displayName", message: "displayName is required." }
+        ]);
+      }
+    }
+    expect(run("x".repeat(160)).valid).toBe(true);
+    expect(run(` ${"x".repeat(160)} `).valid).toBe(true);
+    expect(run("x".repeat(161)).valid).toBe(false);
+    expect(
+      validateRegisterPartnerInput({
+        partnerTenantId: "x",
+        partnerCode: "BAD",
+        displayName: "Acme"
+      }).valid
+    ).toBe(false);
   });
 });
