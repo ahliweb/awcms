@@ -2,9 +2,9 @@
 
 # Transaction and event boundary guarantees for module collaboration — specification
 
-- Version: 0.1.0
-- Date: 2026-12-01
-- Status: PROPOSED specification, pre-Gate 9. It supersedes no ADR, approves no gate and admits no broker, service or dependency. No code, test, migration, setting or configuration change is made by this document.
+- Version: 0.2.0
+- Date: 2026-12-11
+- Status: PROPOSED specification, pre-Gate 9. It supersedes no ADR, approves no gate and admits no broker, service or dependency. No code, migration, setting or configuration change is made by this document; section 2a (#1976) adds a static inventory test.
 - Related issue: #1545 (acceptance: synthetic scenarios, ADR-0013 section 7 checklist, no Kafka or service admission)
 - Builds on: section 3 and section 4 of [`modular-architecture-fitness-research.md`](modular-architecture-fitness-research.md) (research proposal merged in #1546). Consumer design is #918 (closed; [ADR-0134](../adr/0134-descriptor-declared-domain-event-consumers.md)) and is verified here, not repeated. Provider-outage observability is #1412 (open) and is referenced, not duplicated.
 - Evidence snapshot: `origin/main` at `f5ccee96` (2026-12-01), static reading only. Nothing here was executed against a real database; where a statement is marked ASSUMED it has not been verified by reading or running.
@@ -53,7 +53,7 @@ _Columns:_ # — Statement — Evidence
   - Statement: Existing tests for the runtime: registry and declaration validation, retry arithmetic, envelope validation, retention purge predicates, registry/AsyncAPI parity, and ONE integration file with two tests (fan-out to three consumers; a redelivery simulated by setting the row back to `pending`). By file listing and grep, no test drives a producer rollback, a mid-handler crash, same-key ordering, a dead letter inside a key, replay end to end, two concurrent dispatchers, or cross-tenant failure isolation. Other modules' tests that call `appendDomainEvent` were not read in full.
   - Evidence: `tests/integration/domain-event-consumer-registry.integration.test.ts:87-130`; `tests/domain-event-*.test.ts`
 
-Not verified at this snapshot (ASSUMED): whether every producer call site serializes writes to one aggregate (which decides whether B6 can reorder in practice), the real cost of a handler-in-transaction under load, and the behavior of PostgreSQL under `pg_terminate_backend` in this codebase's pooling layer.
+Not verified at this snapshot (ASSUMED): whether every producer call site serializes writes to one aggregate (which decides whether B6 can reorder in practice; section 2a records the traced and the untraced call sites), the real cost of a handler-in-transaction under load, and the behavior of PostgreSQL under `pg_terminate_backend` in this codebase's pooling layer.
 
 ## 2. What is promised and what is not
 
@@ -68,6 +68,45 @@ Stated precisely so no blanket claim survives.
 | Provider call                                    | The call is outside any transaction; its result is success, definite failure or UNKNOWN; UNKNOWN is never retried blindly unless the provider dedupes on a key (B11).                                                                        | That an unknown outcome resolves itself; that the policy is the same in every module (it is not, B11).                |
 | Replay                                           | A dead letter can be replayed by an authorized, audited, idempotent request, against a compatible schema (B8).                                                                                                                               | Replay of a delivery that is not dead-lettered; replay across an incompatible consumer version.                       |
 | Tenant                                           | Reads and writes of a pass run in one tenant's RLS context (B9).                                                                                                                                                                             | That one tenant's infrastructure error cannot stop the run for the others (B9, finding F1).                           |
+
+## 2a. Producer precondition for ordering, and the producer inventory
+
+The ordering row of section 2 holds only under a precondition on producers, because `event_sequence` is assigned at INSERT and becomes visible at commit (B6; `sql/009`; `sql/970` and ADR-0077 state that insertion order is not commit order). The dispatcher picks the head of each `order_key` among committed rows only, so two transactions that append for the same `order_key` can commit in the opposite order of their sequences, and a consumer can then see a later event first.
+
+**Requirement (WAJIB for new and changed producers).** A producer that can append more than one event for the same `order_key` from different transactions MUST serialise those transactions on the aggregate before it calls `appendDomainEvent`, with a lock that is held until commit. Any one of these satisfies it:
+
+- `SELECT ... FOR UPDATE` (or `FOR SHARE` or `FOR NO KEY UPDATE`) on the aggregate row, or a transaction-scoped advisory lock keyed on the aggregate (code `L` when it is in the same file, `C` when the caller holds it).
+- A write (`INSERT` or `UPDATE`) to the aggregate row earlier in the same transaction, because its row lock is held until commit (code `W`).
+- A new aggregate whose events are all appended in the transaction that creates it, or a one-off random aggregate id (code `N`).
+
+A producer whose `order_key` is never shared by two transactions needs nothing further. An evidence sequence taken after locking the row, as `sql/350` does, is the consumer-side form of the same rule.
+
+**Inventory.** The table lists every file that calls `appendDomainEvent(` in `src/` at `origin/main` `b7d78913` (2026-12-11), found with `grep -rn "appendDomainEvent(" src`. `Calls` is the number of call sites in the file. Codes: `L` lock in the same file, `C` lock held by a named caller, `W` aggregate write before the append, `N` new aggregate, `U` not traced to a lock (a gap, not a defect finding). Static reading only; no concurrency test was run, and the real frequency of an inversion is not measured (the comment in `sql/970` puts the window at milliseconds).
+
+| Producer file                                                                | Calls | Status  | Evidence or gap                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/modules/procurement/application/procurement-posting.ts`                 | 1     | L       | Document aggregate; locks in the file.                                                                                                                                                                                   |
+| `src/modules/crm-leads/application/lead-events.ts`                           | 1     | C       | The file header states the caller holds the lead row `FOR UPDATE`; no lock in the file.                                                                                                                                  |
+| `src/modules/comments/application/reply-notifications.ts`                    | 1     | W       | `comment-service.ts` inserts the comment in the same transaction; `comment-moderation.ts` updates the comment row before appending.                                                                                      |
+| `src/modules/inventory/application/inventory-ledger.ts`                      | 2     | L       | `order_key` is the balance, locked in the file.                                                                                                                                                                          |
+| `src/modules/tax/application/tax-event-publisher.ts`                         | 2     | C, N    | Rule-version events: `tax-rule-version-directory.ts` takes a per-profile advisory lock (`order_key` `tax.profile:<code>`). Snapshot events: each sale or reversal inserts its own snapshot row (new aggregate id).       |
+| `src/modules/workflow-approval/application/workflow-recovery.ts`             | 1     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/workflow-approval/application/workflow-escalation.ts`           | 1     | W       | The task row is updated before the append.                                                                                                                                                                               |
+| `src/modules/workflow-approval/application/workflow-delegation-directory.ts` | 2     | W       | Created: the delegation row is inserted; revoked: the row is updated (`status = 'active'` guard) before the append.                                                                                                      |
+| `src/modules/telegram-engagement/application/webhook-ingest.ts`              | 1     | W       | The contact row is inserted or updated before the append.                                                                                                                                                                |
+| `src/modules/telegram-engagement/application/contact-directory.ts`           | 1     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/booking/application/booking-event-emit.ts`                      | 1     | C       | Reservation callers (`booking-reservation-service.ts`, `booking-hold-expiry.ts`) lock the reservation `FOR UPDATE`. `booking-worker-transition.ts` and `booking-hold-service.ts` were not traced one by one.             |
+| `src/modules/social-publishing/application/social-publishing-event-emit.ts`  | 4     | C, N, U | Publication cancelled: caller locks the publication (`publication-directory.ts`); queued: a new publication. Job published and job failed: dispatcher-claimed job, not traced.                                           |
+| `src/modules/website-engagement/application/submission-directory.ts`         | 1     | W       | Withdrawal is a guarded `UPDATE ... WHERE status = 'received'` before the append.                                                                                                                                        |
+| `src/modules/whatsapp-delivery/application/whatsapp-event-emit.ts`           | 3     | N, U    | Dispatch failure uses a random aggregate id. Message and consent events: callers (`whatsapp-enqueue.ts`, `whatsapp-dispatch.ts`, `whatsapp-queue-purge.ts`, `whatsapp-consent-directory.ts`) were not traced one by one. |
+| `src/modules/whatsapp-delivery/application/whatsapp-meta-directory.ts`       | 1     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/website-engagement/application/submission-intake.ts`            | 1     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/omnichannel-inbox/application/contact-replied-emitter.ts`       | 1     | W       | Per the file's own comment, the projection created or updated the conversation earlier in the same transaction; not independently traced.                                                                                |
+| `src/modules/hr-commission/application/hr-commission-accrual-ledger.ts`      | 1     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/workflow-approval/application/workflow-instance-decision.ts`    | 2     | L       | Locks in the file.                                                                                                                                                                                                       |
+| `src/modules/workflow-approval/application/workflow-instance.ts`             | 2     | N       | The instance row is inserted in the same transaction as both events.                                                                                                                                                     |
+
+**Tripwire.** `tests/domain-event-producer-ordering-inventory.test.ts` fails when a file starts or stops calling `appendDomainEvent(`, when the number of call sites in a listed file changes, when a file coded `L` no longer contains a lock statement, or when the table above and the test's inventory disagree. A change to the inventory is a review point: the author states the serialisation for the new call site. `U` entries are open items to trace, and an entry leaves `U` only with evidence.
 
 ## 3. Synthetic scenarios
 
@@ -181,6 +220,10 @@ All three bullets are met as a document. The pull request uses `Refs`, not `Clos
 It adds no code, test, migration, dependency, setting or configuration, and admits no broker or service. It claims no exactly-once guarantee anywhere. Findings are static readings, not reproductions; nothing was run. It approves no gate and claims no compliance. Implementation follows Gate 9, atomic issues, the full repository checks, a security review for the `auth`, `access` and `sync` surfaces where touched, English and Indonesian documentation, and a changeset where behavior changes.
 
 ## Changelog
+
+### 2026-12-11 - v0.2.0
+
+- Section 2a (#1976): producer precondition for per-key ordering, the inventory of `appendDomainEvent(` call sites with their serialisation status, and the static tripwire test.
 
 ### 2026-12-01 - v0.1.0
 
