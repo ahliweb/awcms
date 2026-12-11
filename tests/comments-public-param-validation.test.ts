@@ -45,13 +45,26 @@ describe("keyset shape helpers", () => {
     expect(isKeysetCursorId(UUID)).toBe(true);
     expect(isKeysetCursorTimestamp(TS)).toBe(true);
     expect(isKeysetCursorTimestamp("2026-12-11T09:28:25Z")).toBe(true);
+    expect(isKeysetCursorTimestamp("2028-02-29T23:59:59.999999+07:00")).toBe(
+      true
+    );
   });
 
   test("refuse everything else", () => {
     for (const bad of ["", "x", "1; DROP", UUID + "z"]) {
       expect(isKeysetCursorId(bad)).toBe(false);
     }
-    for (const bad of ["", "x", "2026-13-40T00:00:00Z", "2026-12-11"]) {
+    for (const bad of [
+      "",
+      "x",
+      "2026-13-40T00:00:00Z",
+      "2026-12-11",
+      "2026-02-31T00:00:00Z",
+      "2026-04-31T10:00:00.123456Z",
+      "2025-02-29T00:00:00Z",
+      "2026-12-11T24:00:00Z",
+      "2026-12-11T09:60:00Z"
+    ]) {
       expect(isKeysetCursorTimestamp(bad)).toBe(false);
     }
   });
