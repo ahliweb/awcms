@@ -212,7 +212,15 @@ describe("findSharedTableWrites", () => {
       "awcms_business_scope_assignments",
       "awcms_role_permissions",
       "awcms_user_groups",
-      "awcms_user_group_members"
+      "awcms_user_group_members",
+      // #1674: the rolled-back website-intake probe
+      // (`scripts/lib/crm-lead-intake-readiness.ts`), on the intake tables
+      // it seeds besides the ones above.
+      "awcms_crm_lead_intake_rules",
+      "awcms_crm_lead_source_touches",
+      "awcms_crm_leads_settings",
+      "awcms_engagement_sources",
+      "awcms_engagement_submissions"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
@@ -420,7 +428,11 @@ describe("the real repository", () => {
           write.file !== "scripts/lib/channel-accounts-access-guards.ts" &&
           // Issue #1834: the rolled-back retention-sweep probe, the second
           // named probe file (excused in DOCUMENTED_EXCEPTIONS).
-          write.file !== "scripts/security-readiness.ts"
+          write.file !== "scripts/security-readiness.ts" &&
+          // Issue #1674: the website-intake readiness probe seeds a staff
+          // identity inside its rolled-back transaction, the third named
+          // probe file (excused per file in DOCUMENTED_EXCEPTIONS).
+          write.file !== "scripts/lib/crm-lead-intake-readiness.ts"
       )
       .map((write) => write.owner);
 
@@ -430,7 +442,7 @@ describe("the real repository", () => {
     ]);
   }, 60000);
 
-  test("#1215 audit L4: the tooling excused on the four identity tables is those two named probe files and no other", async () => {
+  test("#1215 audit L4: the tooling excused on the four identity tables is those three named probe files and no other", async () => {
     // The gate excuses by OWNER ("(scripts tooling)"), which is every script, so
     // a reason that says "confined to that one function" is a claim only this
     // test enforces: a second script writing these tables fails here.
@@ -447,10 +459,13 @@ describe("the real repository", () => {
       )
       .map((write) => write.file);
 
-    // Two named probe files, each one rolled-back transaction (the second is
-    // Issue #1834's retention-sweep probe). A THIRD file fails here.
+    // Three named probe files, each one rolled-back transaction (the second is
+    // Issue #1834's retention-sweep probe, the third is Issue #1674's
+    // website-intake probe, which seeds one staff identity so a lead can name
+    // an owner). A FOURTH file fails here.
     expect([...new Set(files)].sort()).toEqual([
       "scripts/lib/channel-accounts-access-guards.ts",
+      "scripts/lib/crm-lead-intake-readiness.ts",
       "scripts/security-readiness.ts"
     ]);
   }, 60000);

@@ -858,9 +858,12 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
 
       const gone = await lead({ category: "new", age: ago("13 months") });
 
-      await getAdminSql()`
-        UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${gone.id}
-      `;
+      // The deferred consistency guard runs under RLS as its own role (sql/721):
+      // a writer outside the application sets the tenant, as the application does.
+      await getAdminSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+        await tx`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${gone.id}`;
+      });
 
       expect(await runAsWorker(T1)).toEqual({ leads: 1, texts: 0 });
       expectAnonymised(await remains(gone));
@@ -1209,7 +1212,10 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       });
       const merged = await lead({ category: "lost", age: ago("7 months") });
 
-      await getAdminSql()`UPDATE awcms_crm_leads SET status = 'merged', merged_into_lead_id = ${due.id} WHERE id = ${merged.id}`;
+      await getAdminSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+        await tx`UPDATE awcms_crm_leads SET status = 'merged', merged_into_lead_id = ${due.id} WHERE id = ${merged.id}`;
+      });
 
       await asOwnerRole(T1, async (tx) => {
         const seen = (

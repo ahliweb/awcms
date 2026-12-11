@@ -346,6 +346,39 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "behavioural probe, not a second writer of these tables."
   ),
   ...toolingProbe(
+    "scripts/lib/crm-lead-intake-readiness.ts",
+    [
+      "awcms_crm_lead_intake_rules",
+      "awcms_crm_lead_source_touches",
+      "awcms_crm_lead_transitions",
+      "awcms_crm_leads",
+      "awcms_crm_leads_settings",
+      "awcms_crm_pipeline_revisions",
+      "awcms_crm_pipeline_stages",
+      "awcms_crm_pipelines",
+      "awcms_engagement_sources",
+      "awcms_engagement_submissions",
+      // The throwaway tenant and the identity rows the probe seeds so a lead
+      // can name a profile / a tenant user; rolled back with the rest.
+      "awcms_identities",
+      "awcms_profiles",
+      "awcms_tenant_users",
+      "awcms_tenants"
+    ],
+    "`scripts/lib/crm-lead-intake-readiness.ts` `probeCrmLeadWebsiteIntake` " +
+      "(Issue #1674, sql/720) seeds a throwaway tenant, a website source, " +
+      "submissions in every state that matters, the module switch and one intake " +
+      "rule (the rule table included), plus the pipeline, stages and leads the " +
+      "decision acts on and the tenant, profile and account rows they hang " +
+      "from, inside ONE transaction that it ALWAYS rolls back (it throws a " +
+      "sentinel), with the foreign keys and triggers suspended only while " +
+      "seeding (`session_replication_role`, superuser-only and restored before " +
+      "any role is assumed), and proves as `awcms_worker` and as the owner role " +
+      "that the intake function and its floors behave. Nothing it writes is " +
+      "ever committed, so it is a behavioural probe, not a second writer of " +
+      "these tables."
+  ),
+  ...toolingProbe(
     SECURITY_READINESS,
     ["awcms_email_provider_events"],
     "`scripts/security-readiness.ts` `probeEmailProviderEventRetentionFloor` " +

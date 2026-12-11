@@ -24,6 +24,7 @@ import {
   WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE,
   WEBSITE_FORM_LEAD_KINDS
 } from "../src/modules/crm-leads/domain/crm-leads-constants";
+import { handleWebsiteSubmissionReceived } from "../src/modules/crm-leads/application/website-form-intake-consumer";
 import {
   planWebsiteFormLead,
   type WebsiteFormRule,
@@ -445,6 +446,67 @@ describe("planWebsiteFormLead: refusals are total and fail closed", () => {
       [] as never
     ]) {
       expect(() => planFor(event(payload as never), rule())).not.toThrow();
+    }
+  });
+});
+
+describe("the consumer refuses before it touches the database", () => {
+  const forgedEvent = {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    eventType: PRODUCER_EVENT_TYPE,
+    eventVersion: "1.0",
+    aggregateType: "website_engagement.submission",
+    aggregateId: SUBMISSION,
+    orderKey: "k",
+    correlationId: null,
+    causationId: null,
+    producerModule: "omnichannel_inbox",
+    eventSequence: "1",
+    payload: buildSubmissionReceivedPayload(facts),
+    occurredAt: new Date(),
+    recordedAt: new Date()
+  };
+  const noDatabase = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("the database must not be reached");
+      }
+    }
+  ) as never;
+
+  test("the deployment switch off, a forged and a malformed event never reach the database", async () => {
+    const saved = process.env.CRM_LEADS_ENABLED;
+
+    try {
+      delete process.env.CRM_LEADS_ENABLED;
+      expect(
+        await handleWebsiteSubmissionReceived(noDatabase, TENANT, {
+          ...forgedEvent,
+          producerModule: "website_engagement"
+        })
+      ).toEqual({ handled: false, reason: "inactive" });
+
+      process.env.CRM_LEADS_ENABLED = "true";
+      expect(
+        await handleWebsiteSubmissionReceived(noDatabase, TENANT, forgedEvent)
+      ).toEqual({ handled: false, reason: "forged" });
+      expect(
+        await handleWebsiteSubmissionReceived(noDatabase, TENANT, {
+          ...forgedEvent,
+          producerModule: "website_engagement",
+          payload: { contractVersion: "2" }
+        })
+      ).toEqual({ handled: false, reason: "malformed" });
+      expect(
+        await handleWebsiteSubmissionReceived(noDatabase, TENANT, {
+          ...forgedEvent,
+          eventType: "awcms.other.event"
+        })
+      ).toEqual({ handled: false, reason: "ignored" });
+    } finally {
+      if (saved === undefined) delete process.env.CRM_LEADS_ENABLED;
+      else process.env.CRM_LEADS_ENABLED = saved;
     }
   });
 });
