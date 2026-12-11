@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d662c968a36a55817a30328fea088d5758fac7103d1cbe7c6bfc8b607d229281 -->
+<!-- i18n-source-hash: sha256:edf7c54256d461c06c59ac4e7cf80443980c7e65c1f0d96547dd21c71d933dd2 -->
 
 # `push_delivery`
 
@@ -22,7 +22,7 @@ Yang membuat ini perlu ditulis, bukan sekadar diketahui: **tidak ada gerbang yan
 
 Tiga fase, disalin dari `email/application/email-dispatch.ts`:
 
-1. **CLAIM** — satu transaksi pendek membalik baris `queued`/`retry_wait` yang jatuh tempo menjadi `sending` (`FOR UPDATE SKIP LOCKED`), memakai ulang `next_attempt_at` sebagai batas-waktu klaim. Tidak ada kolom lease baru. Lease-nya **dibaca**, bukan hanya ditulis: baris `sending` yang lease-nya kedaluwarsa diklaim ulang oleh pass berikutnya, dan itulah yang mencegah worker yang mati di tengah jalan meninggalkan baris di limbo permanen.
+1. **CLAIM** — satu transaksi pendek membalik baris `queued`/`retry_wait` yang jatuh tempo menjadi `sending` (`FOR UPDATE SKIP LOCKED`), memakai ulang `next_attempt_at` sebagai batas-waktu klaim. Tidak ada kolom lease baru. Lease-nya **dibaca**, bukan hanya ditulis: baris `sending` yang lease-nya kedaluwarsa diklaim ulang oleh pass berikutnya, dan itulah yang mencegah worker yang mati di tengah jalan meninggalkan baris di limbo permanen. Klaim ulang semacam itu dihitung sebagai percobaan gagal (Issue #1985): klaim menaikkan `retry_count`, dan baris yang diklaim ulang pada `PUSH_SEND_MAX_RETRIES` digagalkan dengan `LEASE_EXPIRED_RETRY_CAP` tanpa dikirim.
 2. **SEND** — memanggil `PushProvider` **di luar** transaksi apa pun.
 3. **FINALIZE** — satu transaksi pendek per baris: `sent`, atau `retry_wait` dengan backoff, atau `failed` terminal. Tiap percobaan tercatat.
 
