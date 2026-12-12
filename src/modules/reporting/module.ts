@@ -235,7 +235,7 @@ export const reportingModule = defineModule({
       command: "bun run reporting:exports:dispatch",
       schedule: {
         mode: "cron",
-        expression: "*/15 * * * *",
+        expression: "3-59/15 * * * *",
         backlog: "bounded"
       },
       purpose:

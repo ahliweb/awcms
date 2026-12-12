@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9f8944a3ab1262a4c8bb2a938b6768552c91125acce54cf797d0b0d727b7132c -->
+<!-- i18n-source-hash: sha256:c3173ac5375f5ef44af779429f20c04a390d7b4774401d01a59ba5eb32b690c6 -->
 
 # Tenant Admin
 
@@ -19,6 +19,10 @@ Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sch
 
 - `GET /api/v1/setup/status` — public. `{ locked: false }` atau `{ locked: true, tenantId, lockedAt }`.
 - `POST /api/v1/setup/initialize` — public, hanya sekali. Satu transaksi: klaim lock (`INSERT ... ON CONFLICT DO NOTHING`), buat tenant, `SET LOCAL app.current_tenant_id`, tenant_settings, office (`head_office`), profile+identity+tenant_user owner, role `owner` (`is_system=true`) berisi seluruh permission yang ada saat itu, assignment owner, kunci `setup_state`. Orkestrasi di `application/platform-bootstrap.ts`.
+
+### Nama pemilik (Issue #1940)
+
+`ownerDisplayName` (wizard setup dan `POST /api/v1/tenants`) melewati `normalizeNameAllowingAt` (`_shared/display-name-normalizer.ts`): karakter kontrol, bidi, dan tak terlihat lain dibuang, minimal satu karakter terlihat harus tersisa, paling banyak 200 karakter, dan nilai berbentuk alamat email ditolak dengan `400 VALIDATION_ERROR` (satu pesan tetap; nilainya tidak pernah digemakan). Tanda `@` di tempat lain dalam nama diterima. Baris yang ditulis sebelum aturan ini tidak dimigrasi: mengirim ulang nilai lama itulah yang memunculkan penolakan.
 
 ## Tenant settings
 

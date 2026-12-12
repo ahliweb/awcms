@@ -169,6 +169,11 @@ describeOrSkip("security:readiness — consent-state reader", () => {
       /ANOTHER account/
     ],
     [
+      "a body that no longer compares its tenant argument with the session context",
+      ...loosened("     OR p_tenant_id IS DISTINCT FROM v_context::uuid\n", ""),
+      /ANOTHER tenant asked under this session/
+    ],
+    [
       "a body that treats a purpose with a single opt-in as opted out",
       ...loosened(
         "COALESCE(bool_or(latest.action = 'opt_out'), false)",

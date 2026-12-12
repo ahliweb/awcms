@@ -9,6 +9,7 @@ import type { MiddlewareHandler } from "astro";
 import { installExtensionPointSource } from "./modules/_shared/extension-point-source";
 import { installEmailRecipientRingFromEnv } from "./modules/email/domain/email-recipient-ring-env";
 import { listModules } from "./modules";
+import { warmPasskeyCapabilities } from "./modules/identity-access/application/passkey-warmup";
 import { installSocialChannelOAuthAdaptersFromEnv } from "./modules/social-publishing/infrastructure/social-oauth-adapters";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
@@ -58,6 +59,12 @@ installExtensionPointSource(listModules);
 // #1663): the outbox, the suppression list and the provider-event intake hash
 // under EMAIL_RECIPIENT_HASH_KEYS, which only a composition root reads.
 installEmailRecipientRingFromEnv();
+
+// Passkey verifier warm-up (ADR-0168 S3 prerequisite, Issue #1608): the
+// algorithm probe generates key pairs synchronously (~40-70 ms), so it runs
+// here, once per process, and never lazily inside a ceremony request. A no-op
+// unless AUTH_PASSKEY_ENABLED=true.
+warmPasskeyCapabilities();
 
 // Web composition root of the provider authorisation adapters (Issue #1147):
 // `channel_accounts` starts a flow only for a provider whose connector is

@@ -278,7 +278,13 @@ async function claimEligibleEntries(
           FOR UPDATE SKIP LOCKED
         )
         UPDATE awcms_email_messages AS t
-        SET status = 'sending', next_attempt_at = ${leaseExpiry}
+        SET status = 'sending', next_attempt_at = ${leaseExpiry},
+            -- Issue #1985: re-claiming an EXPIRED sending row is a failed
+            -- attempt (the worker died before FINALIZE). Count it, so a
+            -- poison pill reaches the retry cap instead of looping (the same
+            -- rule as the WhatsApp and Telegram dispatchers).
+            retry_count = t.retry_count
+              + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
         RETURNING t.id, t.correlation_id, t.category, t.template_key,
@@ -388,7 +394,13 @@ async function claimSenderLane(
           FOR UPDATE SKIP LOCKED
         )
         UPDATE awcms_email_messages AS t
-        SET status = 'sending', next_attempt_at = ${leaseExpiry}
+        SET status = 'sending', next_attempt_at = ${leaseExpiry},
+            -- Issue #1985: re-claiming an EXPIRED sending row is a failed
+            -- attempt (the worker died before FINALIZE). Count it, so a
+            -- poison pill reaches the retry cap instead of looping (the same
+            -- rule as the WhatsApp and Telegram dispatchers).
+            retry_count = t.retry_count
+              + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
         RETURNING t.id, t.correlation_id, t.category, t.template_key,
@@ -471,8 +483,9 @@ async function fetchTenantDefaultLocale(
  * `ON CONFLICT DO NOTHING` on `awcms_email_delivery_attempts_unique_attempt`
  * (`UNIQUE (message_id, attempt_no)`, `sql/014`) — required by the expired-
  * lease re-claim above (Issue #143). A crash *after* this insert but
- * *before* FINALIZE leaves `retry_count` untouched, so the re-claiming pass
- * computes the same `attempt_no` and would hit the unique constraint; an
+ * *before* FINALIZE used to leave `retry_count` untouched, so the re-claiming
+ * pass computed the same `attempt_no`; since Issue #1985 the claim counts the
+ * re-claim, so `attempt_no` moves on, and the guard stays as defence. An
  * unhandled `23505` would abort the whole dispatch pass and take the other
  * claimed messages down with it. The ledger keeps the first record for that
  * attempt number, which is the truthful one: it is the attempt that actually
@@ -588,6 +601,35 @@ async function finalizeDeferred(
       UPDATE awcms_email_messages
       SET status = 'queued', next_attempt_at = ${holdUntil},
           last_error = ${`Deferred (no attempt made): ${reason}`}
+      WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'sending'
+    `,
+    { workClass: "background_sync" }
+  );
+}
+
+/** Reason stored when a re-claimed (lease-expired) row has used up its retries (Issue #1985). */
+export const EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE = "LEASE_EXPIRED_RETRY_CAP";
+
+/**
+ * Issue #1985 — a row re-claimed from an expired lease whose counter (already
+ * incremented by the claim) has reached the cap is FAILED without being sent:
+ * its previous workers died before finalizing, so it may be a poison pill, and
+ * sending it again could duplicate an OTP or reset mail. `retry_count` is not
+ * incremented again (the claim did). A ledger row is written for the attempt
+ * this pass would have been; `ON CONFLICT DO NOTHING` keeps it idempotent.
+ */
+async function failLeaseExpiredRetryCap(
+  sql: Bun.SQL,
+  tenantId: string,
+  id: string
+): Promise<void> {
+  await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => tx`
+      UPDATE awcms_email_messages
+      SET status = 'failed', next_attempt_at = null,
+          last_error = ${`${EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE}: the message was claimed again after its lease expired and reached the retry limit; it was not sent.`}
       WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'sending'
     `,
     { workClass: "background_sync" }
@@ -777,6 +819,35 @@ export async function dispatchEmailQueue(
     entry: ClaimedRow,
     context: SendContext
   ): Promise<void> {
+    const claimedRetryCount = Number(entry.retry_count);
+
+    // Issue #1985: a lease-expired re-claim already counted itself in the
+    // claim; at the cap the row fails without a send.
+    if (entry.reclaimed && claimedRetryCount >= maxRetries) {
+      await recordDeliveryAttempt(
+        sql,
+        tenantId,
+        entry.id,
+        claimedRetryCount + 1,
+        "failure",
+        context.providerName,
+        EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE,
+        EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE
+      );
+      await failLeaseExpiredRetryCap(sql, tenantId, entry.id);
+      log("error", "email.dispatch.failed", {
+        correlationId: entry.correlation_id ?? correlationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        category: entry.category,
+        retryCount: claimedRetryCount,
+        error: EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE,
+        ...senderLogField(entry)
+      });
+      result.failed += 1;
+      return;
+    }
+
     await prepareRendering();
 
     // Issue #1161: the suppression applies only to the purposes it covers

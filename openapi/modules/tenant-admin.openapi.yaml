@@ -427,6 +427,12 @@ paths:
                   minLength: 8
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere is accepted.
                 turnstileToken:
                   type: string
                   description: >-
@@ -699,6 +705,12 @@ paths:
                   minLength: 8
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere is accepted.
       responses:
         "200":
           description: The provisioned tenant.
