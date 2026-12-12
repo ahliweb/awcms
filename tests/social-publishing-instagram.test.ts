@@ -984,6 +984,8 @@ describe("the token exchange (Instagram Login, one grant)", () => {
       refreshToken: null,
       expiresAt: new Date(FIXED_NOW.getTime() + 5183944 * 1000),
       refreshExpiresAt: null,
+      // Issue #2010: the exchanger keeps the `/me` owner it already read.
+      externalSubjectId: IG_ID,
       grantedScopes: [
         "instagram_business_basic",
         "instagram_business_content_publish"

@@ -22,6 +22,16 @@ Schema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sc
 
 `ownerDisplayName` (setup wizard and `POST /api/v1/tenants`) goes through `normalizeNameAllowingAt` (`_shared/display-name-normalizer.ts`): control, bidirectional and other invisible characters are removed, at least one visible character must remain, at most 200 characters, and a value shaped like an email address is refused with `400 VALIDATION_ERROR` (one fixed message; the value is never echoed). An `@` elsewhere in the name is accepted. Rows written before this rule are not migrated: sending an old value again is what surfaces the refusal.
 
+### Organisation names (Issue #2016)
+
+`tenantName` and `officeName` (setup wizard and `POST /api/v1/tenants`, which share one validator) and `tenantName` and `legalName` (`PATCH /api/v1/settings`) follow the SAME rule, through the same `normalizeNameAllowingAt`: control, bidirectional and other invisible characters removed, at least one visible character, at most 200 characters, and a value that is ENTIRELY shaped like an email address refused. An `@` inside an ordinary name — a brand such as `Warung @ Pojok` — is kept. Before this all four did a bare `trim()`, which does not remove U+200B, so a name made only of invisible characters passed as "not empty" and two names that look alike on screen could be stored differently.
+
+The owner decided on 2026-12-12 that an organisation name follows the rule for a person's name rather than taking a cleaning-only variant, so this module holds one rule instead of four behaviours. The trade-off recorded with that decision: a tenant genuinely branded as an address has to choose another name, and there is no override.
+
+`legalName` stays optional — `null` and a blank string both mean "no legal name", and only a value that is present and unusable is refused. A blank one is now stored as `NULL`, where the old `trim()` stored `""`. A `legalName` of only U+FEFF counts as blank, because `trim()` removes it, while one of only U+200B is refused; both outcomes are safe, so the split is left as it is and pinned by a test. An absent setup name is still the `is required` refusal, a different answer from present-but-unusable. The 200-character bound is declared in `openapi/modules/tenant-admin.openapi.yaml` for all five request bodies (settings update, setup, tenant creation, office create, office update). As with #1940, rows written before this rule are not migrated: sending an old value again is what surfaces the refusal.
+
+The same rule also covers the other two writers of the `office_name` column, `POST /api/v1/offices` and `PATCH /api/v1/offices/{id}`, so the setup wizard's refusal cannot be bypassed by one later request: an invisible-only or address-shaped office name is refused there too (a stricter, user-visible change), at most 200 characters, and the refusal never repeats the value. On create, an absent or blank `officeName` stays the `officeName is required.` refusal and the normalizer runs only after it passes, so a field yields one error; on update `officeName` stays optional and is validated only when sent. `officeCode`, `officeType`, `parentOfficeId` and `status` are unchanged.
+
 ## Tenant settings
 
 `GET/PATCH /api/v1/settings` — guard `tenant_admin.tenant_settings.{read,update}`.

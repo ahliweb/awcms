@@ -9914,7 +9914,7 @@ paths:
       tags:
         - Channel Accounts
       summary: Register an external account.
-      description: "`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one, and a connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`."
+      description: "`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -9952,7 +9952,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant)."
+          description: "The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority, one whose scope does not contain the account's scope, or one whose token belongs to a different external id than the one being registered — Issue #2010, so no answer reveals whether that id is held), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant)."
           content:
             application/json:
               schema:
@@ -26215,6 +26215,8 @@ paths:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:
@@ -26308,6 +26310,8 @@ paths:
               properties:
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:
@@ -33270,8 +33274,12 @@ paths:
               properties:
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 legalName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                   nullable: true
                 defaultLocale:
                   type: string
@@ -33336,10 +33344,14 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
@@ -37835,10 +37847,14 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
