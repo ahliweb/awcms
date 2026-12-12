@@ -2,7 +2,10 @@ import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../../../lib/database/tenant-context";
 import { TENANT_COOKIE_NAME } from "../../../../../../lib/auth/ssr-session";
 import { resolveClientIp } from "../../../../../../lib/security/rate-limit";
 import { checkAuthRateLimit } from "../../../../../../lib/security/auth-rate-limit";
@@ -49,10 +52,11 @@ export const POST: APIRoute = async ({
   clientAddress,
   locals
 }) => {
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      null
+  );
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");

@@ -30,7 +30,10 @@ paths:
         metadata (reason codes, actor ids, email/ip hashes). An unresolved host,
         a disabled module, an unpublished resource, and a resource with no
         comments all return the SAME empty payload — the endpoint is not an
-        existence oracle for unpublished content.
+        existence oracle for unpublished content. A `resourceId` or `cursorId`
+        that is not a UUID, or a `cursor` that is not a full-precision timestamp
+        of a real calendar date, is refused with `400` `VALIDATION_ERROR` before
+        any database work.
       security: []
       parameters:
         - name: resourceType
@@ -80,6 +83,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/PublicCommentPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "429":
           description: Per-IP rate limit exceeded.
           headers:
@@ -111,6 +116,9 @@ paths:
         field is refused with `400` `TURNSTILE_REQUIRED` (nothing sent) or
         `TURNSTILE_INVALID` (failed verification), after the per-IP limiter and
         before any database work.
+
+        A `resourceId` or `parentId` that is not a UUID is refused with `400`
+        `VALIDATION_ERROR` before any database work.
       security: []
       x-awcms-session-free: "A reader posts a comment. Idempotency key required."
       parameters:

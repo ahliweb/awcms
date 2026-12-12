@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c545d4a587131dfa869c0cd606779746be3b3c474723e241659c0b3d693bde2e -->
+<!-- i18n-source-hash: sha256:ba22f3ab96445aeae7b746c139d6597f96d3142b9a47d789a74f1ca4f682baa2 -->
 
 # Email
 
@@ -44,8 +44,12 @@ baris semacam itu jadi limbo permanen: setiap finalisasi digerbangi
 diterima adalah satu kemungkinan pengiriman ganda ketika crash mendarat di
 antara "provider menerima" dan FINALISASI; ledger percobaan bersifat idempoten
 per `(message_id, attempt_no)`, jadi klaim ulang tidak pernah bisa menggugurkan
-pass. Template dicari sekali per `template_key` berbeda per pass, bukan sekali
-per pesan.
+pass. Klaim ulang lease kedaluwarsa juga dihitung sebagai percobaan gagal
+(Issue #1985): klaim menaikkan `retry_count`, dan baris yang diklaim ulang
+dengan penghitung sudah mencapai `EMAIL_SEND_MAX_RETRIES` digagalkan dengan
+`LEASE_EXPIRED_RETRY_CAP` tanpa dikirim, sehingga pesan yang terus mematikan
+worker tidak membuat dispatcher crash-loop. Template dicari sekali per
+`template_key` berbeda per pass, bukan sekali per pesan.
 
 ### Adapter
 
@@ -934,7 +938,10 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   setiap skrip yang memuat registri modul, sehingga berkas yang sekadar MENYEBUT
   variabel itu akan membuat tujuh puluhan job tampak sebagai pemegang (dan
   memberi mereka cincin). `email:dispatch` tidak memasang sumber dan mengimpor
-  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin. Job
+  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin
+  (sejak Issue #2062 ia mengimpor satu modul bebas-kunci, `domain/hash-list-param.ts`,
+  untuk bentuk yang diambil daftar hash dalam kueri; berkas itu tidak mengimpor
+  apa pun, dan uji cincin memeriksanya). Job
   yang mengantrekan tanpa memasang sumber gagal tertutup dengan baris log, tidak
   pernah dengan hash tak berkunci; `tests/email-recipient-ring-source.test.ts`
   menahan kedua arah ke kode, dan juga bahwa `src/middleware.ts` MEMANGGIL pemasangan
