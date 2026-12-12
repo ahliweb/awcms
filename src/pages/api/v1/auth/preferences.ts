@@ -36,7 +36,8 @@ import { fail, jsonResponse } from "../../../../modules/_shared/api-response";
 import { defineSelfServiceTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../lib/security/rate-limit";
 import {
   LOCALE_COOKIE_MAX_AGE_SECONDS,
@@ -312,7 +313,7 @@ export const POST = defineSelfServiceTenantRoute<SubmittedPreferences>({
     reason === "tenant" ? tenantRequired() : authRequired(),
   beforeTransaction: async ({ request, clientAddress }) => {
     const limit = await checkSharedRateLimit(
-      `auth-preferences:${resolveClientIp(request, clientAddress)}`,
+      `auth-preferences:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
       RATE_LIMIT
     );
 

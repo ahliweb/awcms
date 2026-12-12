@@ -68,6 +68,7 @@ import {
   ruleColumns
 } from "../domain/projection-metric-delta";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { toPersistedErrorText } from "../../_shared/redaction";
 import {
   fetchActiveTenants,
   runBoundedBatches
@@ -415,7 +416,7 @@ export async function continueRebuildPasses(
     // tx-swallow-ok: The handle here is a pooled client, not a transaction
     // (each statement autocommits), so a caught failure leaves nothing
     // aborted.
-    const message = error instanceof Error ? error.message : String(error);
+    const message = toPersistedErrorText(error);
     await withTenantOrThrow(
       sql,
       tenantId,

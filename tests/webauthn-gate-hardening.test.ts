@@ -144,7 +144,6 @@ function assertionCase(key: TestKey, tag: string) {
 }
 
 describe("G5: per-input worst-case timing (maximum and p99, not the mean)", () => {
-  let rsa4096: TestKey;
   beforeAll(() => {
     // Warm the algorithm probe exactly as S3 must at start-up; its first call
     // is NOT inside any measured section.
@@ -153,20 +152,36 @@ describe("G5: per-input worst-case timing (maximum and p99, not the mean)", () =
     console.log(
       `[G5] first supportedCoseAlgorithms() call: ${((Bun.nanoseconds() - start) / 1e6).toFixed(1)} ms (S3 prerequisite: warm at start-up)`
     );
-    const pair = generateKeyPairSync("rsa", { modulusLength: 4096 });
-    rsa4096 = {
-      alg: -257,
-      ...pair,
-      cose: coseFromPublicKey(-257, pair.publicKey)
-    };
-  }, 120_000);
+  });
+
+  // Generating a 4096-bit RSA key is the slowest thing in this file and only
+  // two tests below need it, so it is built on first use and reused after.
+  //
+  // It is deliberately NOT a `beforeAll(fn, timeout)`: Bun only accepts a
+  // timeout on a lifecycle hook from 1.4 onwards, and since item 8 of #1608
+  // this file also runs on the declared floor (`bun-version: "1.3.0"` in
+  // ci.yml), where that second argument is an error that aborts the WHOLE
+  // file — 6 tests never register. A timeout on a `test()` works on both, so
+  // the long bound lives on the two tests that pay the cost.
+  let rsa4096Key: TestKey | undefined;
+  const rsa4096 = (): TestKey => {
+    if (!rsa4096Key) {
+      const pair = generateKeyPairSync("rsa", { modulusLength: 4096 });
+      rsa4096Key = {
+        alg: -257,
+        ...pair,
+        cose: coseFromPublicKey(-257, pair.publicKey)
+      };
+    }
+    return rsa4096Key;
+  };
 
   test("valid ES256, Ed25519 and RSA-2048 and RSA-4096 assertions each verify within the crypto bound", () => {
     const cases: [string, () => boolean][] = [
       ["ES256 valid assertion", assertionCase(testKey(-7), "es")],
       ["Ed25519 valid assertion", assertionCase(testKey(-8), "ed")],
       ["RSA-2048 valid assertion", assertionCase(testKey(-257), "rsa2048")],
-      ["RSA-4096 valid assertion", assertionCase(rsa4096, "rsa4096")]
+      ["RSA-4096 valid assertion", assertionCase(rsa4096(), "rsa4096")]
     ];
     for (const [label, run] of cases) {
       expect(run()).toBe(true);
@@ -174,22 +189,24 @@ describe("G5: per-input worst-case timing (maximum and p99, not the mean)", () =
       report(label, r);
       expect(r.max).toBeLessThanOrEqual(MAX_CRYPTO_MS);
     }
-  });
+  }, 120_000);
 
   test("a wrong-signature RSA-4096 assertion (the verify runs and fails) is within the crypto bound", () => {
     const id = sha256("g5:rsa4096-bad");
     const a = makeAssertion({
-      key: rsa4096,
+      key: rsa4096(),
       credentialId: id,
       signature: new Uint8Array(512).fill(1)
     });
     const run = () =>
-      verifyAssertion(a.response, expectFor(id), storedFor(rsa4096, id));
+      verifyAssertion(a.response, expectFor(id), storedFor(rsa4096(), id));
     expect(reason(run())).toBe("signature");
     const r = sample(200, run);
     report("RSA-4096 bad signature", r);
     expect(r.max).toBeLessThanOrEqual(MAX_CRYPTO_MS);
-  });
+    // Same 120 s bound as the test above: whichever of the two runs first pays
+    // for the key, and a filter can make that this one.
+  }, 120_000);
 
   test("clientDataJSON of 16 KiB with the deepest JSON and the longest challenge", () => {
     // 1024-byte challenge (the cap), digest matches, so the whole path to the
@@ -385,6 +402,10 @@ describe("G4: size caps are exact at the boundary", () => {
   test("userHandle: 64 bytes pass the cap, 65 are refused as malformed", () => {
     const key = testKey(-7);
     const id = sha256("cred:-7");
+    // The EXPECTED handle is the principal's own (1-64 bytes, checked as the
+    // caller's contract); the cap under test is the one on the handle in the
+    // RESPONSE, so the expected handle stays at the 64-byte maximum.
+    const expected = new Uint8Array(64).fill(0x44);
     for (const [size, want] of [
       [64, "ok"],
       [65, "malformed"]
@@ -393,7 +414,7 @@ describe("G4: size caps are exact at the boundary", () => {
       const a = makeAssertion({ key, userHandle: b64u(handle) });
       const result = verifyAssertion(
         a.response,
-        expectFor(id, { userHandle: handle }),
+        expectFor(id, { userHandle: expected }),
         storedFor(key, id)
       );
       expect(reason(result)).toBe(want);

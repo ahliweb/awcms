@@ -6,7 +6,8 @@ import { defineSelfServiceTenantRoute } from "../../../../../modules/_shared/ten
 import { isMachineCredentialToken } from "../../../../../lib/auth/machine-credential-token";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 import { listOwnSessions } from "../../../../../modules/identity-access/application/session-directory";
 
@@ -78,7 +79,7 @@ export const GET = defineSelfServiceTenantRoute({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `auth-sessions-list:${clientIp}`,
+      `auth-sessions-list:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 

@@ -6,7 +6,8 @@ import { defineSelfServiceTenantRoute } from "../../../../../modules/_shared/ten
 import { isMachineCredentialToken } from "../../../../../lib/auth/machine-credential-token";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 import { revokeOwnSession } from "../../../../../modules/identity-access/application/session-directory";
 
@@ -70,7 +71,7 @@ export const DELETE = defineSelfServiceTenantRoute({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `auth-session-revoke:${clientIp}`,
+      `auth-session-revoke:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 

@@ -198,6 +198,9 @@ async function created(
 
 /** A fake connector: the only provider-specific piece this module needs to START a flow. */
 function registerFakeAdapter(supportsPkce = true) {
+  // A provider registers once per process (audit L3 of PR #1952): a test that
+  // wants another adapter clears the registry first.
+  clearChannelOAuthAdaptersForTests();
   registerChannelOAuthAdapter({
     provider: "facebook",
     supportsPkce,
@@ -286,7 +289,8 @@ async function activeConnection(
         refreshToken: `${CANARY}-refresh`,
         expiresAt: new Date(Date.now() + 3600_000),
         refreshExpiresAt: null,
-        grantedScopes: ["pages_show_list", "pages_manage_posts"]
+        grantedScopes: ["pages_show_list", "pages_manage_posts"],
+        externalSubjectId: "subject-this-provider-does-not-bind"
       },
       new Date()
     )
