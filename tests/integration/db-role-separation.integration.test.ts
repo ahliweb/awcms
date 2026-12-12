@@ -49,6 +49,7 @@ import {
 import {
   APP_ROLE_NAME,
   appRoleActivated,
+  appRoleUrlForDatabase,
   assertRejected,
   assertRejectedInSavepoint,
   getAdminSql,
@@ -60,6 +61,11 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  APP_ROLE_SESSION_TIMEOUTS,
+  WORKER_ROLE_SESSION_TIMEOUTS
+} from "../../scripts/lib/dedicated-role-timeouts";
+import { checkPrimaryRoleTransactionTimeouts } from "../../scripts/security-readiness";
 
 const TENANT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TENANT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -528,6 +534,132 @@ suite(
           await getOwnerSql().unsafe(
             `DROP TABLE IF EXISTS awcms_default_privileges_probe`
           );
+        }
+      });
+    });
+
+    /**
+     * sql/190 (Issue #1975): a hanging transaction of the two primary roles is
+     * bounded by the database, not only per statement.
+     *
+     * The reviewed bounds are 30s idle and 120s per transaction for the app,
+     * so a test that waited for the real cut would add half a minute to a
+     * shard. Instead: prove the values really reach a session that LOGS IN as
+     * the role (which is the migration's whole claim -- `ALTER ROLE ... SET` is
+     * read at login, not on `SET ROLE`), then prove the CUT with a bound
+     * lowered to one second. The override is `IN DATABASE current_database()`
+     * so it cannot leak into another shard's sessions through the shared
+     * cluster role, and it is reset in `finally`.
+     */
+    describe("the app and worker roles bound their own transactions (sql/190)", () => {
+      test("a session that logs in as the role carries the reviewed values", async () => {
+        if (!appRoleActivated) return;
+
+        const rows = (await getAppRoleSql()`
+          SELECT current_setting('idle_in_transaction_session_timeout') AS idle,
+                 current_setting('transaction_timeout') AS txn
+        `) as { idle: string; txn: string }[];
+
+        // `statement_timeout` is deliberately NOT asserted here: the pooled
+        // client sets its own as a startup parameter, which wins over the
+        // role-wide floor. The floor itself is pinned by readiness below.
+        expect(rows[0]!.idle).toBe(
+          APP_ROLE_SESSION_TIMEOUTS.idle_in_transaction_session_timeout!
+        );
+        expect(rows[0]!.txn).toBe(
+          APP_ROLE_SESSION_TIMEOUTS.transaction_timeout!
+        );
+      });
+
+      test("an idle transaction past the bound is ended, and the bound is restored", async () => {
+        if (!appRoleActivated) return;
+
+        const database = (
+          (await getAdminSql()`SELECT current_database() AS name`) as {
+            name: string;
+          }[]
+        )[0]!.name;
+        const scoped = (statement: string) =>
+          getOwnerSql().unsafe(
+            `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" ${statement}`
+          );
+
+        await scoped("SET idle_in_transaction_session_timeout = '1s'");
+
+        const holder = new Bun.SQL(appRoleUrlForDatabase(database), { max: 1 });
+
+        try {
+          await holder.unsafe("BEGIN");
+          await holder`SELECT 1`;
+          // ... and now the session just sits inside the transaction.
+          await Bun.sleep(2_500);
+
+          let ended = false;
+
+          try {
+            await holder`SELECT 1`;
+          } catch {
+            ended = true;
+          }
+
+          expect(ended).toBe(true);
+        } finally {
+          await holder.close({ timeout: 1 }).catch(() => undefined);
+          await scoped("RESET idle_in_transaction_session_timeout");
+        }
+
+        // The override is gone, so readiness sees the reviewed role-wide values
+        // again. Asserted here rather than trusted: a leaked override would
+        // silently weaken every later test in this database.
+        const after = await checkPrimaryRoleTransactionTimeouts();
+
+        expect(after.status, after.evidence).toBe("pass");
+      });
+
+      test("readiness fails on a per-database override and passes once it is gone", async () => {
+        const database = (
+          (await getAdminSql()`SELECT current_database() AS name`) as {
+            name: string;
+          }[]
+        )[0]!.name;
+
+        expect((await checkPrimaryRoleTransactionTimeouts()).status).toBe(
+          "pass"
+        );
+
+        await getOwnerSql().unsafe(
+          `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" SET transaction_timeout = 0`
+        );
+
+        try {
+          const broken = await checkPrimaryRoleTransactionTimeouts();
+
+          expect(broken.status).toBe("fail");
+          expect(broken.evidence).toContain("per-database transaction_timeout");
+        } finally {
+          await getOwnerSql().unsafe(
+            `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" RESET transaction_timeout`
+          );
+        }
+
+        expect((await checkPrimaryRoleTransactionTimeouts()).status).toBe(
+          "pass"
+        );
+      });
+
+      test("the worker role, where provisioned, carries its wider bounds", async () => {
+        const rows = (await getAdminSql()`
+          SELECT s.setconfig::text[] AS config
+          FROM pg_db_role_setting s
+          WHERE s.setrole = to_regrole('awcms_worker') AND s.setdatabase = 0
+        `) as { config: string[] | null }[];
+
+        if (rows.length === 0) return;
+
+        for (const [key, value] of Object.entries(
+          WORKER_ROLE_SESSION_TIMEOUTS
+        )) {
+          expect(rows[0]!.config ?? []).toContain(`${key}=${value}`);
         }
       });
     });

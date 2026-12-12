@@ -107,7 +107,11 @@ import {
   probeWorkflowRetentionExpand
 } from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
-import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
+import {
+  APP_ROLE_SESSION_TIMEOUTS,
+  findDedicatedRoleTimeoutFindings,
+  WORKER_ROLE_SESSION_TIMEOUTS
+} from "./lib/dedicated-role-timeouts";
 import {
   SOCIAL_DISPATCH_ALLOWED_PHRASES,
   SOCIAL_DISPATCH_AUDIT_ACTIONS,
@@ -16280,6 +16284,62 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
 }
 
 /**
+ * sql/190 (Issue #1975): the two primary runtime roles carry their own
+ * transaction bounds.
+ *
+ * `statement_timeout` ends one statement; it says nothing about a transaction
+ * that ran a fast statement and then sat on its row locks and its pool slot.
+ * Three dedicated roles already carry such a bound (sql/428, sql/437,
+ * sql/479); `awcms_app` and `awcms_worker`, which take far more locks, carried
+ * none. A per-database override of any of the six values is a finding too: it
+ * takes precedence over the role-wide one.
+ */
+export async function checkPrimaryRoleTransactionTimeouts(): Promise<SecurityCheckResult> {
+  const name = "The app and worker roles bound their own transactions";
+  // `warning`, not `critical`: only a `critical` failure makes
+  // `security:readiness` exit non-zero, and a database that has not yet
+  // applied sql/190 is behind on a hardening measure, not holding a hole that
+  // should stop a release. Issue #1975 rates it low severity itself.
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings = [
+      ...(await findDedicatedRoleTimeoutFindings(
+        sql,
+        LEAST_PRIVILEGE_APP_ROLE,
+        APP_ROLE_SESSION_TIMEOUTS
+      )),
+      ...(await findDedicatedRoleTimeoutFindings(
+        sql,
+        WORKER_ROLE,
+        WORKER_ROLE_SESSION_TIMEOUTS
+      ))
+    ];
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${LEAST_PRIVILEGE_APP_ROLE} and ${WORKER_ROLE} (where provisioned) hold their reviewed idle_in_transaction_session_timeout, transaction_timeout and statement_timeout role-wide, with no per-database override of any of them.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the primary roles' transaction bounds: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The follow-up scope reader (sql/768, Issue #1877, ADR-0183 section 2): its
  * definer owner, search path, volatility, EXECUTE list and exact column grants
  * equal their reviewed definitions, and its behaviour (probed in a transaction
@@ -16967,6 +17027,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),
+    await checkPrimaryRoleTransactionTimeouts(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
     await checkAbacPolicyVersionBump(),
