@@ -23,7 +23,8 @@ import {
 } from "../../../../../../../lib/security/request-body-limit";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../../../lib/security/rate-limit";
 import {
   hashClientIp,
@@ -224,7 +225,7 @@ export const POST: APIRoute = async ({
     if (auth.requiresReauthentication) {
       // The source bucket, spent only now that the credential is valid (L2).
       const sourceLimit = await checkSharedRateLimit(
-        `auth-mfa-enroll:${clientIp}`,
+        `auth-mfa-enroll:${rateLimitKeyForIp(clientIp)}`,
         RATE_LIMIT
       );
 

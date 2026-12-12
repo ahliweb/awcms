@@ -100,6 +100,14 @@ paths:
                 legalName:
                   type: string
                   nullable: true
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere, such as in a brand name,
+                    is accepted. A blank string is stored as null. The stored value is the normalised form;
+                    rows written before this rule are not migrated.
                 riskLevel:
                   type: string
                   enum:
@@ -189,6 +197,14 @@ paths:
                 legalName:
                   type: string
                   nullable: true
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere, such as in a brand name,
+                    is accepted. A blank string is stored as null. The stored value is the normalised form;
+                    rows written before this rule are not migrated.
                 riskLevel:
                   type: string
                   enum:

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ARCHITECTURE.md)
 
-<!-- i18n-source-hash: sha256:a010e1e85f0269b60b6a709b6b905e97739e3eb40f6178c4e88fdf791db03743 -->
+<!-- i18n-source-hash: sha256:a4c6c06a89c89887957bc949d2e7b8cfd0bdd2326c307a792897fd21ec5f5196 -->
 
 # Arsitektur AWCMS
 
@@ -42,6 +42,15 @@ Android/iOS/HarmonyOS/Web dan Bun (ADR-0146 §5) tercatat. **Keadaan kode saat i
 kode, dependensi, atau konfigurasi Lynx di repo ini**, dan `tests/product-surface-policy.test.ts`
 gagal bila ada yang muncul (`scripts/lib/product-surface-policy.ts` memuat tabel permukaan dan
 pengklasifikasi).
+
+> **Mengapa aturan-aturan ini dan bukan yang lain:** dasar terbit setiap aturan
+> yang ditegakkan — penyembunyian informasi, bawaan gagal-aman, RBAC/ABAC,
+> pemisahan tugas Clark-Wilson, outbox transaksional, CAP/PACELC, zero trust,
+> latensi ekor — dipetakan di
+> [`awcms/architecture-scientific-basis.id.md`](awcms/architecture-scientific-basis.id.md),
+> beserta daftar eksplisit tempat-tempat di mana repo ini menyimpang dari karya
+> yang disitirnya. Dokumen itu bersifat referensi: tidak mengikat apa pun, dan
+> ADR selalu menang atasnya.
 
 ## Stack
 

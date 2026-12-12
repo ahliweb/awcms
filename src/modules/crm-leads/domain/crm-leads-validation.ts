@@ -37,6 +37,8 @@ import {
   type ContactPointKind,
   type ConversionMode,
   type IntakeSourceKind,
+  WEBSITE_FORM_LEAD_KINDS,
+  type WebsiteFormLeadKind,
   MACHINE_INTAKE_SOURCE_KIND,
   type LegalBasis,
   type StageCategory,
@@ -65,7 +67,25 @@ const SCOPE_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{1,63}$/;
 const PHONE_PATTERN = /^\+?[0-9]{6,20}$/;
 const PLATFORM_ID_PATTERN = /^[A-Za-z0-9._:@-]{1,128}$/;
-const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * The shapes the attribution fields of a source touch must have, exported so a
+ * second writer of touches (the website-form intake, Issue #1674) shares the
+ * ONE definition instead of re-declaring it.
+ */
+export const SOURCE_ATTRIBUTION_PATTERNS = {
+  utm: UTM_PATTERN,
+  landingPath: PATH_PATTERN,
+  referrerHost: HOST_PATTERN
+} as const;
+
+/** The lengths of the same fields on the HTTP path (`readSource`): one ceiling per field, whichever door the touch came through (audit LOW-1 of #1911). */
+export const SOURCE_ATTRIBUTION_MAX_LENGTH = {
+  utm: 100,
+  landingPath: 200,
+  referrerHost: 253
+} as const;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
@@ -810,7 +830,9 @@ function readSource(
   const legalBasis = fixedKind
     ? undefined
     : reader.oneOf("legalBasis", LEGAL_BASES);
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   // An import or API intake is replayable only if it names its own event id
   // (ADR-0153 L4): without one, a re-uploaded row would be a second lead.
@@ -916,6 +938,88 @@ export function validateMachineIntake(
   }));
 }
 
+/**
+ * The tenant's website-form intake rule for ONE source (Issue #1674, O8).
+ * `enabled` defaults to FALSE and an enabled rule must state a legal basis other
+ * than `not_stated` (the database CHECKs it too). `expectedVersion` is required
+ * to change an existing rule and refused for a new one.
+ */
+export type UpsertIntakeRuleInput = {
+  sourceKind: "website_form";
+  sourceRef: string;
+  pipelineId: string;
+  kinds: WebsiteFormLeadKind[];
+  legalBasis: LegalBasis;
+  enabled: boolean;
+  expectedVersion: number | null;
+};
+
+export function validateUpsertIntakeRule(
+  raw: unknown
+): Validated<UpsertIntakeRuleInput> {
+  if (!isRecord(raw)) return notAnObject();
+
+  const reader = new Reader(raw);
+  reader.closed([
+    "sourceKind",
+    "sourceRef",
+    "pipelineId",
+    "kinds",
+    "legalBasis",
+    "enabled",
+    "expectedVersion"
+  ]);
+  const sourceKind = reader.oneOf(
+    "sourceKind",
+    ["website_form"] as const,
+    true
+  );
+  const sourceRef = reader.uuid("sourceRef", { required: true });
+  const pipelineId = reader.uuid("pipelineId", { required: true });
+  const legalBasis = reader.oneOf("legalBasis", LEGAL_BASES, true);
+  const enabled = reader.bool("enabled") ?? false;
+  const expectedVersion = reader.positiveInt("expectedVersion");
+  const rawKinds = reader.list("kinds", {
+    required: true,
+    min: 1,
+    max: WEBSITE_FORM_LEAD_KINDS.length
+  });
+  const kinds: WebsiteFormLeadKind[] = [];
+
+  rawKinds?.forEach((value) => {
+    if (
+      typeof value === "string" &&
+      (WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(value)
+    ) {
+      if (!kinds.includes(value as WebsiteFormLeadKind)) {
+        kinds.push(value as WebsiteFormLeadKind);
+      }
+    } else {
+      reader.error(
+        "kinds",
+        `Each kind must be one of: ${WEBSITE_FORM_LEAD_KINDS.join(", ")}.`
+      );
+    }
+  });
+
+  if (enabled && legalBasis === "not_stated") {
+    reader.error(
+      "legalBasis",
+      "An enabled rule must state a legal basis other than not_stated."
+    );
+  }
+
+  return result(reader, () => ({
+    sourceKind: sourceKind!,
+    sourceRef: sourceRef!,
+    pipelineId: pipelineId!,
+    kinds,
+    legalBasis: legalBasis!,
+    enabled,
+    expectedVersion: expectedVersion ?? null
+  }));
+}
+
 export type UpdateLeadInput = {
   expectedVersion: number;
   displayName?: string | null;
@@ -1008,7 +1112,9 @@ export function validateMoveLead(
     pattern: STAGE_KEY_PATTERN
   });
   const reason = reader.text("reason", { max: MAX_REASON_LENGTH });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   return result(reader, () => ({
     expectedVersion: expectedVersion!,
@@ -1148,7 +1254,9 @@ export function validateConversion(
     max: 40,
     pattern: STAGE_KEY_PATTERN
   });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   if (mode === "authority_confirmed" && !externalCustomerRef) {
     reader.error(
@@ -1192,7 +1300,9 @@ export function validateReverseConversion(
     pattern: REF_PATTERN
   });
   const reason = reader.text("reason", { max: MAX_REASON_LENGTH });
-  const occurredAt = reader.instant("occurredAt", now);
+  const occurredAt = reader.instant("occurredAt", now, {
+    earliest: EARLIEST_BUSINESS_INSTANT
+  });
 
   return result(reader, () => ({
     evidenceRef: evidenceRef!,

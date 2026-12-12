@@ -375,7 +375,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
           refreshToken: "refresh-token",
           expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000),
           refreshExpiresAt: null,
-          grantedScopes: ["pages_manage_posts"]
+          grantedScopes: ["pages_manage_posts"],
+          externalSubjectId: "subject-this-provider-does-not-bind"
         },
         new Date()
       )
@@ -813,7 +814,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
                 refreshToken: null,
                 expiresAt: null,
                 refreshExpiresAt: null,
-                grantedScopes: ["pages_manage_posts", "ads_management"]
+                grantedScopes: ["pages_manage_posts", "ads_management"],
+                externalSubjectId: "subject-this-provider-does-not-bind"
               },
               new Date()
             )
@@ -1219,6 +1221,186 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
         expect(stateOf(kept.connectionId)).toBe("active");
         expect(await secretExists(kept.accessId)).toBe(true);
       }
+    });
+  });
+
+  // Issue #2010, raised by the review of PR #2060 (finding T1): the unit tests
+  // grep the migration's text, which proves what it SAYS. These prove what it
+  // DOES, on a real login as `awcms_social_token` — the only way the definer's
+  // boundary is actually established, because inside a SECURITY DEFINER the
+  // caller's RESTRICTIVE policies are silent.
+  describe("the subject-binding definer's boundary (sql/999)", () => {
+    const bind = (
+      tx: Bun.TransactionSQL,
+      tenantArg: string,
+      connectionId: string,
+      subject: string
+    ) =>
+      tx`
+        SELECT awcms_channel_connection_bind_subject(
+          ${tenantArg}::uuid, ${connectionId}::uuid, ${subject}
+        ) AS outcome
+      ` as Promise<{ outcome: string }[]>;
+
+    const subjectOf = async (connectionId: string): Promise<string | null> => {
+      const rows = (await getAdminSql()`
+        SELECT external_subject_id FROM awcms_channel_provider_connections
+        WHERE id = ${connectionId}::uuid
+      `) as { external_subject_id: string | null }[];
+
+      return rows[0]!.external_subject_id;
+    };
+
+    test("an Instagram pending connection binds once, and only once", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      const first = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "17841400000000001")
+      );
+
+      expect(first[0]!.outcome).toBe("BOUND");
+      expect(await subjectOf(handoff.connectionId)).toBe("17841400000000001");
+
+      // The same value again is idempotent, not an error: the job may retry.
+      const again = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "17841400000000001")
+      );
+
+      expect(again[0]!.outcome).toBe("ALREADY_BOUND");
+
+      // A DIFFERENT value is the squat this closes, and it is refused by the
+      // CHECK-shaped error, never by silently overwriting.
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            bind(tx, TENANT_A, handoff.connectionId, "17841400000000002")
+          )
+        )
+      ).toBe("23514");
+
+      expect(await subjectOf(handoff.connectionId)).toBe("17841400000000001");
+    });
+
+    test("a provider whose subject is not its account is NOT_APPLICABLE, not a refusal", async () => {
+      const handoff = await seedHandoff(TENANT_A, "youtube");
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "UC-channel-0001")
+      );
+
+      // Distinct from NOT_BINDABLE: the connection is fine, there is simply
+      // nothing to bind, so `activateConnectionGrant` carries on. Binding here
+      // would refuse every legitimate registration for the provider.
+      expect(outcome[0]!.outcome).toBe("NOT_APPLICABLE");
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("a connection that is not pending is NOT_BINDABLE", async () => {
+      const live = await seedLive(TENANT_A, {
+        provider: "instagram",
+        grantState: "active"
+      });
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, live.connectionId, "17841400000000003")
+      );
+
+      expect(outcome[0]!.outcome).toBe("NOT_BINDABLE");
+      expect(await subjectOf(live.connectionId)).toBeNull();
+    });
+
+    test("a tenant argument that is not the transaction's is a cross-tenant write, refused", async () => {
+      const mine = await seedHandoff(TENANT_A, "instagram");
+
+      // The definer's own 42501, raised before any row is read. Proven on the
+      // transaction's OWN connection so that only the ARGUMENT differs: a
+      // definer that trusted it would write across the tenant boundary,
+      // because the owner is not the role the policies bound. (`seedHandoff`
+      // cannot seed another tenant: `initiated_by` is half of a composite
+      // foreign key with `tenant_id` (sql/318, GHSA-r7cx-c4jh-cvvw) and the
+      // actor of this file belongs to TENANT_A alone.)
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            bind(tx, TENANT_B, mine.connectionId, "17841400000000004")
+          )
+        )
+      ).toBe("42501");
+
+      expect(await subjectOf(mine.connectionId)).toBeNull();
+    });
+
+    test("another tenant's pending connection is invisible, so it is NOT_BINDABLE", async () => {
+      // Named with the transaction's own tenant, so the argument check passes
+      // and the LOOKUP is what has to refuse: it is keyed on both tenant and
+      // id, and the owner is NOBYPASSRLS, so the row is not there to be found.
+      const theirs = await seedLive(TENANT_B, {
+        provider: "instagram",
+        grantState: "pending"
+      });
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, theirs.connectionId, "17841400000000004")
+      );
+
+      expect(outcome[0]!.outcome).toBe("NOT_BINDABLE");
+      expect(await subjectOf(theirs.connectionId)).toBeNull();
+    });
+
+    test("a subject id the column would refuse is refused by the function first", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      for (const bad of ["", "has space", "x".repeat(129), "semi;colon"]) {
+        expect(
+          await sqlState(() =>
+            asRole(TENANT_A, (tx) =>
+              bind(tx, TENANT_A, handoff.connectionId, bad)
+            )
+          )
+        ).toBe("22023");
+      }
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("the definer is the ONLY way the token role reaches that column", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      // The whole reason the definer exists: `external_subject_id` is outside
+      // the role's UPDATE grant, because the unclaimed sweep of sql/478 rests
+      // on it (a retention floor never depends on a column the bounded role
+      // can write).
+      expect(
+        await sqlState(() =>
+          asRole(
+            TENANT_A,
+            (tx) => tx`
+              UPDATE awcms_channel_provider_connections
+              SET external_subject_id = '17841400000000005'
+              WHERE id = ${handoff.connectionId}::uuid
+            `
+          )
+        )
+      ).not.toBeNull();
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("the application runtime role may not execute the definer at all", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      // EXECUTE is granted to `awcms_social_token` alone, and revoked from
+      // PUBLIC, so the request-path role cannot bind a subject even though it
+      // can read the connection.
+      expect(
+        await sqlState(() =>
+          withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+            bind(tx, TENANT_A, handoff.connectionId, "17841400000000006")
+          )
+        )
+      ).not.toBeNull();
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
     });
   });
 });

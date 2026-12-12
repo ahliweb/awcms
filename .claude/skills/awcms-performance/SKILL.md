@@ -96,6 +96,42 @@ Source of truth: **`docs/awcms/16_backend_data_access_integration.md`** (data ac
 - [ ] **SSR reuse** — admin pages fetch via an application-layer function inside a single `withTenant`, not an HTTP round trip to our own API (the `*-directory.ts`/`*-report.ts` pattern).
 - [ ] **Locking** — `FOR UPDATE` only on rows that really are mutated together (e.g. stock); avoid wide range locks.
 
+## Checkable performance rules (from the 2026-12-11 review)
+
+Source: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). A command hit is something to review, not an automatic failure; IDs are the tracked public issues of that report.
+
+**Request path**
+
+- [ ] Password hashing and verification stay outside `withTenant` and `sql.begin` (A-PERF-01). Review: `rg -n -B12 "verifyPassword|hashPassword|verifyPasswordOrDummy" src/pages src/modules | rg "withTenant|sql.begin"`; give argon2 its own bounded semaphore and bound hashing concurrency (F-PERF-03).
+- [ ] Admin screens have a `can()` budget per page; UI capability probes should not each write a decision-log row or re-read module availability (A-PERF-04). Count: `rg -c "can\(" src/pages/admin`.
+- [ ] Middleware on public views does not open a transaction per request without a negative cache for host-to-tenant and "tenant has redirect rules" (A-PERF-02, C-PERF-05); a random 404 URL must not cost more than a fixed number of queries.
+- [ ] Do not stack two transactions that repeat the same session and permission resolution in one render (A-PERF-03).
+- [ ] No `await` of a query inside a loop on a public route (C-PERF-03). Review: `rg -n "for \(const .* of .*\) \{" -A6 src/pages | rg "await .*(resolve|fetch|list)"`.
+- [ ] Costly expressions (`ts_headline`, `to_tsvector`) are computed after the ids are selected, not in a subquery column before `LIMIT`; a PR changing a full-text query shows `EXPLAIN (ANALYZE, BUFFERS)` on a fixture of about 50,000 documents (C-PERF-02).
+
+**Database and jobs**
+
+- [ ] A new list or search that uses `ILIKE '%...%'` names its trigram index or a mandatory time range, and high-volume tables (audit, domain events) set a local `statement_timeout` (B-PERF-01). Review: `rg -n "ILIKE \$\{pattern\}" src`.
+- [ ] The database circuit breaker counts infrastructure-class errors only; a new error class on the `withTenant` path is classified explicitly (B-PERF-02).
+- [ ] Scheduled jobs that loop over tenants isolate failures per tenant (`iterateTenantsInBatches` in `src/lib/jobs/batching.ts`) and avoid per-tenant-per-consumer transactions for tenants without work (B-PERF-03, B-PERF-05). Review: `rg -n "for \(const tenant of tenants\)" src scripts`.
+- [ ] Generated artefacts (exports, reports) have a purge or retention job (B-PERF-04); outbox head-of-line and escalation selects have a bounded, indexed predicate (B-PERF-06, B-PERF-07).
+- [ ] Endpoints in the `reporting` class or that aggregate across history have a range bound or cursor; a full tenant scan runs only as a job with a stored result (E-PERF-01); aggregates for closed buckets are cached by a source-version key (E-PERF-02). Review: `rg -n "NOT bounded|unbounded" src/modules`.
+- [ ] Optional filters of the form `(:flag OR col = :value)` and concatenated scope keys get an `EXPLAIN` on realistic data before merge (D-PERF-02); RLS policies compare `current_setting(...)` and `(SELECT current_setting(...))` with `EXPLAIN (ANALYZE, BUFFERS)` before either is made the standard (F-PERF-02).
+- [ ] Every cron target has a hard `timeout` and leaves a trace when skipped by its lock, with a last-success-age metric per job (F-PERF-01).
+
+**Edge cache**
+
+- [ ] The list of cookies that bypass the edge cache is explicit; any new `awcms_`-prefixed cookie is assessed for its effect on the hit ratio (C-PERF-04).
+
+## Ephemeral load test (read before quoting a capacity number)
+
+The harness is `bun run loadtest:env:up`, `bun run loadtest:run`, `bun run loadtest:merge` and `bun run loadtest:env:down`, described in [`docs/awcms/load-testing.md`](../../../docs/awcms/load-testing.md). The repository records **no accepted baseline**; a run on a shared or small host is indicative only.
+
+- Prerequisite: Docker **with the compose plugin** (the document says so). If the plugin is missing, `loadtest:env:up` fails; stop and report, or, with the owner's agreement, build the same environment by hand with plain `docker` and state the deviation (and that the harness's ephemeral-database safeguard was bypassed) next to the result. Remove containers with their volumes, the network, the image and the credential directory afterwards.
+- Run edge-cache off to measure the origin worst case; do not call the result a pass or fail against ADR-0161 without an edge cache and a hit ratio.
+- Read 5xx together with the application log: in the 2026-12-11 run, 5xx at 1200 rps came with `database.pool.rejected` for the `interactive` class (8 active, queue 32) while CPU was not saturated (G-PERF-01); that is an inference from one run, so repeat with a larger class or pool before changing limits.
+- Report host sharing, generator placement and the number of runs (N) with every table.
+
 ## Verification
 
 - `EXPLAIN ANALYZE` before/after shows a real improvement (Seq→Index Scan, plan cost down).

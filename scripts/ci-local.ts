@@ -1638,6 +1638,12 @@ echo "OK: tidak ada berkas .env yang ter-track."`
         kind: "shell",
         step: "Family conformance on minimum Bun",
         run: "bun run family:conformance:check"
+      },
+      {
+        kind: "shell",
+        step: "Passkey and WebAuthn tests on minimum Bun",
+        run: "bun run test:webauthn",
+        env: { AWCMS_BUN_FLOOR: "1" }
       }
     ],
     omitted: {

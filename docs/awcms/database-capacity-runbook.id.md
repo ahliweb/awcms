@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-capacity-runbook.md)
 
-<!-- i18n-source-hash: sha256:32fa00b186fd4fe38dfdd1304a5cb5832201b5af277064d270b8c6b9cd6719fa -->
+<!-- i18n-source-hash: sha256:933ef7fc1d38daf730b7648851051ed7b1d68e5b069f1305463243983eb7ecfd -->
 
 # Runbook Kapasitas Database — Anggaran Pool/Work-Class Sadar-Deployment
 
@@ -353,6 +353,51 @@ berikutnya menyala). Work class mengatur antrean terbatas mana yang ditunggu
 transaksi sebuah job; advisory lock mengatur ada berapa job itu. Keduanya tidak
 saling menggantikan.
 
+## Anggaran koneksi job terjadwal (Issue #1733)
+
+Setiap baris `ops/awcms-jobs.crontab` memulai **proses sendiri** lewat
+`ops/run-job.sh`, dan setiap proses punya pool sendiri. Container job menyalin
+`DATABASE_POOL_MAX` container web (default 20), sehingga batas atas satu menit
+adalah `jumlah job yang mulai di menit itu x pool max`. Pada 2026-12-06 produksi
+mencatat sekitar 350 `too many clients` (`max_connections = 100`) di menit :00,
+:10, :30.
+
+Kasus terburuk per slot menit, dari crontab hasil generate (45 job aktif; dihitung
+oleh `scripts/lib/jobs-connection-budget.ts`, ditampilkan `bun run jobs:crontab:check`):
+
+| Kondisi                                    | Menit terburuk                                                     | Job mulai | Batas pool per job | Koneksi kasus terburuk |
+| ------------------------------------------ | ------------------------------------------------------------------ | --------: | -----------------: | ---------------------: |
+| Sebelum (pool diwarisi dari container web) | 02:00, 03:00, 04:00 UTC (setiap :00 dan :30 membawa 23 atau lebih) |        24 |                 20 |                    480 |
+| Sesudah (disebar, cap 3)                   | 02:00, 03:00, 03:17, 03:45, 04:00 UTC                              |        16 |                  3 |                     48 |
+
+Perbaikannya dua bagian, tanpa mengubah seberapa sering job berjalan:
+
+1. **Batas pool untuk proses job.** `run-job.sh` menulis `AWCMS_JOB_POOL_MAX`
+   (default `3`) ke env file container job; `resolvePoolMaxForKind`
+   (`src/lib/database/client.ts`) mengembalikan `min(pool terkonfigurasi, AWCMS_JOB_POOL_MAX)`.
+   Server web tidak pernah menerima variabel ini, jadi poolnya tak berubah. Batas
+   bawahnya `2`: satu koneksi dicadangkan menahan advisory lock job
+   (`src/lib/jobs/advisory-lock.ts`) dan satu menjalankan kerja; nilai di bawah 2
+   atau salah format diabaikan (tanpa batas) agar job tidak deadlock. Override di
+   host dengan `AWCMS_JOB_POOL_MAX=<n>` pada environment crontab.
+2. **Penyebaran fase.** Delapan job dipindah ke menit lain dengan kadens sama
+   (`*/2` menjadi `1-59/2` untuk `social-publishing:dispatch`, `sync:objects:dispatch`,
+   `whatsapp:dispatch`; `*/15` menjadi `3-59/15`, `6-59/15`, `9-59/15` untuk
+   `reporting:exports:dispatch`, `site-search:reconcile`, `tenant-domain:dns:sync`;
+   `*/5` menjadi `1-59/5` dan `2-59/5` untuk `omnichannel-inbox:sla`,
+   `workflow:escalations:dispatch`).
+
+`jobs:crontab:generate` dan `jobs:crontab:check` kini GAGAL bila menit terburuk
+dikali cap melebihi `JOB_CONNECTION_BUDGET` (60), yang menyisakan 40 dari 100
+koneksi untuk pool web (default 20), admin, dan slot cadangan PostgreSQL.
+
+**Tindakan operator.** Perubahan baru berlaku setelah `run-job.sh` baru dan
+crontab hasil generate terpasang di host (`crontab ops/awcms-jobs.crontab`), dan
+image jobs membawa `run-job.sh` yang sama (runner menolak bila berbeda, lihat
+`deploy-coolify.id.md`). Lalu cek `SELECT usename, count(*) FROM pg_stat_activity
+GROUP BY 1` di menit :00/:30: koneksi job semestinya tetap sekitar 2 per job yang
+berjalan.
+
 ## Gerbang drift CI — registry work-class (SUDAH DIBANGUN, Issue #263)
 
 `docs/awcms/work-class-registry.generated.json` di-generate oleh
@@ -433,20 +478,52 @@ titik), jadi baca bentuknya, bukan angka mutlaknya.
   kedua. `withTenantByCodeOrThrow` kini menjadikan pencarian itu pernyataan
   pertama dari satu transaksi dan mengikat `app.current_tenant_id` pada
   pernyataan yang sama, sehingga konteks tempat `fn` berjalan identik. Tenant
-  tak dikenal dan nonaktif tetap satu 404 generik. Efeknya diukur dengan
-  harness, bukan di sini: lihat `docs/awcms/load-testing.md` "Comparing two
-  runs".
-- **307 locale disengaja, tidak dihapus.** Ia hanya terjadi untuk URL TANPA
-  prefiks pada permukaan berprefiks locale (`/blog/{tenant}`,
-  `/blog/{tenant}/{slug}`, ...); tautan dalam halaman, canonical, hreflang,
-  sitemap, dan feed kita sudah menyebut URL berprefiks, sehingga navigasi
-  normal tidak membayarnya. Menghapus lompatan untuk URL tanpa prefiks berarti
-  melayaninya langsung, yaitu keputusan tentang ADR-0098 (kunci cache membawa
-  locale di path), bukan penyetelan performa; diserahkan ke pemilik.
-- **Masih terbuka**: CPU per tampilan (pencocokan rute, lompatan 307 untuk URL
-  tanpa prefiks) dan menjalankan lebih dari satu proses per node. 2.000
-  rps per node 2 vCPU milik ADR-0161 tak tercapai tanpa cache dengan satu thread;
-  ia butuh edge cache atau proses kedua, yang merupakan keputusan arsitektur dan
-  tidak diambil di sini.
+  tak dikenal dan nonaktif tetap satu 404 generik. Rute-rute itu dikunci oleh
+  `tests/integration/public-view-single-transaction.integration.test.ts`: satu
+  `begin` per tampilan, header respons persis `content-type`, canonical dan
+  hreflang berprefiks, isolasi tenant di bawah RLS `FORCE` (slug sama pada dua
+  kode tenant), dan tidak ada tenant yang tertinggal terikat pada koneksi pool.
+- **Terukur, INDIKATIF (Issue #1632, run 48465140121 dari `loadtest.yml`
+  manual).** Satu runner GitHub-hosted (aplikasi, PostgreSQL di tmpfs, dan tiga
+  generator k6 di satu VM bersama, tanpa CDN), skenario `public-page` pada URL
+  tanpa prefiks, target 300 rps, tahan 2 menit, 50 post, edge cache mati, satu
+  run per sisi, jadi baca hanya pergerakan relatif. "Sebelum" adalah commit tepat
+  sebelum penggabungan (`ec9dfed4`); "sesudah" adalah `main` ditambah perubahan
+  hanya-tes PR ini. 132 commit di antaranya tidak terisolasi, sehingga ini bukan
+  A/B satu perubahan yang bersih.
+
+  | metrik (generator terburuk) | sebelum | sesudah | vonis (pita 5%) |
+  | --------------------------- | ------- | ------- | --------------- |
+  | rata-rata request/dtk       | 474,3   | 471,8   | sama            |
+  | laju 5xx                    | 0%      | 0%      | sama            |
+  | latensi p50, ms             | 1,80    | 1,96    | dalam derau     |
+  | latensi p95, ms             | 2,82    | 2,96    | sama            |
+  | latensi p99, ms             | 3,86    | 4,13    | dalam derau     |
+
+  Kedua sisi tidak mendekati batas gerbang pool pada laju ini (p95 di bawah 3
+  ms, tanpa 5xx, tanpa iterasi terbuang), sehingga ini menunjukkan **tak ada
+  regresi dan tak ada keuntungan terukur pada target 300 rps**; ia tidak bisa
+  menunjukkan efek di dekat titik patah (sekitar 300 tampilan/dtk pada baseline
+  laptop), tempat tampilan yang memegang satu slot `interactive` (bukan satu
+  checkout tanpa gerbang ditambah satu slot) seharusnya berarti. Run berlaju
+  lebih tinggi itu belum dilakukan.
+
+- **307 locale disengaja, tidak dihapus (keputusan pemilik 2 Desember 2026,
+  ADR-0098).** Ia hanya terjadi untuk URL TANPA prefiks pada permukaan
+  berprefiks locale (`/blog/{tenant}`, `/blog/{tenant}/{slug}`, ...); tautan
+  dalam halaman, canonical, hreflang, sitemap, dan feed kita sudah menyebut URL
+  berprefiks, sehingga navigasi normal tidak membayarnya. Menghapus lompatan
+  untuk URL tanpa prefiks berarti melayaninya langsung, yaitu keputusan tentang
+  ADR-0098 (kunci cache membawa locale di path), bukan penyetelan performa.
+  Perilaku yang dipertahankan dikunci oleh
+  `tests/public-view-bare-url-redirect.test.ts`: `307`, `private, no-store`, ke
+  ejaan berprefiks; default tenant hanya dicari tanpa cookie locale yang valid
+  dan gagal-buka. Skenario beban meminta URL tanpa prefiks, sehingga tiap
+  iterasi pada tabel di atas adalah dua request (307, lalu halaman).
+- **Masih terbuka**: CPU per tampilan (pencocokan rute), efek transaksi gabungan
+  di dekat titik patah gerbang pool (run indikatif berlaju lebih tinggi), dan
+  menjalankan lebih dari satu proses per node. 2.000 rps per node 2 vCPU milik
+  ADR-0161 tak tercapai tanpa cache dengan satu thread; ia butuh edge cache atau
+  proses kedua, yang merupakan keputusan arsitektur dan tidak diambil di sini.
 
 </content>
