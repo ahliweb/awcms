@@ -329,7 +329,10 @@ pin the unkeyed shape.
   code in the import closure of every script that loads the module registry, so a
   file that merely NAMED the variable would have made seventy-odd jobs look like
   holders (and handed them the ring). `email:dispatch` installs no source and
-  imports `application/suppression-index.ts`, which imports nothing from the ring.
+  imports `application/suppression-index.ts`, which imports nothing from the ring
+  (since Issue #2062 it imports one key-free module, `domain/hash-list-param.ts`,
+  for the shape a hash list takes in a query; that file imports nothing at all,
+  and the ring test checks it).
   A job that enqueues without installing one fails closed with a log line, never
   with an unkeyed hash; `tests/email-recipient-ring-source.test.ts` holds both
   directions to the code, and also that `src/middleware.ts` CALLS the install (the

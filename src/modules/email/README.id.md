@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bf9abb55fbb862052e37c027fe563f66bf72d126b4e0e1ebf7e8c11827fbc3b1 -->
+<!-- i18n-source-hash: sha256:ba22f3ab96445aeae7b746c139d6597f96d3142b9a47d789a74f1ca4f682baa2 -->
 
 # Email
 
@@ -938,7 +938,10 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   setiap skrip yang memuat registri modul, sehingga berkas yang sekadar MENYEBUT
   variabel itu akan membuat tujuh puluhan job tampak sebagai pemegang (dan
   memberi mereka cincin). `email:dispatch` tidak memasang sumber dan mengimpor
-  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin. Job
+  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin
+  (sejak Issue #2062 ia mengimpor satu modul bebas-kunci, `domain/hash-list-param.ts`,
+  untuk bentuk yang diambil daftar hash dalam kueri; berkas itu tidak mengimpor
+  apa pun, dan uji cincin memeriksanya). Job
   yang mengantrekan tanpa memasang sumber gagal tertutup dengan baris log, tidak
   pernah dengan hash tak berkunci; `tests/email-recipient-ring-source.test.ts`
   menahan kedua arah ke kode, dan juga bahwa `src/middleware.ts` MEMANGGIL pemasangan

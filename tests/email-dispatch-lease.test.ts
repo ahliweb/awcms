@@ -70,7 +70,15 @@ function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
 
 function createFakeSql(
   claimedRows: MessageRow[],
-  options: { templateExists?: boolean } = {}
+  options: {
+    templateExists?: boolean;
+    /** Issue #2062: the rows the suppression read finds for the claimed hashes. */
+    suppressions?: {
+      recipient_hash: string;
+      reason: string;
+      source: string;
+    }[];
+  } = {}
 ): {
   sql: Bun.SQL;
   queries: CapturedQuery[];
@@ -90,7 +98,7 @@ function createFakeSql(
     }
 
     if (text.includes("awcms_email_suppression_list")) {
-      return Promise.resolve([]);
+      return Promise.resolve(options.suppressions ?? []);
     }
 
     if (text.includes("FROM awcms_email_templates")) {
@@ -275,6 +283,90 @@ describe("email dispatcher template lookup (Issue #153, second N+1)", () => {
         query.text.includes("FROM awcms_email_templates")
       )
     ).toHaveLength(1);
+  });
+});
+
+describe("email dispatcher suppression read (Issue #2062, third N+1)", () => {
+  function suppressionQueries(queries: CapturedQuery[]): CapturedQuery[] {
+    return queries.filter((query) =>
+      query.text.includes("awcms_email_suppression_list")
+    );
+  }
+
+  // MUTATION-SENSITIVE: remove the batch preload and this becomes 3 queries;
+  // remove the `= ANY(string_to_array(` predicate and the list assertion goes
+  // red while the count stays 1.
+  test("one suppression query per pass for the whole batch, carrying the claimed hashes", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ id: "a", to_address_hash: "hash-a" }),
+      messageRow({ id: "b", to_address_hash: "hash-b" }),
+      messageRow({ id: "c", to_address_hash: "hash-c" })
+    ]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(3);
+
+    const reads = suppressionQueries(queries);
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.text).toContain("recipient_hash = ANY(string_to_array(");
+    // The tenant, then the comma-joined hashes of the rows actually claimed --
+    // never a read of the tenant's whole list.
+    expect(reads[0]!.values).toEqual([TENANT_ID, "hash-a,hash-b,hash-c"]);
+  });
+
+  test("three messages to the same address ask about that hash once", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ id: "a", to_address_hash: "hash-same" }),
+      messageRow({ id: "b", to_address_hash: "hash-same" }),
+      messageRow({ id: "c", to_address_hash: "hash-same" })
+    ]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    const reads = suppressionQueries(queries);
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.values).toEqual([TENANT_ID, "hash-same"]);
+  });
+
+  test("a suppression found for a claimed hash still holds that message", async () => {
+    // The narrowing must not change WHICH message is held: this is the
+    // backstop behind enqueue (ADR-0179 section 4.4), and an unsubscribe is a
+    // marketing suppression, so it holds a marketing message.
+    const sent: string[] = [];
+    const { sql } = createFakeSql(
+      [messageRow({ id: "a", to_address_hash: "hash-blocked" })],
+      {
+        suppressions: [
+          {
+            recipient_hash: "hash-blocked",
+            reason: "unsubscribed",
+            source: "operator"
+          }
+        ]
+      }
+    );
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(0);
+    expect(result.suppressed).toBe(1);
   });
 });
 

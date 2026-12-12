@@ -96,8 +96,11 @@ function toView(row: SuppressionRow): SuppressionEntry {
  * addresses, so reading the tenant's whole suppression list to test two or
  * three hashes made one transactional mail cost O(suppressions): a tenant whose
  * bounces and unsubscribes have accumulated paid for every one of them on every
- * invitation and security notice. The dispatcher's whole-list read stays in
- * `fetchSuppressionIndex`, where a single pass amortizes over every claimed row.
+ * invitation and security notice. The dispatcher's read carried the same cost
+ * and was narrowed the same way by Issue #2062: a pass amortized it over the
+ * <=25 rows it claims and often over one, so calling that amortized was too
+ * generous. `fetchSuppressionIndex` now filters on the claimed rows' own
+ * `to_address_hash`.
  *
  * An empty `candidates` means there is nothing to ask about, so no row can
  * match and the query is skipped.
