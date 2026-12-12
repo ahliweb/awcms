@@ -2,7 +2,10 @@ import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../../../lib/database/tenant-context";
 import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import { log } from "../../../../../../lib/logging/logger";
 import { extractBearerToken } from "../../../../../../modules/identity-access/application/session-lookup";
@@ -32,7 +35,7 @@ const ACTIVITY = { moduleKey: "blog_content", activityCode: "posts" };
  * write is naturally idempotent (same status in, same status out).
  */
 export const POST: APIRoute = async ({ request, params, locals }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
   const postId = params.id;
 
   if (!tenantId) {

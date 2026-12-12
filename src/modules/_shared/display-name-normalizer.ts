@@ -66,8 +66,13 @@ export function hasVisibleBaseCharacter(value: string): boolean {
 /** A name must show at least one letter or digit; punctuation-only is not a name. */
 export const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
-/** Returns the claim as a safe single-line name, or `null` when it is not usable. */
-export function normalizeIdpNameClaim(value: unknown): string | null {
+/**
+ * The cleaning every name writer shares: refuse an over-long raw value, turn
+ * control characters into a space, drop invisible characters, collapse runs of
+ * white space, trim. Returns the cleaned text (possibly empty), or `null` when
+ * the raw value is not a string or is longer than MAX_RAW_NAME_LENGTH.
+ */
+function cleanNameText(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
   }
@@ -76,7 +81,7 @@ export function normalizeIdpNameClaim(value: unknown): string | null {
     return null;
   }
 
-  const cleaned = stripInvisibleCharacters(
+  return stripInvisibleCharacters(
     value
       .normalize("NFC")
       // Control characters become a space (a newline between two words must not
@@ -85,8 +90,13 @@ export function normalizeIdpNameClaim(value: unknown): string | null {
   )
     .replace(/\s+/gu, " ")
     .trim();
+}
 
-  if (cleaned.length === 0) {
+/** Returns the claim as a safe single-line name, or `null` when it is not usable. */
+export function normalizeIdpNameClaim(value: unknown): string | null {
+  const cleaned = cleanNameText(value);
+
+  if (cleaned === null || cleaned.length === 0) {
     return null;
   }
 
@@ -138,4 +148,39 @@ export function looksLikeEmailAddress(value: string): boolean {
   return /[\p{L}\p{N}._%+-]@[^\s@]+[.\u3002\uFF0E\uFF61][^\s@]+/u.test(
     value.normalize("NFKC")
   );
+}
+
+/**
+ * The rule for a name that may legitimately carry an `@` (Issue #1940, owner
+ * decision of 2026-12-10): a legal name of an organisation, the name of the
+ * operator a tenant is bootstrapped with. It is the display-name rule with ONE
+ * difference: instead of refusing every `@`, it refuses only a value SHAPED
+ * like an address (`looksLikeEmailAddress`, the test the public byline of
+ * #1922 uses), so a brand such as `Kopi @ Corner` or `Warung @Bu Rina` stays.
+ *
+ * Returns the stored form (control characters and invisibles removed, runs of
+ * white space collapsed, NFC) or `null` when the value is not usable: not a
+ * string, longer than `maxLength` code points, nothing visible left after
+ * cleaning, or address-shaped. The caller turns `null` into a 400 that does
+ * NOT repeat the value.
+ */
+export function normalizeNameAllowingAt(
+  value: unknown,
+  maxLength: number = SSO_DISPLAY_NAME_MAX_LENGTH
+): string | null {
+  const cleaned = cleanNameText(value);
+
+  if (cleaned === null || !hasVisibleBaseCharacter(cleaned)) {
+    return null;
+  }
+
+  if ([...cleaned].length > maxLength) {
+    return null;
+  }
+
+  if (looksLikeEmailAddress(cleaned)) {
+    return null;
+  }
+
+  return cleaned;
 }

@@ -32,6 +32,7 @@
  * that resolves the registry and passes descriptors in — which is also what
  * makes this file testable against a fixture registry.
  */
+import { isKeysetCursorId } from "../../_shared/keyset-pagination";
 import { localizePublicLink } from "../../../lib/i18n/public-locale-path";
 import type { CommentableResourceDescriptor } from "../../_shared/module-contract";
 import {
@@ -122,6 +123,9 @@ export async function resolvePublishedCommentableResource(
     input.resourceType
   );
   if (!descriptor) return null;
+  // Defence in depth: every registered `idColumn` is a uuid, so a non-uuid id
+  // can match nothing; answer "unresolved" instead of letting PostgreSQL throw.
+  if (!isKeysetCursorId(input.resourceId)) return null;
 
   const table = assertSafeTableName(descriptor.tableName);
   const cols = resolveDescriptorColumns(descriptor);

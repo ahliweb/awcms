@@ -15,6 +15,13 @@ export const DOMAIN_EVENT_DELIVERIES_LIFECYCLE_KEY =
   "domain_event_runtime.deliveries";
 
 /**
+ * Lifecycle descriptor key for `awcms_domain_events` (Issue #1694). Exported so
+ * `application/event-retention-purge.ts` checks the legal hold against the same
+ * string the registry carries.
+ */
+export const DOMAIN_EVENTS_LIFECYCLE_KEY = "domain_event_runtime.events";
+
+/**
  * Lifecycle descriptor key for `awcms_idempotency_keys` (Issue #1034, ADR-0145).
  *
  * The table was created by this module's `sql/009` as the shared store for the
@@ -179,20 +186,34 @@ export const domainEventRuntimeModule = defineModule({
       environmentNotes:
         "Pure PostgreSQL — no network egress. Safe in offline/LAN deployments.",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run domain-events:events:purge",
+      schedule: {
+        mode: "cron",
+        expression: "50 3 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Delete outbox events (`awcms_domain_events`) recorded more than 120 days ago that no delivery row names any more, for EVERY tenant including suspended ones (legal-hold gated, bounded batches, per-tenant failure isolation, non-zero exit on failure). Never an event with a pending, dead-lettered or replayed delivery; keeps replicable-type events until every active sync node has pulled them.",
+      recommendedSchedule:
+        "Daily, off-peak, AFTER `domain-events:deliveries:purge` (03:25): an event becomes eligible only once its deliveries are gone.",
+      environmentNotes:
+        "Pure PostgreSQL — no network egress. Safe in offline/LAN deployments. Runs as `awcms_worker` (the DELETE is bounded by `sql/993`).",
+      safeInOfflineLan: true
     }
   ],
   /**
-   * Issue #468, ADR-0072. ONE descriptor for a module with six tables on
-   * `TABLES_PREDATING_THE_RULE`, and the five that stay are a scope statement
-   * rather than an oversight.
+   * Issue #468, ADR-0072. The deliveries descriptor; the module's other tables
+   * that stay off the lifecycle engine are a scope statement rather than an
+   * oversight.
    *
    * `awcms_domain_events` — the parent, holding the payloads — is the larger
-   * half of the disk problem and deliberately out of scope. Deleting deliveries
-   * does not shrink it, and how long an event PAYLOAD is worth keeping is a
-   * different question from how long a delivery RECEIPT is: the first is a
-   * business record other things replay from, the second is transport
-   * bookkeeping. Claiming both in one PR would answer the easy one and bury the
-   * hard one.
+   * half of the disk problem. It was deliberately left out of THIS descriptor
+   * (deleting deliveries does not shrink it, and how long an event PAYLOAD is
+   * worth keeping is a different question from how long a delivery RECEIPT
+   * is) and is described by its own descriptor below (Issue #1694): events go
+   * only after their deliveries.
    *
    * ## `dead_letter` is excluded, and it is the trap
    *
@@ -222,9 +243,11 @@ export const domainEventRuntimeModule = defineModule({
         { column: "actor_profile_id", references: "profile", kind: "actor" }
       ],
       exportable: true,
-      // The event log is the spine other modules replay from. Deleting rows
-      // would rewrite history for every consumer, and anonymising the actor
-      // stamps is unnecessary once the identity itself is anonymised.
+      // A data-subject request does not delete or rewrite event rows: that
+      // would rewrite history for consumers still reading them, and anonymising
+      // the actor stamps is unnecessary once the identity itself is
+      // anonymised. Events leave only through the retention purge (Issue
+      // #1694), 120+ days after their deliveries settled.
       erasure: "severed_with_subject_row",
       actorRowColumns: [
         "event_type",
@@ -408,6 +431,58 @@ export const domainEventRuntimeModule = defineModule({
       backupRestoreNotes:
         "Safe to restore empty or stale. A restore missing this table only means a retry of a recent mutation is no longer recognised as a replay for the window; a restored backup older than the retention window brings back expired rows, which the next purge removes again.",
       executionMode: "generic"
+    },
+    {
+      key: DOMAIN_EVENTS_LIFECYCLE_KEY,
+      tableName: "awcms_domain_events",
+      ownerModuleKey: "domain_event_runtime",
+      scope: "tenant",
+      cursorColumn: "recorded_at",
+      retentionClass: "system_event",
+      // The floor is the database's (`sql/993`, 120 days) and cannot be lowered
+      // by configuration: it is the delivery window, and an event is deleted
+      // only once its deliveries are gone.
+      retentionMinDays: 120,
+      retentionMaxDays: 365,
+      defaultRetentionDays: 120,
+      partition: {
+        eligible: true,
+        granularity: "monthly",
+        rationale:
+          "Append-only and time-ordered by `recorded_at`, so monthly range partitions would turn the purge into DROP PARTITION. Not automated here: the purge is gated per row (no delivery may name the event, per-tenant legal hold), which a partition drop cannot express, and declaring eligibility is a statement about the table, not a promise that partitioning exists."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "An outbox event is transport state, not a system of record: the business fact it announces lives in its producer's own tables and audit trail. The consumers' effect ledger (awcms_domain_event_consumer_effects) records what each one did. Archiving the payload would preserve a copy of data of unknown personal-data content (the payload column is held, see deletion) for no reader."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "The row policy applies to the whole row; there is no per-column anonymisation. `payload` is HELD: it is a free jsonb column whose personal-data content has not been sampled, so no claim of PII-freedom is made, and no column is scrubbed ahead of the row. An event is SETTLED when every delivery is `delivered` or `skipped`, none is `dead_letter` or pending, and no replay names one. It is deleted only once its own deliveries were deleted (120 days after they settled) and was recorded more than 120 days ago, which keeps it at least 90 days past its last settle. Applies to every tenant, suspended or not."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "recorded_at"],
+          purpose:
+            "awcms_domain_events_tenant_recorded_idx (sql/009) - the (tenant, cursor) composite the purge filters and orders by. The per-event delivery check rides awcms_domain_event_deliveries_event_id_idx (sql/009)."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists. Restoring a backup older than the window revives events whose deliveries were already purged: harmless, since the dispatcher claims delivery rows and none exists for them, and the next purge removes them again. Projections rebuilt from this table (reporting's event-activity summary, the omnichannel conversation projection) can only be rebuilt over the events that still exist.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run domain-events:events:purge",
+        purgeFunctionRef:
+          "src/modules/domain-event-runtime/application/event-retention-purge.ts#purgeSettledDomainEvents",
+        description:
+          "Deletes events recorded more than 120 days ago that no delivery row names, in bounded batches, for every tenant that has rows (no tenant-status filter), after `domain-events:deliveries:purge`. Never touches an event with a pending, dead-lettered or replayed delivery; keeps events of replicable types until every active sync node has pulled them. Skips a tenant whose legal hold covers domain_event_runtime.events. The database bounds the worker's DELETE to the same rule (`sql/993`)."
+      }
     }
   ]
 });

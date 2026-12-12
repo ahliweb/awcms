@@ -174,13 +174,8 @@ export function matchesAnyRecipientForm(
 }
 
 /**
- * The form a hash list takes in a query: `recipient_hash = ANY(
- * string_to_array(${text}, ','))`. A Bun.SQL array binding arrives as
- * comma-joined text (22P02) and cannot carry NULL, so the list is one text
- * value; a hash is `keyId:hex` or 64 hex and can never contain a comma.
+ * Re-exported from `hash-list-param.ts`, which holds no key material
+ * so the key-free dispatcher can import the same invariant (Issue #2062). The
+ * callers here already hold the ring, so nothing about them changes.
  */
-export function emailRecipientHashListParam(
-  hashes: Pick<EmailRecipientHashes, "all">
-): string {
-  return hashes.all.join(",");
-}
+export { emailRecipientHashListParam } from "./hash-list-param";
