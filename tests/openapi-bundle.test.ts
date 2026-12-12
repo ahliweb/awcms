@@ -459,11 +459,25 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // `limit` and the nextCursor/prevCursor page pointers to the user list.
       "/api/v1/users":
         "#1727 optional q, status, role, sort, dir, cursor and limit; nextCursor/prevCursor in data (additive)",
+      // #2016 puts the shared name rule on `tenantName` and `legalName` of the
+      // settings update: a `maxLength: 200` and a description (new keys only).
+      // As above, this PR introduces the bound rather than documenting an
+      // existing one.
+      "/api/v1/settings":
+        "#2016 tenantName/legalName maxLength 200 + shared-rule description (new keys; newly enforced bound)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",
+      // #2016 puts the shared name rule on the tenant's and the office's own
+      // names: a `maxLength: 200` and a description on `tenantName` and
+      // `officeName` (new keys only; the 400 VALIDATION_ERROR was already
+      // declared). Unlike #1922 on `/api/v1/profiles`, the bound is NOT one the
+      // handler already enforced — this change introduces it, so the stricter
+      // behaviour is recorded in the changeset and the request schema is
+      // narrower than before. Shape-wise it is still additive: no field is
+      // removed and no type changes.
       "/api/v1/setup/initialize":
-        "#186 optional turnstileToken; #1385 declares the 429 RATE_LIMITED the handler already answers (both additive)",
+        "#186 optional turnstileToken; #1385 declares the 429 RATE_LIMITED the handler already answers (both additive); #2016 tenantName/officeName maxLength 200 + shared-rule description (new keys; newly enforced bound)",
       // #1004 adds an OPTIONAL `currentPassword` body and 400/429 responses to
       // the TOTP enrolment start; the operation description is untouched.
       // #1004 follow-up: enroll/verify gains a 429 (rate limit / pending secret
