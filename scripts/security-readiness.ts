@@ -9962,7 +9962,12 @@ export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
   awcms_channel_provider_connections_identity_guard:
     "awcms_channel_provider_connections_identity_guard",
   awcms_channel_provider_connections_social_token_guard:
-    "awcms_channel_provider_connections_social_token_guard"
+    "awcms_channel_provider_connections_social_token_guard",
+  // sql/480 (Issue #2063 item 4): set-once for every writer, not only for the
+  // token role. The set is closed both ways, so this entry is what keeps a
+  // DROPPED set-once trigger a finding as well.
+  awcms_channel_provider_connections_subject_set_once:
+    "awcms_channel_connection_subject_set_once"
 };
 
 /**
@@ -11500,14 +11505,6 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
-      // Issue #2063 item 4: the definer above may only ever write NULL -> value.
-      // This trigger is what holds the column set-once for every OTHER writer.
-      for (const pin of CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS) {
-        const finding = await pinTriggerFunction(sql, pin);
-
-        if (finding) findings.push(finding);
-      }
-
       // Issue #2010: the role reaches exactly ONE definer, and only because its
       // body, owner, volatility, `search_path` and executors are pinned above.
       // Anything else is still a finding.
@@ -11528,6 +11525,17 @@ export async function checkWorkerSetupRoleGrants(
       findings.push(...tokenProbe.findings);
 
       if (!tokenProbe.ran) skippedProbes.push("social token role (sql/479)");
+    }
+
+    // Issue #2063 item 4 (sql/480): set-once on a connection subject. OUTSIDE the
+    // `awcms_social_token` block on purpose -- the definer of sql/999 may only
+    // ever write NULL -> value, and this trigger is what holds the column for
+    // every other writer, so a deployment that never opted into the split token
+    // role must still be told when it is missing or rewritten.
+    for (const pin of CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
     }
 
     // Issue #1613: the trigger SET of every guarded table is exact, and every

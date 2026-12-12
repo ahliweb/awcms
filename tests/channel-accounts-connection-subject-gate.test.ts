@@ -22,6 +22,7 @@ import { SUBJECT_IS_ACCOUNT_PROVIDERS } from "../src/modules/channel-accounts/ap
 import {
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+  SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS,
   DEFINER_OWNER_ROLES,
   definerOwnerRoleMatrices,
   SOCIAL_TOKEN_DEFINER_FUNCTIONS
@@ -422,5 +423,40 @@ describe("set-once is a property of the column, not of one role (sql/480)", () =
       "NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id"
     );
     expect(body).toContain("ERRCODE = '23514'");
+  });
+});
+
+/**
+ * `security:readiness` closes the BEFORE UPDATE trigger set of the connections
+ * in BOTH directions (audit L1 of PR #1609): a trigger the map does not name is
+ * a finding, and a named one that is missing is a finding too. That check needs
+ * a database, so adding a trigger to `sql/` and forgetting the map is a failure
+ * that only CI could report -- which is exactly how sql/480 first went red.
+ *
+ * This derives the set from `sql/` instead, so the next one is caught here.
+ */
+describe("every BEFORE UPDATE trigger on the connections is in the reviewed set", () => {
+  test("the map names exactly the triggers the migrations create", () => {
+    const sqlDir = path.join(import.meta.dir, "..", "sql");
+    const created = new Set<string>();
+
+    for (const name of readdirSync(sqlDir)) {
+      if (!name.endsWith(".sql")) continue;
+
+      const text = readFileSync(path.join(sqlDir, name), "utf8");
+      const pattern =
+        /CREATE TRIGGER\s+(\w+)\s+BEFORE\s+UPDATE(?:\s+OF\s+[\w\s,]+?)?\s+ON\s+awcms_channel_provider_connections\b/g;
+
+      for (const match of text.matchAll(pattern)) created.add(match[1]!);
+    }
+
+    // A guard that exists only in `sql/` is unreviewed; one that exists only in
+    // the map makes readiness demand a trigger no migration writes.
+    expect([...created].sort()).toEqual(
+      Object.keys(SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS).sort()
+    );
+    expect(
+      created.has("awcms_channel_provider_connections_subject_set_once")
+    ).toBe(true);
   });
 });
