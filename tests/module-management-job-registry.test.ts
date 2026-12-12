@@ -110,6 +110,7 @@ describe("fetchModuleJobs", () => {
         "bun run domain-events:deliveries:purge",
         "bun run domain-events:dispatch",
         "bun run domain-events:dispatch-email",
+        "bun run domain-events:events:purge",
         "bun run email:dispatch",
         "bun run email:provider:health",
         "bun run email:queue:purge",

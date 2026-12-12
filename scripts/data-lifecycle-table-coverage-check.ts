@@ -388,7 +388,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_domain_event_consumer_effects",
   "awcms_domain_event_consumer_state",
   "awcms_domain_event_replays",
-  "awcms_domain_events",
   "awcms_email_templates",
   "awcms_idn_admin_regions",
   "awcms_idn_region_datasets",

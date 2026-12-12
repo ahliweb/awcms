@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 405   |
+| Migrations                          | 406   |
 | `awcms_*` tables                    | 296   |
 | Tables with `FORCE` RLS             | 274   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1224  |
+| Test files                          | 1226  |
 | Route files                         | 742   |
 | ADR                                 | 382   |
 
@@ -468,8 +468,9 @@
 | 401 | `sql/985_awcms_comments_reports_retention.sql`                         |
 | 402 | `sql/990_awcms_sync_retention.sql`                                     |
 | 403 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 404 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 405 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 404 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 405 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 406 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
 
 ### Tables & Row-Level Security
 
@@ -776,9 +777,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 862        |
+| `(root)`      | 863        |
 | `e2e`         | 35         |
-| `integration` | 325        |
+| `integration` | 326        |
 | `unit`        | 2          |
 
 ### Routes

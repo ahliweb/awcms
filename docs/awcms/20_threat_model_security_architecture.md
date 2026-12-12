@@ -273,6 +273,16 @@ _Columns:_ Risk — Mitigation
 
 Status: the OMES pull worker now signs with `OMES-WORKER-SIG-V1`, verified here as `omes-worker-sig-v1`. Its enrollment wire shape still differs from the vendored contract, so end-to-end enrollment of a producer-built worker awaits the contract re-sync (module README, Open decisions). This module does not relax verification for any stub.
 
+### Domain-event outbox retention (Issue #1694)
+
+`awcms_domain_events` is deleted by one job (`domain-events:events:purge`) running as `awcms_worker`, the only role with DELETE on it (`sql/993`; `awcms_app` keeps SELECT and INSERT). The floor sits in the database, not only in the job: a RESTRICTIVE policy and a `BEFORE DELETE` trigger each refuse a row younger than 120 days or one that a delivery row still names. `security:readiness` pins the grant, the policy and the trigger, and the integration tests prove each of the two alone with the age boundary (100 days refused, 121 days allowed).
+
+Residual facts, recorded rather than hidden:
+
+- **The floor relies on delivery rows existing; it does not encode "no dead letter and no replay".** `awcms_worker` already holds UPDATE and DELETE on `awcms_domain_event_deliveries` (`sql/022`, `sql/097`), because the dispatcher and the delivery purge need them. A leaked worker credential can therefore delete delivery rows, `dead_letter` ones included, and then delete an event older than the 120-day floor. This stays inside what the worker role is already trusted with and is not a new escalation; narrowing the deliveries grant is a separate decision and is not made here.
+- **A sync node re-activated after its events were purged needs a full resync.** An event of a replicable type (`SYNC_REPLICABLE_EVENT_TYPES`, empty today) is kept only while an _active_ node has not pulled it; marking a node `inactive` releases them, and they are purged on the next run.
+- **No cap on how long a stalled active node can pin events** while that list is empty. A cap must be decided before any event type is added to it.
+
 ### Business-scope hierarchy (Issue #180)
 
 A generic organisational authorization scope layer (ADR-0030). The generic `(scope_type, scope_id)` reference is resolved through a `BusinessScopeHierarchyPort` supplied by the derived application; the base ships a no-op resolver.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:d76b1fd74acef9e69eb396f42279ada05ed1a959a4d820ea2efed829f1b0ff4c -->
+<!-- i18n-source-hash: sha256:4e9cc9e1bc63683e9f1dbac40f67d4248a64965bf14f67dc99cb014b649bd60e -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
@@ -274,6 +274,16 @@ _Kolom:_ Risiko — Mitigasi
 - **Volume request tak terbatas/abusif terhadap permukaan tak terautentikasi:** Body request dibatasi (`readCappedText`, batas ukuran streaming sama yang dipakai `readJsonBody`), ditambah DUA lapis rate limit pada keempat rute: per-(tenant, worker) sesuai klaim di body (membatasi penyalahgunaan satu identitas nyata, tapi direset oleh penyerang yang sekadar mengganti identitas yang diklaim tiap request — keterbatasan yang didokumentasikan jujur, bukan celah diam-diam) dan per-IP sumber (`resolveClientIp`, batas volume agregat yang sesungguhnya, lebih longgar agar toleran terhadap NAT/host bersama yang menjalankan beberapa proses worker).
 
 Status: pull worker OMES kini menandatangani dengan `OMES-WORKER-SIG-V1`, diverifikasi di sini sebagai `omes-worker-sig-v1`. Bentuk wire enrollment-nya masih berbeda dari kontrak ter-vendor, jadi enrollment ujung-ke-ujung worker bikinan produsen menunggu re-sync kontrak (README modul, Keputusan terbuka). Modul ini tidak melonggarkan verifikasi untuk stub mana pun.
+
+### Retensi outbox domain event (Issue #1694)
+
+`awcms_domain_events` dihapus oleh satu job (`domain-events:events:purge`) yang berjalan sebagai `awcms_worker`, satu-satunya role dengan DELETE atasnya (`sql/993`; `awcms_app` tetap SELECT dan INSERT). Lantainya ada di database, bukan hanya di job: sebuah policy RESTRICTIVE dan trigger `BEFORE DELETE` masing-masing menolak baris yang lebih muda dari 120 hari atau yang masih dinamai baris delivery. `security:readiness` mem-pin grant, policy, dan trigger itu, dan tes integrasi membuktikan masing-masing sendirian beserta batas umurnya (100 hari ditolak, 121 hari diizinkan).
+
+Fakta sisa yang dicatat, tidak disembunyikan:
+
+- **Lantai itu bergantung pada adanya baris delivery; ia tidak mengkodekan "tanpa dead letter dan tanpa replay".** `awcms_worker` sudah memegang UPDATE dan DELETE atas `awcms_domain_event_deliveries` (`sql/022`, `sql/097`), karena dispatcher dan purge delivery membutuhkannya. Kredensial worker yang bocor karena itu bisa menghapus baris delivery, termasuk yang `dead_letter`, lalu menghapus event yang lebih tua dari lantai 120 hari. Ini tetap di dalam apa yang sudah dipercayakan kepada role worker dan bukan eskalasi baru; menyempitkan grant deliveries adalah keputusan terpisah dan tidak diambil di sini.
+- **Node sinkron yang diaktifkan kembali setelah event-nya dipurge butuh sinkron penuh.** Event bertipe replikabel (`SYNC_REPLICABLE_EVENT_TYPES`, kosong hari ini) ditahan hanya selama node _aktif_ belum menariknya; menandai node `inactive` melepaskannya, dan event itu dipurge pada run berikutnya.
+- **Tidak ada batas berapa lama node aktif yang macet boleh menahan event** selama daftar itu kosong. Batas harus diputuskan sebelum tipe event apa pun ditambahkan ke sana.
 
 ### Business-scope hierarchy (Issue #180)
 

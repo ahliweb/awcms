@@ -1898,7 +1898,13 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // SELECT added by `sql/127` — same `ON CONFLICT` arbiter read as
   // `awcms_email_delivery_attempts` above (`ON CONFLICT DO NOTHING`).
   awcms_workflow_task_assignments: ["INSERT", "SELECT"],
-  awcms_domain_events: ["SELECT", "INSERT"],
+  // DELETE added by `sql/993` (Issue #1694) for
+  // `bun run domain-events:events:purge`: the one exception to the append-only
+  // outbox of `sql/409`, bounded per row by a RESTRICTIVE policy and a trigger
+  // (`DOMAIN_EVENTS_RETENTION_FLOOR_POLICY`, `DOMAIN_EVENTS_RETENTION_TRIGGERS`).
+  // UPDATE and TRUNCATE stay absent: `checkRuntimeRoleGrants` enforces the exact
+  // set both ways.
+  awcms_domain_events: ["SELECT", "INSERT", "DELETE"],
   // DELETE added by `sql/097` (Issue #468) for
   // `bun run domain-events:deliveries:purge`.
   awcms_domain_event_deliveries: ["SELECT", "INSERT", "UPDATE", "DELETE"],
@@ -4395,6 +4401,36 @@ export type PinnedTriggerSet = {
   triggers: readonly string[];
 };
 
+/**
+ * sql/993 (Issue #1694): the worker's retention DELETE on the domain-event
+ * outbox, pinned to its exact canonical expression. Events recorded more than
+ * 120 days ago that no delivery row names; nothing else.
+ */
+export const DOMAIN_EVENTS_RETENTION_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_domain_events",
+  policy: "awcms_domain_events_worker_retention_floor",
+  role: WORKER_ROLE,
+  command: "d",
+  expression:
+    "((recorded_at < (now() - '120 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE ((d.tenant_id = awcms_domain_events.tenant_id) AND (d.event_id = awcms_domain_events.id))))))"
+};
+
+/**
+ * sql/993: the worker-keyed DELETE floor that holds where the restrictive
+ * policy does not bind. The request role has no DELETE at all, so the floor is
+ * keyed on the worker role and its members (`pg_has_role(..., 'USAGE')`, the
+ * test a `TO awcms_worker` policy applies), superusers aside.
+ */
+export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_domain_events",
+    trigger: "awcms_domain_events_delete_floor",
+    fn: "awcms_domain_events_delete_floor",
+    events: "delete",
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND ( OLD.recorded_at >= now() - interval '120 days' OR EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE d.tenant_id = OLD.tenant_id AND d.event_id = OLD.id ) ) THEN RAISE EXCEPTION 'a domain event is purged only past its retention window and after its deliveries' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/985 (Issue #1933): the deletion-clock stamp and the worker's UPDATE
@@ -4512,6 +4548,12 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
     table: "awcms_sync_conflicts",
     triggers: ["awcms_sync_conflicts_resolve_guard"]
+  },
+  {
+    // sql/993 (Issue #1694): the worker's DELETE floor on the outbox, and the
+    // table's ONLY trigger.
+    table: "awcms_domain_events",
+    triggers: ["awcms_domain_events_delete_floor"]
   }
 ];
 
@@ -10997,6 +11039,21 @@ export async function checkWorkerSetupRoleGrants(
       if (floorProbe.finding) findings.push(floorProbe.finding);
       if (!floorProbe.ran) {
         skippedProbes.push("Mailketing quarantine retention floor (sql/379)");
+      }
+
+      // sql/993 (Issue #1694): the worker's DELETE on the outbox, pinned by its
+      // exact canonical expression and by the exact body of its trigger.
+      const eventsFloor = await pinPolicyExpression(
+        sql,
+        DOMAIN_EVENTS_RETENTION_FLOOR_POLICY
+      );
+
+      if (eventsFloor) findings.push(eventsFloor);
+
+      for (const pin of DOMAIN_EVENTS_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
       }
     }
 
