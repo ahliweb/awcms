@@ -1,42 +1,62 @@
-# Portable CI dan supply-chain security AWCMS
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](ci-cd-hybrid-roadmap.id.md)
+
+# Portable CI and supply-chain security for AWCMS
 
 ## Metadata
 
-- Version: `v1.1.0`
+- Version: `v1.2.0`
 - Last updated: `2026-12-12`
-- Changeset: `Integrasi DevSecOps dan batas penggunaan Ansible.`
-- Tipe: `referensi`
+- Changeset: `Rewritten in English per ADR-0097 (Indonesian mirror added); claims reconciled against ADR-0083, ADR-0173, ADR-0176, ci.yml, keamanan.yml and release.yml.`
+- Type: `reference`
 
-Status: usulan implementasi. Pelacak: https://github.com/ahliweb/awcms/issues/2056.
+Status: implementation proposal; nothing in this document changes a workflow, host or secret. Tracking issue: https://github.com/ahliweb/awcms/issues/2056.
 
-## Lingkup P1
+## Scope (P1)
 
-Audit script CI yang sudah ada; lint/typecheck/unit, RLS/ABAC/tenant isolation, dependency/secret/SAST dan build; gunakan data sintetis. Pertahankan public GitHub-hosted untuk PR tidak dipercaya, direct local CI via entrypoint kanonik. Jangan membuat staging/UAT fiktif pada upstream template; release manifest, tool pins, SBOM/provenance sesuai jenis artifact, downstream consumer validation, rollback versi template. Uji failure dan evidence stale pada SHA berubah.
+- Audit the CI scripts that already exist, then keep one canonical entrypoint per concern: `bun run check` (the `quality` job), `bun run ci:local` (every pull-request job, held to the workflows by `tests/ci-local-parity.test.ts`) and the workflows under `.github/workflows/`.
+- Coverage to confirm, not to rebuild: lint, typecheck and unit tests; RLS, ABAC and tenant-isolation integration suites; dependency, secret and SAST checks (ADR-0173, ADR-0176); build. Test data stays synthetic.
+- Runners: pull requests from untrusted code stay on GitHub-hosted runners (every `runs-on` in the current workflows is `ubuntu-latest` or `ubuntu-24.04`). Local verification before a push goes through the canonical entrypoint above, not a parallel script.
+- This repo deploys to ONE environment (ADR-0083). Do not invent a staging or UAT stage for the upstream template; downstream deployments own theirs.
+- Release evidence follows the artifact type: release manifest, pinned tool versions, SBOM and provenance for the published image (`release.yml` already builds the SBOM and attests provenance), downstream consumer validation, and a template version rollback path.
+- Failure tests: a failing required check must block, and evidence recorded for one commit must be treated as stale when the commit SHA changes.
 
-## Kontrak dan acceptance
+## Contract and acceptance
 
-Review AGENTS/ADR, issue dan pipeline; gunakan entrypoint kanonik yang sama di CI lokal dan hosted. Catat dependency pin, exit status, resource profile, exact SHA, pipeline digest, test report dan artifact digest jika relevan. NOT_RUN bukan verified. Test failure/retry; check wajib SUCCESS, approval manusia sesuai kebijakan, release lock dan rollback. Tidak mengubah workflow/host/secret dalam PR docs ini. Update indeks dan changelog.
+- Review `AGENTS.md`, the ADRs, the tracking issue and the existing pipelines before changing anything; the same canonical entrypoints run in local CI and hosted CI.
+- Record, per run: pinned dependencies and tools, exit status, resource profile, exact commit SHA, pipeline digest, test report, and artifact digest where an artifact exists. `NOT_RUN` is never `verified`.
+- Required checks must be `SUCCESS`; human approval follows the repository ruleset; a release lock and a rollback step exist before a release.
+- This documentation change does not modify workflows, hosts or secrets. The index and changelog are updated with it.
 
-## Referensi
+## References
 
-- [GitHub secure use](https://docs.github.com/en/actions/reference/security/secure-use)
+- [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use)
 - [NIST SSDF](https://csrc.nist.gov/pubs/sp/800/218/final)
 - [SLSA](https://slsa.dev/)
 
-## Ansible dan DevSecOps (validasi 2026-12-12)
+## Ansible and DevSecOps (validated 2026-12-12)
 
-Ansible hanya untuk operator provisioning/rollout pada downstream yang memiliki deployment; tidak menambah playbook infra ke core template. DevSecOps test RLS/ABAC cross-tenant, auth/session, upload dan dependency sesuai kode aktual; artifact release verified, downstream regression, no staging fiktif.
+No Ansible content exists in this repository today (searched 2026-12-12). Ansible is for operators who provision or roll out a downstream that owns a deployment; core template does not gain infrastructure playbooks.
 
-DevSecOps end-to-end: threat model/data classification, review, secret/SAST/SCA dan IaC lint sesuai ekosistem, pin dependency/toolchain, SBOM/provenance/signing sesuai artifact, negative/integration/security test, release gate dan least privilege deployment, monitoring/drift/CVE/incident/rollback. Reuse pipeline kanonik dan kontrol existing; tidak menambah scanner redundan. Jika memakai Ansible, operator memakai reviewed role/inventory dan pinned isolated EE; check mode bukan sandbox, preview credential read-only, approval bound to plan/target/digest, no free-form shell/extra-vars, no secrets from PR. Uji syntax/lint, idempotence dua run dan postcondition. Bukti exact SHA/toolchain/policy/artifact digest, NOT_RUN bukan verified. Tidak ada runtime atau deployment lewat dokumen ini.
+DevSecOps coverage is verified against the code that exists, not assumed:
 
-Referensi: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
+- Cross-tenant RLS and ABAC tests, auth and session tests, upload tests and dependency checks run in the existing integration and security jobs.
+- Threat model and data classification, code review, secret, SAST and SCA scanning, and IaC lint where the ecosystem applies; no redundant scanner is added over the existing leg.
+- Pinned dependencies and toolchain; SBOM, provenance and signing by artifact type; negative, integration and security tests; a release gate and least-privilege deployment; monitoring, drift, CVE, incident and rollback handling.
+
+If a downstream uses Ansible, the operator uses a reviewed role and inventory and a pinned, isolated execution environment. Check mode is not a sandbox. Preview credentials are read-only. Approval is bound to the plan, the target and the digest. No free-form shell, no free-form extra variables, and no secrets sourced from a pull request. Tests: syntax and lint, idempotence over two runs, and postconditions. Evidence names the exact SHA, toolchain, policy and artifact digest; `NOT_RUN` is not `verified`. Nothing in this document runs or deploys anything.
+
+References: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
 
+### 2026-12-12 - v1.2.0
+
+- Rewritten in English (ADR-0097) with an Indonesian mirror; claims reconciled against ADR-0083, ADR-0173, ADR-0176 and the workflows; Ansible absence recorded.
+
 ### 2026-12-12 - v1.1.0
 
-- Rencana DevSecOps/Ansible dan acceptance criteria.
+- DevSecOps and Ansible plan and acceptance criteria.
 
 ### 2026-12-12 - v1.0.0
 
-- Baseline roadmap; belum ada perubahan runtime.
+- Baseline roadmap; no runtime change.
