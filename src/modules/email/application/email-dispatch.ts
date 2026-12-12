@@ -788,19 +788,60 @@ export async function dispatchEmailQueue(
   let loadTemplate:
     ((templateKey: string) => Promise<EmailTemplateSource | null>) | null =
     null;
-  let suppressionIndex: Map<string, SuppressionFacts> | null = null;
+  /**
+   * Issue #2062: the suppressions this pass has learned, and the hashes it has
+   * already ASKED about. The two are separate because "asked and not found" is
+   * the common answer and must not be asked twice -- a hash absent from the
+   * facts map is not suppressed, so without the asked-set every unsuppressed
+   * row would re-query.
+   */
+  const suppressionFacts = new Map<string, SuppressionFacts>();
+  const suppressionAsked = new Set<string>();
+
+  /**
+   * Narrows the read to the hashes of the rows actually claimed, instead of
+   * every suppression the tenant holds (Issue #2062; the whole-list read made
+   * one late message cost O(suppressions)).
+   *
+   * Calling it with a lane's whole batch is the OPTIMIZATION -- one query per
+   * lane rather than one per row. It is deliberately NOT how correctness is
+   * reached: `sendClaimedEntry` asks for its own row's hash too, which is a
+   * no-op once the batch loaded it. A lane that forgets to preload therefore
+   * sends one query per row; it can never read a row as unsuppressed because
+   * nobody loaded it.
+   */
+  async function loadSuppressions(hashes: readonly string[]): Promise<void> {
+    const unknown = [
+      ...new Set(hashes.filter((hash) => !suppressionAsked.has(hash)))
+    ];
+
+    if (unknown.length === 0) {
+      return;
+    }
+
+    const found = await withTenantOrThrow(
+      sql,
+      tenantId,
+      (tx) => fetchSuppressionIndex(tx, tenantId, unknown),
+      { workClass: "background_sync" }
+    );
+
+    // Marked asked BEFORE the facts are stored, and for every hash asked for,
+    // not only the ones that came back: the absent ones are the answer.
+    for (const hash of unknown) {
+      suppressionAsked.add(hash);
+    }
+
+    for (const [hash, facts] of found) {
+      suppressionFacts.set(hash, facts);
+    }
+  }
 
   /** Loaded once per pass, on first need, for every lane alike. */
   async function prepareRendering(): Promise<void> {
     if (renderLocale === null) {
       renderLocale = await fetchTenantDefaultLocale(sql, tenantId);
       loadTemplate = createTemplateLoader(sql, tenantId);
-      suppressionIndex = await withTenantOrThrow(
-        sql,
-        tenantId,
-        (tx) => fetchSuppressionIndex(tx, tenantId),
-        { workClass: "background_sync" }
-      );
     }
   }
 
@@ -849,13 +890,14 @@ export async function dispatchEmailQueue(
     }
 
     await prepareRendering();
+    await loadSuppressions([entry.to_address_hash]);
 
     // Issue #1161: the suppression applies only to the purposes it covers
     // (ADR-0151 section 4); a marketing opt-out or a provider report never
     // holds back security mail.
     if (
       suppressionBlocksPurpose(
-        suppressionIndex!.get(entry.to_address_hash),
+        suppressionFacts.get(entry.to_address_hash),
         entry.purpose ?? purposeForEmailCategory(entry.category)
       )
     ) {
@@ -1176,6 +1218,9 @@ export async function dispatchEmailQueue(
         providerName: env.EMAIL_PROVIDER ?? "unknown"
       };
 
+      // One query for the whole batch instead of one per row (Issue #2062).
+      await loadSuppressions(claimed.map((entry) => entry.to_address_hash));
+
       for (const entry of claimed) {
         await sendClaimedEntry(entry, deploymentContext);
       }
@@ -1425,6 +1470,9 @@ export async function dispatchEmailQueue(
           breakerKey: input.breakerKey
         }))
     )({ apiToken: credential.credential, breakerKey, env });
+
+    // One query for this lane's batch instead of one per row (Issue #2062).
+    await loadSuppressions(claimed.rows.map((entry) => entry.to_address_hash));
 
     for (const entry of claimed.rows) {
       // The row is sent FROM ITS OWN SNAPSHOT, and only while the account still
