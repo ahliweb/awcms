@@ -251,6 +251,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each process holds its own wake listener (one extra connection each); streams resume by cursor on any process (ADR-0154).",
     "Tiap proses memegang listener wake-nya sendiri (satu koneksi tambahan masing-masing); stream dilanjutkan lewat cursor di proses mana pun (ADR-0154)."
   ),
+  "src/modules/site-search/application/search-facet-cache.ts#entries": bounded(
+    "30 s TTL cache of public facet counts, tenant-first key, at most 500 entries, dropped per tenant when this process writes the index; another process sees an index change within the TTL (#1980). Memory is N times the entries.",
+    "Cache TTL 30 dtk untuk hitungan facet publik, kunci berawalan tenant, paling banyak 500 entri, dibuang per tenant saat proses ini menulis indeks; proses lain melihat perubahan indeks dalam TTL (#1980). Memori N kali jumlah entri."
+  ),
   "src/modules/blog-content/application/tag-link-candidate-cache.ts#entries":
     bounded(
       "60 s TTL cache with in-process invalidation; another process sees a tag change within the TTL (#1472). Memory is N times the entries.",

@@ -9045,6 +9045,12 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+msgid "Search covers the last {days} days."
+msgstr ""
+
+msgid "Event search covers the last {days} days."
+msgstr ""
+
 msgid "Search: {value}"
 msgstr ""
 
