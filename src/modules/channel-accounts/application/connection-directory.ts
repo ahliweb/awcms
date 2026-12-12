@@ -275,6 +275,19 @@ export async function sweepExpiredOAuthStates(
  */
 export const UNCLAIMED_CONNECTION_SECONDS = 24 * 60 * 60;
 
+/**
+ * The providers whose SUBJECT IS THE ACCOUNT, so that binding one means
+ * something. Narrower than the six of `sql/479` on purpose: for `facebook`,
+ * `linkedin`, `youtube` and `tiktok` the token holder is NOT the account
+ * (`sql/318`: one connection exposes several accounts), so a subject bound
+ * there would refuse every legitimate registration. `sql/999` holds the same
+ * list and is the boundary; this copy exists so a connection of the other five
+ * never calls that definer at all.
+ */
+export const SUBJECT_IS_ACCOUNT_PROVIDERS: ReadonlySet<string> = new Set([
+  "instagram"
+]);
+
 /** The six social providers whose tokens `awcms_social_token` manages (sql/479). */
 export const SOCIAL_TOKEN_PROVIDERS = [
   "facebook",
@@ -743,6 +756,13 @@ export type GrantTokens = {
   expiresAt: Date | null;
   refreshExpiresAt: Date | null;
   grantedScopes: string[];
+  /**
+   * The subject the provider named for this grant (Issue #2010). Non-null on
+   * review of PR #2060: a null here skipped the binding silently, which is the
+   * squat the issue closes. See `channel-token-exchange.ts` for the provider
+   * caveat the next exchanger must read.
+   */
+  externalSubjectId: string;
 };
 
 export type ActivateGrantOutcome =
@@ -800,6 +820,44 @@ export async function activateConnectionGrant(
   if (!current) return { outcome: "not_found" };
   if (current.grantState !== "pending") {
     return { outcome: "refused", code: "GRANT_STATE_INVALID" };
+  }
+
+  // Issue #2010 (audit M1 of PR #1952): the connection is bound to the subject
+  // the provider named, BEFORE the activation below moves it out of `pending`.
+  // The write goes through the reviewed definer of sql/999 because
+  // `awcms_social_token` holds no UPDATE of `external_subject_id` on purpose
+  // (sql/478: the unclaimed sweep rests on that column).
+  //
+  // The subject is NOT nullable (review of PR #2060), so there is no path that
+  // skips this quietly: an unbound grant is exactly the claim-squat this
+  // closes. The two non-binding answers are different things, and conflating
+  // them is how the gate would fail either open or closed:
+  //
+  // - `NOT_BINDABLE`: no pending connection of this tenant with this id. The
+  //   grant must NOT be activated.
+  // - `NOT_APPLICABLE`: the connection is fine, but its provider's subject is
+  //   not its account (sql/999 explains which, and why), so there is nothing to
+  //   bind and the activation carries on exactly as before this issue.
+  //
+  // The provider is checked HERE TOO, and the two checks are not redundant in
+  // the way they look. This one only avoids calling a definer that has nothing
+  // to do -- and with it, avoids demanding EXECUTE on that definer from every
+  // caller that activates a connection of the five providers it does not bind.
+  // The definer's own check is the BOUNDARY: this function is application code
+  // and is never one. Both lists have to agree, so
+  // `channel-accounts-connection-subject-gate.test.ts` reads the provider out
+  // of sql/999 and compares it with the constant below; neither can be widened
+  // alone.
+  if (SUBJECT_IS_ACCOUNT_PROVIDERS.has(current.provider)) {
+    const bound = (await tx`
+      SELECT awcms_channel_connection_bind_subject(
+        ${tenantId}::uuid, ${connectionId}::uuid, ${grant.externalSubjectId}
+      ) AS outcome
+    `) as { outcome: string }[];
+
+    if (bound[0]?.outcome === "NOT_BINDABLE") {
+      return { outcome: "refused", code: "GRANT_STATE_INVALID" };
+    }
   }
 
   await eraseHandoffSecrets(tx, store, tenantId, connectionId);
