@@ -5,6 +5,7 @@ import {
   coveredPipelineIds,
   leadScopeActorFor
 } from "../../../../../modules/crm-leads/application/lead-scope";
+import { lookupRateLimit } from "../../../../../modules/crm-leads/application/lookup-rate-limit";
 import {
   auditCrmLeads,
   disabledResponse,
@@ -22,6 +23,7 @@ import {
  * of THIS tenant holding a contact value, by EXACT keyed-hash match. A POST so
  * the value never sits in a URL, an access log or a proxy cache. Returns lead
  * and contact-point ids only. Audited (the value is never in the audit row).
+ * Rate limited per authenticated principal (`lookup-rate-limit.ts`).
  */
 export const POST = defineTenantRoute<LookupInput>({
   workClass: "interactive",
@@ -35,6 +37,15 @@ export const POST = defineTenantRoute<LookupInput>({
     const rings = requireRings();
 
     if (rings instanceof Response) return rings;
+
+    // The per-principal budget, before any database work (key: the
+    // authenticated principal, never the tenant header).
+    const refused = await lookupRateLimit(
+      context.auth.context.tenantId,
+      context.auth.context.tenantUserId
+    );
+
+    if (refused) return refused;
 
     // A confined caller finds leads of covered pipelines only (ADR-0181
     // section 5): that a contact value sits on another scope's lead is not
