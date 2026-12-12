@@ -89,6 +89,8 @@ action:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign is idempotent on the unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); a missing target → 404 before the write (anti existence-oracle).
+  Assigning a role to the acting tenant user is refused first, before any
+  query: 409 `SELF_ASSIGN_DENIED`.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script
