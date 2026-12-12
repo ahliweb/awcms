@@ -17,6 +17,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
+import { SUBJECT_IS_ACCOUNT_PROVIDERS } from "../src/modules/channel-accounts/application/connection-directory";
 
 import {
   CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
@@ -327,5 +328,29 @@ describe("the readiness pin is the migration's own body", () => {
     // It writes, so STABLE would be wrong and the pin would pass a read-only
     // impostor.
     expect(pin.volatility).toBe("v");
+  });
+
+  // MUTATION-SENSITIVE: add a provider to either list alone and this goes red.
+  test("the caller's provider list and the definer's are the same list", () => {
+    // The caller skips the definer where there is nothing to bind, so that an
+    // activation of the other five providers needs no EXECUTE on it. That is a
+    // convenience, not a boundary -- but if the two lists drift, the gate the
+    // definer enforces stops matching the one the application believes in, and
+    // a provider could be bound in SQL while the caller never asks, or asked
+    // for while SQL answers NOT_APPLICABLE forever.
+    const migration = readFileSync(
+      path.join(
+        import.meta.dir,
+        "..",
+        "sql",
+        "999_awcms_channel_connection_subject_binding.sql"
+      ),
+      "utf8"
+    );
+
+    const guard = migration.match(/IF v_provider <> '([a-z_]+)' THEN/);
+
+    expect(guard).not.toBeNull();
+    expect([...SUBJECT_IS_ACCOUNT_PROVIDERS]).toEqual([guard![1]!]);
   });
 });
